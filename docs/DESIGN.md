@@ -278,6 +278,8 @@ Cross-cutting docs:
 - [0167 — The theme view's render — a card, an identity line in `headline.small`, four 32-pixel swatches over `color.theme.slots`, and the `use` button](adr/0167-the-theme-view-render.md)
 - [0168 — The theme view's interaction — `use` completing `ui.screen.set_theme`, `color.theme.set` as the retract-carried slot command, and the drop clause's accept/decline matrix](adr/0168-the-theme-view-interaction.md)
 - [0169 — The theme gallery — five authored palettes on `demo.board.gallery.theme`, the reach buttons, and the one new golden](adr/0169-the-theme-gallery.md)
+- [0170 — The test-layer split and the demo boundary — `runtime.rs` tests are fixture-driven machinery, feature semantics live in `.mnt` test attrs, demo content is application content, the allowlisted boot suite, the thin e2e-row posture](adr/0170-the-test-layer-split-and-the-demo-boundary.md)
+- [0171 — The fixture machine seam — `src/test_fixtures.mnt` beside the glossary, `fixture_machine()`/`fixture_entities()`, the minimal `fixture.*` vocabulary, the `driver_tests`/`demo_boot_tests` split, the source-scanning guardrail](adr/0171-the-fixture-machine-seam.md)
 - [0172 — View as re-points the target — the pick changes the selected morph's view, closes the menu, and returns the selection (amending ADR-0137/ADR-0086)](adr/0172-view-as-repoints-the-target.md)
 
 ## Open Questions

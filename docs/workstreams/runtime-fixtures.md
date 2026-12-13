@@ -61,3 +61,5 @@ This drifts from the documented layer contract. `docs/testing.md` describes `run
 - `src/runtime.rs`, `src/glossary.rs` (the fixture seam), and, if touched, `src/render/mod.rs`.
 - `web/README.md` — only if an e2e row lands and its `check` names change.
 - Workstream must not touch `bin/`, `docs/workstreams/README.md`, `docs/adr/RESERVED.md`, or other workstreams' charters. `docs/workstreams/runtime-fixtures.md` itself is this charter.
+
+Status: merged into main on 2026-12-13.

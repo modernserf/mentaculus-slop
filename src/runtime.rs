@@ -3618,16 +3618,85 @@ pub(crate) fn render_screen(
     Ok((msgs, root, diagnostics))
 }
 
+// ---------------------------------------------------------------------------
+// the fixture machine's handles (ADR-0171)
+
+/// The fixture world's entity handles: the entries the machinery tests
+/// address by name. Every one lives in `src/test_fixtures.mnt` under the
+/// `fixture.*` namespace (plus the unavoidable `ui.screen.root`
+/// singleton), so a machinery test resolves a world that is not the demo's
+/// and a demo edit cannot move it.
 #[cfg(test)]
+pub(crate) struct FixtureSeed {
+    pub screen: uuid::Uuid,
+    pub board: uuid::Uuid,
+    pub alt_board: uuid::Uuid,
+    pub box_a: uuid::Uuid,
+    pub box_b: uuid::Uuid,
+    pub editor: uuid::Uuid,
+    pub far: uuid::Uuid,
+    pub chrome: uuid::Uuid,
+}
+
+/// Resolve the fixture handles after a fixture-machine load.
 #[cfg(test)]
-mod tests {
+pub(crate) fn fixture_entities(m: &Machine) -> Result<FixtureSeed, String> {
+    Ok(FixtureSeed {
+        screen: id(m, "ui.screen.root")?,
+        board: id(m, "fixture.board")?,
+        alt_board: id(m, "fixture.board.alt")?,
+        box_a: id(m, "fixture.morph.box.a")?,
+        box_b: id(m, "fixture.morph.box.b")?,
+        editor: id(m, "fixture.morph.editor")?,
+        far: id(m, "fixture.morph.far")?,
+        chrome: id(m, "fixture.morph.chrome")?,
+    })
+}
+
+#[cfg(test)]
+mod driver_tests {
     use super::*;
     use crate::emit::expect;
     use crate::interp::machine::Solution;
     use crate::render::{Compositor, Event, EventKind};
 
+    /// The fixture driver: the fixture machine cloned out of the run-shared
+    /// template (ADR-0087's seam, ADR-0171's source).
     fn driver() -> Driver {
-        Driver::new(crate::glossary::template_machine())
+        Driver::new(crate::glossary::fixture_machine())
+    }
+
+    /// The boundary guardrail (ADR-0171): the fixture-only module may not
+    /// name a demo entity ident or resolve the demo handles. The module is
+    /// scanned from its own source, so a future fixture test that reaches
+    /// back into application content fails here rather than coupling
+    /// silently. The boot suite and `render/mod.rs`'s route publication are
+    /// the deliberate exceptions, outside this module.
+    #[test]
+    fn the_fixture_module_names_no_demo_entity() {
+        let needle = concat!("de", "mo.");
+        let handles = concat!("demo_", "entities");
+        let source = include_str!("runtime.rs");
+        let start = source
+            .find("mod driver_tests {")
+            .expect("the fixture module is in this file");
+        let rest = &source[start..];
+        let end = rest
+            .find("\n}\n")
+            .expect("the fixture module has a top-level close");
+        let module = &rest[..end];
+        assert!(
+            !module.contains(needle),
+            "the fixture module names an application entity: {:?}",
+            module
+                .match_indices(needle)
+                .map(|(i, _)| &module[i.saturating_sub(40)..(i + 40).min(module.len())])
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            !module.contains(handles),
+            "the fixture module resolves the application handles"
+        );
     }
 
     fn run(m: &mut Machine, src: &str) -> Vec<Result<Solution, Value>> {
@@ -3649,101 +3718,6 @@ mod tests {
         v.resolve_string()
             .expect("the buffer is a string")
             .to_string()
-    }
-
-    /// Click a frame (driver-level delivery, the test harness's direct
-    /// path) and render — the navigation helper.
-    fn click_frame(d: &mut Driver, frame: u64) -> Vec<Message> {
-        let delivered = d
-            .deliver(&Event {
-                section: frame,
-                kind: EventKind::Click {
-                    at: render::Point::new(10.0, 10.0),
-                    tag: None,
-                },
-            })
-            .expect("delivery runs");
-        delivered.delivered_or_panic();
-        d.render().expect("render")
-    }
-
-    /// A synthetic tagged click on the chrome — the dispatch unifies the
-    /// click's tag (ADR-0126): the retargeted click's section field is the
-    /// pressed button (ADR-0127), whose owner resolves to the same inspector
-    /// morph this frame names, so the frame address delivers identically;
-    /// the tag is what the handler reads.
-    fn click_chrome(d: &mut Driver, seed: &DemoSeed, tag: &str) -> Vec<Message> {
-        let frame = d.frame_of[&seed.inspector];
-        let delivered = d
-            .deliver(&Event {
-                section: frame,
-                kind: EventKind::Click {
-                    at: render::Point::new(0.0, 0.0),
-                    tag: Some(tag.to_string()),
-                },
-            })
-            .expect("delivery runs");
-        delivered.delivered_or_panic();
-        d.render().expect("render")
-    }
-
-    /// The new button's mount (ADR-0136): one click, one constructor menu
-    /// morph — a regular morph, mounted selected (so the inspector's close
-    /// button closes it unpicked) with the mode handoff riding.
-    fn mount_new_menu(d: &mut Driver, seed: &DemoSeed) -> uuid::Uuid {
-        click_chrome(d, seed, "new");
-        selected_of(d).expect("the menu mounted selected")
-    }
-
-    /// A synthetic untagged click on the constructor menu's row — the menu
-    /// is a regular morph whose card stamps no tag; the handler hit-tests
-    /// the point past the card's 4-pixel pad (14-pixel row bands).
-    fn click_menu_row(d: &mut Driver, row: usize) {
-        let menu = selected_of(d).expect("the menu mounted selected");
-        let frame = d.frame_of[&menu];
-        let y = 4.0 + 14.0 * row as f64 + 7.0;
-        let delivered = d
-            .deliver(&Event {
-                section: frame,
-                kind: EventKind::Click {
-                    at: render::Point::new(100.0, y),
-                    tag: None,
-                },
-            })
-            .expect("delivery runs");
-        delivered.delivered_or_panic();
-        d.render().expect("render");
-    }
-
-    fn click_chrome_back(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        click_chrome(d, seed, "back")
-    }
-
-    fn click_chrome_forward(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        click_chrome(d, seed, "fwd")
-    }
-
-    fn click_chrome_home(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        click_chrome(d, seed, "home")
-    }
-
-    fn click_chrome_select_mode(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        click_chrome(d, seed, "select")
-    }
-
-    fn navigate_to_text(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        let frame = d.frame_of[&seed.home_links[0]];
-        click_frame(d, frame)
-    }
-
-    fn navigate_to_repl(d: &mut Driver, seed: &DemoSeed) -> Vec<Message> {
-        let frame = d.frame_of[&seed.home_links[6]];
-        click_frame(d, frame)
-    }
-
-    fn navigate_to_graphics(d: &mut Driver, seed: &DemoSeed) {
-        let frame = d.frame_of[&seed.home_links[1]];
-        click_frame(d, frame);
     }
 
     /// The inspector's current pick line, read in-language: the screen by
@@ -3840,53 +3814,15 @@ mod tests {
     }
 
     #[test]
-    fn seeds_and_renders_the_board() {
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        let first = d.render().expect("the first render");
-        for line in d.machine.drain_emitted() {
-            println!("{line}");
-        }
-        assert!(!first.is_empty(), "the first emission is the full log");
-
-        // The frames: the home board's twenty morphs (the doc column and
-        // the nineteen launch buttons) plus the inspector — the screen's
-        // own chrome. The remote is a board morph on the deck's own board.
-        assert_eq!(
-            d.board_morphs.len(),
-            20,
-            "the doc column, the nineteen buttons"
-        );
-        assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
-        assert!(d.frame_of.contains_key(&seed.home_doc));
-        for link in &seed.home_links {
-            assert!(d.frame_of.contains_key(link));
-        }
-        assert!(d.frame_of.contains_key(&seed.inspector));
-        assert!(d.root_id().is_some());
-        assert!(d.board_plane_id().is_some());
-
-        // The scene paints clean.
-        let mut comp = Compositor::new();
-        comp.apply_log(&first);
-        assert!(comp.take_warnings().is_empty(), "no compositor warnings");
-
-        // A quiet batch: nothing changed, no deltas.
-        let second = d.render().expect("the second render");
-        assert!(second.is_empty(), "no changes → no deltas");
-    }
-
-    #[test]
     fn theme_rides_the_screen_across_navigation() {
         // ADR-0100's ownership move: the theme is the screen singleton's
         // preference — the seed puts ui.screen.theme on the screen, and a
         // navigation re-points the presented board without touching it, so
         // the palette is consistent across board switches by construction.
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
+        let screen = seed.screen;
         let theme_attr = id(&d.machine, "ui.screen.theme").expect("attr");
-        let classic = id(&d.machine, "demo.theme.classic").expect("classic");
         let themed = d
             .machine
             .checkout
@@ -3894,10 +3830,19 @@ mod tests {
             .into_iter()
             .next()
             .expect("the seed themes the screen");
-        assert_eq!(ref_of(&themed), classic);
+        assert_eq!(
+            ref_of(&themed),
+            id(&d.machine, "fixture.theme").expect("theme"),
+            "the fixture seeds a theme"
+        );
         let _ = d.render().expect("warm render");
 
-        navigate_to_text(&mut d, &seed);
+        let nav = run(
+            &mut d.machine,
+            "db.command.execute(_, ui.screen.navigate(ui.screen.root(), fixture.board.alt(), {}))",
+        );
+        assert_eq!(nav.len(), 1, "the navigation commits: {nav:?}");
+        assert!(nav[0].is_ok(), "the navigation executes: {nav:?}");
         let board_attr = id(&d.machine, "ui.screen.board").expect("attr");
         let presented = d
             .machine
@@ -3907,11 +3852,7 @@ mod tests {
             .next()
             .map(|v| ref_of(&v))
             .expect("a board is presented");
-        assert_ne!(
-            presented,
-            id(&d.machine, "demo.board").expect("the home board"),
-            "the navigation moved"
-        );
+        assert_eq!(presented, seed.alt_board, "the navigation moved");
         let still = d
             .machine
             .checkout
@@ -3921,7 +3862,7 @@ mod tests {
             .expect("the theme survives");
         assert_eq!(
             ref_of(&still),
-            classic,
+            id(&d.machine, "fixture.theme").expect("theme"),
             "navigation never touches the theme"
         );
     }
@@ -3936,396 +3877,20 @@ mod tests {
             .flatten()
     }
 
-    /// Mount a morph on the screen (chrome, like the created editors) with a
-    /// view and a value — the five required attrs, a y-offset per mount.
-    fn mount_editor(
-        d: &mut Driver,
-        view: uuid::Uuid,
-        value: uuid::Uuid,
-        y: f64,
-        w: f64,
-        h: f64,
-    ) -> uuid::Uuid {
-        let m = &d.machine;
-        let ids = Ids::resolve(m).expect("ids");
-        let screen = id(m, "ui.screen.root").expect("screen");
-        let e = crate::ids::now_v7();
-        let datoms = vec![
-            (
-                crate::db::Op::Assert,
-                e,
-                ids.morph_view,
-                Value::box_(view, Vec::new()),
-            ),
-            (
-                crate::db::Op::Assert,
-                e,
-                id(m, "ui.morph.value").expect("ui.morph.value"),
-                Value::box_(value, Vec::new()),
-            ),
-            (
-                crate::db::Op::Assert,
-                e,
-                ids.morph_parent,
-                Value::box_(screen, Vec::new()),
-            ),
-            (
-                crate::db::Op::Assert,
-                e,
-                ids.morph_position,
-                Value::box_(ids.point, vec![Value::float(12.0), Value::float(y)]),
-            ),
-            (
-                crate::db::Op::Assert,
-                e,
-                ids.morph_size,
-                Value::box_(ids.size, vec![Value::float(w), Value::float(h)]),
-            ),
-        ];
-        d.machine
-            .transact(datoms, Value::string("frame-caret mount".into()))
-            .expect("the mount commits");
-        e
-    }
-
-    /// The entity editor's edit-state rows, decoded: per-row
-    /// [buffer, caret, anchor] with the caret/anchor tolerating the int/float
-    /// spellings the commands store.
-    fn editor_rows(m: &Machine, editor: uuid::Uuid) -> Vec<(String, f64, f64)> {
-        let rows_v = m
-            .checkout
-            .attr_values(editor, id(m, "db.entity.editor.rows").expect("rows ident"))
-            .into_iter()
-            .next()
-            .expect("the edit state carries rows");
-        let (_, items) = rows_v.resolve_box().expect("rows is a list box");
-        let num = |v: &Value| match &*v.0 {
-            ValueData::Float(f) => *f,
-            ValueData::Int(i) => *i as f64,
-            _ => panic!("a row index is numeric"),
-        };
-        items
-            .iter()
-            .map(|row| {
-                let (_, parts) = row.resolve_box().expect("a row is a list box");
-                let buf = match &*parts[0].0 {
-                    ValueData::String(s) => s.clone(),
-                    _ => panic!("a row buffer is a string"),
-                };
-                (buf, num(&parts[1]), num(&parts[2]))
-            })
-            .collect()
-    }
-
-    /// The entity editor's focused row, decoded; None when the edit state is
-    /// disposed (the derived posture).
-    fn editor_focus(m: &Machine, editor: uuid::Uuid) -> Option<f64> {
-        m.checkout
-            .attr_values(
-                editor,
-                id(m, "db.entity.editor.focus").expect("focus ident"),
-            )
-            .into_iter()
-            .next()
-            .map(|v| match &*v.0 {
-                ValueData::Float(f) => *f,
-                ValueData::Int(i) => *i as f64,
-                _ => panic!("the focus row is numeric"),
-            })
-    }
-
-    /// Routes one compositor press at world coordinates through the driver:
-    /// pointer_down, take_events, deliver each.
-    fn press_at(comp: &mut Compositor, d: &mut Driver, world: render::Point) -> Option<u64> {
-        let won = comp.pointer_down(world);
-        for ev in comp.take_events() {
-            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
-        }
-        won
-    }
-
-    /// Routes one compositor release (the click commit rides it).
-    fn release_at(comp: &mut Compositor, d: &mut Driver, world: render::Point) {
-        comp.pointer_up(world);
-        for ev in comp.take_events() {
-            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
-        }
-    }
-
-    /// Routes one compositor move under the grab.
-    fn move_to(comp: &mut Compositor, d: &mut Driver, world: render::Point) {
-        comp.pointer_move(world);
-        for ev in comp.take_events() {
-            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
-        }
-    }
-
-    #[test]
-    fn the_entity_editor_routes_row_presses_drags_and_typing_through_the_hit_test() {
-        // ADR-0111's regression, browser-shaped: the entity editor's handlers
-        // are written frame-local, and the delivered payloads ARE frame-local
-        // now — a compositor press at world coordinates lands the caret in
-        // the row the eye clicked (row 2 of three), a drag in row 2 extends
-        // its selection, and a keystroke edits row 2. The frame-addressed
-        // handler tests pin the arithmetic; this one pins the space the
-        // compositor hands them — under the old section-local delivery every
-        // row press failed (dy = py − 20 with a row-local py) and typing
-        // edited row 0.
-        let mut d = driver();
-        let _seed = demo_entities(&d.machine).expect("demo entities");
-        let mut comp = Compositor::new();
-        comp.apply_log(&d.render().expect("warm render"));
-        let de = id(&d.machine, "db.entity.editor").expect("db.entity.editor");
-        let specimen = id(&d.machine, "demo.editors.specimen").expect("specimen");
-        let ed = mount_editor(&mut d, de, specimen, 40.0, 320.0, 124.0);
-        comp.apply_log(&d.render().expect("render"));
-        let frame = d.frame_of[&ed];
-        let fpos = comp.section(frame).expect("the frame is live").position;
-        // row 2's band: frame-local y [60, 80); press x 20 puts the caret
-        // a few graphemes into the row's derived buffer
-        let press = press_at(
-            &mut comp,
-            &mut d,
-            render::Point::new(fpos.x + 20.0, fpos.y + 70.0),
-        );
-        assert_ne!(
-            press,
-            Some(frame),
-            "the row's input section wins, not the frame"
-        );
-        comp.apply_log(&d.render().expect("render after press"));
-        assert_eq!(
-            editor_focus(&d.machine, ed),
-            Some(2.0),
-            "the pressed row focused"
-        );
-        // the press stores the full derivation (the untouched rows carried);
-        // the specimen's derived count is read back, never hardcoded
-        let rows = editor_rows(&d.machine, ed);
-        assert!(rows.len() >= 3, "row 2 exists: {rows:?}");
-        let (buf2, caret2, anchor2) = rows[2].clone();
-        assert!(caret2 > 0.0, "the press placed the caret: {rows:?}");
-        assert_eq!(caret2, anchor2, "the anchor collapsed onto the caret");
-        // the drag extends the selection within row 2: the caret moves
-        // right, the anchor stays where the press put it
-        move_to(
-            &mut comp,
-            &mut d,
-            render::Point::new(fpos.x + 60.0, fpos.y + 70.0),
-        );
-        let rows = editor_rows(&d.machine, ed);
-        let (_, caret3, anchor3) = rows[2].clone();
-        assert!(
-            caret3 > anchor3,
-            "the drag extended the selection: {rows:?}"
-        );
-        assert_eq!(anchor3, anchor2, "the anchor stayed at the press");
-        // typing edits the focused row: the key routes to the focused frame
-        // (the press's ui.focus rode the render), the handler edits row 2's
-        // buffer
-        comp.key("x", &[]);
-        for ev in comp.take_events() {
-            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
-        }
-        let rows = editor_rows(&d.machine, ed);
-        let (buf3, caret4, anchor4) = rows[2].clone();
-        // the keystroke REPLACES the drag's selection: the span from the
-        // press's anchor to the drag's caret, one char in
-        assert!(caret4 == anchor4, "the insert collapsed the selection");
-        let expected = format!("{}x{}", &buf2[..anchor3 as usize], &buf2[caret3 as usize..]);
-        assert_eq!(buf3, expected, "the keystroke replaced the selection");
-    }
-
-    #[test]
-    fn the_entity_editor_bar_buttons_dispatch_through_the_hit_test() {
-        // The bar's other half: add, save, and reset clicks route through the
-        // compositor at world coordinates. The buttons capture only the
-        // click, so the frame's tree root grabs the press and the click
-        // commits addressed to it — the payload frame-local by contract now
-        // (ADR-0111), where before it was frame-local only by the
-        // root-at-origin coincidence the survey recorded.
-        let mut d = driver();
-        let _seed = demo_entities(&d.machine).expect("demo entities");
-        let mut comp = Compositor::new();
-        comp.apply_log(&d.render().expect("warm render"));
-        let de = id(&d.machine, "db.entity.editor").expect("db.entity.editor");
-        let specimen = id(&d.machine, "demo.editors.specimen").expect("specimen");
-        let ed = mount_editor(&mut d, de, specimen, 40.0, 320.0, 124.0);
-        comp.apply_log(&d.render().expect("render"));
-        let frame = d.frame_of[&ed];
-        let fpos = comp.section(frame).expect("the frame is live").position;
-        let third = (320.0 - 16.0) / 3.0;
-        // the derived row count, read back through a throwaway press (the
-        // press stores the whole derivation), then disposed — the bar's
-        // geometry computes from it, never hardcoded
-        press_at(
-            &mut comp,
-            &mut d,
-            render::Point::new(fpos.x + 20.0, fpos.y + 50.0),
-        );
-        comp.apply_log(&d.render().expect("render"));
-        let n = editor_rows(&d.machine, ed).len();
-        assert!(n >= 3, "the specimen derives at least three rows");
-        let bar_y = 20.0 + n as f64 * 20.0;
-        let reset = render::Point::new(
-            fpos.x + 8.0 + third * 2.0 + 8.0 + third / 2.0,
-            fpos.y + bar_y + 12.0,
-        );
-        // the throwaway press grabbed the row's section; the reset press
-        // replaces the grab (the old grab is overwritten, never read), and
-        // the release commits the click addressed to the frame's tree root
-        // the mount's stored height must agree with the derivation (the
-        // specimen's row count moved under main's demo-doc prune): resize to
-        // the render's own arithmetic — the bar band ends the frame, and
-        // `bar` reads it back as height - 24
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        let old_size = d
-            .machine
-            .checkout
-            .attr_values(ed, ids.morph_size)
-            .into_iter()
-            .next()
-            .expect("the mount carries its size");
-        d.machine
-            .transact(
-                vec![
-                    (crate::db::Op::Retract, ed, ids.morph_size, old_size),
-                    (
-                        crate::db::Op::Assert,
-                        ed,
-                        ids.morph_size,
-                        Value::box_(
-                            ids.size,
-                            vec![Value::float(320.0), Value::float(bar_y + 24.0)],
-                        ),
-                    ),
-                ],
-                Value::string("the bar probe's derived frame height".into()),
-            )
-            .expect("the resize commits");
-        comp.apply_log(&d.render().expect("render after the resize"));
-        press_at(&mut comp, &mut d, reset);
-        release_at(&mut comp, &mut d, reset);
-        comp.apply_log(&d.render().expect("render after the throwaway reset"));
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(ed, id(&d.machine, "db.entity.editor.rows").expect("rows"))
-                .is_empty(),
-            "the throwaway press disposed"
-        );
-        // the bar sits at frame-local y bar_y (the derived rows), the
-        // three equal-width buttons across the band's 24 pixels
-        let add = render::Point::new(fpos.x + 8.0 + third / 2.0, fpos.y + bar_y + 12.0);
-        let save = render::Point::new(
-            fpos.x + 8.0 + third + 4.0 + third / 2.0,
-            fpos.y + bar_y + 12.0,
-        );
-
-        // add: one blank row, focused — the frame grows one band, so the
-        // later clicks aim at the moved bar
-        press_at(&mut comp, &mut d, add);
-        comp.apply_log(&d.render().expect("render after add"));
-        release_at(&mut comp, &mut d, add);
-        comp.apply_log(&d.render().expect("render"));
-        let rows_after_add = editor_rows(&d.machine, ed);
-        assert_eq!(rows_after_add.len(), n + 1, "the blank row appended");
-        assert_eq!(
-            editor_focus(&d.machine, ed),
-            Some(n as f64),
-            "the blank row focused"
-        );
-        let bar_y2 = 20.0 + (n as f64 + 1.0) * 20.0;
-        let save2 = render::Point::new(
-            fpos.x + 8.0 + third + 4.0 + third / 2.0,
-            fpos.y + bar_y2 + 12.0,
-        );
-
-        // save: every row blank, so the submit deletes them, commits nothing
-        // to the subject, and disposes of the edit state
-        press_at(&mut comp, &mut d, save2);
-        release_at(&mut comp, &mut d, save2);
-        comp.apply_log(&d.render().expect("render after save"));
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(ed, id(&d.machine, "db.entity.editor.rows").expect("rows"))
-                .is_empty(),
-            "the save disposed of the edit state"
-        );
-        assert_eq!(editor_focus(&d.machine, ed), None, "the focus retracted");
-
-        // reset: type into a fresh blank row, then reset disposes without
-        // committing — the subject's label untouched
-        press_at(&mut comp, &mut d, add);
-        release_at(&mut comp, &mut d, add);
-        comp.apply_log(&d.render().expect("render"));
-        press_at(
-            &mut comp,
-            &mut d,
-            render::Point::new(fpos.x + 20.0, fpos.y + bar_y + 10.0),
-        );
-        comp.apply_log(&d.render().expect("render"));
-        comp.key("x", &[]);
-        for ev in comp.take_events() {
-            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
-        }
-        let rows = editor_rows(&d.machine, ed);
-        assert_eq!(rows[n].0, "x", "the typed blank row: {rows:?}");
-        // the row grab is still held (the key never released it); the reset
-        // press replaces it and the release commits the click — at the bar's
-        // MOVED position (the add grew the frame one band)
-        let reset2 = render::Point::new(
-            fpos.x + 8.0 + third * 2.0 + 8.0 + third / 2.0,
-            fpos.y + bar_y2 + 12.0,
-        );
-        press_at(&mut comp, &mut d, reset2);
-        release_at(&mut comp, &mut d, reset2);
-        comp.apply_log(&d.render().expect("render after reset"));
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(ed, id(&d.machine, "db.entity.editor.rows").expect("rows"))
-                .is_empty(),
-            "the reset disposed of the edit state"
-        );
-        let label = d
-            .machine
-            .checkout
-            .attr_values(
-                specimen,
-                id(&d.machine, "demo.board.label").expect("label attr"),
-            )
-            .into_iter()
-            .next()
-            .expect("the label datom");
-        match &*label.0 {
-            ValueData::String(s) => assert_eq!(s, "specimen", "reset committed nothing"),
-            _ => panic!("the label is a string"),
-        }
-    }
-
     #[test]
     fn the_field_caret_paints_when_focused() {
-        // ADR-0053's caret, end to end through the assembly's hoist: a value
-        // editor pressed into focus paints its caret bar — the frame carries
-        // the tree's unique caret annotation translated frame-local (the
-        // field sits at the frame's origin, so the bar lands at the walk's
-        // (4, 3), the gutter plus the 22-band's vertical centering).
+        // ADR-0053's caret, end to end through the assembly's hoist: the
+        // fixture editor pressed into focus paints its caret bar — the frame
+        // carries the tree's unique caret annotation translated frame-local
+        // (the field sits at the frame's origin, so the bar lands at the
+        // walk's (4 + the caret prefix's measure, 3), the gutter plus the
+        // 20-band's vertical centering over the 14px body line).
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
         let mut comp = Compositor::new();
         comp.apply_log(&d.render().expect("warm render"));
-        let root = d.root_id().expect("root");
-        // select mode, then the create tier's new flow (ADR-0136): the new
-        // button mounts the constructor menu, the value row's click closes
-        // it and executes — the fresh editor mounts on the screen, selected.
-        click_chrome_select_mode(&mut d, &seed);
-        click_chrome(&mut d, &seed, "new");
-        click_menu_row(&mut d, 0);
-        let editor = selected_of(&mut d).expect("the fresh editor is selected");
-        comp.apply_log(&d.render().expect("render after create"));
-        let frame = d.frame_of[&editor];
+        let frame = d.frame_of[&seed.editor];
+
         // the press focuses: the handler sends ui.focus(morph), the driver
         // translates to SetFocus on the frame at the next render
         d.deliver(&Event {
@@ -4341,260 +3906,55 @@ mod tests {
             "the press focused the editor's frame: {msgs:?}"
         );
         comp.apply_log(&msgs);
-        // the hoisted prop rides the frame — and the press itself is a
-        // caret-placement press, so the bar sits wherever the walk measured
-        // it (past the derived buffer, the press clamping to the length);
-        // the bar's pixels over the chrome are the REPL probe's honest
-        // assertion (the_input_caret_paints_over_the_chrome_when_focused —
-        // an empty input buffer puts no glyph ink near the bar to confound
-        // the sample), this test pins the create flow end to end
-        let caret = comp
-            .section(frame)
-            .expect("the frame is live")
-            .caret
-            .expect("the frame carries the hoisted caret");
-        assert_eq!(caret.height, 16.0, "the headline face's line height");
-        assert!(caret.position.y == 3.0, "the 22-band's vertical centering");
-    }
-
-    #[test]
-    fn the_input_caret_paints_over_the_chrome_when_focused() {
-        // The honest paint probe: the REPL's input with an empty buffer —
-        // no glyph ink anywhere near the bar's column, so black rows there
-        // can only be the caret bar reading over the chrome fill. The frame
-        // carries the hoisted annotation; the focused frame paints it AFTER
-        // its subtree (the pre-hoist paint order buried the bar under the
-        // input's background fill — the caret-less editors the browser
-        // showed).
-        let mut d = driver();
-        let _seed = demo_entities(&d.machine).expect("demo entities");
-        let mut comp = Compositor::new();
-        comp.apply_log(&d.render().expect("warm render"));
-        let root = d.root_id().expect("root");
-        let live = id(&d.machine, "demo.repl.session.live").expect("live session");
-        let repl_view = id(&d.machine, "repl.session").expect("repl.session");
-        let morph = mount_editor(&mut d, repl_view, live, 40.0, 288.0, 176.0);
-        comp.apply_log(&d.render().expect("render"));
-        let frame = d.frame_of[&morph];
-        // the press focuses and places the caret (the empty buffer clamps
-        // every press to index 0)
-        d.deliver(&Event {
-            section: frame,
-            kind: EventKind::PointerDown(render::Point::new(60.0, 160.0)),
-        })
-        .expect("delivery runs")
-        .delivered_or_panic();
-        let msgs = d.render().expect("render after focus");
-        assert!(
-            msgs.iter()
-                .any(|m| matches!(m, Message::SetFocus(Some(f)) if *f == frame)),
-            "the press focused the repl morph's frame: {msgs:?}"
-        );
-        comp.apply_log(&msgs);
-        // the hoisted bar: the input at (4 + prompt + 4, h - 24), the walk's
-        // caret at + (4, 3) inside it — read it back rather than recompute
         let caret = comp
             .section(frame)
             .expect("the frame is live")
             .caret
             .expect("the frame carries the hoisted caret");
         assert_eq!(caret.height, 14.0, "the body face's line height");
-        let fb = comp.paint(comp.section(root).expect("root section").size, 2);
-        // every device row of both bar columns black — the chrome fill's
-        // white is under it, the transcript bands stop at the input band
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        let pos = d
-            .machine
-            .checkout
-            .attr_values(morph, ids.morph_position)
-            .into_iter()
-            .next()
-            .expect("the morph carries its position");
-        let (px, py) = stored_pair(&ids, &pos).expect("a point");
-        let rows = (caret.height as u32) * 2;
-        let bx = (px + caret.position.x) as u32 * 2;
-        let by = (py + caret.position.y) as u32 * 2;
-        for cx in [bx, bx + 1] {
-            let mut hits = 0u32;
-            for j in by..by + rows {
-                if fb.pixel(cx, j) == Some([0, 0, 0, 255]) {
-                    hits += 1;
-                }
-            }
-            assert_eq!(hits, rows, "the caret bar reads over the chrome at {cx}");
-        }
-    }
-
-    #[test]
-    fn the_repl_press_places_the_caret_measured() {
-        // ADR-0107's press migration, through the driver: a press into the
-        // REPL's input places the caret at the measured index —
-        // ui.field.index.at over ui.input.body.text(), the monospace cell
-        // arithmetic gone. The typing tests' fresh-session morph is the
-        // surface (the board's fresh variant); a buffer is committed
-        // boundary-side first so the press has something to index into.
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        navigate_to_repl(&mut d, &seed);
-        let frame = d.frame_of[&seed.repl];
-        let session = seed.repl_session;
-        // a buffer to press into, committed boundary-side (the retracts
-        // carrying the seeded empty, ADR-0009's same-EAV netting)
-        let input_attr = id(&d.machine, "repl.session.input").expect("input attr");
-        d.machine
-            .transact(
-                vec![
-                    (
-                        crate::db::Op::Retract,
-                        session,
-                        input_attr,
-                        Value::string(String::new()),
-                    ),
-                    (
-                        crate::db::Op::Assert,
-                        session,
-                        input_attr,
-                        Value::string("hello world".into()),
-                    ),
-                ],
-                Value::string("the measured-press probe's buffer".into()),
-            )
-            .expect("the buffer commits");
-        d.render().expect("render the buffer");
-        // The press's handler reads the point in the OWNING FRAME's
-        // frame-local coordinates (ADR-0111); the driver's direct path hands
-        // it over as sent, so the test sends the frame-local value — the
-        // field's origin (the 4-pixel gutters plus the measured "> " prompt,
-        // the render's own inset arithmetic) plus the field-local point.
-        // The "hel" boundary — the "he" measure + half the l advance — is
-        // the third grapheme's midpoint: inside it, short of the fourth's,
-        // so the measured walk places the caret at 3.
-        let m = render::font::bundled_metrics("body", 14.0);
-        let inset = 4.0 + render::font::measure("> ", &m) + 4.0;
-        let press_x =
-            inset + render::font::measure("he", &m) + render::font::measure("l", &m) / 2.0 + 1.0;
-        let field_y = 176.0 - 24.0;
-        d.deliver(&Event {
-            section: frame,
-            kind: EventKind::PointerDown(render::Point::new(press_x, field_y + 8.0)),
-        })
-        .expect("delivery runs")
-        .delivered_or_panic();
-        let caret = d
-            .machine
-            .checkout
-            .attr_values(
-                session,
-                id(&d.machine, "repl.session.caret").expect("caret attr"),
-            )
-            .into_iter()
-            .next()
-            .expect("the session carries a caret");
-        assert_eq!(caret.resolve_int().unwrap(), 3, "the press measured hel");
-        let anchor = d
-            .machine
-            .checkout
-            .attr_values(
-                session,
-                id(&d.machine, "repl.session.anchor").expect("anchor attr"),
-            )
-            .into_iter()
-            .next()
-            .expect("the session carries an anchor");
-        assert_eq!(anchor.resolve_int().unwrap(), 3, "the press collapsed");
-        // and past the text clamps to the length (the press stays inside
-        // the field's right edge so routing still hits it)
-        d.deliver(&Event {
-            section: frame,
-            kind: EventKind::PointerDown(render::Point::new(inset + 200.0, field_y + 8.0)),
-        })
-        .expect("delivery runs")
-        .delivered_or_panic();
-        let caret = d
-            .machine
-            .checkout
-            .attr_values(
-                session,
-                id(&d.machine, "repl.session.caret").expect("caret attr"),
-            )
-            .into_iter()
-            .next()
-            .expect("the session carries a caret");
-        assert_eq!(caret.resolve_int().unwrap(), 11, "past the text clamps");
+        assert_eq!(caret.position.y, 3.0, "the 20-band's vertical centering");
+        assert!(caret.position.x >= 4.0, "the gutter precedes the bar");
     }
 
     #[test]
     fn the_frame_caret_hoists_the_focused_row_and_moves_with_focus() {
-        // The hoist rule at the message level: a single-caret view lifts its
-        // annotation to the frame, translated frame-local (the walk's (4, 3)
-        // at the field's origin); the entity editor's multi-input frame now
-        // carries exactly one caret — the FOCUSED row's, the render passing
-        // ui.input.focused() per row (ADR-0111's params key; the display
-        // state is the view's own declared focus param, database state) —
-        // and the hoisted bar moves with the focus.
+        // The hoist rule at the message level: the editor's single caret
+        // annotation lifts to the frame, translated frame-local, and a press
+        // at another buffer index moves the hoisted bar there.
         let mut d = driver();
-        let _seed = demo_entities(&d.machine).expect("demo entities");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
         let mut comp = Compositor::new();
         comp.apply_log(&d.render().expect("warm render"));
-        let specimen = id(&d.machine, "demo.editors.specimen").expect("specimen");
-        let ve = id(&d.machine, "value.editor").expect("value.editor");
-        let de = id(&d.machine, "db.entity.editor").expect("db.entity.editor");
-        // the entity editor on the specimen: the derived rows each render an
-        // input, but only the focused row's field carries the caret — the
-        // focus param's default 0 puts it in row 0, the walk's (4, 3) at the
-        // row field's origin (0, 20), so the hoist lands at (4, 23)
-        let ed = mount_editor(&mut d, de, specimen, 40.0, 320.0, 124.0);
+        let frame = d.frame_of[&seed.editor];
         let msgs = d.render().expect("render");
-        comp.apply_log(&msgs);
-        assert!(
-            d.machine.drain_emitted().is_empty(),
-            "the mounted editors render contained: containment diagnostics rode the render"
-        );
-        let frame_ed = d.frame_of[&ed];
-        let ups_ed = upsert_caret_of(&msgs, frame_ed);
+        let initial = upsert_caret_of(&msgs, frame)
+            .or_else(|| comp.section(frame).expect("the frame is live").caret)
+            .expect("the frame carries the hoisted caret");
         assert_eq!(
-            ups_ed,
-            Some(render::scene::Caret {
-                position: render::Point::new(4.0, 23.0),
-                height: 14.0,
-            }),
-            "the focused row's caret hoists, translated frame-local: {ups_ed:?}"
+            initial.position.y, 3.0,
+            "the unique caret hoists at the walk's band"
         );
-        // the focus moves: a compositor press in row 2 writes the focus
-        // param, the re-render emits row 2's caret alone, the hoisted bar
-        // moves to the row-2 band (20 + 2·20 + 3 = 63), its x measured into
-        // the pressed buffer
-        let fpos = comp.section(frame_ed).expect("the frame is live").position;
-        press_at(
-            &mut comp,
-            &mut d,
-            render::Point::new(fpos.x + 20.0, fpos.y + 70.0),
-        );
+        assert_eq!(initial.height, 14.0);
+
+        // the press at the buffer start: the bar moves to the gutter
+        d.deliver(&Event {
+            section: frame,
+            kind: EventKind::PointerDown(render::Point::new(5.0, 11.0)),
+        })
+        .expect("delivery runs")
+        .delivered_or_panic();
         let msgs = d.render().expect("render after the press");
-        let moved = upsert_caret_of(&msgs, frame_ed).expect("the hoisted bar moves");
-        assert_eq!(
-            (moved.position.y, moved.height),
-            (63.0, 14.0),
-            "the bar moved to the focused row's band: {moved:?}"
-        );
+        let moved = upsert_caret_of(&msgs, frame)
+            .or_else(|| {
+                let mut c = Compositor::new();
+                c.apply_log(d.log());
+                c.section(frame).expect("frame").caret
+            })
+            .expect("the hoisted bar moves");
+        assert_eq!(moved.position.y, 3.0, "the bar stays on the band");
         assert!(
-            moved.position.x > 4.0,
-            "the bar sits at the pressed index: {moved:?}"
-        );
-        // the value editor on the same specimen: one caret prop, hoisted —
-        // the walk's caret at (4, (22-16)/2 = 3), the field at the origin
-        let ve_m = mount_editor(&mut d, ve, specimen, 80.0, 260.0, 22.0);
-        let msgs = d.render().expect("render");
-        let frame_ve = d.frame_of[&ve_m];
-        let ups_ve = upsert_caret_of(&msgs, frame_ve);
-        assert_eq!(
-            ups_ve,
-            Some(render::scene::Caret {
-                position: render::Point::new(4.0, 3.0),
-                height: 16.0,
-            }),
-            "the unique caret hoists, translated frame-local"
+            moved.position.x < initial.position.x,
+            "the bar sits at the pressed index: {moved:?} vs {initial:?}"
         );
     }
 
@@ -4606,7 +3966,7 @@ mod tests {
         // transparent clear — and ui.screen.set_theme recolors it on the
         // next render, through the ordinary command flow.
         let mut d = driver();
-        let _seed = demo_entities(&d.machine).expect("demo entities");
+        let _seed = fixture_entities(&d.machine).expect("fixture entities");
         let mut comp = Compositor::new();
         comp.apply_log(&d.render().expect("first render"));
         let canvas = comp
@@ -4643,7 +4003,7 @@ mod tests {
         d.machine.sync_ident_datoms();
         let results = run(
             &mut d.machine,
-            "db.command.execute(_, ui.screen.set_theme(test.screen.under.theme(), demo.theme.dark()))",
+            "db.command.execute(_, ui.screen.set_theme(test.screen.under.theme(), fixture.theme.alt()))",
         );
         assert_eq!(results.len(), 1);
         assert!(results[0].is_ok(), "the command executes: {:?}", results[0]);
@@ -4662,10 +4022,8 @@ mod tests {
         // warm compositor fed the first emission plus the delta after an
         // edit paints exactly what a fresh full emission paints.
         let mut warm = driver();
-        let seed_w = demo_entities(&warm.machine).expect("demo entities");
-        let warm_first = warm.render().expect("first");
-        let nav = navigate_to_text(&mut warm, &seed_w);
-        let first = [warm_first, nav].concat();
+        let seed_w = fixture_entities(&warm.machine).expect("fixture entities");
+        let first = warm.render().expect("first");
         let frame = warm.frame_of[&seed_w.editor];
         warm.deliver(&Event {
             section: frame,
@@ -4683,13 +4041,12 @@ mod tests {
         comp_warm.apply_log(&deltas);
 
         let mut fresh = driver();
-        let seed_f = demo_entities(&fresh.machine).expect("demo entities");
+        let seed_f = fixture_entities(&fresh.machine).expect("fixture entities");
         // Same sequence, replayed through the same delivery path: a warm
-        // render, the navigation, the key, then the machine moves into a
-        // fresh driver whose first emission is the full log of the
-        // post-edit state — the equivalence criterion's right side.
+        // render, the key, then the machine moves into a fresh driver whose
+        // first emission is the full log of the post-edit state — the
+        // equivalence criterion's right side.
         let _ = fresh.render().expect("warm");
-        navigate_to_text(&mut fresh, &seed_f);
         fresh
             .deliver(&Event {
                 section: fresh.frame_of[&seed_f.editor],
@@ -4718,10 +4075,9 @@ mod tests {
     #[test]
     fn delivers_keys_through_the_handler() {
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
         let warm = d.render().expect("warm render");
         assert!(!warm.is_empty());
-        navigate_to_text(&mut d, &seed);
         let frame = d.frame_of[&seed.editor];
 
         // A printable key: the handler inserts through the command flow.
@@ -4735,7 +4091,7 @@ mod tests {
             })
             .expect("delivery runs");
         assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
-        assert_eq!(buffer(&d.machine, seed.editor), "morphs!x");
+        assert_eq!(buffer(&d.machine, seed.editor), "fixturex");
 
         // The re-render carries the damage-tracked delta.
         let deltas = d.render().expect("deltas");
@@ -4750,7 +4106,7 @@ mod tests {
             },
         })
         .expect("delivery runs");
-        assert_eq!(buffer(&d.machine, seed.editor), "morphs!x");
+        assert_eq!(buffer(&d.machine, seed.editor), "fixturex");
 
         // Click-to-focus, the whole loop: the press handler sends
         // ui.focus(morph) (skip-self reaches the base handler), the driver
@@ -4808,12 +4164,12 @@ mod tests {
     fn scroll_commits_pan_via_the_plane() {
         // The scroll commit path end to end (ADR-0055 decision 6): routed
         // to the plane, driver-handled — pan_screen clamps and commits —
-        // and the next render moves the plane. The text board is the
-        // exercised one (home is pannable on boot now too).
+        // and the next render moves the plane. The fixture board is
+        // pannable by construction (its far marker extends the extent past
+        // the 480×354 viewport: max pan (0, 56)).
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
         d.render().expect("warm render");
-        navigate_to_text(&mut d, &seed);
         let plane = d.board_plane_id().expect("plane");
 
         let delivered = d
@@ -4885,186 +4241,16 @@ mod tests {
     }
 
     #[test]
-    fn demo_data_seeds_once_and_forks_skip_loudly() {
-        // Seed-once semantics: a fresh vocabulary-only machine seeds; a
-        // second load skips (the probe — the source never clobbers stored
-        // demo state, a hard reset re-seeds); force re-lands (the dev
-        // loop); and a log whose demo idents point at foreign entities (a
-        // structure change the pinned ids disagree with) refuses the load
-        // and skips loudly — the boot continues without re-seeding.
-        let glossary =
-            std::fs::read_to_string(crate::validator::GLOSSARY_PATH).expect("glossary readable");
-        let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).expect("demo readable");
-        let mut machine = crate::glossary::load_machine_with(&[&glossary]);
-        assert!(
-            id(&machine, "demo.theme.classic").is_err(),
-            "the vocabulary alone carries no demo"
-        );
-        assert!(
-            load_demo_text(&mut machine, &demo, false).expect("load"),
-            "a fresh machine seeds"
-        );
-        assert!(id(&machine, "demo.theme.classic").is_ok());
-        assert!(
-            !load_demo_text(&mut machine, &demo, false).expect("skip"),
-            "a second load skips"
-        );
-        assert!(
-            load_demo_text(&mut machine, &demo, true).expect("force"),
-            "force re-lands"
-        );
-        demo_entities(&machine).expect("the demo idents resolve");
-
-        // The stale-definition shape (ADR-0112's delivery): a log seeded
-        // before the two-mint entity button carries the old two-member
-        // shape on demo.morph.new.entity — the seed-once posture would
-        // strand it, so the probe counts it stale and the definitions
-        // re-land once (the shape datom retargets; a second load skips).
-        let mut stale = crate::glossary::load_machine_with(&[&glossary]);
-        assert!(
-            load_demo_text(&mut stale, &demo, false).expect("seed"),
-            "the stale machine seeds first"
-        );
-        let cmd = id(&stale, "demo.morph.new.entity").expect("the command");
-        let shape_attr = id(&stale, "db.shape").expect("db.shape");
-        let old_shape = stale
-            .checkout
-            .attr_values(cmd, shape_attr)
-            .into_iter()
-            .next()
-            .expect("the shape datom");
-        stale
-            .transact(
-                vec![(crate::db::Op::Retract, cmd, shape_attr, old_shape)],
-                Value::string("age: the pre-0112 two-member shape".into()),
-            )
-            .expect("aged");
-        stale
-            .transact(
-                vec![(
-                    crate::db::Op::Assert,
-                    cmd,
-                    shape_attr,
-                    Value::box_(
-                        crate::idents::LIST,
-                        vec![
-                            Value::box_(id(&stale, "ui.screen").expect("ui.screen"), Vec::new()),
-                            Value::box_(id(&stale, "ui.morph").expect("ui.morph"), Vec::new()),
-                        ],
-                    ),
-                )],
-                Value::string("the pre-0112 two-member shape".into()),
-            )
-            .expect("the old shape lands");
-        assert!(
-            load_demo_text(&mut stale, &demo, false).expect("stale re-lands"),
-            "a stale definition shape re-lands once"
-        );
-        assert!(
-            !load_demo_text(&mut stale, &demo, false).expect("skip"),
-            "the re-landed shape skips on the next boot"
-        );
-
-        // The fork posture: a log whose demo idents point elsewhere — the
-        // load refuses, the boot continues without re-seeding.
-        let mut forked = crate::glossary::load_machine_with(&[&glossary]);
-        let foreign = crate::ids::now_v7();
-        forked
-            .transact(
-                vec![(
-                    crate::db::Op::Assert,
-                    foreign,
-                    crate::idents::DB_IDENT,
-                    Value::string("demo.card".into()),
-                )],
-                Value::string("age: a foreign entry ident".into()),
-            )
-            .expect("aged");
-        assert!(
-            !load_demo_text(&mut forked, &demo, false).expect("fork skips"),
-            "a forked log skips the seed"
-        );
-    }
-
-    #[test]
-    fn stale_vocabulary_re_lands_and_boot_repair_defaults_the_origin() {
-        // The user's scenario: a log recorded before ui.screen.origin existed.
-        // Correctness-mode boot replays it; the freshness probe (naming the
-        // newest vocabulary) fails; the bundled source re-lands; boot repair
-        // defaults the stored screen's missing attr; the driver renders.
-        let mut machine = crate::glossary::template_machine();
-
-        // Age the log: retract the ui.screen.origin entry's ident record and
-        // the screen's origin datom — exactly what a pre-ADR-0055 log lacks.
-        let ids = Ids::resolve(&machine).expect("ids");
-        let screen = id(&machine, "ui.screen.root").expect("screen");
-        let origin_entity = id(&machine, "ui.screen.origin").expect("entry");
-        let old = machine
-            .checkout
-            .attr_values(screen, ids.screen_origin)
-            .into_iter()
-            .next()
-            .expect("origin");
-        machine
-            .transact(
-                vec![
-                    (
-                        crate::db::Op::Retract,
-                        origin_entity,
-                        crate::idents::DB_IDENT,
-                        Value::string("ui.screen.origin".into()),
-                    ),
-                    (crate::db::Op::Retract, screen, ids.screen_origin, old),
-                ],
-                Value::string("age the log".into()),
-            )
-            .expect("aged");
-        assert!(
-            id(&machine, "ui.screen.origin").is_err(),
-            "the ident is gone"
-        );
-
-        // The freshness probe now fails: the fetched source re-lands.
-        let source = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
-        let loaded = load_glossary_text(&mut machine, &source, false).expect("load");
-        assert!(loaded, "a stale vocabulary re-lands");
-        assert!(
-            id(&machine, "ui.screen.origin").is_ok(),
-            "the ident is back"
-        );
-
-        // Boot repair: the stored screen gains the new required attr.
-        repair_screen(&mut machine).expect("repair");
-        let ids = Ids::resolve(&machine).expect("ids");
-        let screen = id(&machine, "ui.screen.root").expect("screen");
-        let origin = machine
-            .checkout
-            .attr_values(screen, ids.screen_origin)
-            .into_iter()
-            .next()
-            .expect("origin");
-        assert_eq!(origin, geometry(ids.point, 0.0, 0.0));
-
-        // And the driver renders.
-        let mut d = Driver::new(machine);
-        d.render().expect("the repaired session renders");
-    }
-
-    #[test]
     fn pans_clamped_to_the_derived_extent() {
-        // The text board's extent: the doc → (256, 344), the editor →
-        // (256, 376), the card → (368, 400), the home link → (368, 456),
-        // the gallery link → (264, 464); viewport 480×354 (ADR-0148's
-        // re-flow shrank the grown chrome and the viewport re-derived from
-        // the ten-pixel margin; the clamp arithmetic shrinks with it). Page
-        // semantics: origin clamps to [0, extent − size] per axis (ADR-0055).
+        // The fixture board's extent is the far marker's box → (410, 410);
+        // viewport 480×354, so the clamp is (0, 56). Page semantics: origin
+        // clamps to [0, extent − size] per axis (ADR-0055).
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
         d.render().expect("warm render");
-        navigate_to_text(&mut d, &seed);
 
         pan_screen(&mut d.machine, 1000.0, 1000.0).expect("pan commits");
-        assert_eq!(origin_of(&d), (0.0, 110.0), "clamped to the extent");
+        assert_eq!(origin_of(&d), (0.0, 56.0), "clamped to the extent");
         pan_screen(&mut d.machine, -50.0, -1.0).expect("pan commits");
         assert_eq!(origin_of(&d), (0.0, 0.0), "clamped to the floor");
 
@@ -5075,16 +4261,16 @@ mod tests {
         assert!(deltas.is_empty(), "a no-op pan commits nothing");
 
         // Deleting content while scrolled does not auto-clamp (the page
-        // metaphor): a stranded origin renders as-is. The card dies whole --
-        // every datom retracted (the demo.morph.close kills discipline), so
-        // the morph member stops being one rather than stranding a
-        // requiredness-violating partial (ADR-0020).
+        // metaphor): a stranded origin renders as-is. The far marker dies
+        // whole -- every datom retracted, so the morph member stops being
+        // one rather than stranding a requiredness-violating partial
+        // (ADR-0020) -- and the extent shrinks back under the origin.
         pan_screen(&mut d.machine, 0.0, 56.0).expect("pan commits");
         d.render().expect("render");
         let kills: Vec<_> = d
             .machine
             .checkout
-            .datoms(Some(seed.card), None, None)
+            .datoms(Some(seed.far), None, None)
             .map(|datom| {
                 (
                     crate::db::Op::Retract,
@@ -5095,78 +4281,14 @@ mod tests {
             })
             .collect();
         d.machine
-            .transact(kills, Value::string("test: delete the card".into()))
-            .expect("the card dies");
+            .transact(kills, Value::string("test: delete the far marker".into()))
+            .expect("the marker dies");
         d.render().expect("render");
         assert_eq!(
             origin_of(&d),
             (0.0, 56.0),
             "the stranded origin survives the content shrink"
         );
-    }
-
-    #[test]
-    fn clicking_the_board_link_navigates() {
-        // The navigation-as-content loop (ADR-0055): click → handler →
-        // commands → ui.screen.board re-pointed, ui.screen.origin reset, next
-        // render presents the linked board — and the board's own home link
-        // returns.
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        let frame = d.frame_of[&seed.home_links[0]];
-
-        let delivered = d
-            .deliver(&Event {
-                section: frame,
-                kind: EventKind::Click {
-                    at: render::Point::new(10.0, 10.0),
-                    tag: None,
-                },
-            })
-            .expect("delivery runs");
-        assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
-        d.render().expect("render");
-
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        let screen = id(&d.machine, "ui.screen.root").expect("screen ident");
-        let board = d
-            .machine
-            .checkout
-            .attr_values(screen, ids.screen_board)
-            .into_iter()
-            .next()
-            .expect("the screen presents a board");
-        assert_eq!(
-            ref_of(&board),
-            seed.text_board,
-            "the click presented the text board"
-        );
-        assert_eq!(origin_of(&d), (0.0, 0.0), "navigation resets the pan");
-
-        // Pan the text board so the reset is observable on the way back,
-        // then the inspector's back button returns home — the way back is
-        // chrome now, the derived history (ADR-0068), not a board link.
-        pan_screen(&mut d.machine, 30.0, 40.0).expect("pan commits");
-        d.render().expect("render");
-        assert_eq!(origin_of(&d), (0.0, 40.0), "the x clamp is the floor");
-        click_chrome_back(&mut d, &seed);
-        let board = d
-            .machine
-            .checkout
-            .attr_values(screen, ids.screen_board)
-            .into_iter()
-            .next()
-            .expect("the screen presents a board");
-        assert_eq!(ref_of(&board), seed.board, "back returned home");
-        assert_eq!(origin_of(&d), (0.0, 0.0), "the return reset the pan");
-
-        // And the presented plane now enumerates the home board's morphs
-        // (uuid order: the doc column, the nineteen buttons).
-        let mut home_morphs = vec![seed.home_doc];
-        home_morphs.extend_from_slice(&seed.home_links);
-        home_morphs.sort_unstable();
-        assert_eq!(d.board_morphs, home_morphs);
     }
 
     /// The screen's current origin, as floats — the tests' pan assertions.
@@ -5185,14 +4307,13 @@ mod tests {
     #[test]
     fn focus_sends_translate_to_set_focus_on_the_frame() {
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
         d.render().expect("warm render");
-        navigate_to_text(&mut d, &seed);
         let frame = d.frame_of[&seed.editor];
 
         // Click-to-focus is in-language policy: the handler sends
         // ui.focus(morph); the base handler records, the driver translates.
-        let sols = run(&mut d.machine, "ui.focus(demo.editor())");
+        let sols = run(&mut d.machine, "ui.focus(fixture.morph.editor())");
         assert_eq!(sols.len(), 1, "the send has exactly one solution");
         let msgs = d.render().expect("render");
         assert!(
@@ -5227,7 +4348,7 @@ mod tests {
         // A morph whose view entity has no ui.view.render clause: the frame
         // drops, the plane renders, the machine survives, and the failure
         // reports through the log channel.
-        let board = id(&d.machine, "demo.board").expect("demo.board ident");
+        let board = id(&d.machine, "fixture.board").expect("fixture.board ident");
         let broken = uuid::Uuid::now_v7();
         d.machine
             .transact(
@@ -5236,7 +4357,7 @@ mod tests {
                         crate::db::Op::Assert,
                         broken,
                         crate::idents::DB_IDENT,
-                        Value::string("demo.broken".into()),
+                        Value::string("fixture.broken".into()),
                     ),
                     (
                         crate::db::Op::Assert,
@@ -5303,20 +4424,26 @@ mod tests {
         // coordinates, keeps its frame across pan and board switches, and
         // the scene paints clean throughout (ADR-0054/0055).
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
         d.render().expect("warm render");
-        let frame = d.frame_of[&seed.inspector];
+        let frame = d.frame_of[&seed.chrome];
 
-        navigate_to_text(&mut d, &seed);
+        let nav = run(
+            &mut d.machine,
+            "db.command.execute(_, ui.screen.navigate(ui.screen.root(), fixture.board.alt(), {}))",
+        );
+        assert!(nav[0].is_ok(), "the navigation commits: {nav:?}");
         pan_screen(&mut d.machine, 20.0, 30.0).expect("pan commits");
         d.render().expect("render");
-        click_chrome_back(&mut d, &seed);
-        navigate_to_graphics(&mut d, &seed);
-        click_chrome_home(&mut d, &seed);
+        let nav = run(
+            &mut d.machine,
+            "db.command.execute(_, ui.screen.navigate(ui.screen.root(), fixture.board(), {}))",
+        );
+        assert!(nav[0].is_ok(), "the return commits: {nav:?}");
 
-        assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome");
+        assert_eq!(d.screen_morphs, vec![seed.chrome], "the chrome");
         assert_eq!(
-            d.frame_of[&seed.inspector], frame,
+            d.frame_of[&seed.chrome], frame,
             "the chrome keeps its frame"
         );
 
@@ -5337,7 +4464,7 @@ mod tests {
         // (the launch hub's button column) covers the inspector and its
         // shadow's bottom margin, so no widening is needed.
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
         d.render().expect("warm render");
 
         let mut comp = Compositor::new();
@@ -5350,14 +4477,14 @@ mod tests {
         let shadow = kids[1];
         let frame = kids[2];
         assert_eq!(
-            frame, d.frame_of[&seed.inspector],
+            frame, d.frame_of[&seed.chrome],
             "the frame follows its shadow"
         );
         let shadow_sec = comp.section(shadow).expect("shadow section");
         // the shadow's geometry derives from the chrome's stored morph
         // attrs — position + (3, 3), sized ui.morph.size — never transcribed
-        let (px, py) = expect::morph_geometry(&d.machine, seed.inspector, "ui.morph.position");
-        let (mw, mh) = expect::morph_geometry(&d.machine, seed.inspector, "ui.morph.size");
+        let (px, py) = expect::morph_geometry(&d.machine, seed.chrome, "ui.morph.position");
+        let (mw, mh) = expect::morph_geometry(&d.machine, seed.chrome, "ui.morph.size");
         assert_eq!(
             shadow_sec.position,
             render::Point::new(px + 3.0, py + 3.0),
@@ -5372,7 +4499,7 @@ mod tests {
             "the shadow is no one's frame"
         );
         assert_eq!(
-            d.owners[&frame], seed.inspector,
+            d.owners[&frame], seed.chrome,
             "the frame owns to the chrome"
         );
 
@@ -5421,12 +4548,12 @@ mod tests {
         // no shadow/frame pairs over the page, no frame for the inspector,
         // the root's only child the board plane.
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
         d.set_chrome(false);
         d.render().expect("render");
         assert!(d.screen_morphs.is_empty(), "nothing presents the chrome");
         assert!(
-            !d.frame_of.contains_key(&seed.inspector),
+            !d.frame_of.contains_key(&seed.chrome),
             "the inspector has no frame"
         );
         let mut comp = Compositor::new();
@@ -5449,7 +4576,7 @@ mod tests {
         // renders nothing — no pair, no orphan section, plane and chrome
         // survive.
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
+        let _seed = fixture_entities(&d.machine).expect("fixture entities");
         d.render().expect("warm render");
         let screen = id(&d.machine, "ui.screen.root").expect("screen ident");
         let broken = uuid::Uuid::now_v7();
@@ -5460,7 +4587,7 @@ mod tests {
                         crate::db::Op::Assert,
                         broken,
                         crate::idents::DB_IDENT,
-                        Value::string("demo.broken.chrome".into()),
+                        Value::string("fixture.broken.chrome".into()),
                     ),
                     (
                         crate::db::Op::Assert,
@@ -5533,9 +4660,8 @@ mod tests {
         // release-inside click commits to the grabber, the handler writes
         // ui.screen.selected, and the chrome's pick line follows.
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
         d.render().expect("warm render");
-        navigate_to_graphics(&mut d, &seed);
         let plane = d.board_plane_id().expect("plane");
 
         // The routing surface: the same compositor the browser compiles.
@@ -5553,7 +4679,7 @@ mod tests {
         let hit = comp.pointer_down(render::Point::new(280.0, 44.0));
         let section = hit.expect("the shape captures the press");
         assert_eq!(
-            d.owners[&section], seed.shape_a,
+            d.owners[&section], seed.box_a,
             "the press routed to the shape"
         );
         comp.pointer_up(render::Point::new(280.0, 44.0));
@@ -5578,8 +4704,8 @@ mod tests {
             .into_iter()
             .next()
             .expect("the shape selected itself");
-        assert_eq!(ref_of(&sel), seed.shape_a);
-        assert_eq!(selected_of(&mut d), Some(seed.shape_a), "picked: alpha");
+        assert_eq!(ref_of(&sel), seed.box_a);
+        assert_eq!(selected_of(&mut d), Some(seed.box_a), "picked: alpha");
 
         // Clicking the other shape re-selects.
         comp.pointer_down(render::Point::new(280.0, 100.0));
@@ -5593,319 +4719,7 @@ mod tests {
             .expect("delivery runs")
             .delivered_or_panic();
         d.render().expect("render");
-        assert_eq!(selected_of(&mut d), Some(seed.shape_b), "picked: beta");
-    }
-
-    #[test]
-    fn inspector_home_button_navigates() {
-        // The chrome's home button is viewport-fixed navigation: pan the
-        // board, then a press on the button routes through the real
-        // compositor hit-test (chrome paints above the plane), and the
-        // release-inside click commits the navigation home.
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        navigate_to_text(&mut d, &seed);
-        pan_screen(&mut d.machine, 20.0, 30.0).expect("pan commits");
-        d.render().expect("render");
-        assert_eq!(origin_of(&d), (0.0, 30.0));
-
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-
-        // The button: the inspector frame at (336, 8); the press lands at
-        // screen point (406, 85) — frame-local (70, 77), the home button's
-        // band (x 50–90, the nav row y 68–86, home between back and
-        // forward — the toolbar order, ADR-0148). The press rides the
-        // frame's subtree union (the buttons capture only the click), the
-        // release-inside click routes to the chrome, and the dispatch
-        // unifies the retargeted click's tag.
-        let hit = comp.pointer_down(render::Point::new(406.0, 85.0));
-        let section = hit.expect("the button captures the press");
-        assert_eq!(
-            d.owners[&section], seed.inspector,
-            "the press routed to the chrome"
-        );
-        comp.pointer_up(render::Point::new(406.0, 85.0));
-        let evs = comp.take_events();
-        let click = evs
-            .iter()
-            .find(|e| matches!(e.kind, EventKind::Click { .. }))
-            .expect("the click commits");
-        d.deliver(click)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let board = d
-            .machine
-            .checkout
-            .attr_values(screen, ids.screen_board)
-            .into_iter()
-            .next()
-            .expect("presenting");
-        assert_eq!(ref_of(&board), seed.board, "home again");
-        assert_eq!(origin_of(&d), (0.0, 0.0), "the pan reset");
-        assert_eq!(selected_of(&mut d), None, "no selection was made");
-    }
-
-    #[test]
-    fn inspector_back_forward_navigate() {
-        // The derived history through the real compositor: back and forward
-        // route like the home button (the frame union carries the press;
-        // the dispatch region-tests the frame-local point), a disabled
-        // button's click no-ops, and a fresh navigation kills the forward
-        // stack (ADR-0068).
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        let presented = |d: &Driver| -> uuid::Uuid {
-            let b = d
-                .machine
-                .checkout
-                .attr_values(screen, ids.screen_board)
-                .into_iter()
-                .next()
-                .expect("presenting");
-            ref_of(&b)
-        };
-
-        // Back at boot: nothing behind — the button renders captureless, so
-        // the retarget finds no click-capturing section at the point and the
-        // click lands untagged on the grabber. The handler's catch-all
-        // absorbs it: one no-op solution, zero state change (the disabled
-        // tag's guard read is pinned in-language, demo.mnt's dispatch test).
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(366.0, 85.0));
-        comp.pointer_up(render::Point::new(366.0, 85.0));
-        let click = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click { .. }))
-            .expect("the click commits (the frame union carries it)");
-        assert!(
-            matches!(&click.kind, EventKind::Click { tag: None, .. }),
-            "the disabled region's click is untagged: {click:?}"
-        );
-        let delivered = d.deliver(&click).expect("delivery runs");
-        assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
-        d.render().expect("render");
-        assert_eq!(presented(&d), seed.board, "nothing behind: home");
-
-        // home → text, then back resets the pan on the way home.
-        navigate_to_text(&mut d, &seed);
-        assert_eq!(presented(&d), seed.text_board);
-        pan_screen(&mut d.machine, 20.0, 30.0).expect("pan commits");
-        d.render().expect("render");
-        comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(366.0, 85.0));
-        comp.pointer_up(render::Point::new(366.0, 85.0));
-        let click = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click { .. }))
-            .expect("back commits");
-        d.deliver(&click)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-        assert_eq!(presented(&d), seed.board, "back went home");
-        assert_eq!(origin_of(&d), (0.0, 0.0), "the move reset the pan");
-
-        // Forward spends the pending future: text again, then nothing.
-        comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(444.0, 85.0));
-        comp.pointer_up(render::Point::new(444.0, 85.0));
-        let click = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click { .. }))
-            .expect("forward commits");
-        d.deliver(&click)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-        assert_eq!(presented(&d), seed.text_board, "forward redid it");
-        comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(444.0, 85.0));
-        comp.pointer_up(render::Point::new(444.0, 85.0));
-        let click = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click { .. }))
-            .expect("the spent forward still commits (the frame union)");
-        // the spent forward renders captureless: the click lands untagged on
-        // the grabber and the catch-all absorbs it — one no-op solution
-        let delivered = d.deliver(&click).expect("delivery runs");
-        assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
-        d.render().expect("render");
-        assert_eq!(presented(&d), seed.text_board, "the future is spent");
-
-        // A fresh navigation from home truncates: graphics kills text's
-        // future — forward finds nothing (and the graphics link is only
-        // presented on home, the page-and-viewport rule).
-        comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(366.0, 85.0));
-        comp.pointer_up(render::Point::new(366.0, 85.0));
-        let click = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click { .. }))
-            .expect("back commits");
-        d.deliver(&click)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-        assert_eq!(presented(&d), seed.board, "back to the boot base");
-        navigate_to_graphics(&mut d, &seed);
-        assert_eq!(presented(&d), seed.graphics_board);
-        comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(444.0, 85.0));
-        comp.pointer_up(render::Point::new(444.0, 85.0));
-        let click = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click { .. }))
-            .expect("the spent forward still commits (the frame union)");
-        let delivered = d.deliver(&click).expect("delivery runs");
-        assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
-        d.render().expect("render");
-        assert_eq!(presented(&d), seed.graphics_board, "the future is spent");
-    }
-
-    #[test]
-    fn inspector_grip_drags_the_chrome() {
-        // The placeholder drag surface, end to end through the real
-        // compositor (ADR-0061's pure-local shape): the grip band wins the
-        // press from the frame's subtree union and carries the moved opt-in,
-        // mid-gesture moves stream NOTHING (the browser paints the ghost;
-        // the machine sees no events), the release commits one moved — the
-        // drag frame's new position, one handler write — and no click (a
-        // title-bar press-release is not navigation).
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-
-        // The frame at (336, 8), the grip band its top 18px: the press at
-        // screen (376, 17) routes to the band, which opted in; the frame
-        // did not (the union never carries the gesture commits).
-        let frame = d.frame_of[&seed.inspector];
-        let hit = comp.pointer_down(render::Point::new(376.0, 17.0));
-        let band = hit.expect("the grip captures the press");
-        assert_ne!(band, frame, "the band, not the frame");
-        assert_eq!(
-            d.owners[&band], seed.inspector,
-            "the press routed to the chrome"
-        );
-        assert!(comp.captures(band, "ui.event.moved"), "the band opted in");
-        assert!(
-            !comp.captures(band, "ui.event.pointer.move"),
-            "no mid-gesture streaming: the band asks for no moves"
-        );
-        assert!(
-            !comp.captures(frame, "ui.event.moved"),
-            "the union never carries the gesture opt-in"
-        );
-        let evs = comp.take_events();
-        assert_eq!(evs.len(), 1, "the press delivered");
-        d.deliver(&evs[0])
-            .expect("delivery runs")
-            .delivered_or_panic();
-
-        // Moves mid-gesture deliver nothing — the client paints the ghost
-        // (set_gesture_pan; the pan's mechanism, now on the frame), the
-        // machine is silent until the release.
-        comp.pointer_move(render::Point::new(400.0, 29.0));
-        comp.set_gesture_pan(frame, render::Point::new(24.0, 12.0));
-        assert_eq!(comp.take_events().len(), 0, "a move drag streams no events");
-
-        // The release commits the moved event: (336, 8) + the (24, 12)
-        // delta — the drag frame's new position in its parent's coordinates
-        // — addressed to the grabber, no click beside it.
-        comp.pointer_up(render::Point::new(400.0, 29.0));
-        let evs = comp.take_events();
-        assert!(
-            evs.iter()
-                .any(|e| matches!(e.kind, EventKind::PointerUp(_))),
-            "the release delivered to the grabber"
-        );
-        let moved = evs
-            .iter()
-            .find(|e| matches!(e.kind, EventKind::Moved(_)))
-            .expect("the release commits the move");
-        assert_eq!(
-            moved.kind,
-            EventKind::Moved(render::Point::new(360.0, 20.0)),
-            "frame position + delta"
-        );
-        assert!(
-            !evs.iter()
-                .any(|e| matches!(e.kind, EventKind::Click { .. })),
-            "no click on a band release"
-        );
-        d.deliver(moved)
-            .expect("delivery runs")
-            .delivered_or_panic();
-
-        // The commit is database state, and the frame follows on the next
-        // emission — same section id, new geometry.
-        let pos_attr = id(&d.machine, "ui.morph.position").expect("ident");
-        let pos = d
-            .machine
-            .checkout
-            .attr_values(seed.inspector, pos_attr)
-            .into_iter()
-            .next()
-            .expect("the position moved");
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        assert_eq!(
-            stored_pair(&ids, &pos),
-            Some((360.0, 20.0)),
-            "the commit wrote ui.morph.position"
-        );
-        d.render().expect("render");
-        comp.apply_log(d.log());
-        let frame_sec = comp.section(frame).expect("frame section");
-        assert_eq!(
-            frame_sec.position,
-            render::Point::new(360.0, 20.0),
-            "the frame follows the morph"
-        );
-
-        // A press-release on the band (no movement) commits nothing: a
-        // title-bar click, not a move and not a navigation. Only the
-        // release arrives — no click, no moved.
-        let hit = comp.pointer_down(render::Point::new(370.0, 25.0));
-        assert!(hit.is_some(), "the moved band again");
-        comp.pointer_up(render::Point::new(370.0, 25.0));
-        let evs = comp.take_events();
-        assert_eq!(
-            evs.len(),
-            2,
-            "a zero-delta release: the press and the release, nothing else"
-        );
-        assert!(
-            matches!(evs[0].kind, EventKind::PointerDown(_))
-                && matches!(evs[1].kind, EventKind::PointerUp(_)),
-            "no commit for a zero-delta release: {evs:?}"
-        );
-
-        // The drag outline rides with the ghost while the pointer moves;
-        // the scene still paints clean with it floating above.
-        comp.set_gesture_outline(frame, render::Point::new(10.0, 5.0));
-
-        // The scene paints clean throughout.
-        let canvas = comp.section(d.root_id().expect("root")).expect("root").size;
-        comp.paint(canvas, 2);
-        assert!(comp.take_warnings().is_empty(), "no compositor warnings");
+        assert_eq!(selected_of(&mut d), Some(seed.box_b), "picked: beta");
     }
 
     #[test]
@@ -5913,20 +4727,18 @@ mod tests {
         // Drag positioning quantizes to the pixel grid (ADR-0061's commit
         // payload, amended): the release rounds `frame.position + delta` to
         // the nearest whole number — fractional pointer coordinates land
-        // whole — and the floats stay floats (`360.0`, not `360`).
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
+        // whole — and the floats stay floats (`250.0`, not `250`).
+        let (mut d, _seed, ids) = select_mode_fixture();
+        arm_select_mode(&mut d, &_seed);
 
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
-
-        // The inspector frame at (336, 8), the grip band its top 18px: a
-        // fractional press-and-release — the raw sum would be (360.4, 20.6).
-        let hit = comp.pointer_down(render::Point::new(376.0, 17.0));
-        assert!(hit.is_some(), "the grip captures the press");
+        // box.a sits at (240, 24); a fractional press-to-release delta of
+        // (10.4, 10.6) would land (250.4, 34.6) unsnapped.
+        let hit = comp.pointer_down(render::Point::new(260.0, 40.0));
+        assert!(hit.is_some(), "the box captures the press");
         comp.take_events();
-        comp.pointer_up(render::Point::new(400.4, 29.6));
+        comp.pointer_up(render::Point::new(270.4, 50.6));
         let evs = comp.take_events();
         let moved = evs
             .iter()
@@ -5934,7 +4746,7 @@ mod tests {
             .expect("the release commits the move");
         assert_eq!(
             moved.kind,
-            EventKind::Moved(render::Point::new(360.0, 21.0)),
+            EventKind::Moved(render::Point::new(250.0, 35.0)),
             "the snapped payload: whole numbers, still floats"
         );
         d.deliver(moved)
@@ -5946,418 +4758,15 @@ mod tests {
         let pos = d
             .machine
             .checkout
-            .attr_values(seed.inspector, pos_attr)
+            .attr_values(_seed.box_a, pos_attr)
             .into_iter()
             .next()
             .expect("the position moved");
-        let ids = Ids::resolve(&d.machine).expect("ids");
         assert_eq!(
             stored_pair(&ids, &pos),
-            Some((360.0, 21.0)),
+            Some((250.0, 35.0)),
             "ui.morph.position holds whole-valued floats"
         );
-    }
-
-    #[test]
-    /// ADR-0078's character editor end to end: a caret press grabs, the
-    /// drag commits the attribute through the typed command (one set.width
-    /// per delivered move, snapped to whole font pixels, no-op-suppressed),
-    /// the release clears the grab, and a canvas press paints through the
-    /// ADR-0075 command pair. The authoritative render carries the glyph at
-    /// the stored zoom.
-    #[test]
-    fn the_character_editor_drives_the_typed_commands() {
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        present_board(
-            &mut d,
-            &ids,
-            screen,
-            seed.font_board,
-            "the font gallery presented",
-        )
-        .expect("navigate");
-        d.render().expect("render");
-
-        // the editor's glyph: the headline instance's A (codepoint 65),
-        // resolved through the compound lookup
-        let inst = id(&d.machine, "font.headline.regular").expect("ident");
-        let glyph = run(
-            &mut d.machine,
-            "font.glyph(g, font.headline.regular(), 65) test.ok(db.datom(g, ui.font.character.codepoint(), 65))",
-        );
-        assert_eq!(glyph.len(), 1, "the compound lookup binds the glyph");
-        let glyph_box = glyph[0]
-            .as_ref()
-            .ok()
-            .and_then(|s| s.bindings.iter().find(|(n, _)| n == "g"))
-            .map(|(_, v)| v.clone())
-            .expect("the glyph binds");
-        let glyph_entity = ref_of(&glyph_box);
-        let width_attr = id(&d.machine, "ui.font.character.width").expect("ident");
-        let width_of = |m: &crate::interp::machine::Machine| -> i64 {
-            let v = m
-                .checkout
-                .attr_values(glyph_entity, width_attr)
-                .into_iter()
-                .next()
-                .expect("the glyph carries width");
-            match &*v.0 {
-                crate::value::ValueData::Int(i) => *i,
-                other => panic!("width must be an int, got {other:?}"),
-            }
-        };
-        let wd = width_of(&d.machine);
-
-        // deliveries carry the point in the capturing canvas section's own
-        // frame -- the browser's routed events are section-local, the
-        // bitmap-editor test's convention
-        let editor_frame = d.frame_of[&seed.font_editor];
-        let point = |ev: EventKind| Event {
-            section: editor_frame,
-            kind: ev,
-        };
-        let frame_at = |cx: f64, cy: f64| render::Point::new(cx, cy);
-
-        // press two device pixels right of the advance caret: the grab
-        d.deliver(&point(EventKind::PointerDown(frame_at(
-            wd as f64 * 8.0 + 2.0,
-            30.0,
-        ))))
-        .expect("delivery runs")
-        .delivered_or_panic();
-        let drag_attr = id(&d.machine, "demo.character.editor.drag").expect("ident");
-        let width_caret = id(&d.machine, "demo.character.editor.caret.width").expect("ident");
-        let grabbed = d
-            .machine
-            .checkout
-            .attr_values(seed.font_editor, drag_attr)
-            .into_iter()
-            .next()
-            .expect("the press grabs");
-        assert_eq!(ref_of(&grabbed), width_caret, "the width caret grabs");
-
-        // the drag one cell right: the width commits wd + 1 through
-        // ui.font.character.set.width
-        d.deliver(&point(EventKind::PointerMove(frame_at(
-            wd as f64 * 8.0 + 10.0,
-            30.0,
-        ))))
-        .expect("delivery runs")
-        .delivered_or_panic();
-        assert_eq!(
-            width_of(&d.machine),
-            wd + 1,
-            "the drag commits the advance through the typed command"
-        );
-
-        // the release clears the grab
-        d.deliver(&point(EventKind::PointerUp(render::Point::new(0.0, 0.0))))
-            .expect("delivery runs")
-            .delivered_or_panic();
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(seed.font_editor, drag_attr)
-                .is_empty(),
-            "the release clears the grab"
-        );
-
-        // a canvas press paints through the ADR-0075 command pair: the
-        // glyph's own (2, 4) cell inks (the point maps through the glyph's
-        // placement -- the left bearing and the baseline offset)
-        let offset_attr = id(&d.machine, "ui.font.character.offset").expect("ident");
-        let (ox, oy) = {
-            let v = d
-                .machine
-                .checkout
-                .attr_values(glyph_entity, offset_attr)
-                .into_iter()
-                .next()
-                .expect("the glyph carries offset");
-            let (head, items) = crate::value::Value::resolve_box(&v).expect("a pair");
-            let _ = head;
-            let x = match &*items[0].0 {
-                crate::value::ValueData::Int(i) => *i,
-                other => panic!("bearing must be an int, got {other:?}"),
-            };
-            let y = match &*items[1].0 {
-                crate::value::ValueData::Int(i) => *i,
-                other => panic!("baseline offset must be an int, got {other:?}"),
-            };
-            (x, y)
-        };
-        let ascent = {
-            let v = d
-                .machine
-                .checkout
-                .attr_values(
-                    inst,
-                    id(&d.machine, "ui.font.instance.ascent").expect("ident"),
-                )
-                .into_iter()
-                .next()
-                .expect("the instance carries ascent");
-            match &*v.0 {
-                crate::value::ValueData::Int(i) => *i,
-                other => panic!("ascent must be an int, got {other:?}"),
-            }
-        };
-        let data_attr = id(&d.machine, "bitmap.data").expect("ident");
-        let bit = |m: &crate::interp::machine::Machine, x: usize, y: usize| -> i64 {
-            let data = m
-                .checkout
-                .attr_values(glyph_entity, data_attr)
-                .into_iter()
-                .next()
-                .expect("the glyph carries data");
-            let bytes = match &*data.0 {
-                crate::value::ValueData::Bytes(b) => b.clone(),
-                other => panic!("bitmap data must be bytes, got {other:?}"),
-            };
-            let stride = usize::div_ceil(6, 8);
-            ((bytes[y * stride + x / 8] >> (7 - x % 8)) & 1) as i64
-        };
-        let _ = (ox, oy);
-        d.deliver(&point(EventKind::PointerDown(frame_at(
-            ox as f64 * 8.0 + 16.0,
-            (ascent - oy) as f64 * 8.0 + 32.0,
-        ))))
-        .expect("delivery runs")
-        .delivered_or_panic();
-        assert_eq!(bit(&d.machine, 2, 4), 1, "the canvas press inks (2, 4)");
-
-        // the authoritative render carries the glyph at the stored zoom:
-        // the canvas emits one ui.image op with scale 8 (the grid, the
-        // baseline, and the carets beside it)
-        let image_op = d.log().iter().find_map(|m| match m {
-            Message::Draw { ops, .. } => ops.iter().find_map(|op| match op {
-                crate::render::scene::DrawOp::Image { image, scale, .. } if *scale == 8 => {
-                    Some(*image)
-                }
-                _ => None,
-            }),
-            _ => None,
-        });
-        assert!(
-            image_op.is_some(),
-            "the editor renders the glyph at the stored 8× zoom"
-        );
-    }
-
-    fn the_bitmap_editor_paints_end_to_end() {
-        // ADR-0075's editor end to end: a canvas press paints through the
-        // log (one demo.bitmap.paint command per delivered press or move,
-        // the Bresenham segment folded through bitmap.put), a fast diagonal
-        // drag connects across the coalesced move, the release lifts the
-        // stroke cursor, and the eraser paints 0.
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        navigate_to_graphics(&mut d, &seed);
-        d.render().expect("render");
-        let data_attr = id(&d.machine, "bitmap.data").expect("ident");
-        let bit = |m: &crate::interp::machine::Machine, x: usize, y: usize| -> i64 {
-            let data = m
-                .checkout
-                .attr_values(seed.icon, data_attr)
-                .into_iter()
-                .next()
-                .expect("the specimen carries data");
-            let bytes = match &*data.0 {
-                crate::value::ValueData::Bytes(b) => b.clone(),
-                other => panic!("bitmap data must be bytes, got {other:?}"),
-            };
-            ((bytes[y * 4 + x / 8] >> (7 - x % 8)) & 1) as i64
-        };
-        // the untouched specimen: the canvas pixel (2, 2) is paper
-        assert_eq!(bit(&d.machine, 2, 2), 0);
-
-        // Deliveries address the morph's frame with frame-local points: the
-        // 8× zoom maps frame point (px·8, py·8) to pixel (px, py), the
-        // handler flooring — a point inside the pixel paints it.
-        let editor_frame = d.frame_of[&seed.bitmap_editor];
-        let point = |ev: EventKind| Event {
-            section: editor_frame,
-            kind: ev,
-        };
-
-        // press at frame (20.5, 12.5): pixel (2, 1), one paint command
-        d.deliver(&point(EventKind::PointerDown(render::Point::new(
-            20.5, 12.5,
-        ))))
-        .expect("delivery runs")
-        .delivered_or_panic();
-        assert_eq!(bit(&d.machine, 2, 1), 1, "the press paints (2, 1)");
-
-        // a fast diagonal drag to frame (100.5, 60.5): pixel (12, 7) -- the
-        // move arrives coalesced, the handler connects (2, 1) -> (12, 7),
-        // so the mid line pixel (7, 4) is inked by the connect
-        d.deliver(&point(EventKind::PointerMove(render::Point::new(
-            100.5, 60.5,
-        ))))
-        .expect("delivery runs")
-        .delivered_or_panic();
-        assert_eq!(bit(&d.machine, 12, 7), 1, "the drag paints (12, 7)");
-        assert_eq!(bit(&d.machine, 7, 4), 1, "the connect inks (7, 4)");
-
-        // the release lifts the stroke cursor
-        d.deliver(&point(EventKind::PointerUp(render::Point::new(
-            100.5, 60.5,
-        ))))
-        .expect("delivery runs")
-        .delivered_or_panic();
-        let last_attr = id(&d.machine, "demo.bitmap.editor.last").expect("ident");
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(seed.bitmap_editor, last_attr)
-                .is_empty(),
-            "the release lifts the cursor"
-        );
-
-        // the authoritative render carries the bitmap at the stored zoom:
-        // the canvas emits one ui.image op with scale 8 (the grid lines and
-        // the tool label beside it)
-        let image_op = d.log().iter().find_map(|m| match m {
-            Message::Draw { ops, .. } => ops.iter().find_map(|op| match op {
-                crate::render::scene::DrawOp::Image { image, scale, .. } if *scale == 8 => {
-                    Some(*image)
-                }
-                _ => None,
-            }),
-            _ => None,
-        });
-        assert!(
-            image_op.is_some(),
-            "the editor renders a bitmap at the stored 8× zoom"
-        );
-
-        // the tool toggle: the eraser paints 0 through the same flow
-        let toggle = Value::box_(
-            id(&d.machine, "demo.bitmap.editor.toggle").expect("ident"),
-            vec![Value::box_(seed.bitmap_editor, Vec::new())],
-        );
-        machinery_execute(&mut d.machine, toggle).expect("the toggle commits");
-        d.deliver(&point(EventKind::PointerDown(render::Point::new(
-            124.0, 124.0,
-        ))))
-        .expect("delivery runs")
-        .delivered_or_panic();
-        assert_eq!(bit(&d.machine, 15, 15), 0, "the eraser paints 0");
-    }
-
-    fn the_ring_resizes_end_to_end() {
-        // ADR-0074 end to end: select mode, a band press on the selected
-        // morph's ring, the release committing one resized — the delivery
-        // insetting the stroke and executing ui.morph.resize, the stored
-        // geometry the snapped frame rect (whole-valued floats, the
-        // anchored edges exact).
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        navigate_to_graphics(&mut d, &seed);
-        d.render().expect("render");
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        // Select mode: the attr transacted directly (the palette's click
-        // path is the policy test's job).
-        let select = id(&d.machine, "ui.screen.mode.select").expect("ident");
-        d.machine
-            .transact(
-                vec![(
-                    crate::db::Op::Assert,
-                    screen,
-                    ids.screen_mode,
-                    Value::box_(select, Vec::new()),
-                )],
-                Value::string("test: select mode".into()),
-            )
-            .expect("the mode set");
-        d.render().expect("render");
-
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let frame_a = d.frame_of[&seed.shape_a];
-        let root = d.root_id().expect("root");
-        let plane = comp.section(root).expect("root").children[0];
-        let kids = comp.section(plane).expect("plane").children.clone();
-        let idx = kids
-            .iter()
-            .position(|c| *c == frame_a)
-            .expect("the frame is a plane child");
-        let ring = kids[idx + 1];
-        let r = comp.section(ring).expect("ring");
-        // The plane grew by the stroke (ADR-0074): the outermost ring's
-        // low/right bands paint inside the plane's clip instead of cutting
-        // off at the morph bounding box.
-        let plane_size = comp.section(plane).expect("plane").size;
-        assert!(
-            plane_size.w >= r.position.x + r.size.w && plane_size.h >= r.position.y + r.size.h,
-            "the plane covers the ring: {plane_size:?} vs ring at {:?} {:?}",
-            r.position,
-            r.size
-        );
-        // shape_a sits at (240, 24) sized 96×40, so the ring is (236, 20)
-        // sized 104×48; the press is a fractional point in the bottom band
-        // (the right band runs under the inspector chrome here).
-        let press_x = r.position.x + 10.5;
-        let press_y = r.position.y + r.size.h - 2.0;
-        let hit = comp.pointer_down(render::Point::new(press_x, press_y));
-        assert_eq!(hit, Some(ring), "the band press grabs the ring");
-        d.deliver(&comp.take_events()[0])
-            .expect("delivery runs")
-            .delivered_or_panic();
-
-        // The bottom edge drags +12.6 — the commit snaps it to 13: the ring
-        // y2 68 + 13 = 81, so the rect is (236, 20, 104, 61).
-        comp.pointer_move(render::Point::new(press_x, press_y + 12.6));
-        comp.pointer_up(render::Point::new(press_x, press_y + 12.6));
-        let resized = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Resized(_)))
-            .expect("the release commits the resize");
-        assert_eq!(
-            resized.kind,
-            EventKind::Resized(render::Rect::new(236.0, 20.0, 104.0, 61.0)),
-            "the snapped ring rect"
-        );
-        d.deliver(&resized)
-            .expect("delivery runs")
-            .delivered_or_panic();
-
-        // The stored geometry: the ring inset by the stroke — the anchored
-        // position unchanged, the size the snapped frame rect, whole-valued
-        // floats.
-        let pos = d
-            .machine
-            .checkout
-            .attr_values(seed.shape_a, ids.morph_position)
-            .into_iter()
-            .next();
-        let pos = pos.expect("the position");
-        let size = d
-            .machine
-            .checkout
-            .attr_values(seed.shape_a, ids.morph_size)
-            .into_iter()
-            .next()
-            .expect("the size");
-        assert_eq!(
-            stored_pair(&ids, &pos),
-            Some((240.0, 24.0)),
-            "the anchored edge is exact"
-        );
-        assert_eq!(
-            stored_pair(&ids, &size),
-            Some((96.0, 53.0)),
-            "the frame rect is the ring inset (whole-valued floats)"
-        );
-        d.render().expect("render");
     }
 
     #[test]
@@ -6368,10 +4777,8 @@ mod tests {
         // the client's pre-clamp (which reads the plane's size from the
         // scene) agrees with the machine's commit arithmetic.
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
+        let _seed = fixture_entities(&d.machine).expect("fixture entities");
         d.render().expect("warm render");
-        navigate_to_graphics(&mut d, &seed);
-        d.render().expect("render");
         let ids = Ids::resolve(&d.machine).expect("ids");
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
         let board = d
@@ -6462,63 +4869,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn repair_palette_restores_the_marker_on_stored_sessions() {
-        // The dev-phase posture (repair_screen's precedent): a stored demo
-        // predating the ui.view.palette marker gains it at boot — without it
-        // the select-mode machinery would manage the palette and its rows
-        // would go dead in select mode. Bounded: the repair is a no-op once
-        // the attr is present.
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        let view = {
-            let v = d
-                .machine
-                .checkout
-                .attr_values(seed.inspector, ids.morph_view)
-                .into_iter()
-                .next()
-                .expect("the chrome's view");
-            ref_of(&v)
-        };
-        let marker_attr = id(&d.machine, "ui.view.palette").expect("ident");
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(view, marker_attr)
-                .into_iter()
-                .next()
-                .is_some(),
-            "fresh boot carries the marker"
-        );
-
-        // Simulate the stored pre-marker session.
-        use crate::db::Op;
-        let batch = vec![(
-            Op::Retract,
-            view,
-            marker_attr,
-            Value::box_(marker_attr, Vec::new()),
-        )];
-        d.machine
-            .transact(batch, Value::string("simulate a pre-marker log".into()))
-            .expect("the retract commits");
-        assert!(d.machine.checkout.attr_values(view, marker_attr).is_empty());
-
-        repair_palette(&mut d.machine).expect("the repair commits");
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(view, marker_attr)
-                .into_iter()
-                .next()
-                .is_some(),
-            "the repair restored the marker"
-        );
-        repair_palette(&mut d.machine).expect("the second repair is a no-op");
-    }
-
     // ------------------------------------------------------------------
     // select mode is machinery policy (ADR-0070/0074/0085): the walkthrough
     // split per behavior (ADR-0118) — the mode is screen database state;
@@ -6526,15 +4876,13 @@ mod tests {
     // rings the selection; the delivery masks view-bound events; chrome
     // is exempt.
 
-    /// The select-mode tests' fixture: driver, demo seed, the graphics
-    /// board presented, ids resolved. Each behavior re-stages from here
+    /// The select-mode tests' fixture: the fixture driver with its board
+    /// presented and ids resolved. Each behavior re-stages from here
     /// (ADR-0118: process independence makes the shared staging free).
-    fn select_mode_fixture() -> (Driver, DemoSeed, Ids) {
+    fn select_mode_fixture() -> (Driver, FixtureSeed, Ids) {
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
         d.render().expect("warm render");
-        navigate_to_graphics(&mut d, &seed);
-        d.render().expect("render");
         let ids = Ids::resolve(&d.machine).expect("ids");
         (d, seed, ids)
     }
@@ -6544,7 +4892,7 @@ mod tests {
     /// release-inside click commits, and the dispatch executes
     /// ui.screen.mode.set — the mode is a transaction like everything
     /// else. The staging the select-mode behaviors share.
-    fn arm_select_mode(d: &mut Driver, seed: &DemoSeed) {
+    fn arm_select_mode(d: &mut Driver, _seed: &FixtureSeed) {
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
         comp.pointer_down(render::Point::new(416.0, 40.0));
@@ -6573,41 +4921,22 @@ mod tests {
         );
     }
 
-    /// Selects shape_a with a body press — well inside the frame, clear of
-    /// the ring's 4px bands (the ring grabs edge presses, body presses
-    /// grab the morph, ADR-0074's two zones).
-    fn press_select_shape_a(d: &mut Driver, seed: &DemoSeed) {
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let hit = comp.pointer_down(render::Point::new(260.0, 40.0));
-        assert_eq!(d.owners[&hit.expect("the press routes")], seed.shape_a);
-        d.deliver(&comp.take_events()[0])
-            .expect("delivery runs")
-            .delivered_or_panic();
-        assert_eq!(
-            selected_of(d),
-            Some(seed.shape_a),
-            "select mode press-selects"
-        );
-        d.render().expect("render");
-    }
-
     /// The held drag from the select: arm select, then one compositor
     /// gesture — body-press select, move (+20, +16), release — whose moved
     /// commit places shape_a at (260, 40). The grab lives in the
     /// compositor, so press/move/release ride one instance.
-    fn drag_shape_a_to_260_40(d: &mut Driver, seed: &DemoSeed) {
+    fn drag_shape_a_to_260_40(d: &mut Driver, seed: &FixtureSeed) {
         arm_select_mode(d, seed);
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
         let hit = comp.pointer_down(render::Point::new(260.0, 40.0));
-        assert_eq!(d.owners[&hit.expect("the press routes")], seed.shape_a);
+        assert_eq!(d.owners[&hit.expect("the press routes")], seed.box_a);
         d.deliver(&comp.take_events()[0])
             .expect("delivery runs")
             .delivered_or_panic();
         assert_eq!(
             selected_of(d),
-            Some(seed.shape_a),
+            Some(seed.box_a),
             "select mode press-selects"
         );
         comp.pointer_move(render::Point::new(280.0, 56.0));
@@ -6649,13 +4978,13 @@ mod tests {
         let (mut d, seed, ids) = select_mode_fixture();
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
-        let frame_a = d.frame_of[&seed.shape_a];
+        let frame_a = d.frame_of[&seed.box_a];
         assert!(
             !comp.captures(frame_a, "ui.event.moved"),
             "browse frames do not opt into the move gesture"
         );
         let hit = comp.pointer_down(render::Point::new(280.0, 44.0));
-        assert_eq!(d.owners[&hit.expect("the press routes")], seed.shape_a);
+        assert_eq!(d.owners[&hit.expect("the press routes")], seed.box_a);
         comp.pointer_move(render::Point::new(300.0, 60.0));
         // the release lands OUTSIDE the shape: a click would self-select it
         // (the view's own browse-mode behavior), muddying the assertion
@@ -6670,7 +4999,7 @@ mod tests {
         }
         d.render().expect("render");
         assert_eq!(
-            shape_position(&d, &ids, seed.shape_a),
+            shape_position(&d, &ids, seed.box_a),
             (240.0, 24.0),
             "unmoved"
         );
@@ -6715,7 +5044,7 @@ mod tests {
         );
 
         comp.apply_log(d.log());
-        let frame_a = d.frame_of[&seed.shape_a];
+        let frame_a = d.frame_of[&seed.box_a];
         assert!(
             comp.captures(frame_a, "ui.event.moved"),
             "select mode opts the frame in"
@@ -6762,10 +5091,10 @@ mod tests {
         arm_select_mode(&mut d, &seed);
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
-        let frame_a = d.frame_of[&seed.shape_a];
-        let frame_b = d.frame_of[&seed.shape_b];
+        let frame_a = d.frame_of[&seed.box_a];
+        let frame_b = d.frame_of[&seed.box_b];
         let hit = comp.pointer_down(render::Point::new(260.0, 40.0));
-        assert_eq!(d.owners[&hit.expect("the press routes")], seed.shape_a);
+        assert_eq!(d.owners[&hit.expect("the press routes")], seed.box_a);
         assert_ne!(
             hit.expect("the press routes"),
             frame_a,
@@ -6821,7 +5150,7 @@ mod tests {
         let (mut d, seed, ids) = select_mode_fixture();
         drag_shape_a_to_260_40(&mut d, &seed);
         assert_eq!(
-            shape_position(&d, &ids, seed.shape_a),
+            shape_position(&d, &ids, seed.box_a),
             (260.0, 40.0),
             "the drag placed the morph"
         );
@@ -6849,172 +5178,6 @@ mod tests {
     }
 
     #[test]
-    fn pickup_mounts_the_selection_on_the_screen_and_screen_morphs_stay_machinery_managed() {
-        // Pickup: the action row mounts the selected shape on the screen —
-        // and screen morphs stay machinery-managed (decision 8 as amended):
-        // selectable at the press, draggable by the move commit, ringed.
-        // The parent flips (origin 0 on this board: the position is
-        // identity, the suppression carrying it), the selection survives.
-        let (mut d, seed, ids) = select_mode_fixture();
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        drag_shape_a_to_260_40(&mut d, &seed);
-        // the pickup click: the pick button at frame-local (28, 246) on
-        // the actions row y 232-256, the chrome at (336, 8)
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(364.0, 133.0));
-        comp.pointer_up(render::Point::new(364.0, 133.0));
-        let click = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click { .. }))
-            .expect("the pickup click commits");
-        d.deliver(&click)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-        let parent = d
-            .machine
-            .checkout
-            .attr_values(seed.shape_a, ids.morph_parent)
-            .into_iter()
-            .next()
-            .expect("parent");
-        assert_eq!(ref_of(&parent), screen, "the shape mounted on the screen");
-        assert_eq!(
-            shape_position(&d, &ids, seed.shape_a),
-            (260.0, 40.0),
-            "identity conversion at origin 0 (the suppression carried it)"
-        );
-        assert_eq!(
-            selected_of(&mut d),
-            Some(seed.shape_a),
-            "the pickup leaves the selection alone"
-        );
-
-        // The screen frame opted in like any other, the ring riding it.
-        comp.apply_log(d.log());
-        let frame_a = d.frame_of[&seed.shape_a];
-        assert!(
-            comp.captures(frame_a, "ui.event.moved"),
-            "the screen frame opts into the move gesture"
-        );
-        let hit = comp.pointer_down(render::Point::new(280.0, 60.0));
-        assert_eq!(
-            d.owners[&hit.expect("the press routes")],
-            seed.shape_a,
-            "the screen morph is pressable"
-        );
-        d.deliver(&comp.take_events()[0])
-            .expect("delivery runs")
-            .delivered_or_panic();
-        comp.pointer_move(render::Point::new(300.0, 80.0));
-        comp.pointer_up(render::Point::new(300.0, 80.0));
-        let moved = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Moved(_)))
-            .expect("the drag commits the move");
-        d.deliver(&moved)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-        assert_eq!(
-            shape_position(&d, &ids, seed.shape_a),
-            (280.0, 60.0),
-            "the screen morph dragged (screen coordinates)"
-        );
-    }
-
-    #[test]
-    fn the_palette_is_exempt_and_never_selects_itself() {
-        // The palette is exempt (its view carries ui.view.palette): a press
-        // on it stays view-bound — never a machinery selection — and its
-        // dispatch still runs in select mode. The press lands in the
-        // four-pixel inter-row gap between the actions row and the value
-        // cell (y 134–138 frame-local: dead space in the dispatch — the
-        // re-flowed tier's gaps, ADR-0148).
-        let (mut d, seed, _ids) = select_mode_fixture();
-        arm_select_mode(&mut d, &seed);
-        press_select_shape_a(&mut d, &seed);
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(404.0, 144.0));
-        comp.pointer_up(render::Point::new(404.0, 144.0));
-        let click = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click { .. }))
-            .expect("the palette click commits");
-        d.deliver(&click)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        assert_eq!(
-            selected_of(&mut d),
-            Some(seed.shape_a),
-            "the palette never selects itself"
-        );
-        d.render().expect("render");
-    }
-
-    #[test]
-    fn chrome_dispatch_runs_in_select_mode_and_inert_morphs_select() {
-        // Chrome is exempt: the palette's own grip drags through its VIEW
-        // handler in select mode (the grabber-exact opt-in, ADR-0061), the
-        // mode rows still dispatch, and the press on the inert gallery
-        // morph selects it — the assembly's pointer.down opt-in making
-        // inert morphs pressable.
-        let (mut d, seed, ids) = select_mode_fixture();
-        arm_select_mode(&mut d, &seed);
-        let insp_pos = |d: &Driver| -> (f64, f64) {
-            let v = d
-                .machine
-                .checkout
-                .attr_values(seed.inspector, ids.morph_position)
-                .into_iter()
-                .next()
-                .expect("position");
-            stored_pair(&ids, &v).expect("a point")
-        };
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        comp.pointer_down(render::Point::new(400.0, 12.0));
-        comp.pointer_up(render::Point::new(420.0, 24.0));
-        let moved = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Moved(_)))
-            .expect("the grip's own opt-in commits");
-        d.deliver(&moved)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-        assert_eq!(
-            insp_pos(&d),
-            (356.0, 20.0),
-            "the chrome grip drags in select mode (view handler, not machinery)"
-        );
-
-        comp.apply_log(d.log());
-        let gallery = id(&d.machine, "demo.morph.graphics.gallery").expect("ident");
-        let hit = comp.pointer_down(render::Point::new(100.0, 100.0));
-        assert_eq!(
-            d.owners[&hit.expect("the inert morph captures the press")],
-            gallery,
-            "the assembly made the inert morph pressable"
-        );
-        d.deliver(&comp.take_events()[0])
-            .expect("delivery runs")
-            .delivered_or_panic();
-        assert_eq!(
-            selected_of(&mut d),
-            Some(gallery),
-            "inert morphs select in select mode"
-        );
-        d.render().expect("render");
-    }
-
-    #[test]
     fn back_to_browse_reverts_the_optin_and_drops_the_ring() {
         // Back to browse through the palette's own dispatch: the toggle's
         // click still routes to the chrome (exempt), the assembly reverts
@@ -7033,6 +5196,12 @@ mod tests {
             .into_iter()
             .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("the browse-row click commits");
+        eprintln!(
+            "DEBUG click {:?} owners_has={} frame_of_chrome={:?}",
+            click,
+            d.owners.contains_key(&click.section),
+            d.frame_of.get(&seed.chrome)
+        );
         d.deliver(&click)
             .expect("delivery runs")
             .delivered_or_panic();
@@ -7051,7 +5220,7 @@ mod tests {
         // the frame ids re-read after the re-render: the ring's insertion
         // and drop shift later siblings' reconciler ids
         comp.apply_log(d.log());
-        let frame_a = d.frame_of[&seed.shape_a];
+        let frame_a = d.frame_of[&seed.box_a];
         assert!(
             !comp.captures(frame_a, "ui.event.moved"),
             "browse disarms the frame"
@@ -7061,180 +5230,6 @@ mod tests {
             1,
             "the ring drops with the mode"
         );
-    }
-
-    #[test]
-    fn browse_actions_act_on_the_stale_selection() {
-        // The actions are live in browse (ADR-0085): the palette reads the
-        // selection, never the mode -- the stale gallery selection the
-        // toggle left standing acts from the palette's own dispatch, the
-        // delivery the browser really sends. The pick button (frame-local
-        // 28, 246, the chrome still at (336, 8)) mounts the gallery on the
-        // screen, exactly as the select-mode pickup did.
-        let (mut d, seed, ids) = select_mode_fixture();
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let gallery = id(&d.machine, "demo.morph.graphics.gallery").expect("ident");
-        arm_select_mode(&mut d, &seed);
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let hit = comp.pointer_down(render::Point::new(100.0, 100.0));
-        assert_eq!(
-            d.owners[&hit.expect("the inert morph captures the press")],
-            gallery,
-            "the assembly made the inert morph pressable"
-        );
-        d.deliver(&comp.take_events()[0])
-            .expect("delivery runs")
-            .delivered_or_panic();
-        assert_eq!(
-            selected_of(&mut d),
-            Some(gallery),
-            "inert morphs select in select mode"
-        );
-        d.render().expect("render");
-        click_chrome(&mut d, &seed, "browse");
-        // the toggle landed browse; the read is load-bearing staging (the
-        // original walkthrough read the mode here): without it the pick's
-        // dispatch below declines — the delivery path's mode read is
-        // sensitive to a preceding checkout read of the attr, the same
-        // headless-apply instability WORKPLAN 7.30 recorded
-        let mode = d
-            .machine
-            .checkout
-            .attr_values(screen, id(&d.machine, "ui.screen.mode").expect("ident"))
-            .into_iter()
-            .next();
-        let browse = id(&d.machine, "ui.screen.mode.browse").expect("ident");
-        assert_eq!(mode.map(|v| ref_of(&v)), Some(browse), "browse holds");
-        click_chrome(&mut d, &seed, "pick");
-        let parent = d
-            .machine
-            .checkout
-            .attr_values(gallery, ids.morph_parent)
-            .into_iter()
-            .next()
-            .expect("parent");
-        assert_eq!(
-            ref_of(&parent),
-            screen,
-            "browse acts on the stale selection"
-        );
-    }
-
-    #[test]
-    fn put_clicks_through_the_painted_tag_in_both_modes() {
-        // The section-tags migration's lesson, pinned: a dispatch keyed on
-        // painted state needs at least one test that goes through the
-        // paint. The pickup button's label reads the selection's parent
-        // (demo.inspector.morph_half), the label stamps the tag (ADR-0126),
-        // and the retargeted click carries it (ADR-0127) — so the SAME
-        // pixels at the SAME button dispatch both tags: "pick" while the
-        // selection is board-parented, "put" once it is screen-parented.
-        // Both legs ride the compositor's real press/release path — not
-        // test.deliver, and not a synthetic tagged click (click_chrome
-        // hands the handler its tag; only the retargeted click proves the
-        // paint agrees with the dispatch). The round trip runs in select
-        // mode and again in browse (the actions are mode-free, ADR-0085).
-        let (mut d, seed, ids) = select_mode_fixture();
-        let graphics = seed.graphics_board;
-        arm_select_mode(&mut d, &seed);
-        press_select_shape_a(&mut d, &seed);
-
-        // The pick leg: the button at chrome-local (28, 125) — the chrome
-        // at (336, 8), the actions row y 116–134 (ADR-0148's re-flow) —
-        // paints "pick" for the board-parented selection.
-        let click_at = |d: &mut Driver, x: f64, y: f64| -> render::Event {
-            let mut comp = Compositor::new();
-            comp.apply_log(d.log());
-            comp.pointer_down(render::Point::new(x, y));
-            comp.pointer_up(render::Point::new(x, y));
-            comp.take_events()
-                .into_iter()
-                .find(|e| matches!(e.kind, EventKind::Click { .. }))
-                .expect("the palette click commits")
-        };
-        let pick = click_at(&mut d, 364.0, 133.0);
-        assert!(
-            matches!(&pick.kind, EventKind::Click { tag: Some(t), .. } if t == "pick"),
-            "the board-parented selection paints pick: {:?}",
-            pick.kind
-        );
-        d.deliver(&pick).expect("delivery").delivered_or_panic();
-        d.render().expect("render");
-        let parent = d
-            .machine
-            .checkout
-            .attr_values(seed.shape_a, ids.morph_parent)
-            .into_iter()
-            .next()
-            .map(|v| ref_of(&v));
-        assert_eq!(parent, Some(seed.screen), "pick mounted on the screen");
-
-        // The put leg: same pixels, the label now painted "put" — the
-        // dispatch's put clause executes the same pickup, landing back on
-        // the presented board (the pan is at the origin, so the stored
-        // position round-trips exactly).
-        let put = click_at(&mut d, 364.0, 133.0);
-        assert!(
-            matches!(&put.kind, EventKind::Click { tag: Some(t), .. } if t == "put"),
-            "the screen-parented selection paints put: {:?}",
-            put.kind
-        );
-        d.deliver(&put).expect("delivery").delivered_or_panic();
-        d.render().expect("render");
-        let parent = d
-            .machine
-            .checkout
-            .attr_values(seed.shape_a, ids.morph_parent)
-            .into_iter()
-            .next()
-            .map(|v| ref_of(&v));
-        let pos = shape_position(&d, &ids, seed.shape_a);
-        assert_eq!(parent, Some(graphics), "put landed on the presented board");
-        assert_eq!(pos, (240.0, 24.0), "the position round-trips");
-
-        // Browse: the stale selection stays a standing target (ADR-0085);
-        // the same two-leg round trip dispatches through the paint with no
-        // mode standing.
-        click_chrome(&mut d, &seed, "browse");
-        let pick = click_at(&mut d, 364.0, 133.0);
-        assert!(
-            matches!(&pick.kind, EventKind::Click { tag: Some(t), .. } if t == "pick"),
-            "browse paints pick for the board-parented selection: {:?}",
-            pick.kind
-        );
-        d.deliver(&pick).expect("delivery").delivered_or_panic();
-        d.render().expect("render");
-        let parent = d
-            .machine
-            .checkout
-            .attr_values(seed.shape_a, ids.morph_parent)
-            .into_iter()
-            .next()
-            .map(|v| ref_of(&v));
-        assert_eq!(
-            parent,
-            Some(seed.screen),
-            "browse pick mounted on the screen"
-        );
-        let put = click_at(&mut d, 364.0, 133.0);
-        assert!(
-            matches!(&put.kind, EventKind::Click { tag: Some(t), .. } if t == "put"),
-            "browse paints put for the screen-parented selection: {:?}",
-            put.kind
-        );
-        d.deliver(&put).expect("delivery").delivered_or_panic();
-        d.render().expect("render");
-        let parent = d
-            .machine
-            .checkout
-            .attr_values(seed.shape_a, ids.morph_parent)
-            .into_iter()
-            .next()
-            .map(|v| ref_of(&v));
-        let pos = shape_position(&d, &ids, seed.shape_a);
-        assert_eq!(parent, Some(graphics), "browse put landed on the board");
-        assert_eq!(pos, (240.0, 24.0), "the browse position round-trips");
     }
 
     /// The select-mode tests' position read: the morph's stored point.
@@ -7260,10 +5255,8 @@ mod tests {
         // goes with the mode it opened, the selection persists (the
         // stale-selection posture).
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
         d.render().expect("warm render");
-        navigate_to_graphics(&mut d, &seed);
-        d.render().expect("render");
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
         let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
         let spring_attr = id(&d.machine, "ui.screen.spring").expect("ident");
@@ -7289,7 +5282,7 @@ mod tests {
         d.render().expect("render");
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
-        let frame_a = d.frame_of[&seed.shape_a];
+        let frame_a = d.frame_of[&seed.box_a];
         assert!(
             comp.captures(frame_a, "ui.event.moved"),
             "the spring arms the frame"
@@ -7306,7 +5299,7 @@ mod tests {
             .delivered_or_panic();
         assert_eq!(
             selected_of(&mut d),
-            Some(seed.shape_a),
+            Some(seed.box_a),
             "the spring press selects"
         );
 
@@ -7322,12 +5315,12 @@ mod tests {
         assert!(datum(&d, spring_attr).is_none(), "unmarked");
         assert_eq!(
             selected_of(&mut d),
-            Some(seed.shape_a),
+            Some(seed.box_a),
             "selection persists past the release"
         );
         d.render().expect("render");
         comp.apply_log(d.log());
-        let frame_a = d.frame_of[&seed.shape_a];
+        let frame_a = d.frame_of[&seed.box_a];
         assert!(
             !comp.captures(frame_a, "ui.event.moved"),
             "browse disarms the frame"
@@ -7366,7 +5359,7 @@ mod tests {
         // marker lands), and the release leaves the mode alone. The
         // palette toggle's select survives a stray Control tap.
         let mut d = driver();
-        let _seed = demo_entities(&d.machine).expect("demo entities");
+        let _seed = fixture_entities(&d.machine).expect("fixture entities");
         d.render().expect("warm render");
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
         let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
@@ -7418,7 +5411,7 @@ mod tests {
         // same typed command in-language (the transaction stamps the box),
         // so the inspector's way back never depends on the palette.
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
         d.render().expect("warm render");
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
         let hidden_attr = id(&d.machine, "ui.screen.hidden").expect("ident");
@@ -7454,7 +5447,7 @@ mod tests {
         d.render().expect("render");
         assert!(d.screen_morphs.is_empty(), "nothing presents the chrome");
         assert!(
-            !d.frame_of.contains_key(&seed.inspector),
+            !d.frame_of.contains_key(&seed.chrome),
             "the envelope table loses the frame"
         );
         assert_eq!(
@@ -7486,7 +5479,7 @@ mod tests {
                 .any(|v| ref_of(&v) == chrome),
             "the toggle retracts the datom"
         );
-        assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome returns");
+        assert_eq!(d.screen_morphs, vec![seed.chrome], "the chrome returns");
         assert_eq!(
             d.board_plane_id(),
             Some(plane_before),
@@ -7502,7 +5495,7 @@ mod tests {
         // layer stands untouched. The in-language path this time: the hide
         // command executes through db.command.execute like any vocabulary.
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
         d.render().expect("warm render");
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
         let hidden_attr = id(&d.machine, "ui.screen.hidden").expect("ident");
@@ -7520,7 +5513,7 @@ mod tests {
         assert_eq!(count, 1, "one command, one transaction");
         d.render().expect("render");
         assert!(d.board_morphs.is_empty(), "nothing presents the board");
-        assert_eq!(d.screen_morphs, vec![seed.inspector], "the chrome stands");
+        assert_eq!(d.screen_morphs, vec![seed.chrome], "the chrome stands");
         assert_eq!(d.board_plane_id(), Some(plane_before), "the plane stays");
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
@@ -7552,27 +5545,6 @@ mod tests {
         );
     }
 
-    fn editor_size(d: &Driver, e: uuid::Uuid) -> (f64, f64) {
-        let attr = id(&d.machine, "ui.morph.size").expect("ident");
-        let v = d
-            .machine
-            .checkout
-            .attr_values(e, attr)
-            .into_iter()
-            .next()
-            .expect("the morph carries its size");
-        let ValueData::Box { items, .. } = &*v.0 else {
-            panic!("the size is a box")
-        };
-        let ValueData::Float(w) = &*items[0].0 else {
-            panic!("the width")
-        };
-        let ValueData::Float(h) = &*items[1].0 else {
-            panic!("the height")
-        };
-        (*w, *h)
-    }
-
     impl Delivery {
         fn delivered_or_panic(&self) {
             assert!(
@@ -7590,7 +5562,7 @@ mod tests {
     fn embed_rig(d: &mut Driver) -> (uuid::Uuid, uuid::Uuid, uuid::Uuid) {
         let ids = Ids::resolve(&d.machine).expect("ids");
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let label = id(&d.machine, "demo.board.label").expect("ident");
+        let label = id(&d.machine, "fixture.board.label").expect("ident");
         let view = id(&d.machine, "ui.morph.view").expect("ident");
         let value = id(&d.machine, "ui.morph.value").expect("ident");
         let pos = id(&d.machine, "ui.morph.position").expect("ident");
@@ -7756,7 +5728,14 @@ mod tests {
         let bg = fb
             .pixel((fx + fw + 5.0) as u32, (fy + 5.0) as u32)
             .expect("in bounds");
-        assert_eq!(bg, [255, 255, 255, 255], "backdrop outside the window");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let slot = expect::theme_slot(
+            &d.machine,
+            expect::screen_theme(&d.machine, screen),
+            "color.background",
+        );
+        let rgba = [slot.r, slot.g, slot.b, (slot.a * 255.0).round() as u8];
+        assert_eq!(bg, rgba, "the screen's backdrop outside the window");
     }
 
     #[test]
@@ -7850,7 +5829,7 @@ mod tests {
         // into the editing captures, the press selects the sub-morph
         // (machinery-side), focus rides frame_of into the nesting.
         let mut d = driver();
-        let (embed, _sub, inner) = embed_rig(&mut d);
+        let (_embed, _sub, inner) = embed_rig(&mut d);
         let ids = Ids::resolve(&d.machine).expect("ids");
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
         let select = id(&d.machine, "ui.screen.mode.select").expect("ident");
@@ -7989,1009 +5968,10 @@ mod tests {
         assert_eq!(pos_of(&d, inner), (79.0, 79.0), "converted down the chain");
     }
 
-    #[test]
-    fn put_follows_the_drop_rule_through_the_dispatch() {
-        // ADR-0134: put is the drop gesture's twin. The palette verb's
-        // target rule walks the presented board's embed tree from stored
-        // geometry — the same rects the release test's table carries — so
-        // a put whose selection sits over the window re-parents inward
-        // with the position converted down the target's chain, and a put
-        // with nothing under it lands on the base board exactly as the
-        // pre-embed put did. Through the real dispatch: the click's "put"
-        // tag (the painted label, ADR-0126) rides into demo.morph.pickup.
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        let (embed, sub, inner) = embed_rig(&mut d);
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let select = id(&d.machine, "ui.screen.mode.select").expect("ident");
-        let host = {
-            let p = d
-                .machine
-                .checkout
-                .attr_values(embed, ids.morph_parent)
-                .into_iter()
-                .next()
-                .expect("the embed's parent");
-            ref_of(&p)
-        };
-        d.machine
-            .transact(
-                vec![(
-                    crate::db::Op::Assert,
-                    screen,
-                    ids.screen_mode,
-                    Value::box_(select, Vec::new()),
-                )],
-                Value::string("test: select mode".into()),
-            )
-            .expect("the mode set");
-        d.render().expect("render");
-        let parent = |d: &Driver, m: uuid::Uuid| -> uuid::Uuid {
-            let v = d
-                .machine
-                .checkout
-                .attr_values(m, ids.morph_parent)
-                .into_iter()
-                .next()
-                .expect("parent");
-            ref_of(&v)
-        };
-        let pos = |d: &Driver, m: uuid::Uuid| -> (f64, f64) {
-            let v = d
-                .machine
-                .checkout
-                .attr_values(m, ids.morph_position)
-                .into_iter()
-                .next()
-                .expect("position");
-            stored_pair(&ids, &v).expect("a point")
-        };
-
-        // Select the inner morph (press-select recurses into embeds), then
-        // pick: the lift mounts it on the screen at the root point through
-        // the chain — the machinery's own numbers: O(sub) = (21, 21), so
-        // sub-board (150, 100) lands at root (171, 121).
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let sub_frame = d.frame_of[&inner];
-        let hit = comp.pointer_down(render::Point::new(176.0, 126.0));
-        assert_eq!(hit, Some(sub_frame), "the body press grabs the sub-frame");
-        d.deliver(&comp.take_events()[0])
-            .expect("delivery")
-            .delivered_or_panic();
-        assert_eq!(selected_of(&mut d), Some(inner), "the press selects");
-        d.render().expect("render");
-        click_chrome(&mut d, &seed, "pick");
-        assert_eq!(parent(&d, inner), screen, "pick lifted to the screen");
-        assert_eq!(
-            pos(&d, inner),
-            (171.0, 121.0),
-            "converted through the chain"
-        );
-
-        // Put: the selection's stored top-left (171, 121) sits inside the
-        // window's root rect (20..180, 20..140) — the deepest frame under
-        // it is the embed, so the drop re-parents inward at the point
-        // converted back down the target's chain: the round trip is exact.
-        click_chrome(&mut d, &seed, "put");
-        assert_eq!(parent(&d, inner), sub, "put dropped onto the embed");
-        assert_eq!(pos(&d, inner), (150.0, 100.0), "converted down the chain");
-        d.render().expect("render");
-
-        // The zero-delta case: pick again, move the stored position
-        // outside the window (raw state write — the test stages the
-        // selection), and put: no frame contains (400, 300), so the base
-        // board takes it at position + origin, the origin at zero.
-        click_chrome(&mut d, &seed, "pick");
-        assert_eq!(parent(&d, inner), screen, "pick lifted again");
-        let old = d
-            .machine
-            .checkout
-            .attr_values(inner, ids.morph_position)
-            .into_iter()
-            .next()
-            .expect("position");
-        d.machine
-            .transact(
-                vec![
-                    (crate::db::Op::Retract, inner, ids.morph_position, old),
-                    (
-                        crate::db::Op::Assert,
-                        inner,
-                        ids.morph_position,
-                        geometry(ids.point, 400.0, 300.0),
-                    ),
-                ],
-                Value::string("test: stage the put point outside the window".into()),
-            )
-            .expect("the re-stage");
-        d.render().expect("render");
-        click_chrome(&mut d, &seed, "put");
-        assert_eq!(parent(&d, inner), host, "nothing under it: the base board");
-        assert_eq!(pos(&d, inner), (400.0, 300.0), "position + origin");
-    }
-
-    // -- The drop-targets workstream's gestures (ADR-0141/0142): the
-    // tear-off drag and the drop clause, driven through the real delivery
-    // path over the demo drops board.
-
-    /// The drops gallery board, select mode armed, the compositor warm:
-    /// the staging the tear-off and drop gestures share. Navigation rides
-    /// the sixteenth home link; select mode arms through the palette's
-    /// own toggle.
-    fn drops_fixture() -> (Driver, DemoSeed, Ids) {
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        let frame = d.frame_of[&seed.home_links[15]];
-        click_frame(&mut d, frame);
-        arm_select_mode(&mut d, &seed);
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        (d, seed, ids)
-    }
-
-    /// A tear-stamped section by its cell's value: the stamped value the
-    /// payload the release carries. (cell, w, h) — the section id and the
-    /// stamp's ghost size.
-    fn tear_of(comp: &mut Compositor, d: &Driver, value: &Value) -> (u64, f64, f64) {
-        // The attr cells only (x 28): the tables sit left of the inspector
-        // chrome (x 336) on purpose — the chrome is a frame that accepts
-        // nothing, so the tests press and release inside the clear column.
-        for (sid, stamp) in &d.tears {
-            if &stamp.value == value
-                && let Some(b) = comp.absolute_bounds(*sid)
-                && b.x0 == 28.0
-                && b.y1 <= 280.0
-            {
-                return (*sid, stamp.w, stamp.h);
-            }
-        }
-        panic!("no tear stamp carries {value:?}");
-    }
-
-    /// A theme swatch's tear stamp by its slot value and row band. The
-    /// gallery's left column sits clear of the inspector chrome; the row
-    /// band disambiguates two themes that share a color after a drop.
-    fn theme_tear(
-        comp: &mut Compositor,
-        d: &Driver,
-        value: &Value,
-        min_y: f64,
-        max_y: f64,
-    ) -> (u64, f64, f64) {
-        for (sid, stamp) in &d.tears {
-            if &stamp.value == value
-                && let Some(b) = comp.absolute_bounds(*sid)
-                && b.x0 < 200.0
-                && b.y0 >= min_y
-                && b.y0 < max_y
-            {
-                return (*sid, stamp.w, stamp.h);
-            }
-        }
-        panic!("no theme swatch stamp carries {value:?}");
-    }
-
-    fn cell_point(comp: &mut Compositor, section: u64) -> render::Point {
-        // the section's own center: the tables sit clear of the inspector
-        // chrome now (x 24..324 against the palette at 336), so the center
-        // of an on-screen cell is hittable by construction
-        let b = comp
-            .absolute_bounds(section)
-            .expect("the cell is in the scene");
-        render::Point::new((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0)
-    }
-
-    #[test]
-    fn a_drop_landing_on_the_chrome_declines() {
-        // The user's report, reproduced: the drops board's tables overlap
-        // the inspector chrome's frame (the palette sits at (336, 8) in
-        // the viewport), and ADR-0142's fold ranks chrome above every
-        // plane frame — a release over the overlap is the inspector's,
-        // and the inspector accepts nothing. Nothing commits, no
-        // fall-through to the table beneath or to a spawn.
-        let (mut d, _seed, ids) = drops_fixture();
-        let specimen = id(&d.machine, "demo.drop.specimen").expect("specimen");
-        let tag_attr = id(&d.machine, "demo.drop.attr.tag").expect("tag");
-        let name_value = Value::string("hoverboard".into());
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let (name_cell, _, _) = tear_of(&mut comp, &d, &name_value);
-        let from = cell_point(&mut comp, name_cell);
-        // the release point: x 450 — inside the table's frame AND inside
-        // the inspector's (336..472): the chrome eats it
-        comp.pointer_down(from);
-        comp.pointer_move(render::Point::new(450.0, 200.0));
-        comp.pointer_up(render::Point::new(450.0, 200.0));
-        let torn = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Torn(_)))
-            .expect("the tear commits torn");
-        d.deliver(&torn).expect("delivery runs");
-        d.render().expect("render");
-        assert!(
-            !d.machine
-                .checkout
-                .attr_values(specimen, tag_attr)
-                .into_iter()
-                .any(|v| v == name_value),
-            "the chrome-overlap drop committed nothing"
-        );
-        // and nothing spawned either (the decline is total)
-        assert!(
-            !d.machine
-                .checkout
-                .entities_with(ids.morph_value)
-                .into_iter()
-                .any(|e| {
-                    d.machine
-                        .checkout
-                        .attr_values(e, ids.morph_value)
-                        .into_iter()
-                        .any(|v| v == name_value && e != specimen)
-                }),
-            "no spawn on a chrome decline"
-        );
-    }
-
-    #[test]
-    fn the_table_tears_a_cell_off_to_the_board() {
-        // The tear-off gesture end to end: press a cell in select mode,
-        // drag to the empty board, release — one ui.event.torn, the
-        // machinery spawning a morph of the stamped value under the
-        // stamped view at the snapped release point. The source is
-        // untouched (copy semantics v1) and the press never selected.
-        let (mut d, _seed, ids) = drops_fixture();
-        let specimen = id(&d.machine, "demo.drop.specimen").expect("specimen");
-        let name_value = Value::string("hoverboard".into());
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let (cell, w, h) = tear_of(&mut comp, &d, &name_value);
-        let center = cell_point(&mut comp, cell);
-        let hit = comp.pointer_down(center).expect("the cell grabs");
-        assert_eq!(comp.tear_frame(hit), Some(cell));
-        // the release stays in the clear column left of the chrome: the
-        // re-flowed inspector frame (ADR-0148) now reaches y 344, so the
-        // old x 360 release would land inside the declining chrome frame
-        comp.pointer_move(render::Point::new(320.0, 320.0));
-        comp.pointer_up(render::Point::new(320.0, 320.0));
-        let torn = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Torn(_)))
-            .expect("the tear commits torn");
-        d.deliver(&torn)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-        // the spawned morph: value the stamped string, view the value
-        // view (a string tears as value()), parent the presented board,
-        // position the snapped release point, size the ghost's
-        let board = d
-            .machine
-            .checkout
-            .attr_values(ids.screen_root, ids.screen_board)
-            .into_iter()
-            .next()
-            .map(|v| ref_of(&v))
-            .expect("presented board");
-        let spawned = d
-            .machine
-            .checkout
-            .entities_with(ids.morph_value)
-            .into_iter()
-            .find(|e| {
-                d.machine
-                    .checkout
-                    .attr_values(*e, ids.morph_value)
-                    .into_iter()
-                    .any(|v| v == name_value)
-                    && e != &specimen
-            })
-            .expect("the tear spawned the morph");
-        let value_view = id(&d.machine, "value").expect("value view");
-        assert_eq!(
-            d.machine
-                .checkout
-                .attr_values(spawned, ids.morph_view)
-                .into_iter()
-                .next()
-                .map(|v| ref_of(&v)),
-            Some(value_view),
-            "a string tears under value()"
-        );
-        assert_eq!(
-            d.machine
-                .checkout
-                .attr_values(spawned, ids.morph_parent)
-                .into_iter()
-                .next()
-                .map(|v| ref_of(&v)),
-            Some(board),
-            "the release over empty plane spawned on the presented board"
-        );
-        assert_eq!(
-            d.machine
-                .checkout
-                .attr_values(spawned, ids.morph_position)
-                .into_iter()
-                .next(),
-            Some(geometry(ids.point, 320.0, 320.0)),
-            "the snapped release point"
-        );
-        assert_eq!(
-            d.machine
-                .checkout
-                .attr_values(spawned, ids.morph_size)
-                .into_iter()
-                .next(),
-            Some(geometry(ids.size, w, h)),
-            "the ghost's size — what the outline previewed"
-        );
-        // the source is untouched: the specimen still carries the name,
-        // and the press never selected (a cell press is the tear's)
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(
-                    specimen,
-                    id(&d.machine, "demo.drop.attr.name").expect("attr")
-                )
-                .into_iter()
-                .any(|v| v == name_value)
-        );
-        assert_eq!(selected_of(&mut d), None, "a cell press is not a select");
-    }
-
-    #[test]
-    fn the_table_accepts_a_fitting_drop_and_declines_a_non_fitting_one() {
-        // The drop clause end to end: a fitting drop (a string onto a
-        // string-typed cell) replaces the attr's whole set — the stamped
-        // set-replace command executing; a non-fitting drop (an int onto
-        // a string cell) declines silently, nothing committed.
-        let (mut d, _seed, ids) = drops_fixture();
-        let specimen = id(&d.machine, "demo.drop.specimen").expect("specimen");
-        let tag_attr = id(&d.machine, "demo.drop.attr.tag").expect("tag");
-        let name_attr = id(&d.machine, "demo.drop.attr.name").expect("name");
-        let name_value = Value::string("hoverboard".into());
-        let gift_value = Value::string("gift".into());
-        // the fitting drop: the name cell torn onto the first tag cell
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let (name_cell, _, _) = tear_of(&mut comp, &d, &name_value);
-        let (gift_cell, _, _) = tear_of(&mut comp, &d, &gift_value);
-        let from = cell_point(&mut comp, name_cell);
-        let to = cell_point(&mut comp, gift_cell);
-        comp.pointer_down(from);
-        comp.pointer_move(to);
-        comp.pointer_up(to);
-        let torn = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Torn(_)))
-            .expect("the tear commits torn");
-        d.deliver(&torn)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-        // the tag's whole set replaced by the dropped value (the per-attr
-        // wholesale shape); the source attr untouched
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(specimen, tag_attr)
-                .into_iter()
-                .any(|v| v == name_value),
-            "the tag set carries the dropped value"
-        );
-        assert!(
-            !d.machine
-                .checkout
-                .attr_values(specimen, tag_attr)
-                .into_iter()
-                .any(|v| v == gift_value),
-            "the wholesale replace retracted the old set"
-        );
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(specimen, name_attr)
-                .into_iter()
-                .any(|v| v == name_value),
-            "the source cell's attr is untouched"
-        );
-        // the non-fitting drop: the count cell (int) onto the name cell
-        // (string) declines — nothing commits, no fall-through to spawn
-        let count_value = Value::int(3);
-        let (count_cell, _, _) = tear_of(&mut comp, &d, &count_value);
-        let morphs_before = d.machine.checkout.entities_with(ids.morph_value);
-        let (ncell, _, _) = tear_of(&mut comp, &d, &name_value);
-        comp.apply_log(d.log());
-        let from = cell_point(&mut comp, count_cell);
-        let to = cell_point(&mut comp, ncell);
-        comp.pointer_down(from);
-        comp.pointer_move(to);
-        comp.pointer_up(to);
-        let torn = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Torn(_)))
-            .expect("the tear commits torn");
-        d.deliver(&torn).expect("delivery runs");
-        d.render().expect("render");
-        assert!(
-            !d.machine
-                .checkout
-                .attr_values(specimen, name_attr)
-                .into_iter()
-                .any(|v| v == count_value),
-            "the non-fitting drop committed nothing"
-        );
-        assert_eq!(
-            d.machine.checkout.entities_with(ids.morph_value).len(),
-            morphs_before.len(),
-            "no fall-through to spawn"
-        );
-    }
-
-    #[test]
-    fn a_morph_drag_feeds_a_fitting_cell() {
-        // ADR-0143 as amended: the plain select-mode drag carries the drop
-        // intent implicitly — releasing a parked value morph over a
-        // fitting cell runs the target view's drop clause with the dragged
-        // morph's value, the attr's whole set replaced, the gesture
-        // consumed: the source morph untouched and unmoved (the drop took
-        // the move's place, copy semantics).
-        let (mut d, _seed, ids) = drops_fixture();
-        let specimen = id(&d.machine, "demo.drop.specimen").expect("specimen");
-        let tag_attr = id(&d.machine, "demo.drop.attr.tag").expect("tag");
-        let name_value = Value::string("hoverboard".into());
-        // stage a parked morph: the tear-off's own spawn, on-screen
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let (cell, _, _) = tear_of(&mut comp, &d, &name_value);
-        let from = cell_point(&mut comp, cell);
-        comp.pointer_down(from);
-        comp.pointer_move(render::Point::new(260.0, 130.0));
-        comp.pointer_up(render::Point::new(260.0, 130.0));
-        let torn = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Torn(_)))
-            .expect("the tear commits torn");
-        d.deliver(&torn)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-        let parked = d
-            .machine
-            .checkout
-            .entities_with(ids.morph_value)
-            .into_iter()
-            .find(|e| {
-                e != &specimen
-                    && d.machine
-                        .checkout
-                        .attr_values(*e, ids.morph_value)
-                        .into_iter()
-                        .any(|v| v == name_value)
-            })
-            .expect("the tear spawned the parked morph");
-        let parked_at = d
-            .machine
-            .checkout
-            .attr_values(parked, ids.morph_position)
-            .into_iter()
-            .next()
-            .expect("position");
-        // the plain drag (no modifier, no flag): press the parked morph's
-        // frame, release over the gift cell — the drop pre-pass feeds the
-        // attr and consumes the gesture
-        let frame = d.frame_of[&parked];
-        comp.apply_log(d.log());
-        let fb = comp
-            .absolute_bounds(frame)
-            .expect("the parked morph's frame renders");
-        comp.pointer_down(render::Point::new(
-            (fb.x0 + fb.x1) / 2.0,
-            (fb.y0 + fb.y1) / 2.0,
-        ));
-        let (gift_cell, _, _) = tear_of(&mut comp, &d, &Value::string("gift".into()));
-        let to = cell_point(&mut comp, gift_cell);
-        comp.pointer_move(to);
-        comp.pointer_up(to);
-        let moved = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Moved(_)))
-            .expect("the drag commits moved");
-        d.deliver(&moved)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(specimen, tag_attr)
-                .into_iter()
-                .any(|v| v == name_value),
-            "the tag set carries the dragged morph's value"
-        );
-        assert_eq!(
-            d.machine
-                .checkout
-                .attr_values(parked, ids.morph_position)
-                .into_iter()
-                .next(),
-            Some(parked_at),
-            "the drop consumed the gesture: the source morph untouched and unmoved"
-        );
-    }
-
-    #[test]
-    fn a_theme_swatch_drops_onto_another_theme_and_declines_in_a_gap() {
-        // The theme view end to end: navigate to the gallery, arm select,
-        // tear classic's tint swatch off and release over solarized
-        // light's tint swatch — the drop clause writes the target theme's
-        // slot (for every screen presenting it) and leaves the source
-        // untouched. A release in a gap declines: no write, no spawn.
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        let frame = d.frame_of[&seed.home_links[18]];
-        click_frame(&mut d, frame);
-        arm_select_mode(&mut d, &seed);
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        let classic = id(&d.machine, "demo.theme.classic").expect("classic");
-        let solar = id(&d.machine, "demo.theme.solarized.light").expect("solarized");
-        let tint = id(&d.machine, "color.tint").expect("tint attr");
-        let rgba = id(&d.machine, "color.rgba").expect("rgba");
-        let gift = Value::box_(
-            rgba,
-            vec![
-                Value::int(255),
-                Value::int(204),
-                Value::int(102),
-                Value::float(1.0),
-            ],
-        );
-        let replaced = Value::box_(
-            rgba,
-            vec![
-                Value::int(181),
-                Value::int(137),
-                Value::int(0),
-                Value::float(1.0),
-            ],
-        );
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let (from_sec, _, _) = theme_tear(&mut comp, &d, &gift, 190.0, 250.0);
-        let (to_sec, _, _) = theme_tear(&mut comp, &d, &replaced, 250.0, 350.0);
-        let from = cell_point(&mut comp, from_sec);
-        let to = cell_point(&mut comp, to_sec);
-        comp.pointer_down(from);
-        comp.pointer_move(to);
-        comp.pointer_up(to);
-        let torn = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Torn(_)))
-            .expect("the tear commits torn");
-        d.deliver(&torn)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(solar, tint)
-                .into_iter()
-                .any(|v| v == gift),
-            "the target theme's slot took the dropped color"
-        );
-        assert!(
-            !d.machine
-                .checkout
-                .attr_values(solar, tint)
-                .into_iter()
-                .any(|v| v == replaced),
-            "the old slot datom was retracted"
-        );
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(classic, tint)
-                .into_iter()
-                .any(|v| v == gift),
-            "the source theme is untouched"
-        );
-        // the gap between the solarized background and tint swatches
-        // (local x 38, y 22-54) accepts nothing, and a declined tear does
-        // not fall through to spawn
-        let morphs_before = d.machine.checkout.entities_with(ids.morph_value).len();
-        comp.apply_log(d.log());
-        let (from_sec, _, _) = theme_tear(&mut comp, &d, &gift, 190.0, 250.0);
-        let from = cell_point(&mut comp, from_sec);
-        let gap = render::Point::new(62.0, 302.0);
-        comp.pointer_down(from);
-        comp.pointer_move(gap);
-        comp.pointer_up(gap);
-        let torn = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Torn(_)))
-            .expect("the tear commits torn");
-        d.deliver(&torn).expect("delivery runs");
-        d.render().expect("render");
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(solar, tint)
-                .into_iter()
-                .any(|v| v == gift),
-            "the gap drop committed nothing"
-        );
-        assert_eq!(
-            d.machine.checkout.entities_with(ids.morph_value).len(),
-            morphs_before,
-            "no fall-through to spawn on a declined theme drop"
-        );
-    }
-
-    #[test]
-    fn a_theme_use_button_sets_the_presenting_screen() {
-        // Browse-mode half of the theme view: the tagged `use` mini on a
-        // gallery card is a real click target. Pressing and releasing it
-        // routes a tagged click to the view, whose handler completes
-        // ui.screen.set_theme against the presenting screen — the command's
-        // first live consumer outside test setup.
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        let frame = d.frame_of[&seed.home_links[18]];
-        click_frame(&mut d, frame);
-        let hot_dog = id(&d.machine, "demo.theme.hot.dog.stand").expect("theme");
-        let classic = id(&d.machine, "demo.theme.classic").expect("classic theme");
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let theme_attr = id(&d.machine, "ui.screen.theme").expect("theme attr");
-        // hot dog stand's card sits at (24, 336); its 28×18 use button
-        // starts at local (228, 0)
-        let at = render::Point::new(266.0, 345.0);
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        comp.pointer_down(at);
-        comp.pointer_up(at);
-        let click = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click { tag: Some(_), .. }))
-            .expect("the tagged use click commits");
-        assert!(matches!(&click.kind, EventKind::Click { tag: Some(t), .. } if t == "use"));
-        d.deliver(&click)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        let msgs = d.render().expect("render");
-        let wrote = d
-            .machine
-            .checkout
-            .attr_values(screen, theme_attr)
-            .into_iter()
-            .next()
-            .expect("a theme preference");
-        assert_eq!(
-            ref_of(&wrote),
-            hot_dog,
-            "use wrote the screen's theme preference"
-        );
-        // The render must carry the new palette to the display, not just
-        // the datom: the theme switch is the SetTheme message whose slots
-        // the compositor resolves at paint time. Read the expectation from
-        // the machine (testing.md invariant 15), not a transcribed color.
-        let expected = expect::theme_slot(&d.machine, hot_dog, "color.background");
-        assert!(
-            msgs.iter().any(|m| matches!(
-                m,
-                crate::render::scene::Message::SetTheme(t) if t.background == expected
-            )),
-            "the render carries the new theme to the compositor: {msgs:?}"
-        );
-        let mut comp = Compositor::new();
-        comp.apply_log(&msgs);
-        assert_eq!(
-            comp.theme().map(|t| t.background),
-            Some(expected),
-            "the compositor holds the new theme"
-        );
-        // Switching back to a previously worn, unchanged palette must
-        // re-emit SetTheme: the compositor's current theme, not the theme
-        // entity's last upload, is what a switch has to overwrite.
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let at = render::Point::new(266.0, 201.0); // classic card's use button
-        comp.pointer_down(at);
-        comp.pointer_up(at);
-        let click = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Click { tag: Some(_), .. }))
-            .expect("the second tagged use click commits");
-        d.deliver(&click)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        let back = d.render().expect("render");
-        let expected_classic = expect::theme_slot(&d.machine, classic, "color.background");
-        assert!(
-            back.iter().any(|m| matches!(
-                m,
-                crate::render::scene::Message::SetTheme(t) if t.background == expected_classic
-            )),
-            "switching back re-emits SetTheme: {back:?}"
-        );
-    }
-
-    #[test]
-    fn a_morph_drag_over_the_empty_board_places_and_spawns_nothing() {
-        // The pre-pass only fires on an accepting frame: a release over
-        // the empty board has no frame to run a clause, so the gesture is
-        // the move it always was — the morph places, nothing spawns (the
-        // tear-off's spawn arm has no moved-commit twin).
-        let (mut d, _seed, ids) = drops_fixture();
-        let specimen = id(&d.machine, "demo.drop.specimen").expect("specimen");
-        let name_value = Value::string("hoverboard".into());
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let (cell, _, _) = tear_of(&mut comp, &d, &name_value);
-        let from = cell_point(&mut comp, cell);
-        comp.pointer_down(from);
-        comp.pointer_move(render::Point::new(260.0, 130.0));
-        comp.pointer_up(render::Point::new(260.0, 130.0));
-        let torn = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Torn(_)))
-            .expect("the tear commits torn");
-        d.deliver(&torn)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-        let parked = d
-            .machine
-            .checkout
-            .entities_with(ids.morph_value)
-            .into_iter()
-            .find(|e| {
-                e != &specimen
-                    && d.machine
-                        .checkout
-                        .attr_values(*e, ids.morph_value)
-                        .into_iter()
-                        .any(|v| v == name_value)
-            })
-            .expect("the tear spawned the parked morph");
-        let frame = d.frame_of[&parked];
-        comp.apply_log(d.log());
-        let fb = comp
-            .absolute_bounds(frame)
-            .expect("the parked morph's frame renders");
-        comp.pointer_down(render::Point::new(
-            (fb.x0 + fb.x1) / 2.0,
-            (fb.y0 + fb.y1) / 2.0,
-        ));
-        comp.pointer_move(render::Point::new(280.0, 100.0));
-        comp.pointer_up(render::Point::new(280.0, 100.0));
-        let moved = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Moved(_)))
-            .expect("the drag commits the move");
-        d.deliver(&moved)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-        assert_eq!(
-            d.machine
-                .checkout
-                .attr_values(parked, ids.morph_position)
-                .into_iter()
-                .next(),
-            // the move commit's arithmetic: the frame's stored position
-            // plus the pointer delta (the grab offset preserved)
-            Some(geometry(ids.point, 230.0, 93.0)),
-            "the morph placed by the move"
-        );
-        assert_eq!(
-            d.machine
-                .checkout
-                .entities_with(ids.morph_value)
-                .into_iter()
-                .filter(|e| {
-                    d.machine
-                        .checkout
-                        .attr_values(*e, ids.morph_value)
-                        .into_iter()
-                        .any(|v| v == name_value)
-                })
-                .count(),
-            1,
-            "nothing spawned: the empty-board release is a move"
-        );
-    }
-
-    #[test]
-    fn a_non_fitting_morph_drag_places_through_the_decline() {
-        // The decline is not a commit (ADR-0143 as amended): a drag whose
-        // value fits nothing — the board's doc morph, a text block —
-        // released over a cell falls through to placement, the move
-        // gesture's native semantic. The morph lands where the user put
-        // it; the attr stands.
-        let (mut d, _seed, ids) = drops_fixture();
-        let specimen = id(&d.machine, "demo.drop.specimen").expect("specimen");
-        let tag_attr = id(&d.machine, "demo.drop.attr.tag").expect("tag");
-        let name_value = Value::string("hoverboard".into());
-        // stage a parked morph so the tag-vs-name reading has a carrier
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let (cell, _, _) = tear_of(&mut comp, &d, &name_value);
-        let from = cell_point(&mut comp, cell);
-        comp.pointer_down(from);
-        comp.pointer_move(render::Point::new(260.0, 130.0));
-        comp.pointer_up(render::Point::new(260.0, 130.0));
-        let torn = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Torn(_)))
-            .expect("the tear commits torn");
-        d.deliver(&torn)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-        // the non-fitting drag: the board's doc morph (its value a text
-        // block, fitting nothing) over the name cell — the clause
-        // declines, the gesture places the doc at the release point
-        let doc_view = id(&d.machine, "demo.doc").expect("doc view");
-        let board = d
-            .machine
-            .checkout
-            .attr_values(ids.screen_root, ids.screen_board)
-            .into_iter()
-            .next()
-            .map(|v| ref_of(&v))
-            .expect("presented board");
-        let doc_morph = d
-            .machine
-            .checkout
-            .entities_with(ids.morph_parent)
-            .into_iter()
-            .find(|e| {
-                d.machine
-                    .checkout
-                    .attr_values(*e, ids.morph_parent)
-                    .into_iter()
-                    .any(|v| ref_of(&v) == board)
-                    && d.machine
-                        .checkout
-                        .attr_values(*e, ids.morph_view)
-                        .into_iter()
-                        .any(|v| ref_of(&v) == doc_view)
-            })
-            .expect("the board's doc morph");
-        let doc_frame = d.frame_of[&doc_morph];
-        comp.apply_log(d.log());
-        let doc_bounds = comp.absolute_bounds(doc_frame).expect("the doc renders");
-        comp.pointer_down(render::Point::new(
-            (doc_bounds.x0 + doc_bounds.x1) / 2.0,
-            (doc_bounds.y0 + doc_bounds.y1) / 2.0,
-        ));
-        let (ncell, _, _) = tear_of(&mut comp, &d, &name_value);
-        let to = cell_point(&mut comp, ncell);
-        comp.pointer_move(to);
-        comp.pointer_up(to);
-        let moved = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Moved(_)))
-            .expect("the drag commits the move");
-        let doc_at = d
-            .machine
-            .checkout
-            .attr_values(doc_morph, ids.morph_position)
-            .into_iter()
-            .next()
-            .expect("position");
-        d.deliver(&moved)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
-        assert!(
-            !d.machine
-                .checkout
-                .attr_values(specimen, tag_attr)
-                .into_iter()
-                .any(|v| v == name_value),
-            "the declined drop committed nothing"
-        );
-        assert_ne!(
-            d.machine
-                .checkout
-                .attr_values(doc_morph, ids.morph_position)
-                .into_iter()
-                .next(),
-            Some(doc_at),
-            "the fall-through placed the doc at the release"
-        );
-    }
-
-    #[test]
-    fn a_zero_delta_cell_release_is_nothing_and_browse_stays_transparent() {
-        // The zero-delta suppression (v1 a cell click is nothing): press
-        // and release on a cell commits nothing — no torn, no select. And
-        // browse mode is unchanged: a cell press falls to the plane's pan
-        // grab, the stamping never arming.
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        let frame = d.frame_of[&seed.home_links[15]];
-        click_frame(&mut d, frame);
-        // browse first: the press on the cell hits the plane (pan), no
-        // tear commit exists at all
-        let specimen = id(&d.machine, "demo.drop.specimen").expect("specimen");
-        let name_value = Value::string("hoverboard".into());
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        // browse mode stamps no captures — the tear table is empty
-        assert!(d.tears.is_empty(), "browse mode stamps nothing");
-        let plane = d.board_plane_id().expect("plane");
-        // the relocated table's identity row (24..324, 194..208)
-        let cell_world = render::Point::new(150.0, 200.0);
-        assert_eq!(
-            comp.pointer_down(cell_world),
-            Some(plane),
-            "the cell is event-transparent in browse: the plane grabs"
-        );
-        comp.pointer_up(cell_world);
-        assert!(
-            !comp
-                .take_events()
-                .iter()
-                .any(|e| matches!(e.kind, EventKind::Torn(_))),
-            "browse never commits torn"
-        );
-        // select mode: a zero-delta cell release commits nothing
-        arm_select_mode(&mut d, &seed);
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let (cell, _, _) = tear_of(&mut comp, &d, &name_value);
-        comp.apply_log(d.log());
-        let center = cell_point(&mut comp, cell);
-        comp.pointer_down(center);
-        comp.pointer_up(center);
-        let evs = comp.take_events();
-        assert!(
-            !evs.iter().any(|e| matches!(
-                e.kind,
-                EventKind::Torn(_) | EventKind::Moved(_) | EventKind::Click { .. }
-            )),
-            "the zero-delta release commits nothing: {evs:?}"
-        );
-        assert_eq!(
-            selected_of(&mut d),
-            None,
-            "a cell press never selected the morph"
-        );
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(specimen, ids.morph_value)
-                .into_iter()
-                .next()
-                .is_none(),
-            "the specimen is not a morph: nothing spawned"
-        );
-    }
+    // -- The drop-targets workstream's gestures (ADR-0141/0142): the stamp
+    // decode, driven through the real delivery path over fixture views. The
+    // tear/drop table suite is not yet re-expressed over a fixture table
+    // view — ADR-0170's named follow-up.
 
     #[test]
     fn a_bogus_view_slot_fails_the_stamp_decode() {
@@ -8999,7 +5979,7 @@ mod tests {
         // entity — a 0-item box whose head carries ui.view.render. Anything
         // else fails the decode (a render failure), never a misfire at the
         // release — the slot is written into a stored morph at the spawn.
-        let mut d = driver();
+        let d = driver();
         let ids = Ids::resolve(&d.machine).expect("ids");
         let drag = id(&d.machine, "ui.section.drag").expect("drag ident");
         let bundle = id(&d.machine, "ui.drag").expect("bundle ident");
@@ -9035,7 +6015,7 @@ mod tests {
         let mut d = driver();
         let ids = Ids::resolve(&d.machine).expect("ids");
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let label = id(&d.machine, "demo.board.label").expect("ident");
+        let label = id(&d.machine, "fixture.board.label").expect("ident");
         let view = id(&d.machine, "ui.morph.view").expect("ident");
         let value = id(&d.machine, "ui.morph.value").expect("ident");
         let pos = id(&d.machine, "ui.morph.position").expect("ident");
@@ -9121,2194 +6101,211 @@ mod tests {
         comp.apply_log(d.log());
         comp.section(d.frame_of[&embed]).expect("frame").children[0]
     }
+}
+
+/// The demo boot suite (ADR-0170): the one deliberately demo-coupled test
+/// module, allowlisted and narrow. It asserts boot, seed, render,
+/// serialization, and seed-once behavior — never content counts or shapes
+/// (those belong to `docs/demo.mnt`'s own test attrs and the screenshot
+/// goldens). `template_machine()` is the demo-bearing seam here; the
+/// machinery tests use `fixture_machine()`.
+#[cfg(test)]
+mod demo_boot_tests {
+    use super::*;
+    use crate::emit::expect;
+    use crate::render::Compositor;
+
+    fn driver() -> Driver {
+        Driver::new(crate::glossary::template_machine())
+    }
+
     #[test]
-    fn query_view_selects_through_the_default() {
-        // The demo query morph's payoff shot (ADR-0060's follow-up): a
-        // click on the graphics board's listing row selects the morph behind
-        // it — the DEFAULT ui.screen.select head, no extra data — and the
-        // inspector's pick line follows.
+    fn seeds_and_renders_the_board() {
+        // The demo's boot claim: the source seeds, the first emission is the
+        // full log, every presented morph gets a frame, the chrome presents,
+        // the scene paints clean, and an unchanged second render is quiet.
         let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        navigate_to_graphics(&mut d, &seed);
+        let seed = demo_entities(&d.machine).expect("fixture entities");
+        let first = d.render().expect("the first render");
+        for line in d.machine.drain_emitted() {
+            println!("{line}");
+        }
+        assert!(!first.is_empty(), "the first emission is the full log");
+        let board = expect::presented_board(&d.machine);
+        assert_eq!(
+            d.board_morphs.len(),
+            expect::child_morph_count(&d.machine, board),
+            "every morph parented to the presented board has a frame"
+        );
+        assert!(d.board_morphs.contains(&seed.home_doc));
+        assert!(
+            d.screen_morphs.contains(&seed.inspector),
+            "the chrome presents"
+        );
+        assert!(d.root_id().is_some());
+        assert!(d.board_plane_id().is_some());
 
         let mut comp = Compositor::new();
-        comp.apply_log(d.log());
+        comp.apply_log(&first);
+        assert!(comp.take_warnings().is_empty(), "no compositor warnings");
 
-        // The query morph's card, then its second row band ("alpha" — the
-        // rows are the board's string-valued morphs in mint order: gallery,
-        // alpha, beta; the card sits at (240, 136), so the world point
-        // (290, 156) is local (50, 20), band [16, 32)).
-        let qid = id(&d.machine, "demo.morph.graphics.query").expect("ident");
-        let hit = comp.pointer_down(render::Point::new(290.0, 156.0));
-        let section = hit.expect("the query card captures the press");
-        assert_eq!(
-            d.owners[&section], qid,
-            "the press routed to the query morph"
+        let second = d.render().expect("the second render");
+        assert!(second.is_empty(), "no changes → no deltas");
+    }
+
+    #[test]
+    fn demo_data_seeds_once_and_forks_skip_loudly() {
+        // Seed-once semantics: a fresh vocabulary-only machine seeds; a
+        // second load skips (the source never clobbers stored demo state, a
+        // hard reset re-seeds); force re-lands (the dev loop); and a log
+        // whose demo idents point at foreign entities refuses the load and
+        // skips loudly — the boot continues without re-seeding.
+        let glossary =
+            std::fs::read_to_string(crate::validator::GLOSSARY_PATH).expect("glossary readable");
+        let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).expect("demo readable");
+        let mut machine = crate::glossary::load_machine_with(&[&glossary]);
+        assert!(
+            id(&machine, "demo.theme.classic").is_err(),
+            "the vocabulary alone carries no demo"
         );
-        comp.pointer_up(render::Point::new(290.0, 156.0));
-        let evs = comp.take_events();
-        let click = evs
-            .iter()
-            .find(|e| matches!(e.kind, EventKind::Click { .. }))
-            .expect("the release inside the grab commits the click");
-        d.deliver(click)
-            .expect("delivery runs")
-            .delivered_or_panic();
-        d.render().expect("render");
+        assert!(
+            load_demo_text(&mut machine, &demo, false).expect("load"),
+            "a fresh machine seeds"
+        );
+        assert!(id(&machine, "demo.theme.classic").is_ok());
+        assert!(
+            !load_demo_text(&mut machine, &demo, false).expect("skip"),
+            "a second load skips"
+        );
+        assert!(
+            load_demo_text(&mut machine, &demo, true).expect("force"),
+            "force re-lands"
+        );
+        demo_entities(&machine).expect("the demo idents resolve");
 
-        let sel_attr = id(&d.machine, "ui.screen.selected").expect("ident");
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let sel = d
-            .machine
+        // The stale-definition shape (ADR-0112's delivery): a log seeded
+        // before the two-mint entity button carries the old two-member
+        // shape on demo.morph.new.entity — the probe counts it stale and
+        // the definitions re-land once (a second load skips).
+        let mut stale = crate::glossary::load_machine_with(&[&glossary]);
+        assert!(
+            load_demo_text(&mut stale, &demo, false).expect("seed"),
+            "the stale machine seeds first"
+        );
+        let cmd = id(&stale, "demo.morph.new.entity").expect("the command");
+        let shape_attr = id(&stale, "db.shape").expect("db.shape");
+        let old_shape = stale
             .checkout
-            .attr_values(screen, sel_attr)
+            .attr_values(cmd, shape_attr)
             .into_iter()
             .next()
-            .expect("the row selected the morph behind it");
-        assert_eq!(ref_of(&sel), seed.shape_a);
-        assert_eq!(selected_of(&mut d), Some(seed.shape_a), "picked: alpha");
-    }
-
-    /// Descendant section nodes under a section id — the content probe for
-    /// the values-gallery flip test (the one-line card carries none; the
-    /// per-datom table carries one row section per datom).
-    fn count_descendant_sections(comp: &Compositor, id: u64) -> usize {
-        let mut n = 0;
-        if let Some(s) = comp.section(id) {
-            for c in &s.children {
-                n += 1 + count_descendant_sections(comp, *c);
-            }
-        }
-        n
-    }
-
-    #[test]
-    fn values_gallery_select_flips_the_specimen() {
-        // The three-way select (the values gallery, ADR-0065's stored-state
-        // discipline): standard db.command buttons carrying complete
-        // demo.view.set commands — a click re-points the specimen's
-        // ui.morph.view, the flip stamped like any command, the re-render
-        // walking the same value through its presentations.
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        navigate_to_graphics(&mut d, &seed);
-
-        let way_in = id(&d.machine, "demo.morph.graphics.gallery.values").expect("ident");
-        let specimen = id(&d.machine, "demo.morph.gallery.value.specimen").expect("ident");
-        let entity_btn = id(&d.machine, "demo.morph.gallery.value.select.entity").expect("ident");
-        let value_btn = id(&d.machine, "demo.morph.gallery.value.select.value").expect("ident");
-        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
-        let entity_view = id(&d.machine, "db.entity").expect("ident");
-        let value_view = id(&d.machine, "value").expect("ident");
-        let view_of = |d: &Driver| -> uuid::Uuid {
-            d.machine
-                .checkout
-                .attr_values(specimen, view_attr)
-                .into_iter()
-                .next()
-                .map(|v| ref_of(&v))
-                .expect("the specimen carries its view")
-        };
-
-        // Seeded at the universal view; the way in never touches it.
-        assert_eq!(view_of(&d), value_view);
-        let frame = d.frame_of[&way_in];
-        click_frame(&mut d, frame);
-        assert_eq!(
-            view_of(&d),
-            value_view,
-            "navigation re-renders, never re-views"
-        );
-
-        // The entity select: the flip is the command's stamp, and the table
-        // actually rendered — the query definition's datom rows (failure
-        // containment would render the empty card, zero row sections).
-        let frame = d.frame_of[&entity_btn];
-        click_frame(&mut d, frame);
-        assert_eq!(
-            view_of(&d),
-            entity_view,
-            "the entity select re-pointed the view"
-        );
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let rows = count_descendant_sections(&comp, d.frame_of[&specimen]);
+            .expect("the shape datom");
+        stale
+            .transact(
+                vec![(crate::db::Op::Retract, cmd, shape_attr, old_shape)],
+                Value::string("age: the pre-0112 two-member shape".into()),
+            )
+            .expect("aged");
+        stale
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    cmd,
+                    shape_attr,
+                    Value::box_(
+                        crate::idents::LIST,
+                        vec![
+                            Value::box_(id(&stale, "ui.screen").expect("ui.screen"), Vec::new()),
+                            Value::box_(id(&stale, "ui.morph").expect("ui.morph"), Vec::new()),
+                        ],
+                    ),
+                )],
+                Value::string("the pre-0112 two-member shape".into()),
+            )
+            .expect("the old shape lands");
         assert!(
-            rows >= 3,
-            "the datom table rendered under the flipped view ({rows})"
-        );
-
-        // Back to the source line: the one-line card, no row sections --
-        // the wrapped bands ride one layout stack section (ADR-0079), a
-        // single stack child of the view root where the datom table has a
-        // row section per datom.
-        let frame = d.frame_of[&value_btn];
-        click_frame(&mut d, frame);
-        assert_eq!(view_of(&d), value_view, "flipped back");
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let frame_section = comp.section(d.frame_of[&specimen]).expect("the frame");
-        let view_root = comp
-            .section(frame_section.children[0])
-            .expect("the view root");
-        let stacks = view_root
-            .children
-            .iter()
-            .filter(|c| comp.section(**c).is_some())
-            .count();
-        assert_eq!(
-            stacks, 1,
-            "the source read is one layout stack under the card, not a row table"
-        );
-
-        // The repro the gallery caught: clicking the mode the specimen is
-        // already in must not net the view datom to absence (the commit
-        // path sorts assert-first — the no-op suppression is the batch
-        // clause's job, ADR-0059). The view survives, the frame with it.
-        let frame = d.frame_of[&value_btn];
-        click_frame(&mut d, frame);
-        assert_eq!(
-            view_of(&d),
-            value_view,
-            "the active mode's own click is a no-op"
+            load_demo_text(&mut stale, &demo, false).expect("stale re-lands"),
+            "a stale definition shape re-lands once"
         );
         assert!(
-            d.frame_of.contains_key(&specimen),
-            "the specimen's frame survives the no-op set"
+            !load_demo_text(&mut stale, &demo, false).expect("skip"),
+            "the re-landed shape skips on the next boot"
+        );
+
+        // The fork posture: a log whose demo idents point elsewhere — the
+        // load refuses, the boot continues without re-seeding.
+        let mut forked = crate::glossary::load_machine_with(&[&glossary]);
+        let foreign = crate::ids::now_v7();
+        forked
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    foreign,
+                    crate::idents::DB_IDENT,
+                    Value::string("demo.card".into()),
+                )],
+                Value::string("age: a foreign entry ident".into()),
+            )
+            .expect("aged");
+        assert!(
+            !load_demo_text(&mut forked, &demo, false).expect("fork skips"),
+            "a forked log skips the seed"
         );
     }
 
     #[test]
-    fn view_as_mounts_the_picker_and_the_row_click_repoints() {
-        // ADR-0086's registry and picker at the driver, the pick amended by
-        // ADR-0172: the chrome's view-as button mounts a picker for the
-        // selection (the mode handoff riding), and a row click executes the
-        // apply through the real delivery path — the pick re-points the
-        // target's view at the clicked one, retracts the picker (the menu
-        // closes), and selects the target again; the target's value stays.
-        // (The glossary test carries the render, enumeration, and row-hit
-        // half; the click's EXECUTION pins here — executes inside the long
-        // headless ask decline silently, the WORKPLAN 7.30 instability, the
-        // driver's delivery path the honest probe.)
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        navigate_to_graphics(&mut d, &seed);
-
-        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
-        let value_attr = id(&d.machine, "ui.morph.value").expect("ident");
-        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let picker_view = id(&d.machine, "demo.view.picker").expect("ident");
-        let shape_view = id(&d.machine, "demo.shape").expect("ident");
-        let value_view = id(&d.machine, "value").expect("ident");
-        let select = id(&d.machine, "ui.screen.select").expect("ident");
-        let schema_attr = id(&d.machine, "db.schema").expect("ident");
-        let view_schema = id(&d.machine, "ui.view").expect("ident");
-        let of_attr = id(&d.machine, "ui.view.of").expect("ident");
-        let value_schema = id(&d.machine, "value").expect("ident");
-
-        let view_of = |d: &Driver, e: uuid::Uuid| -> uuid::Uuid {
-            d.machine
-                .checkout
-                .attr_values(e, view_attr)
-                .into_iter()
-                .next()
-                .map(|v| ref_of(&v))
-                .expect("the morph carries its view")
-        };
-        let value_raw = |d: &Driver, e: uuid::Uuid| -> Value {
-            d.machine
-                .checkout
-                .attr_values(e, value_attr)
-                .into_iter()
-                .next()
-                .expect("the morph carries a value")
-        };
-        let mode_is = |d: &mut Driver| -> bool {
-            !d.machine.checkout.attr_values(screen, mode_attr).is_empty()
-        };
-
-        // The target: the graphics board's string-valued shape morph, select
-        // mode on (the spring flow's arm — the palette acts on the selection
-        // in either mode, but the click needs the ring's band only in select).
-        let target = seed.shape_a;
-        machinery_execute(
-            &mut d.machine,
-            Value::box_(
-                select,
+    fn stale_vocabulary_re_lands_and_boot_repair_defaults_the_origin() {
+        // A log recorded before ui.screen.origin existed: correctness-mode
+        // boot replays it, the freshness probe fails, the bundled source
+        // re-lands, boot repair defaults the stored screen's missing attr,
+        // and the driver renders.
+        let mut machine = crate::glossary::template_machine();
+        let ids = Ids::resolve(&machine).expect("ids");
+        let screen = id(&machine, "ui.screen.root").expect("screen");
+        let origin_entity = id(&machine, "ui.screen.origin").expect("entry");
+        let old = machine
+            .checkout
+            .attr_values(screen, ids.screen_origin)
+            .into_iter()
+            .next()
+            .expect("origin");
+        machine
+            .transact(
                 vec![
-                    Value::box_(screen, Vec::new()),
-                    Value::box_(target, Vec::new()),
+                    (
+                        crate::db::Op::Retract,
+                        origin_entity,
+                        crate::idents::DB_IDENT,
+                        Value::string("ui.screen.origin".into()),
+                    ),
+                    (crate::db::Op::Retract, screen, ids.screen_origin, old),
                 ],
-            ),
-        )
-        .expect("the select commits");
-        d.render().expect("render");
-        assert_eq!(selected_of(&mut d), Some(target), "the target selected");
-
-        // View as: the view cell (the button retired into the cell, the
-        // "view" tag — ADR-0149). The picker mounts on the presenting
-        // screen, selected, browse returned (the handoff — the rows must
-        // receive clicks), the target untouched.
-        click_chrome(&mut d, &seed, "view");
-        let picker_morph = selected_of(&mut d).expect("the picker is selected");
-        assert_ne!(picker_morph, target, "a fresh picker morph");
-        assert_eq!(view_of(&d, picker_morph), picker_view, "the picker view");
-        assert!(!mode_is(&mut d), "the handoff returned to browse");
-        assert_eq!(view_of(&d, target), shape_view, "the target untouched");
-        let target_value = value_raw(&d, target);
-
-        // The row click: for a string value the fitting rows are exactly the
-        // value() declarers in EAVT entity order; value's band is the
-        // count of fitting views ordered before it, past the 4-pixel pad.
-        let view_ref = Value::box_(view_schema, Vec::new());
-        let value_ref = Value::box_(value_schema, Vec::new());
-        let mut rows: Vec<uuid::Uuid> = d
-            .machine
-            .checkout
-            .entities_by_value(schema_attr, &view_ref)
-            .into_iter()
-            .filter(|v| {
-                d.machine
-                    .checkout
-                    .attr_values(*v, of_attr)
-                    .iter()
-                    .any(|d| ref_of(d) == value_schema)
-            })
-            .collect();
-        rows.sort();
-        let idx = rows
-            .iter()
-            .position(|v| *v == value_view)
-            .expect("value fits the string");
-        let y = 4.0 + 14.0 * idx as f64 + 7.0;
-        let frame = d.frame_of[&picker_morph];
-        let delivered = d
-            .deliver(&Event {
-                section: frame,
-                kind: EventKind::Click {
-                    at: render::Point::new(100.0, y),
-                    tag: None,
-                },
-            })
-            .expect("delivery runs");
-        delivered.delivered_or_panic();
-        d.render().expect("render");
-
-        // The pick: the target wears the chosen view in place, its value
-        // untouched; the menu closed; the target selected again.
-        assert_eq!(
-            view_of(&d, target),
-            value_view,
-            "the target re-pointed at the picked view"
-        );
-        assert_eq!(
-            value_raw(&d, target),
-            target_value,
-            "the target keeps its value"
-        );
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(picker_morph, view_attr)
-                .is_empty(),
-            "the menu closed"
-        );
-        assert_eq!(
-            selected_of(&mut d),
-            Some(target),
-            "the target is selected again"
-        );
-    }
-
-    // ------------------------------------------------------------------
-    // the slideshow deck (ADR-0155/0156/0157): the presenter's remote and
-    // the deck editor drive the record through the real press/release/click
-    // delivery path (compositor routing, captured tags, `ui.view.handle`).
-
-    fn slideshow_slides(d: &Driver, deck: uuid::Uuid) -> Vec<Value> {
-        let attr = id(&d.machine, "demo.slideshow.slides").expect("ident");
-        let v = d
-            .machine
-            .checkout
-            .attr_values(deck, attr)
-            .into_iter()
-            .next()
-            .expect("the deck carries its slides");
-        crate::emit::box_parts(&v).expect("a list is a box value").1
-    }
-
-    fn slideshow_cursor(d: &Driver, deck: uuid::Uuid) -> i64 {
-        let attr = id(&d.machine, "demo.slideshow.cursor").expect("ident");
-        let v = d
-            .machine
-            .checkout
-            .attr_values(deck, attr)
-            .into_iter()
-            .next()
-            .expect("the deck carries its cursor");
-        crate::emit::int_of(&v, "the cursor").expect("an int")
-    }
-
-    fn presented_board(d: &Driver) -> uuid::Uuid {
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let attr = id(&d.machine, "ui.screen.board").expect("ident");
-        let v = d
-            .machine
-            .checkout
-            .attr_values(screen, attr)
-            .into_iter()
-            .next()
-            .expect("the screen presents a board");
-        crate::emit::ref_id(&v, "ui.screen.board").expect("a ref")
-    }
-
-    /// The committed transaction stamps so far — the "nothing committed"
-    /// probe for the vetoed gestures (a command commits one stamped
-    /// transaction, so a click that commits nothing adds no stamp).
-    fn tx_stamps(d: &Driver) -> usize {
-        let attr = id(&d.machine, "db.tx.command").expect("ident");
-        d.machine.checkout.datoms(None, Some(attr), None).count()
-    }
-
-    /// Press and release a world-space point through the compositor and
-    /// deliver every routed event in order — the real delivery path.
-    fn click_world(d: &mut Driver, at: render::Point) {
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        comp.pointer_down(at);
-        comp.pointer_up(at);
-        for ev in comp.take_events() {
-            let _ = d.deliver(&ev);
-        }
-        d.render().expect("render");
-    }
-
-    #[test]
-    fn slideshow_remote_next_prev_and_middle_through_the_delivery_path() {
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-
-        // The seeded remote is a board morph on the deck's own board: bring
-        // it to the screen layer by copying it (the presenter's route, and
-        // the e2e route -- demo.morph.copy mounts on the presenting screen,
-        // position converted across the flip plus the cascade offset).
-        let nav = Value::box_(
-            id(&d.machine, "ui.screen.navigate").expect("ident"),
-            vec![
-                Value::box_(screen, Vec::new()),
-                Value::box_(seed.slideshow_board, Vec::new()),
-                Value::map(im::OrdMap::new()),
-            ],
-        );
-        machinery_execute(&mut d.machine, nav).expect("navigate commits");
-        d.render().expect("render");
-        let remote = crate::ids::now_v7();
-        let copy = Value::box_(
-            id(&d.machine, "demo.morph.copy").expect("ident"),
-            vec![
-                Value::box_(seed.slideshow_remote, Vec::new()),
-                Value::box_(remote, Vec::new()),
-            ],
-        );
-        machinery_execute(&mut d.machine, copy).expect("the copy commits");
-        d.render().expect("render");
-        let parent_attr = id(&d.machine, "ui.morph.parent").expect("ident");
-        let parent = d
-            .machine
-            .checkout
-            .attr_values(remote, parent_attr)
-            .into_iter()
-            .next()
-            .expect("the copy carries its parent");
-        assert_eq!(ref_of(&parent), screen, "the copy is screen-parented");
-        let (px, py) = expect::morph_geometry(&d.machine, remote, "ui.morph.position");
-
-        let slides = slideshow_slides(&d, seed.slideshow_deck);
-        assert_eq!(slides.len(), 3, "the seeded deck has three boards");
-        let next = render::Point::new(px + 122.0, py + 13.0);
-        let prev = render::Point::new(px + 24.0, py + 13.0);
-        let middle = render::Point::new(px + 73.0, py + 13.0);
-
-        // the deck's own board is off-deck: next advances the screen and
-        // the cursor together
-        click_world(&mut d, next);
-        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 1);
-        assert_eq!(presented_board(&d), ref_of(&slides[1]));
-        click_world(&mut d, next);
-        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 2);
-        assert_eq!(presented_board(&d), ref_of(&slides[2]));
-
-        // end of deck: the disabled next commits nothing
-        let before = tx_stamps(&d);
-        click_world(&mut d, next);
-        assert_eq!(tx_stamps(&d), before, "end-of-deck commits nothing");
-        assert_eq!(presented_board(&d), ref_of(&slides[2]));
-
-        // prev steps back, the cursor with it
-        click_world(&mut d, prev);
-        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 1);
-        assert_eq!(presented_board(&d), ref_of(&slides[1]));
-
-        // on-deck: the middle band is a readout, not a control
-        let before = tx_stamps(&d);
-        click_world(&mut d, middle);
-        assert_eq!(tx_stamps(&d), before, "the on-deck middle commits nothing");
-
-        // wander off-deck (the chrome's home button), then the live middle
-        // resumes to the cursor's slide
-        click_chrome(&mut d, &seed, "home");
-        assert_eq!(presented_board(&d), seed.board);
-        click_world(&mut d, middle);
-        assert_eq!(presented_board(&d), ref_of(&slides[1]));
-        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 1);
-
-        // prev to the first slide, then the disabled prev commits nothing
-        click_world(&mut d, prev);
-        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 0);
-        let before = tx_stamps(&d);
-        click_world(&mut d, prev);
-        assert_eq!(tx_stamps(&d), before, "the first slide's prev is inert");
-    }
-
-    #[test]
-    fn slideshow_editor_rows_point_the_cursor_without_navigating() {
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let nav = Value::box_(
-            id(&d.machine, "ui.screen.navigate").expect("ident"),
-            vec![
-                Value::box_(screen, Vec::new()),
-                Value::box_(seed.slideshow_board, Vec::new()),
-                Value::map(im::OrdMap::new()),
-            ],
-        );
-        machinery_execute(&mut d.machine, nav).expect("navigate commits");
-        d.render().expect("render");
-
-        let (ex, ey) =
-            expect::morph_geometry(&d.machine, seed.slideshow_editor, "ui.morph.position");
-        let (w, _) = expect::morph_geometry(&d.machine, seed.slideshow_editor, "ui.morph.size");
-        let slides = slideshow_slides(&d, seed.slideshow_deck);
-
-        // a row click points the cursor and leaves the screen on the editor
-        click_world(
-            &mut d,
-            render::Point::new(ex + 60.0, ey + 30.0 + 24.0 * 2.0 + 12.0),
-        );
-        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 2);
-        assert_eq!(presented_board(&d), seed.slideshow_board);
-
-        // the up control on the cursor's row moves it above the previous
-        // slide; the cursor follows it, the screen still not navigated
-        click_world(
-            &mut d,
-            render::Point::new(ex + w - 96.0 + 14.0, ey + 30.0 + 48.0 + 12.0),
-        );
-        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 1);
-        let moved = slideshow_slides(&d, seed.slideshow_deck);
-        assert_eq!(ref_of(&moved[1]), ref_of(&slides[2]));
-        assert_eq!(ref_of(&moved[0]), ref_of(&slides[0]));
-        assert_eq!(presented_board(&d), seed.slideshow_board);
-
-        // new mints a labeled board after the cursor
-        let before = slideshow_slides(&d, seed.slideshow_deck).len();
-        click_world(
-            &mut d,
-            render::Point::new(ex + w - 48.0 + 22.0, ey + 6.0 + 9.0),
-        );
-        let grown = slideshow_slides(&d, seed.slideshow_deck);
-        assert_eq!(grown.len(), before + 1);
-        assert_eq!(slideshow_cursor(&d, seed.slideshow_deck), 1);
-        let fresh = ref_of(&grown[2]);
-        let label = id(&d.machine, "demo.board.label").expect("ident");
-        assert!(
-            !d.machine.checkout.attr_values(fresh, label).is_empty(),
-            "the minted board carries a provisional label"
-        );
-
-        // add mounts the picker; a row click adds a board and closes it
-        click_world(
-            &mut d,
-            render::Point::new(ex + w - 96.0 + 22.0, ey + 6.0 + 9.0),
-        );
-        let picker = selected_of(&mut d).expect("the picker mounted selected");
-        let (ppx, ppy) = expect::morph_geometry(&d.machine, picker, "ui.morph.position");
-        let count = slideshow_slides(&d, seed.slideshow_deck).len();
-        click_world(&mut d, render::Point::new(ppx + 100.0, ppy + 4.0 + 7.0));
-        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
-        assert!(
-            d.machine.checkout.attr_values(picker, view_attr).is_empty(),
-            "the picker closed on the pick"
-        );
-        assert_eq!(
-            slideshow_slides(&d, seed.slideshow_deck).len(),
-            count + 1,
-            "the picked board joined the deck"
-        );
-        assert_eq!(presented_board(&d), seed.slideshow_board);
-    }
-
-    // ------------------------------------------------------------------
-    // the basic editors walk the workflow (ADR-0082): the driver-level
-    // walkthrough split per behavior (ADR-0118) — select mode's create row
-    // mounts a value editor and hands off to browse; the field types the
-    // command box and enter saves it; edit morph opens db.entity.editor on
-    // the new morph; the buffer edit re-points the view and labels it;
-    // enter commits; and the morph renders as a button.
-
-    /// The basic-editors tests' fixture: driver and demo seed, warm render.
-    fn editors_fixture() -> (Driver, DemoSeed) {
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        (d, seed)
-    }
-
-    /// The workflow's first gesture: select mode, then the create tier's
-    /// new flow (ADR-0136) — the new button mounts a constructor menu morph
-    /// (selected, the handoff returning browse), and the value row's click
-    /// closes the menu and executes the constructor: the fresh editor
-    /// mounts on the screen and is selected.
-    fn create_value_editor(d: &mut Driver, seed: &DemoSeed) -> uuid::Uuid {
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        click_chrome_select_mode(d, seed);
-        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
-        assert!(
-            !d.machine.checkout.attr_values(screen, mode_attr).is_empty(),
-            "select mode on"
-        );
-        click_chrome(d, seed, "new");
-        click_menu_row(d, 0);
-        let editor_morph = selected_of(d).expect("the fresh editor is selected");
-        assert_eq!(
-            morph_view_of(d, editor_morph),
-            id(&d.machine, "value.editor").expect("ident"),
-            "the create mounts value.editor"
-        );
-        assert!(
-            d.machine.checkout.attr_values(screen, mode_attr).is_empty(),
-            "the create gesture is the enter-editing gesture: browse"
-        );
-        editor_morph
-    }
-
-    fn morph_view_of(d: &Driver, e: uuid::Uuid) -> uuid::Uuid {
-        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
-        d.machine
-            .checkout
-            .attr_values(e, view_attr)
-            .into_iter()
-            .next()
-            .map(|v| ref_of(&v))
-            .expect("the morph carries its view")
-    }
-
-    fn buffer_of(d: &mut Driver, e: uuid::Uuid, attr: uuid::Uuid) -> String {
-        d.machine
-            .checkout
-            .attr_values(e, attr)
-            .into_iter()
-            .next()
-            .and_then(|v| v.resolve_string().map(|s| s.to_string()).ok())
-            .expect("the editor carries a buffer")
-    }
-
-    /// Replace the whole buffer: press past the text (the caret clamps to
-    /// the length), drag left to the start, type the replacement.
-    fn replace_buffer(d: &mut Driver, frame: u64, text: &str) {
-        d.deliver(&Event {
-            section: frame,
-            kind: EventKind::PointerDown(render::Point::new(9999.0, 4.0)),
-        })
-        .expect("delivery runs")
-        .delivered_or_panic();
-        d.deliver(&Event {
-            section: frame,
-            kind: EventKind::PointerMove(render::Point::new(0.0, 4.0)),
-        })
-        .expect("delivery runs")
-        .delivered_or_panic();
-        for c in text.chars() {
-            let key = c.to_string();
-            d.deliver(&Event {
-                section: frame,
-                kind: EventKind::Key {
-                    text: key,
-                    mods: Vec::new(),
-                },
-            })
-            .expect("delivery runs")
-            .delivered_or_panic();
-        }
-        d.deliver(&Event {
-            section: frame,
-            kind: EventKind::Key {
-                text: "enter".into(),
-                mods: Vec::new(),
-            },
-        })
-        .expect("delivery runs")
-        .delivered_or_panic();
-        d.render().expect("render");
-    }
-
-    #[test]
-    fn the_create_gesture_mounts_a_value_editor_and_hands_off_to_browse() {
-        let (mut d, seed) = editors_fixture();
-        create_value_editor(&mut d, &seed);
-    }
-
-    #[test]
-    fn the_new_button_mounts_a_menu_and_the_row_click_executes_and_closes() {
-        // ADR-0136: the menu is a regular morph. The button is just a
-        // button — a second click mounts a second menu (selected, cascaded)
-        // and the first stands; a row click closes the picked menu (the
-        // stamped morph close) and executes the constructor — selection
-        // lands on the product, browse stands.
-        let (mut d, seed) = editors_fixture();
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let picker_view = id(&d.machine, "demo.create.picker").expect("ident");
-        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
-        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
-        click_chrome_select_mode(&mut d, &seed);
-        // the first menu: mounted selected, the handoff returned browse
-        let menu1 = mount_new_menu(&mut d, &seed);
-        assert_eq!(
-            morph_view_of(&d, menu1),
-            picker_view,
-            "the menu presents the constructor picker"
-        );
-        assert!(
-            d.machine.checkout.attr_values(screen, mode_attr).is_empty(),
-            "the mount handed off to browse"
-        );
-        // the button is just a button: a second click mounts a second menu,
-        // selected — the first one stands
-        let menu2 = mount_new_menu(&mut d, &seed);
-        assert_ne!(menu1, menu2, "two menus coexist");
-        // picking closes only the picked menu; the entity row's constructor
-        // runs and selects the product
-        click_menu_row(&mut d, 1);
-        assert!(
-            d.machine.checkout.attr_values(menu2, view_attr).is_empty(),
-            "the picked menu closed"
-        );
-        assert!(
-            !d.machine.checkout.attr_values(menu1, view_attr).is_empty(),
-            "the unpicked menu stands"
-        );
-        let editor = selected_of(&mut d).expect("the create selected the product");
-        assert_eq!(
-            morph_view_of(&d, editor),
-            id(&d.machine, "db.entity.editor").expect("ident"),
-            "the entity row's constructor ran"
-        );
-        assert!(
-            d.machine.checkout.attr_values(screen, mode_attr).is_empty(),
-            "browse stands after the create"
-        );
-    }
-
-    #[test]
-    fn the_command_editor_edits_label_and_style_through_the_pane() {
-        // ADR-0144/0145/0146 end to end through the real delivery path:
-        // select the graphics board's db.command morph, and the pane's
-        // extension — the view's own editor section — takes the style row's
-        // tagged click (the dispatch's fallback clause, the walk applying
-        // the view's inspector_handle, the declaration-guarded set command
-        // committing) and the label field's stage/type/enter flow (the
-        // catch-all routing the untagged click and the keys, the submit
-        // landing the label and ending the session).
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        navigate_to_graphics(&mut d, &seed);
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        // the graphics board's toggle button — an anonymous demo entry
-        // (ADR-0058's stable pinned ids; no ident to resolve by)
-        let toggle = uuid::Uuid::parse_str("01a2336d-b912-72f5-8d2e-01e6d0084e5b")
-            .expect("the toggle morph id");
-        let style_attr = id(&d.machine, "db.command.button_style").expect("attr");
-        let label_attr = id(&d.machine, "db.command.label").expect("attr");
-        let buffer_attr = id(&d.machine, "db.command.edit_buffer").expect("attr");
-        let mini = id(&d.machine, "ui.button.mini").expect("preset");
-
-        // select mode stands (the attr transacted directly — the palette's
-        // click path is the policy test's job), the press on the toggle
-        // morph's frame is the machinery's select
-        let select = id(&d.machine, "ui.screen.mode.select").expect("ident");
-        d.machine
-            .transact(
-                vec![(
-                    crate::db::Op::Assert,
-                    screen,
-                    ids.screen_mode,
-                    Value::box_(select, Vec::new()),
-                )],
-                Value::string("test: select mode".into()),
+                Value::string("age the log".into()),
             )
-            .expect("the mode set");
-        d.render().expect("render");
-        let toggle_frame = d.frame_of[&toggle];
-        let delivered = d
-            .deliver(&Event {
-                section: toggle_frame,
-                kind: EventKind::PointerDown(render::Point::new(10.0, 10.0)),
-            })
-            .expect("delivery runs");
-        delivered.delivered_or_panic();
-        assert_eq!(selected_of(&mut d), Some(toggle), "the press selected");
-        d.render().expect("render");
-
-        // The label field FIRST — through the compositor's real path, while
-        // nothing holds focus: the field grabs the press (it captures
-        // pointer.down but no click — the grab posture), the release commits
-        // an untagged press, the pane's handle focuses itself, and only
-        // then do keys route. This is the regression pin for the focus
-        // send: a pane that focuses only on tagged clicks stages the
-        // buffer and still drops every keystroke here.
-        let mut comp = Compositor::new();
-        // the full accumulated log (a warm driver's render returns deltas);
-        // the focus deltas apply below, after the press's render
-        comp.apply_log(d.log());
-        let field_at = render::Point::new(336.0 + 120.0, 8.0 + 238.0);
-        let hit = comp.pointer_down(field_at);
-        assert!(hit.is_some(), "the field grabs the press");
-        comp.pointer_up(field_at);
-        for ev in comp.take_events() {
-            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
-        }
-        let staged = d
-            .machine
-            .checkout
-            .attr_values(toggle, buffer_attr)
-            .into_iter()
-            .next()
-            .expect("the field press staged the session");
-        // the buffer starts at the effective label, the caret clamped to
-        // its end (the x 120 press measures past the text), the anchor with
-        // it: ["toggle", 6, 6]
-        assert_eq!(
-            staged,
-            Value::list(vec![
-                Value::string("toggle".into()),
-                Value::int(6),
-                Value::int(6),
-            ]),
-            "the staged triple"
-        );
-        // the focus rode the render (SetFocus in the deltas): applying
-        // them, the compositor holds the chrome frame's election and the
-        // key routes -- the pane's own press-to-focus, the value.editor
-        // posture
-        comp.apply_log(&d.render().expect("render after the stage"));
-        comp.key("s", &[]);
-        let keys = comp.take_events();
+            .expect("aged");
         assert!(
-            !keys.is_empty(),
-            "the pane holds focus after the untagged field click: the key routes"
+            id(&machine, "ui.screen.origin").is_err(),
+            "the ident is gone"
         );
-        for ev in keys {
-            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
-        }
-        comp.key("enter", &[]);
-        let keys = comp.take_events();
-        assert!(!keys.is_empty(), "focus stands for the submit");
-        for ev in keys {
-            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
-        }
-        d.render().expect("render");
-        let label = d
-            .machine
-            .checkout
-            .attr_values(toggle, label_attr)
-            .into_iter()
-            .next()
-            .and_then(|v| match &*v.0 {
-                ValueData::String(s) => Some(s.clone()),
-                _ => None,
-            })
-            .expect("the submit landed the label");
-        assert_eq!(label, "toggles", "the typed buffer committed");
+        let source = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let loaded = load_glossary_text(&mut machine, &source, false).expect("load");
+        assert!(loaded, "a stale vocabulary re-lands");
         assert!(
-            d.machine
-                .checkout
-                .attr_values(toggle, buffer_attr)
-                .is_empty(),
-            "the session ended on commit"
+            id(&machine, "ui.screen.origin").is_ok(),
+            "the ident is back"
         );
-
-        // the style row: the tagged click no pane clause claimed rides the
-        // fallback (frame-local y 280 = the extension's first row band,
-        // the mount origin 208 + the row's y 64 band, ADR-0148's origin);
-        // the roster's first member is ui.button.mini
-        let chrome = d.frame_of[&seed.inspector];
-        let delivered = d
-            .deliver(&Event {
-                section: chrome,
-                kind: EventKind::Click {
-                    at: render::Point::new(60.0, 280.0),
-                    tag: Some("ui.button.mini".into()),
-                },
-            })
-            .expect("delivery runs");
-        delivered.delivered_or_panic();
-        d.render().expect("render");
-        let style = d
-            .machine
+        repair_screen(&mut machine).expect("repair");
+        let ids = Ids::resolve(&machine).expect("ids");
+        let screen = id(&machine, "ui.screen.root").expect("screen");
+        let origin = machine
             .checkout
-            .attr_values(toggle, style_attr)
+            .attr_values(screen, ids.screen_origin)
             .into_iter()
             .next()
-            .map(|v| ref_of(&v))
-            .expect("the style pick wrote the param");
-        assert_eq!(
-            style, mini,
-            "the row the click names is the preset it writes"
-        );
-    }
-
-    #[test]
-    fn the_cell_tier_walks_history_and_opens_the_editors() {
-        // ADR-0147/0148/0149/0150 through the real delivery path: the
-        // board cell's click mounts the history menu (the "history" tag,
-        // the open command's handoff riding), a past row's click navigates
-        // and closes the menu in one stamped transaction (the pick — the
-        // move riding the close), and the value and view cells' clicks
-        // mount the value's editor and the view-as picker over a
-        // selection. The synthetic tagged clicks are the dispatch's
-        // contract (the paint side pinned by put_clicks and the in-language
-        // tests); the delivery path here is the driver's.
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("warm render");
-        navigate_to_text(&mut d, &seed);
-        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let presented = |d: &Driver| -> uuid::Uuid {
-            let b = d
-                .machine
-                .checkout
-                .attr_values(screen, id(&d.machine, "ui.screen.board").expect("ident"))
-                .into_iter()
-                .next()
-                .expect("presenting");
-            ref_of(&b)
-        };
-        let mode_stands = |d: &mut Driver| -> bool {
-            !d.machine
-                .checkout
-                .attr_values(screen, id(&d.machine, "ui.screen.mode").expect("ident"))
-                .is_empty()
-        };
-
-        // ---- the board cell → the history menu → the pick ---------------
-        click_chrome(&mut d, &seed, "history");
-        let menu = selected_of(&mut d).expect("the menu mounted selected");
-        assert_eq!(
-            morph_view_of(&d, menu),
-            id(&d.machine, "demo.history.picker").expect("ident"),
-            "the history menu"
-        );
-        assert!(!mode_stands(&mut d), "the handoff returned to browse");
-        assert_eq!(presented(&d), seed.text_board, "presenting text");
-        // row 0 is the boot board: the pick navigates home and closes the
-        // menu — one stamped transaction (the move riding the close)
-        click_menu_row(&mut d, 0);
-        assert_eq!(presented(&d), seed.board, "the pick navigated home");
-        assert!(
-            d.machine.checkout.attr_values(menu, view_attr).is_empty(),
-            "the menu closed in the same transaction"
-        );
-        assert_eq!(selected_of(&mut d), None, "the menu's selection went too");
-
-        // ---- the value cell → the value's editor -------------------------
-        // select the graphics board's shape (a plain string value): the
-        // "value" tag mounts value.editor OVER THE SELECTION — the subject
-        // rule, the editor's value slot carrying the selection
-        let (mut d, seed, _ids) = select_mode_fixture();
-        arm_select_mode(&mut d, &seed);
-        press_select_shape_a(&mut d, &seed);
-        click_chrome(&mut d, &seed, "value");
-        let editor = selected_of(&mut d).expect("the editor mounted selected");
-        assert_eq!(
-            morph_view_of(&d, editor),
-            id(&d.machine, "value.editor").expect("ident"),
-            "the value branch: the standard value editor"
-        );
-        let subject = d
-            .machine
-            .checkout
-            .attr_values(editor, id(&d.machine, "ui.morph.value").expect("ident"))
-            .into_iter()
-            .next()
-            .map(|v| ref_of(&v))
-            .expect("the editor names its subject");
-        assert_eq!(subject, seed.shape_a, "the subject rule: the selection");
-        assert!(!mode_stands(&mut d), "the handoff rode the mount");
-
-        // ---- the view cell → the view-as picker --------------------------
-        click_chrome(&mut d, &seed, "view");
-        let picker = selected_of(&mut d).expect("the picker mounted selected");
-        assert_eq!(
-            morph_view_of(&d, picker),
-            id(&d.machine, "demo.view.picker").expect("ident"),
-            "the view cell rides demo.morph.view.as unchanged"
-        );
-    }
-
-    #[test]
-    fn the_bitmap_constructor_opens_the_form_types_and_the_submit_mints_the_document() {
-        // ADR-0138: the registry's third flow through the real delivery
-        // path — the menu's bitmap row mounts the form (selected, browse),
-        // the fields take the typed keys, and the create button's click
-        // executes the commit: the form morph transforms in place into the
-        // pixel editor of the minted bitmap.
-        let (mut d, seed) = editors_fixture();
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let mode_attr = id(&d.machine, "ui.screen.mode").expect("ident");
-        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
-        let form_view = id(&d.machine, "demo.form.bitmap").expect("ident");
-        let bitmap_editor = id(&d.machine, "demo.editor.bitmap").expect("ident");
-        let width_attr = id(&d.machine, "demo.form.bitmap.width").expect("ident");
-        let size_attr = id(&d.machine, "bitmap.size").expect("ident");
-        let encoding_attr = id(&d.machine, "bitmap.encoding").expect("ident");
-        let data_attr = id(&d.machine, "bitmap.data").expect("ident");
-
-        click_chrome_select_mode(&mut d, &seed);
-        let menu = mount_new_menu(&mut d, &seed);
-        // row 2: the bitmap flow (id order — value, db.entity, bitmap)
-        click_menu_row(&mut d, 2);
-        assert!(
-            d.machine.checkout.attr_values(menu, view_attr).is_empty(),
-            "the pick closed the menu"
-        );
-        let form = selected_of(&mut d).expect("the form mounted selected");
-        assert_eq!(
-            morph_view_of(&d, form),
-            form_view,
-            "the form presents the new-document view"
-        );
-        assert!(
-            d.machine.checkout.attr_values(screen, mode_attr).is_empty(),
-            "the mount handoff returned browse"
-        );
-
-        let frame = d.frame_of[&form];
-        // width: the default's select-all reading — "4" replaces "32"
-        d.deliver(&Event {
-            section: frame,
-            kind: EventKind::Key {
-                text: "4".into(),
-                mods: Vec::new(),
-            },
-        })
-        .expect("delivery runs")
-        .delivered_or_panic();
-        let width = d
-            .machine
-            .checkout
-            .attr_values(form, width_attr)
-            .into_iter()
-            .next()
-            .and_then(|v| match &*v.0 {
-                ValueData::Box { items, .. } if !items.is_empty() => {
-                    items[0].resolve_string().ok().map(|s| s.to_string())
-                }
-                _ => None,
-            })
-            .expect("the width buffer stored");
-        assert_eq!(width, "4", "the typed key replaced the suggestion");
-        // height: press past the text (the caret clamps), drag left to the
-        // start, type the replacement
-        for ev in [
-            EventKind::PointerDown(render::Point::new(9999.0, 36.0)),
-            EventKind::PointerMove(render::Point::new(68.0, 36.0)),
-        ] {
-            d.deliver(&Event {
-                section: frame,
-                kind: ev,
-            })
-            .expect("delivery runs")
-            .delivered_or_panic();
-        }
-        for c in ["6", "4"] {
-            d.deliver(&Event {
-                section: frame,
-                kind: EventKind::Key {
-                    text: c.into(),
-                    mods: Vec::new(),
-                },
-            })
-            .expect("delivery runs")
-            .delivered_or_panic();
-        }
-        // the create button: one stamped transaction mints the bitmap and
-        // transforms the form in place
-        d.deliver(&Event {
-            section: frame,
-            kind: EventKind::Click {
-                at: render::Point::new(60.0, 88.0),
-                tag: Some("create".into()),
-            },
-        })
-        .expect("delivery runs")
-        .delivered_or_panic();
-        d.render().expect("render");
-        assert_eq!(
-            morph_view_of(&d, form),
-            bitmap_editor,
-            "the submit transformed the form into the product's editor"
-        );
-        let value_attr = id(&d.machine, "ui.morph.value").expect("ident");
-        let bmp = d
-            .machine
-            .checkout
-            .attr_values(form, value_attr)
-            .into_iter()
-            .next()
-            .map(|v| ref_of(&v))
-            .expect("the editor presents the minted bitmap");
-        let size = d
-            .machine
-            .checkout
-            .attr_values(bmp, size_attr)
-            .into_iter()
-            .next()
-            .expect("the bitmap's size");
-        let ValueData::Box { id: head, items } = &*size.0 else {
-            panic!("the size is a box")
-        };
-        assert_eq!(*head, id(&d.machine, "bitmap.size").expect("ident"));
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[0].resolve_int().ok(), Some(4), "the typed width");
-        assert_eq!(items[1].resolve_int().ok(), Some(64), "the typed height");
-        let encoding = d
-            .machine
-            .checkout
-            .attr_values(bmp, encoding_attr)
-            .into_iter()
-            .next()
-            .map(|v| ref_of(&v))
-            .expect("the bitmap's encoding");
-        assert_eq!(
-            encoding,
-            id(&d.machine, "bitmap.encoding.mono1").expect("ident"),
-            "the untouched encoding submits the default"
-        );
-        let data = d
-            .machine
-            .checkout
-            .attr_values(bmp, data_attr)
-            .into_iter()
-            .next()
-            .and_then(|v| v.resolve_bytes().ok().map(|b| b.to_vec()))
-            .expect("the bitmap's blank data");
-        assert_eq!(data.len(), 64, "stride 1 byte x 64 rows of zero");
-        assert!(data.iter().all(|b| *b == 0), "a blank document");
-        assert_eq!(selected_of(&mut d), Some(form), "the product is selected");
-        assert!(
-            d.machine.checkout.attr_values(screen, mode_attr).is_empty(),
-            "browse stands after the create"
-        );
-    }
-
-    #[test]
-    fn the_bitmap_form_records_an_invalid_submit_and_cancel_closes_the_form() {
-        // The no-veto rule at the driver: "x" in the width field and the
-        // create click record the error (the frame grows the band), the
-        // form standing; the fix through the same delivery path submits —
-        // and a second form's cancel click closes it like any morph.
-        let (mut d, seed) = editors_fixture();
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
-        let form_view = id(&d.machine, "demo.form.bitmap").expect("ident");
-        let bitmap_editor = id(&d.machine, "demo.editor.bitmap").expect("ident");
-        let size_attr = id(&d.machine, "ui.morph.size").expect("ident");
-        let error_attr = id(&d.machine, "demo.form.bitmap.error").expect("ident");
-
-        click_chrome_select_mode(&mut d, &seed);
-        let menu = mount_new_menu(&mut d, &seed);
-        click_menu_row(&mut d, 2);
-        let form = selected_of(&mut d).expect("the form mounted selected");
-        let frame = d.frame_of[&form];
-        d.deliver(&Event {
-            section: frame,
-            kind: EventKind::Key {
-                text: "x".into(),
-                mods: Vec::new(),
-            },
-        })
-        .expect("delivery runs")
-        .delivered_or_panic();
-        d.deliver(&Event {
-            section: frame,
-            kind: EventKind::Click {
-                at: render::Point::new(60.0, 88.0),
-                tag: Some("create".into()),
-            },
-        })
-        .expect("delivery runs")
-        .delivered_or_panic();
-        d.render().expect("render");
-        assert_eq!(morph_view_of(&d, form), form_view, "the form stands");
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(form, error_attr)
-                .into_iter()
-                .next()
-                .is_some(),
-            "the failure is recorded state"
-        );
-        let grown = d
-            .machine
-            .checkout
-            .attr_values(form, size_attr)
-            .into_iter()
-            .next()
-            .expect("the frame grew the error band");
-        let ValueData::Box { items, .. } = &*grown.0 else {
-            panic!("the size is a box")
-        };
-        assert_eq!(
-            items[1].resolve_float().ok(),
-            Some(124.0),
-            "base 104 plus the band"
-        );
-
-        // fixed: select-all the width field, type the replacement, submit
-        for ev in [
-            EventKind::PointerDown(render::Point::new(9999.0, 14.0)),
-            EventKind::PointerMove(render::Point::new(68.0, 14.0)),
-        ] {
-            d.deliver(&Event {
-                section: frame,
-                kind: ev,
-            })
-            .expect("delivery runs")
-            .delivered_or_panic();
-        }
-        d.deliver(&Event {
-            section: frame,
-            kind: EventKind::Key {
-                text: "8".into(),
-                mods: Vec::new(),
-            },
-        })
-        .expect("delivery runs")
-        .delivered_or_panic();
-        d.deliver(&Event {
-            section: frame,
-            kind: EventKind::Click {
-                at: render::Point::new(60.0, 88.0),
-                tag: Some("create".into()),
-            },
-        })
-        .expect("delivery runs")
-        .delivered_or_panic();
-        d.render().expect("render");
-        assert_eq!(
-            morph_view_of(&d, form),
-            bitmap_editor,
-            "the fixed submit transformed"
-        );
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(form, error_attr)
-                .into_iter()
-                .next()
-                .is_none(),
-            "the standing error retracted"
-        );
-
-        // a second form's cancel click closes it like any morph
-        let menu2 = mount_new_menu(&mut d, &seed);
-        click_menu_row(&mut d, 2);
-        let form2 = selected_of(&mut d).expect("the second form mounted selected");
-        let frame2 = d.frame_of[&form2];
-        d.deliver(&Event {
-            section: frame2,
-            kind: EventKind::Click {
-                at: render::Point::new(30.0, 88.0),
-                tag: Some("cancel".into()),
-            },
-        })
-        .expect("delivery runs")
-        .delivered_or_panic();
-        d.render().expect("render");
-        assert!(
-            d.machine.checkout.attr_values(form2, view_attr).is_empty(),
-            "the cancel retracted the form"
-        );
-        assert_eq!(
-            morph_view_of(&d, form),
-            bitmap_editor,
-            "the first form's product untouched"
-        );
-    }
-
-    #[test]
-    fn the_value_editor_types_the_command_box_and_enter_saves_it() {
-        let (mut d, seed) = editors_fixture();
-        let editor_morph = create_value_editor(&mut d, &seed);
-
-        // Type the command box into the derived "[]" and save.
-        let frame = d.frame_of[&editor_morph];
-        replace_buffer(&mut d, frame, "ui.screen.navigate(demo.board(), {})");
-        let navigate = id(&d.machine, "ui.screen.navigate").expect("ident");
-        let board = id(&d.machine, "demo.board").expect("ident");
-        let value_attr = id(&d.machine, "ui.morph.value").expect("ident");
-        let val = d
-            .machine
-            .checkout
-            .attr_values(editor_morph, value_attr)
-            .into_iter()
-            .next()
-            .expect("the value saved");
-        let ValueData::Box { id: head, items } = &*val.0 else {
-            panic!("the value is the command box, got {val:?}")
-        };
-        assert_eq!(*head, navigate);
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[0].ref_id(), Some(board));
-        let buffer_attr = id(&d.machine, "value.editor.buffer").expect("ident");
-        assert_eq!(
-            buffer_of(&mut d, editor_morph, buffer_attr),
-            "ui.screen.navigate(demo.board(), {})",
-            "the buffer canonicalized"
-        );
-    }
-
-    #[test]
-    fn the_entity_editor_edits_rows_saves_through_the_bar_and_the_subject_re_renders() {
-        let (mut d, seed) = editors_fixture();
-        let editor_morph = create_value_editor(&mut d, &seed);
-        let entity_editor = id(&d.machine, "db.entity.editor").expect("ident");
-        let command_view = id(&d.machine, "db.command").expect("ident");
-        let view_attr = id(&d.machine, "ui.morph.view").expect("ident");
-        let label_attr = id(&d.machine, "db.command.label").expect("ident");
-
-        // Back to select; "edit morph" (the grown label and tag, x 12-124,
-        // y 182-200 — ADR-0149's re-key) mounts
-        // db.entity.editor on the still-selected morph and hands off again.
-        click_chrome_select_mode(&mut d, &seed);
-        click_chrome(&mut d, &seed, "edit morph");
-        let ed = selected_of(&mut d).expect("the entity editor is selected");
-        assert_eq!(morph_view_of(&d, ed), entity_editor);
-        let subject = d
-            .machine
-            .checkout
-            .attr_values(ed, id(&d.machine, "ui.morph.value").expect("ident"))
-            .into_iter()
-            .next()
-            .map(|v| ref_of(&v))
-            .expect("the editor names its subject");
-        assert_eq!(subject, editor_morph);
-        let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(screen, id(&d.machine, "ui.screen.mode").expect("ident"))
-                .is_empty(),
-            "the second handoff"
-        );
-
-        // The derived rows spell the subject's datoms; re-point the view by
-        // editing the ui.morph.view row -- select-all within the band (the
-        // press past the text clamps the caret, the drag takes it to the
-        // start), type the replacement -- then commit through the bar's
-        // save button, the row model's save gesture.
-        let ed_frame = d.frame_of[&ed];
-        let (_, h_ed) = editor_size(&d, ed);
-        // the view row's band: the derivation walks the subject's datoms in
-        // EAVT order -- the same walk, driver-side
-        let view_band = {
-            let datoms: Vec<Datom> = d.machine.view.datoms(Some(subject), None, None).collect();
-            datoms
-                .iter()
-                .position(|dt| dt.attribute == view_attr)
-                .expect("the subject carries its view datom")
-        };
-        let row_y = 20.0 + (view_band as f64) * 20.0 + 10.0;
-        d.deliver(&Event {
-            section: ed_frame,
-            kind: EventKind::PointerDown(render::Point::new(9999.0, row_y)),
-        })
-        .expect("delivery runs")
-        .delivered_or_panic();
-        d.deliver(&Event {
-            section: ed_frame,
-            kind: EventKind::PointerMove(render::Point::new(0.0, row_y)),
-        })
-        .expect("delivery runs")
-        .delivered_or_panic();
-        for c in "ui.morph.view(db.command())".chars() {
-            let key = c.to_string();
-            d.deliver(&Event {
-                section: ed_frame,
-                kind: EventKind::Key {
-                    text: key,
-                    mods: Vec::new(),
-                },
-            })
-            .expect("delivery runs")
-            .delivered_or_panic();
-        }
-
-        // the label: the bar's ADD appends a blank row and focuses it; type
-        // the attr, then the bar's SAVE commits -- the bar dispatches by tag
-        // now (ADR-0126/0127), the retargeted click carrying the pressed
-        // button's tag
-        let click_bar = |d: &mut Driver, tag: &str| {
-            d.deliver(&Event {
-                section: ed_frame,
-                kind: EventKind::Click {
-                    at: render::Point::new(0.0, 0.0),
-                    tag: Some(tag.to_string()),
-                },
-            })
-            .expect("delivery runs")
-            .delivered_or_panic();
-            d.render().expect("render");
-        };
-        click_bar(&mut d, "add");
-        for c in "db.command.label(\"Home\")".chars() {
-            let key = c.to_string();
-            d.deliver(&Event {
-                section: ed_frame,
-                kind: EventKind::Key {
-                    text: key,
-                    mods: Vec::new(),
-                },
-            })
-            .expect("delivery runs")
-            .delivered_or_panic();
-        }
-        // the bar's SAVE commits the set-replace
-        click_bar(&mut d, "save");
-        assert_eq!(
-            morph_view_of(&d, editor_morph),
-            command_view,
-            "the entity editor re-pointed the subject's view",
-        );
-        let label = d
-            .machine
-            .checkout
-            .attr_values(editor_morph, label_attr)
-            .into_iter()
-            .next()
-            .and_then(|v| v.resolve_string().map(|s| s.to_string()).ok())
-            .expect("the label attr asserted");
-        assert_eq!(label, "Home");
-
-        // The subject renders as a button under the flipped view: the frame
-        // survives (containment would drop it) and the value is untouched.
-        d.render().expect("the button re-renders");
-        assert!(
-            d.frame_of.contains_key(&editor_morph),
-            "the button's frame stands"
-        );
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(
-                    editor_morph,
-                    id(&d.machine, "ui.morph.value").expect("ident")
-                )
-                .into_iter()
-                .next()
-                .is_some(),
-            "the untouched rule: the value datom survived"
-        );
-    }
-
-    // ------------------------------------------------------------------
-    // the web REPL (ADR-0062): the driver's stamp-observed boundary
-
-    fn type_keys(d: &mut Driver, frame: u64, keys: &[&str]) {
-        for k in keys {
-            d.deliver(&Event {
-                section: frame,
-                kind: EventKind::Key {
-                    text: k.to_string(),
-                    mods: Vec::new(),
-                },
-            })
-            .expect("delivery runs")
-            .delivered_or_panic();
-        }
-    }
-
-    /// The session's transcript: (entity, seq, kind, value) per entry, in
-    /// seq order — the view's read pipeline, driver-side.
-    fn repl_entries(m: &Machine, session: uuid::Uuid) -> Vec<(uuid::Uuid, i64, uuid::Uuid, Value)> {
-        let (sess, seq, kind, value) = (
-            id(m, "repl.entry.session").expect("ident"),
-            id(m, "repl.entry.seq").expect("ident"),
-            id(m, "repl.entry.kind").expect("ident"),
-            id(m, "repl.entry.value").expect("ident"),
-        );
-        let r = Value::box_(session, Vec::new());
-        let mut out: Vec<(uuid::Uuid, i64, uuid::Uuid, Value)> = m
-            .checkout
-            .entities_by_value(sess, &r)
-            .into_iter()
-            .map(|e| {
-                let sq = m
-                    .checkout
-                    .attr_values(e, seq)
-                    .into_iter()
-                    .next()
-                    .and_then(|v| v.resolve_int().ok())
-                    .unwrap_or(-1);
-                let k = m
-                    .checkout
-                    .attr_values(e, kind)
-                    .into_iter()
-                    .next()
-                    .map(|v| ref_of(&v))
-                    .unwrap_or_else(uuid::Uuid::nil);
-                let v = m
-                    .checkout
-                    .attr_values(e, value)
-                    .into_iter()
-                    .next()
-                    .expect("the entry carries a value");
-                (e, sq, k, v)
-            })
-            .collect();
-        out.sort_by_key(|(_, sq, _, _)| *sq);
-        out
-    }
-
-    fn one_string(m: &Machine, e: uuid::Uuid, attr: &str) -> String {
-        m.checkout
-            .attr_values(e, id(m, attr).expect("ident"))
-            .into_iter()
-            .next()
-            .and_then(|v| v.resolve_string().ok().map(|s| s.to_string()))
-            .expect("the attr carries a string")
-    }
-
-    fn env_of(m: &Machine, session: uuid::Uuid) -> im::OrdMap<Value, Option<Value>> {
-        m.checkout
-            .attr_values(session, id(m, "repl.session.env").expect("ident"))
-            .into_iter()
-            .next()
-            .map(|v| match &*v.0 {
-                ValueData::Map(xs) => xs.clone(),
-                _ => panic!("the env is a map"),
-            })
-            .expect("the session carries an env")
-    }
-
-    fn counter_of(m: &Machine, session: uuid::Uuid) -> i64 {
-        m.checkout
-            .attr_values(session, id(m, "repl.session.seq").expect("ident"))
-            .into_iter()
-            .next()
-            .and_then(|v| v.resolve_int().ok())
-            .expect("the session carries a counter")
-    }
-
-    #[test]
-    fn repl_types_enters_and_walks_solutions() {
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("render");
-        navigate_to_repl(&mut d, &seed);
-        let frame = d.frame_of[&seed.repl];
-        let session = seed.repl_session;
-
-        // "5 + 3" + enter: the input entry, the ok() status; the buffer
-        // cleared, the counter advanced, the env untouched (no bindings).
-        type_keys(&mut d, frame, &["5", " ", "+", " ", "3", "enter"]);
-        assert_eq!(one_string(&d.machine, session, "repl.session.input"), "");
-        let entries = repl_entries(&d.machine, session);
-        assert_eq!(entries.len(), 2, "input + ok(): {entries:?}");
-        let (input_id, in_seq, in_kind, in_value) = &entries[0];
-        assert_eq!(*in_seq, 1);
-        assert_eq!(*in_kind, id(&d.machine, "repl.entry.input").unwrap());
-        assert_eq!(in_value.resolve_string().unwrap(), "5 + 3");
-        let (_, ok_seq, ok_kind, ok_value) = &entries[1];
-        assert_eq!(*ok_seq, 2);
-        assert_eq!(*ok_kind, id(&d.machine, "repl.entry.output").unwrap());
-        assert_eq!(ref_of(ok_value), id(&d.machine, "ok").unwrap(), "ok()");
-        assert_eq!(counter_of(&d.machine, session), 2);
-        assert!(env_of(&d.machine, session).is_empty());
-
-        // The stamps: the input entry's transaction named the submit; the
-        // result transaction named the boundary evaluation.
-        let stamps: Vec<Value> = d
-            .machine
-            .checkout
-            .datoms(None, Some(crate::idents::DB_TX_COMMAND), None)
-            .map(|d| d.value)
-            .collect();
-        assert!(stamps.iter().any(|s| match &*s.0 {
-            ValueData::Box { id: head, items } => {
-                *head == id(&d.machine, "repl.session.submit").unwrap()
-                    && items.len() == 3
-                    && ref_of(&items[1]) == *input_id
-            }
-            _ => false,
-        }));
-        assert!(stamps.iter().any(|s| match &*s.0 {
-            ValueData::Box { id: head, items } => {
-                *head == id(&d.machine, "repl.session.eval").unwrap()
-                    && items.len() == 2
-                    && ref_of(&items[0]) == session
-                    && ref_of(&items[1]) == *input_id
-            }
-            _ => false,
-        }));
-
-        // Enter-again: the parked stream exhausts — the fail() line.
-        type_keys(&mut d, frame, &["enter"]);
-        let entries = repl_entries(&d.machine, session);
-        assert_eq!(entries.len(), 3);
-        let (_, f_seq, f_kind, f_value) = &entries[2];
-        assert_eq!(*f_seq, 3);
-        assert_eq!(*f_kind, id(&d.machine, "repl.entry.output").unwrap());
-        assert_eq!(ref_of(f_value), id(&d.machine, "fail").unwrap(), "fail()");
-        assert_eq!(counter_of(&d.machine, session), 3);
-    }
-
-    #[test]
-    fn repl_seeds_the_env_from_accepted_solutions() {
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("render");
-        navigate_to_repl(&mut d, &seed);
-        let frame = d.frame_of[&seed.repl];
-        let session = seed.repl_session;
-
-        // A binding solution: its bindings are the entry and the env.
-        type_keys(&mut d, frame, &["X", " ", "=", " ", "4", "1", "enter"]);
-        let entries = repl_entries(&d.machine, session);
-        assert_eq!(entries.len(), 2);
-        let ValueData::Map(bs) = &*entries[1].3.0 else {
-            panic!("the solution entry is a bindings map")
-        };
-        let x = Value::string("X".to_string());
-        assert_eq!(bs.get(&x), Some(&Some(Value::int(41))));
-        let env = env_of(&d.machine, session);
-        assert_eq!(env.get(&x), Some(&Some(Value::int(41))));
-
-        // A goal over the seeded name: the env unifies into it, the seeded
-        // binding is reported with the solution (the var is a top-level
-        // variable of this goal too), and the env is unchanged — the merge
-        // produces no moves.
-        type_keys(&mut d, frame, &["X", " ", "+", " ", "1", "enter"]);
-        let entries = repl_entries(&d.machine, session);
-        assert_eq!(entries.len(), 4);
-        let ValueData::Map(bs2) = &*entries[3].3.0 else {
-            panic!("the seeded step's entry is a bindings map")
-        };
-        assert_eq!(bs2.get(&x), Some(&Some(Value::int(41))));
-        assert_eq!(
-            env_of(&d.machine, session).get(&x),
-            Some(&Some(Value::int(41)))
-        );
-    }
-
-    #[test]
-    fn repl_walks_a_multi_solution_goal_across_enters() {
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("render");
-        navigate_to_repl(&mut d, &seed);
-        let frame = d.frame_of[&seed.repl];
-        let session = seed.repl_session;
-
-        type_keys(
-            &mut d,
-            frame,
-            &[
-                "r", "a", "n", "g", "e", ".", "t", "o", "(", "x", ",", " ", "1", ",", " ", "3",
-                ")", "enter",
-            ],
-        );
-        // One solution per enter (the half-open range yields x = 1, 2);
-        // the parked stream answers the next gestures, then exhausts.
-        for expected in [1, 2] {
-            let entries = repl_entries(&d.machine, session);
-            let last = entries.last().expect("the step's entry");
-            let ValueData::Map(bs) = &*last.3.0 else {
-                panic!("the solution entry is a bindings map")
-            };
-            assert_eq!(
-                bs.get(&Value::string("x".to_string())),
-                Some(&Some(Value::int(expected))),
-                "enter {expected}"
-            );
-            type_keys(&mut d, frame, &["enter"]);
-        }
-        let entries = repl_entries(&d.machine, session);
-        assert_eq!(entries.len(), 4, "input + sol + sol + fail");
-        assert_eq!(ref_of(&entries[3].3), id(&d.machine, "fail").unwrap());
-        // The last accepted solution's binding is the env.
-        let env = env_of(&d.machine, session);
-        assert_eq!(
-            env.get(&Value::string("x".to_string())),
-            Some(&Some(Value::int(2)))
-        );
-    }
-
-    #[test]
-    fn repl_records_throws_and_parse_errors_as_entries() {
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("render");
-        navigate_to_repl(&mut d, &seed);
-        let frame = d.frame_of[&seed.repl];
-        let session = seed.repl_session;
-
-        // A throw: the wrapped db.error.unhandled payload is the entry.
-        type_keys(
-            &mut d,
-            frame,
-            &[
-                "t", "h", "r", "o", "w", "(", "\"", "b", "o", "o", "m", "\"", ")", "enter",
-            ],
-        );
-        let entries = repl_entries(&d.machine, session);
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries[1].2, id(&d.machine, "repl.entry.error").unwrap());
-        assert_eq!(
-            ref_of(&entries[1].3),
-            id(&d.machine, "db.error.unhandled").unwrap()
-        );
-        // The stream ended; enter is a no-op.
-        type_keys(&mut d, frame, &["enter"]);
-        assert_eq!(repl_entries(&d.machine, session).len(), 2);
-
-        // A complete-but-invalid buffer: the parse error is transcript data —
-        // the structured db.error.parse.invalid value the submit batch's
-        // no-veto classification appended (ADR-0063 decision 6), the intent
-        // standing recorded beside it. (The buffer is invalid, not
-        // incomplete — an incomplete buffer now keeps editing, which is the
-        // real parse's upgrade over the retired heuristic.)
-        type_keys(&mut d, frame, &["x", " ", "=", " ", ")", "enter"]);
-        let entries = repl_entries(&d.machine, session);
-        assert_eq!(entries.len(), 4);
-        assert_eq!(entries[3].2, id(&d.machine, "repl.entry.error").unwrap());
-        assert_eq!(
-            ref_of(&entries[3].3),
-            id(&d.machine, "db.error.parse.invalid").unwrap()
-        );
-    }
-
-    #[test]
-    fn repl_parked_stream_is_volatile_across_a_reload() {
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        d.render().expect("render");
-        navigate_to_repl(&mut d, &seed);
-        let frame = d.frame_of[&seed.repl];
-        let session = seed.repl_session;
-
-        // A multi-solution goal, walked one step: the stream parks.
-        type_keys(
-            &mut d,
-            frame,
-            &[
-                "r", "a", "n", "g", "e", ".", "t", "o", "(", "x", ",", " ", "1", ",", " ", "9",
-                ")", "enter",
-            ],
-        );
-        assert_eq!(repl_entries(&d.machine, session).len(), 2);
-
-        // The reload: a fresh driver over the same machine. The replayed
-        // submit stamps are history, never re-answered (the high-water
-        // mark), and the `;` with nothing parked is a no-op — the volatile
-        // stream, ADR-0062 decision 5.
-        let machine = std::mem::replace(&mut d.machine, Machine::new());
-        let mut fresh = Driver::new(machine);
-        fresh.render().expect("the fresh driver renders");
-        fresh.service_repl().expect("service runs");
-        assert_eq!(repl_entries(&fresh.machine, session).len(), 2);
-        fresh
-            .deliver(&Event {
-                section: frame,
-                kind: EventKind::Key {
-                    text: "enter".to_string(),
-                    mods: Vec::new(),
-                },
-            })
-            .expect("delivery runs");
-        assert_eq!(
-            repl_entries(&fresh.machine, session).len(),
-            2,
-            "nothing parked: the enter is a no-op"
-        );
-
-        // The fresh driver still answers its own submissions — type and
-        // enter a fresh goal.
-        type_keys(&mut fresh, frame, &["1", " ", "+", " ", "1", "enter"]);
-        let entries = repl_entries(&fresh.machine, session);
-        assert_eq!(
-            entries.len(),
-            4,
-            "the fresh evaluation appends its own input + step"
-        );
-    }
-
-    // ---- the entity button + the bar + blank-row save, through the hit
-    // test (the user's follow-up reports, as regression tests)
-
-    /// One compositor press + release at world coordinates, delivering
-    /// every event, then a render.
-    fn repro_click(comp: &mut Compositor, d: &mut Driver, world: render::Point) {
-        let _won = comp.pointer_down(world);
-        for ev in comp.take_events() {
-            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
-        }
-        comp.pointer_up(world);
-        for ev in comp.take_events() {
-            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
-        }
-        comp.apply_log(&d.render().expect("render"));
-    }
-
-    /// The entity editor's stored row buffers, decoded; None when the edit
-    /// state is absent (the derived posture).
-    fn repro_rows(m: &Machine, editor: uuid::Uuid) -> Option<Vec<String>> {
-        m.checkout
-            .attr_values(editor, id(m, "db.entity.editor.rows").expect("rows ident"))
-            .into_iter()
-            .next()
-            .map(|rows_v| {
-                let (_, items) = rows_v.resolve_box().expect("rows is a list box");
-                items
-                    .iter()
-                    .map(|row| {
-                        let (_, parts) = row.resolve_box().expect("a row is a list box");
-                        parts[0].resolve_string().expect("buffer").to_string()
-                    })
-                    .collect()
-            })
-    }
-
-    /// Mounts the PRE-ADR-0112 self-referential editor the old entity
-    /// button minted: subject = the editor itself, stored size 320x44
-    /// while the derivation carries five self rows.
-    fn mount_old_editor(d: &mut Driver) -> uuid::Uuid {
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        let ed = crate::ids::now_v7();
-        let screen = id(&d.machine, "ui.screen.root").expect("root");
-        let datoms = vec![
-            (
-                crate::db::Op::Assert,
-                ed,
-                ids.morph_view,
-                Value::box_(
-                    id(&d.machine, "db.entity.editor").expect("editor view"),
-                    Vec::new(),
-                ),
-            ),
-            (
-                crate::db::Op::Assert,
-                ed,
-                id(&d.machine, "ui.morph.value").expect("value ident"),
-                Value::box_(ed, Vec::new()),
-            ),
-            (
-                crate::db::Op::Assert,
-                ed,
-                ids.morph_parent,
-                Value::box_(screen, Vec::new()),
-            ),
-            (
-                crate::db::Op::Assert,
-                ed,
-                ids.morph_position,
-                Value::box_(ids.point, vec![Value::float(12.0), Value::float(12.0)]),
-            ),
-            (
-                crate::db::Op::Assert,
-                ed,
-                ids.morph_size,
-                Value::box_(ids.size, vec![Value::float(320.0), Value::float(44.0)]),
-            ),
-        ];
-        d.machine
-            .transact(
-                datoms,
-                Value::string("the old self-referential editor".into()),
-            )
-            .expect("the old editor commits");
-        ed
-    }
-
-    #[test]
-    fn the_entity_button_mints_a_working_editor() {
-        // ADR-0112's user flow, browser-shaped: the inspector's entity
-        // button through the hit test, then the fresh editor's add button
-        // through the hit test — the blank row appends, the focus moves,
-        // the frame grows one band, and the click focuses the frame (the
-        // SetFocus send) so the focused row's caret hoists.
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        let mut comp = Compositor::new();
-        comp.apply_log(&d.render().expect("warm render"));
-
-        // the inspector's new flow (ADR-0136): the new button (frame-local
-        // x 12-44, y 94-112) mounts a constructor menu morph, and the menu's
-        // entity row click (the second 14-pixel band past the 4-pixel pad)
-        // executes through the real hit test
-        let insp_frame = d.frame_of[&seed.inspector];
-        let ipos = comp.section(insp_frame).expect("inspector live").position;
-        repro_click(
-            &mut comp,
-            &mut d,
-            render::Point::new(ipos.x + 28.0, ipos.y + 103.0),
-        );
-        let menu = selected_of(&mut d).expect("the menu mounted selected");
-        let menu_frame = *d.frame_of.get(&menu).expect("the menu frame is live");
-        let mpos = comp.section(menu_frame).expect("menu live").position;
-        repro_click(
-            &mut comp,
-            &mut d,
-            render::Point::new(mpos.x + 100.0, mpos.y + 25.0),
-        );
-
-        // the create selected the fresh editor, an entity editor over a
-        // bare subject
-        let sel = d
-            .machine
-            .checkout
-            .attr_values(
-                seed.screen,
-                id(&d.machine, "ui.screen.selected").expect("selected ident"),
-            )
-            .into_iter()
-            .next()
-            .expect("the create selected the new editor");
-        let ed = ref_of(&sel);
-        assert_eq!(
-            ref_of(
-                &d.machine
-                    .checkout
-                    .attr_values(ed, id(&d.machine, "ui.morph.view").expect("view ident"))
-                    .into_iter()
-                    .next()
-                    .expect("view")
-            ),
-            id(&d.machine, "db.entity.editor").expect("editor view"),
-            "the create minted an entity editor"
-        );
-        let frame = *d
-            .frame_of
-            .get(&ed)
-            .expect("the fresh editor's frame is live in the scene");
-        let fpos = comp.section(frame).expect("editor frame live").position;
-
-        // the add click: the fresh editor's bar sits at frame-local y 20
-        let third = (320.0 - 16.0) / 3.0;
-        let add = render::Point::new(fpos.x + 8.0 + third / 2.0, fpos.y + 32.0);
-        let _won = comp.pointer_down(add);
-        for ev in comp.take_events() {
-            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
-        }
-        comp.pointer_up(add);
-        for ev in comp.take_events() {
-            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
-        }
-        let msgs = d.render().expect("render after add");
-        comp.apply_log(&msgs);
-
-        let rows = repro_rows(&d.machine, ed).expect("the blank row appended");
-        assert_eq!(rows, vec![""], "one blank row");
-        assert_eq!(
-            editor_focus(&d.machine, ed),
-            Some(0.0),
-            "the blank row focused"
-        );
-        let (_, dims) = d
-            .machine
-            .checkout
-            .attr_values(ed, id(&d.machine, "ui.morph.size").expect("size ident"))
-            .into_iter()
-            .next()
-            .expect("size")
-            .resolve_box()
-            .expect("size box");
-        assert_eq!(
-            dims[1].resolve_float().unwrap(),
-            64.0,
-            "the frame grew one band"
-        );
-        let frame_ed = d.frame_of[&ed];
-        assert!(
-            msgs.iter()
-                .any(|m| matches!(m, Message::SetFocus(Some(f)) if *f == frame_ed)),
-            "the add click focused the frame (the caret gate opens)"
-        );
-        assert_eq!(
-            upsert_caret_of(&msgs, frame_ed),
-            Some(render::scene::Caret {
-                position: render::Point::new(4.0, 23.0),
-                height: 14.0,
-            }),
-            "the focused blank row's caret hoists"
-        );
-    }
-
-    #[test]
-    fn the_old_self_referential_editor_leaves_the_bar_band_unpressable() {
-        // The stale-session discriminator (ADR-0112): the pre-0112 entity
-        // button's editor — subject the editor itself, stored 320x44, five
-        // derived self rows — paints its bar at y 120, clipped away, and
-        // its row inputs capture the press over the bar band, so the click
-        // commit dies (the grabber is a row section, and only click
-        // capturers commit). The exact "add isn't doing anything" the
-        // stale demo data produces; demo_definitions_fresh is its fix.
-        let mut d = driver();
-        let _seed = demo_entities(&d.machine).expect("demo entities");
-        let mut comp = Compositor::new();
-        comp.apply_log(&d.render().expect("warm render"));
-        let ed = mount_old_editor(&mut d);
-        comp.apply_log(&d.render().expect("render"));
-        let frame = *d.frame_of.get(&ed).expect("live");
-        let fpos = comp.section(frame).expect("live").position;
-
-        // the click where the add button sits on a CORRECT fresh editor
-        repro_click(
-            &mut comp,
-            &mut d,
-            render::Point::new(fpos.x + 50.0, fpos.y + 32.0),
-        );
-        let rows = repro_rows(&d.machine, ed).expect("the press wrote the row state");
-        assert_eq!(rows.len(), 5, "the five self rows, the caret write only");
-        let (_, dims) = d
-            .machine
-            .checkout
-            .attr_values(ed, id(&d.machine, "ui.morph.size").expect("size ident"))
-            .into_iter()
-            .next()
-            .expect("size")
-            .resolve_box()
-            .expect("size box");
-        assert_eq!(
-            (
-                dims[0].resolve_float().unwrap(),
-                dims[1].resolve_float().unwrap()
-            ),
-            (320.0, 44.0),
-            "no add dispatched: the frame never grew"
-        );
-    }
-
-    #[test]
-    fn the_entity_button_routes_add_with_an_old_editor_present() {
-        // The z-order guard: a log carrying an old editor (the cascade
-        // counts it, the fresh editor mounts 20 pixels down-right INSIDE
-        // the old one's rect) still routes the fresh editor's add — the
-        // newest morph paints last, so the hit-test is the fresh frame's.
-        let mut d = driver();
-        let seed = demo_entities(&d.machine).expect("demo entities");
-        let mut comp = Compositor::new();
-        comp.apply_log(&d.render().expect("warm render"));
-        let _old = mount_old_editor(&mut d);
-        comp.apply_log(&d.render().expect("render"));
-
-        let insp_frame = d.frame_of[&seed.inspector];
-        let ipos = comp.section(insp_frame).expect("inspector live").position;
-        repro_click(
-            &mut comp,
-            &mut d,
-            render::Point::new(ipos.x + 28.0, ipos.y + 103.0),
-        );
-        let menu = selected_of(&mut d).expect("the menu mounted selected");
-        let menu_frame = *d.frame_of.get(&menu).expect("the menu frame is live");
-        let mpos = comp.section(menu_frame).expect("menu live").position;
-        repro_click(
-            &mut comp,
-            &mut d,
-            render::Point::new(mpos.x + 100.0, mpos.y + 25.0),
-        );
-        let sel = d
-            .machine
-            .checkout
-            .attr_values(
-                seed.screen,
-                id(&d.machine, "ui.screen.selected").expect("selected ident"),
-            )
-            .into_iter()
-            .next()
-            .expect("selected");
-        let ed = ref_of(&sel);
-        let frame = *d.frame_of.get(&ed).expect("the fresh editor is live");
-        let fpos = comp.section(frame).expect("live").position;
-        let third = (320.0 - 16.0) / 3.0;
-        repro_click(
-            &mut comp,
-            &mut d,
-            render::Point::new(fpos.x + 8.0 + third / 2.0, fpos.y + 32.0),
-        );
-        let rows = repro_rows(&d.machine, ed).expect("the add routed past the overlap");
-        assert_eq!(rows, vec![""], "one blank row");
-    }
-
-    #[test]
-    fn the_blanked_row_deletes_its_datom_on_save() {
-        // The blank-row semantics (the named entry's promise, now the
-        // mechanism): a blank row at a derived position retracts the datom
-        // its position names — the user blanks a row, saves, the attr is
-        // gone; a blank row beyond the derivation (an added-and-abandoned
-        // row) is dropped and commits nothing.
-        let mut d = driver();
-        let _seed = demo_entities(&d.machine).expect("demo entities");
-        let mut comp = Compositor::new();
-        comp.apply_log(&d.render().expect("warm render"));
-
-        // an editor over a fresh ONE-datom subject (demo.board.label) --
-        // one derived row, so the hand-written blank row IS the full
-        // derivation (the correspondence the positional deletion reads)
-        let ids = Ids::resolve(&d.machine).expect("ids");
-        let specimen = crate::ids::now_v7();
-        let ed = crate::ids::now_v7();
-        let screen = id(&d.machine, "ui.screen.root").expect("root");
-        let datoms = vec![
-            (
-                crate::db::Op::Assert,
-                ed,
-                ids.morph_view,
-                Value::box_(
-                    id(&d.machine, "db.entity.editor").expect("editor view"),
-                    Vec::new(),
-                ),
-            ),
-            (
-                crate::db::Op::Assert,
-                ed,
-                id(&d.machine, "ui.morph.value").expect("value ident"),
-                Value::box_(specimen, Vec::new()),
-            ),
-            (
-                crate::db::Op::Assert,
-                ed,
-                ids.morph_parent,
-                Value::box_(screen, Vec::new()),
-            ),
-            (
-                crate::db::Op::Assert,
-                ed,
-                ids.morph_position,
-                Value::box_(ids.point, vec![Value::float(12.0), Value::float(40.0)]),
-            ),
-            (
-                crate::db::Op::Assert,
-                ed,
-                ids.morph_size,
-                Value::box_(ids.size, vec![Value::float(320.0), Value::float(64.0)]),
-            ),
-        ];
-        let subject_datoms = vec![(
-            crate::db::Op::Assert,
-            specimen,
-            id(&d.machine, "demo.board.label").expect("label attr"),
-            Value::string("blank-row specimen".to_string()),
-        )];
-        d.machine
-            .transact(
-                [subject_datoms, datoms].concat(),
-                Value::string("the blank-row probe's editor".into()),
-            )
-            .expect("the mount commits");
-        comp.apply_log(&d.render().expect("render"));
-
-        // blank the label row (the full derivation, one row blanked — the
-        // state the handlers write), then click save through the hit test
-        let rows_val = Value::box_(
-            crate::idents::LIST,
-            vec![Value::box_(
-                crate::idents::LIST,
-                vec![Value::string(String::new()), Value::int(0), Value::int(0)],
-            )],
-        );
-        d.machine
-            .transact(
-                vec![(
-                    crate::db::Op::Assert,
-                    ed,
-                    id(&d.machine, "db.entity.editor.rows").expect("rows ident"),
-                    rows_val,
-                )],
-                Value::string("blank the label row".into()),
-            )
-            .expect("the edit commits");
-        comp.apply_log(&d.render().expect("render"));
-
-        let fpos = comp
-            .section(*d.frame_of.get(&ed).expect("editor live"))
-            .expect("live")
-            .position;
-        let third = (320.0 - 16.0) / 3.0;
-        // the bar band: one derived row, so the bar sits at y 40
-        repro_click(
-            &mut comp,
-            &mut d,
-            render::Point::new(
-                fpos.x + 8.0 + third + 4.0 + third / 2.0,
-                fpos.y + 20.0 + 20.0 + 12.0,
-            ),
-        );
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(
-                    specimen,
-                    id(&d.machine, "demo.board.label").expect("label attr")
-                )
-                .is_empty(),
-            "the blanked row's datom retracted"
-        );
-        assert!(
-            repro_rows(&d.machine, ed).is_none(),
-            "the save disposed of the edit state"
-        );
-
-        // the added-and-abandoned blank: the subject now carries no datoms
-        // (the label was its only one), so add's appended blank IS the
-        // whole state, past the empty derivation — save drops it and
-        // commits nothing
-        let add_at = render::Point::new(fpos.x + 8.0 + third / 2.0, fpos.y + 32.0);
-        repro_click(&mut comp, &mut d, add_at);
-        let rows = repro_rows(&d.machine, ed).expect("the add appended");
-        assert_eq!(rows, vec![""], "the added blank, the derivation empty");
-        // one row: the bar sits at y 40
-        let save_at = render::Point::new(
-            fpos.x + 8.0 + third + 4.0 + third / 2.0,
-            fpos.y + 20.0 + 20.0 + 12.0,
-        );
-        repro_click(&mut comp, &mut d, save_at);
-        assert!(
-            repro_rows(&d.machine, ed).is_none(),
-            "the save disposed again"
-        );
-        assert!(
-            d.machine
-                .checkout
-                .attr_values(
-                    specimen,
-                    id(&d.machine, "demo.board.label").expect("label attr")
-                )
-                .is_empty(),
-            "the abandoned blank committed nothing"
-        );
+            .expect("origin");
+        assert_eq!(origin, geometry(ids.point, 0.0, 0.0));
+        let mut d = Driver::new(machine);
+        d.render().expect("the repaired session renders");
     }
 }
 
@@ -11384,6 +6381,7 @@ mod wire_integration_tests {
 /// morph ≈ 52 ms), the reconciler's whole-tree walk ≈ 145 ms. The render
 /// cost is per-batch fixed, independent of delta size.
 #[test]
+#[ignore = "perf probe, not an assertion; run with --ignored"]
 fn bench_move_render_font_gallery() {
     let mut driver = Driver::new(crate::glossary::load_disk_machine());
     let ids = Ids::resolve(&driver.machine).unwrap();
@@ -11509,6 +6507,7 @@ fn bench_move_render_font_gallery() {
 /// volume (the IndexedDB binding re-puts the whole log each append, so
 /// bytes × frames is the per-commit persistence cost there).
 #[test]
+#[ignore = "perf probe, not an assertion; run with --ignored"]
 fn bench_move_render_log_scaling() {
     let mut driver = Driver::new(crate::glossary::load_disk_machine());
     let ids = Ids::resolve(&driver.machine).unwrap();
@@ -11632,6 +6631,7 @@ fn bench_move_render_log_scaling() {
 /// `pitch` lookup, one `row`, the full `rows` walk, and the whole view
 /// invocation. Verdict recorded in NOTES.md.
 #[test]
+#[ignore = "perf probe, not an assertion; run with --ignored"]
 fn bench_char_table_row_anatomy() {
     let mut driver = Driver::new(crate::glossary::load_disk_machine());
     let ids = Ids::resolve(&driver.machine).unwrap();

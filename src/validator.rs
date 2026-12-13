@@ -710,6 +710,13 @@ pub const GLOSSARY_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/gloss
 /// (db.doc optional), loaded seed-once by the runtime.
 pub const DEMO_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/demo.mnt");
 
+/// The runtime fixture source (`src/test_fixtures.mnt`, ADR-0171): the
+/// test-only `fixture.*` world the headless driver tests assemble against.
+/// Loaded beside the glossary by `glossary::fixture_machine`; never bundled
+/// into the browser boot and never part of the demo content.
+#[cfg(test)]
+pub const FIXTURE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/test_fixtures.mnt");
+
 /// Full pipeline: parse the glossary data file directly (it is pure
 /// DB-notation — no markdown fences) and validate.
 pub fn lint_glossary() -> Result<(), String> {

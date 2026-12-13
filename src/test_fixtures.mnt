@@ -1,0 +1,405 @@
+// The runtime fixture machine's source (ADR-0171): test-only application
+// data loaded beside the glossary by `glossary::fixture_machine`. It is the
+// fixture vocabulary the headless driver tests assemble a world from —
+// `ui.screen.root`, two boards, a selectable box pair, an editor field, and
+// a screen-parented chrome — named in the `fixture.*` namespace and never
+// resolved by the demo machine. This file is not application content: it is
+// not bundled into the browser boot, not loaded by the demo, and not part of
+// the documented language surface. The machinery tests reference only these
+// entries, so editing `docs/demo.mnt` cannot break them.
+
+fixture.theme(
+    db.id("60f0dc74-6d94-4007-b215-3d4379dab018")
+    db.schema(color.theme())
+    color.background(color.rgba(250, 250, 245, 1.0))
+    color.tint(color.rgba(120, 120, 200, 1.0))
+    color.tone(color.rgba(200, 120, 40, 1.0))
+    color.foreground(color.rgba(20, 20, 20, 1.0))
+)
+
+fixture.theme.alt(
+    db.id("7a7508ea-2db0-4203-b8b5-f840d7302e5b")
+    db.schema(color.theme())
+    color.background(color.rgba(10, 20, 30, 1.0))
+    color.tint(color.rgba(200, 160, 40, 1.0))
+    color.tone(color.rgba(40, 160, 200, 1.0))
+    color.foreground(color.rgba(240, 240, 240, 1.0))
+)
+
+fixture.board.label(
+    db.id("c346cda4-fe89-45a8-b2d6-3bc82c547fa2")
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+
+fixture.board(
+    db.id("5a443c2b-59b3-485c-9332-7a063560a293")
+    db.schema(ui.board())
+    fixture.board.label("fixture")
+)
+
+fixture.board.alt(
+    db.id("9316563d-43aa-4238-a981-badc2f2e53c8")
+    db.schema(ui.board())
+    fixture.board.label("fixture alt")
+)
+
+// The screen singleton (the demo's own, fixture-named): the driver's scene
+// root. The viewport is the demo's 480x354 so the machinery's arithmetic and
+// the fixture extent produce a vertical pan; browse mode is absence.
+ui.screen.root(
+    db.id("e64b98ed-61cb-4cfe-8218-2e4d077ad8e4")
+    ui.screen.size(size(480.0, 354.0))
+    ui.screen.origin(point(0.0, 0.0))
+    ui.screen.theme(fixture.theme())
+    ui.screen.board(fixture.board())
+    ui.screen.history([[fixture.board()], 0])
+)
+
+// The plain box view: a value-driven card that selects its morph on click --
+// the machinery tests' ordinary pressable view. Capture names pointer.down
+// (so the box wins the stream from the plane's pan capture) and click (so
+// the release-inside click commits to the box), the demo ref-field posture.
+fixture.box(
+    db.id("c299aa41-ebd0-42a0-bd9d-d9c2568106a8")
+    db.schema(ui.view())
+    ui.view.of(value())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.value(s), ui.morph.size(size(w, h))])
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => ui.style.card()
+                })
+                ui.text({
+                    ui.text.position() => point(6.0, 10.0)
+                    ui.text.style() => ui.doc.style.body()
+                }, s)
+            ]
+        )
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(_)
+        then
+            ui.screen.of(s, morph)
+            db.command.execute(_, ui.screen.select(s, morph))
+        else ok()
+        end
+    end
+)
+
+// The editor's caret and selection anchor as state attrs on the morph (the
+// buffer is ui.morph.value), the demo reference-field posture.
+fixture.editor.caret(
+    db.id("7b4d0a70-72ef-49a5-a918-c2cbebf74316")
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+fixture.editor.anchor(
+    db.id("018f9c6b-8fef-4679-9f78-4ae65bd2e19e")
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+// The update half: retract-and-assert only when the attr does not already
+// carry the value (the same-EAV pair nets to absence, so an unconditional
+// pair would delete the attr and violate requiredness).
+fixture.editor.state(
+    db.id("d31764c5-39ae-44a8-9412-bafab912fca0")
+    db.schema(predicate())
+
+    [batch, state, attr, value]::
+        try db.datom(state, attr, value)
+        then batch = []
+        else
+            try db.datom(state, attr, old)
+            then
+                batch = [
+                    [db.op.retract(), state, attr, old]
+                    [db.op.assert(), state, attr, value]
+                ]
+            else batch = [[db.op.assert(), state, attr, value]]
+            end
+        end
+    end
+)
+
+// The editor's write: one command, one transaction carrying the buffer,
+// caret, and anchor updates together.
+fixture.editor.write(
+    db.id("f88c62ae-9046-433f-99ff-64429e4494d0")
+    db.schema(db.command())
+    db.shape([ui.morph(), string(), int(), int()])
+
+    db.command.batch(batch, state, buffer, caret, anchor)::
+        fixture.editor.state(b1, state, ui.morph.value(), buffer)
+        fixture.editor.state(b2, state, fixture.editor.caret(), caret)
+        fixture.editor.state(b3, state, fixture.editor.anchor(), anchor)
+        list.append(t, b1, b2)
+        list.append(batch, t, b3)
+    end
+)
+
+// The pointer press: focus and caret placement through the shared field
+// walk (ADR-0053/0082); the write is the morph's state.
+fixture.editor.down(
+    db.id("61984d7d-06cb-4898-9c28-3c401eabad47")
+    db.schema(predicate())
+
+    [state, point(px, _)]::
+        ui.focus(state)
+        db.pull(state, [
+            ui.morph.value(s)
+            fixture.editor.caret(c)
+            fixture.editor.anchor(a)
+        ])
+        ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.down(point(px, 0.0)), ui.doc.style.body())
+        db.command.execute(_, fixture.editor.write(state, nb, nc, na))
+    end
+)
+
+// The drag: extend the selection (anchor stays, caret moves).
+fixture.editor.drag(
+    db.id("abf13df0-bef1-405d-8833-00904fd89845")
+    db.schema(predicate())
+
+    [state, point(px, _)]::
+        db.pull(state, [
+            ui.morph.value(s)
+            fixture.editor.caret(c)
+            fixture.editor.anchor(a)
+        ])
+        ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.move(point(px, 0.0)), ui.doc.style.body())
+        db.command.execute(_, fixture.editor.write(state, nb, nc, na))
+    end
+)
+
+// The editing keys through the shared walk; anything the field ignores
+// changes nothing.
+fixture.editor.key(
+    db.id("2ee9d923-37f5-4823-870e-82bbac3cf829")
+    db.schema(predicate())
+
+    [state, text, mods]::
+        db.pull(state, [
+            ui.morph.value(s)
+            fixture.editor.caret(c)
+            fixture.editor.anchor(a)
+        ])
+        ui.field.edit([nb, nc, na], s, c, a, ui.event.key(text, mods), ui.doc.style.body())
+        db.command.execute(_, fixture.editor.write(state, nb, nc, na))
+    end
+)
+
+// The receiver-side dispatch: one clause, the try chain over the handled
+// event shapes, the catch-all no-op (delivery is what the view's context
+// asked for; the grab's stream carries events the field ignores).
+fixture.editor.deliver(
+    db.id("ff8c6553-5646-4588-acbf-1c49da526429")
+    db.schema(predicate())
+
+    [state, ev]::
+        try ev = ui.event.pointer.down(pt)
+        then fixture.editor.down(state, pt)
+        else
+            try ev = ui.event.pointer.move(pt)
+            then fixture.editor.drag(state, pt)
+            else
+                try ev = ui.event.key(text, mods)
+                then fixture.editor.key(state, text, mods)
+                else ok()
+                end
+            end
+        end
+    end
+)
+
+fixture.editor(
+    db.id("429aef9b-ddb6-4bea-bced-5b383c9a4ec7")
+    db.schema(ui.view())
+    ui.view.of(value())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [
+            ui.morph.value(s)
+            ui.morph.size(size(w, h))
+            fixture.editor.caret(c)
+            fixture.editor.anchor(a)
+        ])
+        ui.field.view(field0, s, c, a, w, h, 14.0, ui.doc.style.body(), ui.style.field.select())
+        ui.section(props, kids) = field0
+        map.put(tagged, props, ui.section.tag(), "field")
+        tree = ui.section(tagged, kids)
+    end
+
+    ui.view.handle(morph, event)::
+        fixture.editor.deliver(morph, event)
+    end
+)
+
+// The chrome view: a screen-parented pane with two tagged mode toggles (the
+// machinery tests' select/browse clicks) over the standard panel chrome.
+// The tagged buttons capture pointer.down and click; the handler dispatches
+// the tag into the ordinary mode commands.
+fixture.chrome(
+    db.id("621b8f73-e28b-47d1-9973-daf500a65d4e")
+    db.schema(ui.view())
+    // The palette exemption (ADR-0070): chrome dispatch stays view-bound in
+    // select mode, so the mode toggles keep working and the pane never
+    // selects itself.
+    ui.view.palette(ui.view.palette())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h))])
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => ui.style.panel()
+                })
+                ui.section(
+                    {
+                        ui.section.position() => point(72.0, 24.0)
+                        ui.section.size() => size(48.0, 20.0)
+                        ui.section.tag() => "select"
+                        ui.section.capture() => ui.capture(
+                            {ui.event.pointer.down(), ui.event.click()}
+                        )
+                    },
+                    [
+                        ui.rect({
+                            ui.rect.position() => point(0.0, 0.0)
+                            ui.rect.size() => size(48.0, 20.0)
+                            ui.rect.style() => ui.style.card()
+                        })
+                        ui.text({
+                            ui.text.position() => point(4.0, 3.0)
+                            ui.text.style() => ui.doc.style.body()
+                        }, "select")
+                    ]
+                )
+                ui.section(
+                    {
+                        ui.section.position() => point(16.0, 24.0)
+                        ui.section.size() => size(48.0, 20.0)
+                        ui.section.tag() => "browse"
+                        ui.section.capture() => ui.capture(
+                            {ui.event.pointer.down(), ui.event.click()}
+                        )
+                    },
+                    [
+                        ui.rect({
+                            ui.rect.position() => point(0.0, 0.0)
+                            ui.rect.size() => size(48.0, 20.0)
+                            ui.rect.style() => ui.style.card()
+                        })
+                        ui.text({
+                            ui.text.position() => point(4.0, 3.0)
+                            ui.text.style() => ui.doc.style.body()
+                        }, "browse")
+                    ]
+                )
+            ]
+        )
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(_, "select")
+        then
+            ui.screen.of(s, morph)
+            db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
+        else
+            try event = ui.event.click(_, "browse")
+            then
+                ui.screen.of(s, morph)
+                db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.browse()))
+            else ok()
+            end
+        end
+    end
+)
+
+// The board's morphs: the selectable pair (the machinery's press targets),
+// the editor field, and a far marker that gives the board an extent past
+// the viewport so the pan clamp has somewhere to go.
+fixture.morph.box.a(
+    db.id("d7790cea-df7b-4813-b0ab-7657f892d940")
+    db.schema(ui.morph())
+    ui.morph.view(fixture.box())
+    ui.morph.position(point(240.0, 24.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(fixture.board())
+    ui.morph.value("alpha")
+)
+
+fixture.morph.box.b(
+    db.id("7d2a787b-61a0-4645-9267-a1be01588de9")
+    db.schema(ui.morph())
+    ui.morph.view(fixture.box())
+    ui.morph.position(point(240.0, 80.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(fixture.board())
+    ui.morph.value("beta")
+)
+
+fixture.morph.editor(
+    db.id("a395105c-2a7b-4225-ac45-d5bb21fdd6b8")
+    db.schema(ui.morph())
+    ui.morph.view(fixture.editor())
+    ui.morph.position(point(24.0, 140.0))
+    ui.morph.size(size(232.0, 20.0))
+    ui.morph.parent(fixture.board())
+    ui.morph.value("fixture")
+    fixture.editor.caret(7)
+    fixture.editor.anchor(7)
+)
+
+fixture.morph.far(
+    db.id("6c7fda03-02d4-42ac-af39-0ee774da346f")
+    db.schema(ui.morph())
+    ui.morph.view(fixture.box())
+    ui.morph.position(point(400.0, 400.0))
+    ui.morph.size(size(10.0, 10.0))
+    ui.morph.parent(fixture.board())
+    ui.morph.value("far")
+)
+
+fixture.morph.alt(
+    db.id("98f65769-d638-4552-9c5d-34699b1013be")
+    db.schema(ui.morph())
+    ui.morph.view(fixture.box())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(fixture.board.alt())
+    ui.morph.value("alternate")
+)
+
+fixture.morph.chrome(
+    db.id("3fc08feb-996a-4c7e-b848-842c8f6b0e4d")
+    db.schema(ui.morph())
+    ui.morph.view(fixture.chrome())
+    ui.morph.position(point(336.0, 8.0))
+    ui.morph.size(size(136.0, 208.0))
+    ui.morph.parent(ui.screen.root())
+    ui.morph.value("chrome")
+)

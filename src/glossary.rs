@@ -2086,6 +2086,32 @@ pub(crate) fn template_machine() -> crate::interp::machine::Machine {
         .clone()
 }
 
+/// The runtime fixture template (ADR-0171): the disk glossary plus the
+/// test-only fixture source (`src/test_fixtures.mnt`), loaded once per run
+/// and cloned per driver test. The fixture machine is the machinery tests'
+/// world — `ui.screen.root`, the fixture board and morphs, and the fixture
+/// views — deliberately NOT the demo: the demo namespace is application
+/// content, and a demo edit must not break a machinery claim. Loading rides
+/// the ordinary loader path (so the fixture entries get the same parse and
+/// validator coverage as any source) and the same one-load-per-run template
+/// seam as [`template_machine`].
+#[cfg(test)]
+pub(crate) fn fixture_machine() -> crate::interp::machine::Machine {
+    static TEMPLATE: std::sync::OnceLock<std::sync::Mutex<crate::interp::machine::Machine>> =
+        std::sync::OnceLock::new();
+    TEMPLATE
+        .get_or_init(|| {
+            let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH)
+                .expect("glossary readable");
+            let fixture = std::fs::read_to_string(crate::validator::FIXTURE_PATH)
+                .expect("fixture source readable");
+            std::sync::Mutex::new(load_machine_with(&[&glossary, &fixture]))
+        })
+        .lock()
+        .expect("fixture machine lock poisoned")
+        .clone()
+}
+
 #[cfg(test)]
 pub(crate) mod test_runner {
     use super::load_machine_with;
