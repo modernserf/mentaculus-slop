@@ -21,7 +21,7 @@ demo.theme.dark(
     db.id("01a25292-f5b8-76cc-9ff8-a2ebdd6771df")
     db.schema(color.theme())
     color.background(color.rgba(51, 51, 51, 1.0))
-    color.tint(color.rgba(255, 204, 102, 1.0))
+    color.tint(color.rgba(102, 102, 153, 1.0))
     color.tone(color.rgba(255, 204, 102, 1.0))
     color.foreground(color.rgba(255, 255, 255, 1.0))
 )
@@ -47,10 +47,10 @@ demo.theme.solarized.dark(
 demo.theme.hot.dog.stand(
     db.id("81ce5038-6cfd-4cc8-a60e-56480cb984dd")
     db.schema(color.theme())
-    color.background(color.rgba(255, 244, 214, 1.0))
-    color.tint(color.rgba(255, 199, 44, 1.0))
-    color.tone(color.rgba(200, 16, 46, 1.0))
-    color.foreground(color.rgba(59, 36, 18, 1.0))
+    color.background(color.rgba(255, 0, 0, 1.0))
+    color.tint(color.rgba(255, 255, 255, 1.0))
+    color.tone(color.rgba(0, 0, 0, 1.0))
+    color.foreground(color.rgba(255, 255, 0, 1.0))
 )
 
 demo.pattern.gray50(

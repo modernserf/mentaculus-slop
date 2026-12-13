@@ -1905,6 +1905,12 @@ color.theme(
 
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
+        ui.screen.of(screen, morph)
+        try db.datom(ui.screen.theme(screen, val))
+        then is_current = ok()
+        else is_current = fail()
+        end
+
         card = ui.rect(
             {
                 ui.rect.position() => point(0.0, 0.0)
@@ -1936,6 +1942,7 @@ color.theme(
                 },
                 name
             )
+
             apply(
                 [
                     use_button,
@@ -1944,10 +1951,11 @@ color.theme(
                         ui.button.width() => 28.0
                         ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
                         ui.button.tag() => "use"
+                        ui.button.toggled() => is_current
                     },
                     "use"
                 ],
-                ui.button.mini()
+                ui.button.toggle()
             )
             swatches = [
                 ui.section(
@@ -13348,10 +13356,14 @@ ui.button.toggle(
             rect_style = ui.button.mini.style.togglable()
             label_style = ui.button.label.style()
         end
+        try map.get(ok(events), params, ui.button.events())
+        then ok() 
+        else events = ui.capture({ui.event.click()})
+        end
         props0 = {
             ui.section.position() => pos
             ui.section.size() => size(w, h)
-            ui.section.capture() => ui.capture({ui.event.click()})
+            ui.section.capture() => events
             ui.section.press() => ui.press(ui.button.toggle.style.pressed(), ui.button.label.style.pressed())
         }
         try map.get(ok(tag), params, ui.button.tag())
