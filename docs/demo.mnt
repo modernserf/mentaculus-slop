@@ -667,7 +667,8 @@ demo.inspector.dispatch(
     end
 
     // the view cell: view as, absorbed from the retired button -- the
-    // picker mount and the spawn ride unchanged (ADR-0149)
+    // picker mount unchanged, its pick re-pointing the selection (ADR-0149,
+    // ADR-0172)
     [_, s, "view", _]::
         db.datom(ui.screen.selected(s, sel))
         uuid.now(n)
@@ -3903,6 +3904,7 @@ demo.morph.pickup(
 // view-bound events, and the create gesture is the enter-editing gesture).
 // Refs: adr/0086-view-registry-view-as.md (ADR-0086)
 //   adr/0082-basic-editors.md (ADR-0082)
+//   adr/0172-view-as-repoints-the-target.md (ADR-0172)
 demo.morph.view.as(
     db.id("01a24c2a-b6b4-7c2b-8638-a70b2542a15e")
     db.doc([
@@ -3918,8 +3920,8 @@ demo.morph.view.as(
             ", parent the screen found through ",
             text.code("ui.screen.of"),
             " (the presenting screen -- the button acts where it is), a cascading position sized to the registry's fitting-row count, and the picker selected with the mode handoff riding. Enabled whenever a selection exists -- it shops whatever is selected, morph or not. The picker closes on a row click (",
-            text.code("demo.view.as.spawn"),
-            "): the pick spawns the presentation as a fresh morph at the picker's frame -- the target untouched, the product selected (ADR-0137)."
+            text.code("demo.view.as.apply"),
+            "): the pick re-points the target's view at the chosen one, closes the menu, and selects the target again -- the selected morph changes its view in place (ADR-0172)."
         ])
     ])
     db.schema(db.command())
@@ -6024,12 +6026,12 @@ demo.query.labeled(
 // The view registry and view-as (ADR-0086): the picker -- a purpose-built
 // view of a morph (the target; the demo.morph.edit convention) whose render
 // enumerates the fitting views from the ui.view.of registry and whose row
-// click transforms the picker itself into the target's value under the
-// chosen view. Spawn-a-presentation, never re-pointing: the target is
-// untouched, selection stays on the picker through the transform, and view
-// as iterates -- one value walked through its registry, each stop a stamped,
-// undoable transaction.
+// click re-points the target's ui.morph.view at the chosen one (ADR-0172).
+// The pick closes the menu and returns the selection to the target, so the
+// inspector lands on the morph carrying its new view -- one value walked
+// through its registry, each stop a stamped, undoable transaction.
 // Refs: adr/0111-delivered-event-coordinate-space.md (ADR-0111)
+//   adr/0172-view-as-repoints-the-target.md (ADR-0172)
 demo.view.picker(
     db.id("01a24c2a-b6b4-7424-a5e3-95e32635b2cc")
     db.doc([
@@ -6055,8 +6057,8 @@ demo.view.picker(
             " offset by the 4-pixel top pad -- the ",
             text.code("db.query"),
             " authoring pattern wholesale (delivery is frame-local; the handler re-runs the read pipeline, pure and repeatable). A row click executes ",
-            text.code("demo.view.as.spawn(picker, chosen, fresh)"),
-            ": the pick -- one fits-guarded transaction spawns the presentation as a fresh morph (the target's value under the chosen view at the picker's frame) and closes the menu (ADR-0137)."
+            text.code("demo.view.as.apply(picker, chosen)"),
+            ": the pick -- one fits-guarded transaction re-points the target's view at the chosen one (empty when it is the current view), closes the menu, and returns the selection to the target (ADR-0172)."
         ])
     ])
     db.schema(ui.view())
@@ -6103,8 +6105,7 @@ demo.view.picker(
             then ok()
             else
                 db.query.row_at(chosen, cands, y - 4.0)
-                uuid.now(fresh)
-                db.command.execute(_, demo.view.as.spawn(morph, chosen, fresh))
+                db.command.execute(_, demo.view.as.apply(morph, chosen))
             end
         else ok()
         end
@@ -6160,22 +6161,22 @@ demo.view.picker(
         end
         ui.text(_, tstr) = text_el
         test.eq(fname, tstr)
-        // the row click transforms the picker into the target's value under
-        // the clicked view -- value's band found through the same
-        // enumeration order the render ran
+        // the row click re-points the target at the clicked view -- value's
+        // band found through the same enumeration order the render ran
         before = [1 for list.member(view, cands), ord.cmp(o, view, value()), o = ord.lt()]
         list.length(nbefore, before)
         yclick = 4.0 + 14.0 * nbefore + 7.0
         // the handler's read pipeline replays to the same row: the pure
         // enumeration the render ran, hit-tested through row_at (the click's
         // EXECUTION pins through the driver's delivery path -- the runtime
-        // test view_as_mounts_the_picker_and_the_row_click_spawns)
+        // test view_as_mounts_the_picker_and_the_row_click_repoints)
         cands2 = [view for db.datom(db.schema(view, ui.view())), db.datom(ui.view.of(view, _)), ui.view.fits(view, "hello")]
         db.query.row_at(chosen2, cands2, yclick - 4.0)
         test.eq(value(), chosen2)
         test.ok(db.datom(ui.morph.view(target, value())))
         test.ok(db.datom(ui.morph.value(target, "hello")))
-        // the target untouched -- spawn-a-presentation, never re-pointing
+        // the picker's render and row-hit pipeline only read: the target
+        // keeps its value and view until the handler's apply executes
         test.ok(db.datom(ui.morph.view(target, value())))
         test.ok(db.datom(ui.morph.value(target, "hello")))
     end
@@ -6245,59 +6246,69 @@ demo.view.picker.row_sections(
 )
 
 // The view-as pick: the row click's command -- one fits-guarded transaction
-// spawning the presentation as a fresh morph and closing the menu. The
+// re-pointing the selected morph's view and closing the menu. The
 // type-compatibility invariant checkable at edit time: an unfitting chosen
 // vetoes (failure -- the silent decline), the menu standing untouched. The
-// target is never re-pointed; the product takes the menu's frame and the
-// selection.
-// Refs: adr/0137-view-as-matches-the-menu-morphs.md (ADR-0137, amending
-//   adr/0086-view-registry-view-as.md (ADR-0086)'s transform gesture)
-//   adr/0136-the-create-menu-mounts-as-a-morph.md (ADR-0136)
+// target keeps its value, geometry, and params; only the view changes, and
+// the selection returns to the target so the inspector lands on it.
+// Refs: adr/0172-view-as-repoints-the-target.md (ADR-0172, amending
+//   adr/0137-view-as-matches-the-menu-morphs.md (ADR-0137) and
+//   adr/0086-view-registry-view-as.md (ADR-0086)'s spawn gesture)
 //   adr/0080-declared-morph-params.md (ADR-0080)
-demo.view.as.spawn(
+demo.view.as.apply(
     db.id("01a24c2a-b6b4-7496-b703-53a7cdb2a7ab")
     db.doc([
         text.para([
             "The view-as pick: ",
-            text.code("demo.view.as.spawn(picker, chosen, fresh)"),
-            " -- one transaction asserting the fresh morph (the target's value under the chosen view at the picker's own frame -- the transform's content rule: value + view only, the new view's params start absent and derive at render, and standard views lay out to frame width, the ring resizing after) and retracting the picker's five morph attrs -- the menu closes, the product takes its place and the selection. ",
+            text.code("demo.view.as.apply(picker, chosen)"),
+            " -- one transaction re-pointing the target's ",
+            text.link(ui.morph.view()),
+            " at the chosen view (retract/assert, suppressed when it is the current view), retracting the picker's five morph attrs -- the menu closes -- and returning the selection to the target. ",
             text.code("ui.view.fits(chosen, v)"),
-            " guards the batch (failure the silent decline -- the invariant checkable at edit time; the declined pick leaves the menu standing untouched). Spawn-a-presentation, never re-pointing: the target keeps its value and view. The fresh id is minted at the gesture (the picker handler's walk -- the batch clause stays pure). Where the create flow's pick is two transactions (the close, then the generic constructor command), the spawn encapsulates the whole pick: one stamped transaction, undo restoring the menu exactly (ADR-0137)."
+            " guards the batch (failure the silent decline -- the invariant checkable at edit time; the declined pick leaves the menu standing untouched). The target keeps its value, geometry, and any params (dormant extra data the new view reads only where it declares them); the view re-displays in place. One stamped transaction, undo restoring both the old view and the menu."
         ])
     ])
     db.schema(db.command())
-    db.shape([ui.morph(), ui.view(), ui.morph()])
+    db.shape([ui.morph(), ui.view()])
 
-    db.command.batch(batch, picker, chosen, fresh)::
+    db.command.batch(batch, picker, chosen)::
         ui.screen.of(screen, picker)
         db.datom(ui.morph.value(picker, target))
         db.datom(ui.morph.value(target, v))
         ui.view.fits(chosen, v)
+        db.datom(ui.morph.view(target, current))
         db.datom(ui.morph.position(picker, at))
         db.datom(ui.morph.size(picker, size(w, h)))
-        datoms = [
-            [db.op.assert(), fresh, ui.morph.value(), v]
-            [db.op.assert(), fresh, ui.morph.view(), chosen]
-            [db.op.assert(), fresh, ui.morph.parent(), screen]
-            [db.op.assert(), fresh, ui.morph.position(), at]
-            [db.op.assert(), fresh, ui.morph.size(), size(w, h)]
+        try current = chosen
+        then view_writes = []
+        else view_writes = [
+            [db.op.retract(), target, ui.morph.view(), current]
+            [db.op.assert(), target, ui.morph.view(), chosen]
+        ]
+        end
+        close_writes = [
             [db.op.retract(), picker, ui.morph.value(), target]
             [db.op.retract(), picker, ui.morph.view(), demo.view.picker()]
             [db.op.retract(), picker, ui.morph.position(), at]
             [db.op.retract(), picker, ui.morph.size(), size(w, h)]
             [db.op.retract(), picker, ui.morph.parent(), screen]
         ]
+        list.append(closed, view_writes, close_writes)
         try db.datom(ui.screen.selected(screen, old))
         then
-            list.append(
-                batch,
-                datoms,
-                [
-                    [db.op.retract(), screen, ui.screen.selected(), old]
-                    [db.op.assert(), screen, ui.screen.selected(), fresh]
-                ]
-            )
-        else list.append(batch, datoms, [[db.op.assert(), screen, ui.screen.selected(), fresh]])
+            try old = target
+            then batch = closed
+            else
+                list.append(
+                    batch,
+                    closed,
+                    [
+                        [db.op.retract(), screen, ui.screen.selected(), old]
+                        [db.op.assert(), screen, ui.screen.selected(), target]
+                    ]
+                )
+            end
+        else list.append(batch, closed, [[db.op.assert(), screen, ui.screen.selected(), target]])
         end
     end
 
@@ -6316,26 +6327,20 @@ demo.view.as.spawn(
             [picker, ui.morph.parent(), s]
             [s, ui.screen.selected(), picker]
         ])
-        uuid.now(fresh)
-        db.command.execute(_, demo.view.as.spawn(picker, db.entity(), fresh))
-        // the spawn: the fresh presentation carries the target's value under
-        // the chosen view at the picker's frame; the menu closed; the
-        // product selected; the target untouched
-        test.ok(db.datom(ui.morph.value(fresh, "hello")))
-        test.ok(db.datom(ui.morph.view(fresh, db.entity())))
-        test.ok(db.datom(ui.morph.parent(fresh, s)))
-        db.datom(ui.morph.position(fresh, point(fx, fy)))
-        test.eq(point(30.0, 40.0), point(fx, fy))
-        test.ok(db.datom(ui.morph.size(fresh, size(200.0, 78.0))))
+        // the fits guard: an unfitting chosen declines, everything standing
+        test.fail(db.command.execute(_, demo.view.as.apply(picker, db.command())))
+        test.ok(db.datom(ui.morph.view(target, value())))
+        test.ok(db.datom(ui.morph.value(picker, target)))
+        test.ok(db.datom(ui.screen.selected(s, picker)))
+        db.command.execute(_, demo.view.as.apply(picker, db.entity()))
+        // the pick: the target carries the chosen view in place, its value
+        // and geometry untouched; the menu closed; the target selected
+        test.ok(db.datom(ui.morph.view(target, db.entity())))
+        test.ok(db.datom(ui.morph.value(target, "hello")))
+        test.ok(db.datom(ui.morph.parent(target, s)))
         test.fail(db.datom(ui.morph.value(picker, _)))
         test.fail(db.datom(ui.morph.view(picker, _)))
-        test.ok(db.datom(ui.screen.selected(s, fresh)))
-        test.ok(db.datom(ui.morph.value(target, "hello")))
-        test.ok(db.datom(ui.morph.view(target, value())))
-        // the fits guard: an unfitting chosen declines, everything standing
-        uuid.now(fresh2)
-        test.fail(db.command.execute(_, demo.view.as.spawn(picker, db.command(), fresh2)))
-        test.fail(db.datom(ui.morph.value(fresh2, _)))
+        test.ok(db.datom(ui.screen.selected(s, target)))
     end
 )
 

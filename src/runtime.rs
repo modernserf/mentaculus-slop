@@ -9055,18 +9055,17 @@ mod tests {
     }
 
     #[test]
-    fn view_as_mounts_the_picker_and_the_row_click_spawns() {
-        // ADR-0086's spawn-a-presentation at the driver, the pick amended by
-        // ADR-0137: the chrome's view-as button mounts a picker for the
+    fn view_as_mounts_the_picker_and_the_row_click_repoints() {
+        // ADR-0086's registry and picker at the driver, the pick amended by
+        // ADR-0172: the chrome's view-as button mounts a picker for the
         // selection (the mode handoff riding), and a row click executes the
-        // spawn through the real delivery path — the pick asserts a fresh
-        // morph (the target's value under the clicked view at the picker's
-        // frame), retracts the picker (the menu closes), and selects the
-        // product; the target untouched. (The glossary test carries the
-        // render, enumeration, and row-hit half; the click's EXECUTION pins
-        // here — executes inside the long headless ask decline silently, the
-        // WORKPLAN 7.30 instability, the driver's delivery path the honest
-        // probe.)
+        // apply through the real delivery path — the pick re-points the
+        // target's view at the clicked one, retracts the picker (the menu
+        // closes), and selects the target again; the target's value stays.
+        // (The glossary test carries the render, enumeration, and row-hit
+        // half; the click's EXECUTION pins here — executes inside the long
+        // headless ask decline silently, the WORKPLAN 7.30 instability, the
+        // driver's delivery path the honest probe.)
         let mut d = driver();
         let seed = demo_entities(&d.machine).expect("demo entities");
         d.render().expect("warm render");
@@ -9134,6 +9133,7 @@ mod tests {
         assert_eq!(view_of(&d, picker_morph), picker_view, "the picker view");
         assert!(!mode_is(&mut d), "the handoff returned to browse");
         assert_eq!(view_of(&d, target), shape_view, "the target untouched");
+        let target_value = value_raw(&d, target);
 
         // The row click: for a string value the fitting rows are exactly the
         // value() declarers in EAVT entity order; value's band is the
@@ -9172,16 +9172,17 @@ mod tests {
         delivered.delivered_or_panic();
         d.render().expect("render");
 
-        // The spawn: the fresh presentation carries the target's value
-        // under value at the picker's frame; the menu closed; the product
-        // selected; the target keeps its own presentation.
-        let spawned = selected_of(&mut d).expect("the spawn selected the product");
-        assert_ne!(spawned, picker_morph, "a fresh presentation morph");
-        assert_eq!(view_of(&d, spawned), value_view, "the picked view");
+        // The pick: the target wears the chosen view in place, its value
+        // untouched; the menu closed; the target selected again.
         assert_eq!(
-            value_raw(&d, spawned),
+            view_of(&d, target),
+            value_view,
+            "the target re-pointed at the picked view"
+        );
+        assert_eq!(
             value_raw(&d, target),
-            "the product carries the target's value"
+            target_value,
+            "the target keeps its value"
         );
         assert!(
             d.machine
@@ -9191,14 +9192,9 @@ mod tests {
             "the menu closed"
         );
         assert_eq!(
-            view_of(&d, target),
-            shape_view,
-            "the target never re-pointed"
-        );
-        assert_eq!(
             selected_of(&mut d),
-            Some(spawned),
-            "the product is selected"
+            Some(target),
+            "the target is selected again"
         );
     }
 
