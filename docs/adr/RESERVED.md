@@ -38,3 +38,4 @@ DESIGN.md; rows here only reserve numbers.
 | 0167-0169 | theme-view | 2026-12-13 |
 | 0170-0171 | runtime-fixtures | 2026-12-13 |
 | 0173-0175 | sound | 2026-12-13 |
+| 0176-0179 | color-editor | 2026-12-13 |
