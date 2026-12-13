@@ -44,6 +44,7 @@ const MAGIC = Buffer.from([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]);
     ment_host_random: (ptr, len) =>
       crypto.getRandomValues(new Uint8Array(boundRef.memory.buffer, ptr, len)),
     ment_host_now: () => Date.now(),
+    ment_host_audio: () => {},
   });
   boundRef = bound;
 

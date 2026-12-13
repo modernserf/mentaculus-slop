@@ -58,6 +58,91 @@ pub fn events_from_json(s: &str) -> Result<Vec<Event>, String> {
     serde_json::from_str(s).map_err(|e| format!("events JSON: {e}"))
 }
 
+// ---------------------------------------------------------------------------
+// the out-of-band audio fan-out (ADR-0174)
+
+/// One play request: the sound's format, its payload, and the play-time
+/// gain. The payload rides the message rather than a reconciler-style
+/// resource cache: a play is fire-and-forget and rare, a blip is a few
+/// kilobytes, and shipping bytes here keeps a joining window (and an
+/// ownership handoff) correct with no request round trip. What the window
+/// caches is the *decoded* buffer, keyed by `key` — so the expensive work
+/// (base64 → samples → AudioBuffer) happens once per content, and `data` is
+/// omitted when the worker knows the owner already holds it (the payload
+/// memo, ADR-0174 decision 5).
+#[derive(Serialize, Deserialize, Debug, Default, PartialEq, Clone)]
+pub struct AudioPlay {
+    /// Content key: stable over (encoding, rate, channels, data) — the
+    /// window's decoded-buffer cache key.
+    pub key: String,
+    /// The encoded sample rate in Hz; the device resamples.
+    pub rate: u32,
+    /// Channel count; the payload interleaves frame-major, channel-minor.
+    pub channels: u32,
+    /// The encoding case's short name: `pcm8u` or `pcm16le`.
+    pub encoding: String,
+    /// The play-time gain multiplier.
+    pub gain: f64,
+    /// Base64 of the headerless interleaved sample payload; absent when the
+    /// owner is known to have that content key already.
+    #[serde(default)]
+    pub data: Option<String>,
+}
+
+/// One audio fan-out message: the plays to perform under the screen's
+/// current playback state, resolved at send time (muting silences
+/// everything without rewriting any entity).
+#[derive(Serialize, Deserialize, Debug, Default, PartialEq, Clone)]
+pub struct AudioBatch {
+    #[serde(default)]
+    pub plays: Vec<AudioPlay>,
+    /// `ui.screen.volume`, absent = 1.0.
+    #[serde(default = "default_volume")]
+    pub volume: f64,
+    /// `ui.screen.muted`, absent = false.
+    #[serde(default)]
+    pub muted: bool,
+}
+
+fn default_volume() -> f64 {
+    1.0
+}
+
+impl AudioBatch {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("audio batch serializes")
+    }
+
+    pub fn from_json(s: &str) -> Result<Self, String> {
+        serde_json::from_str(s).map_err(|e| format!("audio batch JSON: {e}"))
+    }
+}
+
+/// The content key for one sound payload (FNV-1a over the format and the
+/// bytes). Content, not identity: two entities carrying identical samples
+/// share one decoded buffer.
+pub fn audio_key(encoding: &str, rate: u32, channels: u32, data: &[u8]) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mix = |h: &mut u64, b: u8| {
+        *h ^= b as u64;
+        *h = h.wrapping_mul(0x1000_0000_01b3);
+    };
+    for b in encoding.bytes() {
+        mix(&mut h, b);
+    }
+    for b in rate
+        .to_le_bytes()
+        .iter()
+        .chain(channels.to_le_bytes().iter())
+    {
+        mix(&mut h, *b);
+    }
+    for b in data {
+        mix(&mut h, *b);
+    }
+    format!("{h:016x}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +150,44 @@ mod tests {
         Color, DrawOp, EventKind, Id, LineStyle, Message, Pattern, Point, RectStyle, Rgba, Section,
         Size, Style, TextStyle, Theme,
     };
+
+    /// The audio fan-out's wire pin (ADR-0174): the batch round-trips, the
+    /// volume defaults to 1.0 for an absent field, and a play with no
+    /// payload (the owner already has that content) decodes.
+    #[test]
+    fn audio_batch_round_trips() {
+        let batch = AudioBatch {
+            plays: vec![AudioPlay {
+                key: audio_key("pcm8u", 8000, 1, &[0x80, 0x00]),
+                rate: 8000,
+                channels: 1,
+                encoding: "pcm8u".to_string(),
+                gain: 0.5,
+                data: Some("gAA=".to_string()),
+            }],
+            volume: 1.0,
+            muted: false,
+        };
+        let back = AudioBatch::from_json(&batch.to_json()).expect("round trip");
+        assert_eq!(back, batch);
+        // the key is content-derived: one byte of change is a different key
+        assert_eq!(
+            batch.plays[0].key,
+            audio_key("pcm8u", 8000, 1, &[0x80, 0x00])
+        );
+        assert_ne!(
+            batch.plays[0].key,
+            audio_key("pcm8u", 8000, 1, &[0x80, 0x01])
+        );
+        // absent volume/mute defaults; a payload-less play is legal
+        let bare: AudioBatch = serde_json::from_str(
+            r#"{"plays":[{"key":"k","rate":8000,"channels":1,"encoding":"pcm8u","gain":1.0}]}"#,
+        )
+        .expect("minimal batch");
+        assert_eq!(bare.volume, 1.0);
+        assert!(!bare.muted);
+        assert_eq!(bare.plays[0].data, None);
+    }
 
     /// A representative log: every message category (ADR-0010 decision 1's
     /// resource upload / structure / render, plus focus) and every event

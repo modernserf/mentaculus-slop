@@ -64,6 +64,17 @@ remain the staleness remedies.
   torn-tail posture rides `parse_log`'s `valid_len`.
 - **The wire** (`src/wire.rs`): protocol messages and events as serde JSON;
   structured clone over the MessagePort after that (decision 4).
+- **The audio bridge** (ADR-0174): `sound.play` is a machine effect, so the
+  worker drains its play queue after each batch through the
+  `env.ment_host_audio` import and posts one `{type:'audio'}` message — out
+  of band, beside the message log, which is why replay and catch-up are
+  silent. Exactly one window performs (the audio owner; the first port
+  attached, handing off when a window says `{type:'bye'}` on `pagehide`),
+  and `client.js` holds the bridge: base64 → `AudioBuffer` at the sound's
+  own rate, a decoded-buffer cache keyed by content, gain × the screen's
+  `ui.screen.volume`, `ui.screen.muted`, and a bounded hold until autoplay's
+  gesture gate opens. The window instantiation supplies a stub for the
+  import (it runs no machine).
 - **Conformance by construction**: each window instantiates the same Rust
   rasterizer the goldens pin (`src/render/`), so browser painting matches
   `render-demo`'s bytes by construction.

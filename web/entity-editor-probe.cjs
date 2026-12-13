@@ -51,6 +51,7 @@ const SCALE = 2; // the client's PAINT_SCALE
     ment_host_random: (ptr, len) =>
       crypto.getRandomValues(new Uint8Array(boundRef.memory.buffer, ptr, len)),
     ment_host_now: () => Date.now(),
+    ment_host_audio: () => {},
   });
   boundRef = bound;
 

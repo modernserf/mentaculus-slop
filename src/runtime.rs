@@ -2871,7 +2871,7 @@ fn subtree_captures(
 /// The home board's launch buttons, in the boards' definition order in
 /// demo.mnt (the labels are the boards' `demo.board.label`s): the showcase
 /// boards first, the gallery boards after.
-const HOME_LINKS: [&str; 19] = [
+const HOME_LINKS: [&str; 20] = [
     "demo.morph.home.link.text",
     "demo.morph.home.link.graphics",
     "demo.morph.home.link.buttons",
@@ -2891,6 +2891,7 @@ const HOME_LINKS: [&str; 19] = [
     "demo.morph.home.link.slideshow",
     "demo.morph.home.link.styles",
     "demo.morph.home.link.themes",
+    "demo.morph.home.link.sound",
 ];
 
 /// a session whose demo data predates the file has its own entities under

@@ -363,6 +363,63 @@ let rootId = 0;
 let bootError = null;
 const ports = new Set();
 
+// The audio seam's exactly-once owner (ADR-0174): one window performs the
+// sounds, because two windows playing the same clip is doubled audio (the
+// one outward effect that does not converge). The owner is the first port
+// attached; when it says goodbye (or a restart drains), ownership passes to
+// the next live port and the payload memo is cleared so the new owner is
+// sent bytes it has not decoded. With no window attached a play is dropped:
+// the worker outlives its pages by design.
+let audioOwner = null;
+// Ports whose page said goodbye (`pagehide`). They stay in `ports` — a
+// bfcache-restored page keeps its port and its delta stream — but they are
+// never elected audio owner; any message from one marks it live again.
+const gone = new Set();
+// Content keys whose payload the current owner already has — the decoded
+// buffer cache's worker-side memo. Cleared on every handoff.
+const audioSent = new Set();
+
+function electAudioOwner() {
+  audioOwner = [...ports].find((p) => !gone.has(p)) || null;
+  audioSent.clear();
+  if (audioOwner) audioOwner.postMessage({ type: 'audio.owner' });
+}
+
+/// The machine's play queue, drained at each batch boundary into the
+/// out-of-band fan-out (ADR-0174). `ment_host_audio` calls this once per
+/// batch with a JSON AudioBatch: the plays, each with its payload unless the
+/// owner already has that content, plus the screen's resolved volume/mute.
+function postAudio(json) {
+  if (!audioOwner) return; // no window attached: the play is dropped
+  let batch;
+  try {
+    batch = JSON.parse(json);
+  } catch (e) {
+    console.error('[mentaculus] audio batch is not JSON:', e);
+    return;
+  }
+  if (!batch || !batch.plays || !batch.plays.length) return;
+  const plays = batch.plays.map((p) => {
+    if (audioSent.has(p.key)) return { ...p, data: null };
+    audioSent.add(p.key);
+    return p;
+  });
+  try {
+    audioOwner.postMessage({
+      type: 'audio',
+      plays,
+      volume: batch.volume == null ? 1 : batch.volume,
+      muted: batch.muted === true,
+    });
+  } catch (e) {
+    // The owner's port died between the elect and the post: hand off and
+    // let the next batch re-send payloads (the memo was cleared).
+    console.warn('[mentaculus] audio owner vanished:', e);
+    gone.add(audioOwner);
+    electAudioOwner();
+  }
+}
+
 /// The boot sources (ADR-0088): docs/glossary.mnt and docs/demo.mnt are
 /// fetched from the serving origin at every session creation — boot and
 /// reset alike — so an edited file lands on the next reset with no
@@ -441,6 +498,12 @@ async function boot() {
       crypto.getRandomValues(new Uint8Array(mod.memory.buffer, ptr, len));
     },
     ment_host_now: () => Date.now(),
+    ment_host_audio: (ptr, len) => {
+      // The play queue's boundary (ADR-0174): one JSON AudioBatch per
+      // batch, drained post-render. The worker is the only instantiation
+      // that reaches this — the window's is a stub.
+      postAudio(mod.readStr(ptr, len));
+    },
   });
   wasmMod = mod;
   // The build stamp (build.rs's MENT_BUILD_STAMP): a stale SharedWorker
@@ -517,6 +580,7 @@ onconnect = (e) => {
     return;
   }
   ports.add(port);
+  if (!audioOwner) electAudioOwner();
   port.onmessage = (ev) => {
     try {
       handle(port, ev.data);
@@ -533,6 +597,7 @@ onconnect = (e) => {
 };
 
 function handle(port, m) {
+  gone.delete(port); // any message means the page is live again
   try {
     handleInner(port, m);
   } catch (e) {
@@ -563,6 +628,18 @@ function handleInner(port, m) {
     // The same posture — the typed commands execute machinery-side, the
     // deltas fan out, every window's rings come and go together.
     broadcast(session.springSelect(m.on ? 1 : 0));
+  } else if (m.type === 'audio.forget') {
+    // The owner evicted decoded buffers (its bounded memo): forget the
+    // payload memo too, so the next play for those keys carries bytes
+    // again.
+    for (const key of m.keys || []) audioSent.delete(key);
+  } else if (m.type === 'bye') {
+    // A window is going away (pagehide). If it owned the audio, hand the
+    // sounds to the next live window so a closing tab does not silence the
+    // machine; the port stays for a bfcache restore but is never elected
+    // while it is gone.
+    gone.add(port);
+    if (audioOwner === port) electAudioOwner();
   } else if (m.type === 'reset') {
     resetSession();
   } else if (m.type === 'restart') {

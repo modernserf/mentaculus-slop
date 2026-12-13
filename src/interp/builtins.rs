@@ -248,6 +248,16 @@ pub const HEAD_NAMES: &[&str] = &[
     "random",
     "random.in_range",
     "uuid.now",
+    // The sound play effect (ADR-0174): a send-through builtin on the log
+    // mechanic — the native root handler enqueues the play for the worker's
+    // out-of-band audio seam, and a user provide shadows it. Reserved so no
+    // user clause can split-brain the effect.
+    "sound.play",
+    // The sound value family (ADR-0173): the authoring gate, the silence
+    // constructor, and the waveform read.
+    "sound.of",
+    "sound.silence",
+    "sound.envelope",
     // The display-state sends (ADR-0054 decision 6): send-through builtins
     // on the log mechanic — the base handler records the target for the
     // display driver, which translates it into `SetFocus` on the morph's
@@ -2779,8 +2789,8 @@ fn style_entity_metrics(
         ValueData::Box { id, items } if items.is_empty() => *id,
         _ => return Err(Flow::Throw(type_mismatch("ui.text.style", v.type_name()))),
     };
-    let face_attr = bitmap_ident(m, "ui.style.font_face")?;
-    let size_attr = bitmap_ident(m, "ui.style.font_size")?;
+    let face_attr = glossary_ident(m, "ui.style.font_face")?;
+    let size_attr = glossary_ident(m, "ui.style.font_size")?;
     let instance = match m.view.attr_values(entity, face_attr).into_iter().next() {
         Some(v) => match &*v.0 {
             ValueData::Box { id, items } if items.is_empty() => *id,
@@ -4086,7 +4096,7 @@ fn base64_val(c: u8) -> Option<u32> {
 /// RFC 4648 §4 encode, `=`-padded (one pad char when one byte remains,
 /// two when two). Canonical by construction; the empty input encodes to
 /// the empty string.
-fn base64_encode(b: &[u8]) -> String {
+pub(crate) fn base64_encode(b: &[u8]) -> String {
     let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
     for chunk in b.chunks(3) {
         let n = (chunk[0] as u32) << 16
@@ -4243,8 +4253,9 @@ pub fn bytes_base64_decode(m: &mut Machine, args: &[Term], _cont: Option<&Cont>)
 // (compositor-side), but readers must not mis-decode and mutators cannot
 // build valid bytes from an invalid entity.
 
-/// Resolve one bitmap-vocabulary entity through the db.ident records.
-fn bitmap_ident(m: &Machine, name: &str) -> Result<uuid::Uuid, Flow> {
+/// Resolve one family-vocabulary entity (a bitmap or sound attr, encoding
+/// case, or predicate) through the db.ident records.
+fn glossary_ident(m: &Machine, name: &str) -> Result<uuid::Uuid, Flow> {
     m.view
         .entities_by_value(crate::idents::DB_IDENT, &Value::string(name.to_string()))
         .first()
@@ -4256,8 +4267,8 @@ fn bitmap_ident(m: &Machine, name: &str) -> Result<uuid::Uuid, Flow> {
 /// 0-item box whose head is a declared case; anything else is a
 /// `bitmap.encoding` mismatch.
 fn bitmap_encoding_of(m: &Machine, v: &Value) -> Result<(uuid::Uuid, usize), Flow> {
-    let mono1 = bitmap_ident(m, "bitmap.encoding.mono1")?;
-    let rgba8 = bitmap_ident(m, "bitmap.encoding.rgba8")?;
+    let mono1 = glossary_ident(m, "bitmap.encoding.mono1")?;
+    let rgba8 = glossary_ident(m, "bitmap.encoding.rgba8")?;
     let (id, items) = match &*v.0 {
         ValueData::Box { id, items } => (*id, items),
         _ => return Err(Flow::Throw(type_mismatch("bitmap.encoding", v.type_name()))),
@@ -4281,7 +4292,7 @@ fn bitmap_dims(m: &Machine, v: &Value) -> Result<(usize, usize), Flow> {
         ValueData::Box { id, items } => (*id, items),
         _ => return Err(Flow::Throw(type_mismatch("bitmap.size", v.type_name()))),
     };
-    let pun = bitmap_ident(m, "bitmap.size")?;
+    let pun = glossary_ident(m, "bitmap.size")?;
     if id != crate::idents::LIST && id != pun {
         return Err(Flow::Throw(type_mismatch("bitmap.size", "box")));
     }
@@ -4311,9 +4322,9 @@ fn bitmap_stride(w: usize, bpp: usize) -> usize {
 /// attrs fail (not a bitmap here); a wrong-typed attr value or a data length
 /// violating the packing invariant throws.
 fn bitmap_parts(m: &Machine, bmp: uuid::Uuid) -> Result<(usize, usize, uuid::Uuid, Vec<u8>), Flow> {
-    let size_id = bitmap_ident(m, "bitmap.size")?;
-    let enc_id = bitmap_ident(m, "bitmap.encoding")?;
-    let data_id = bitmap_ident(m, "bitmap.data")?;
+    let size_id = glossary_ident(m, "bitmap.size")?;
+    let enc_id = glossary_ident(m, "bitmap.encoding")?;
+    let data_id = glossary_ident(m, "bitmap.data")?;
     let (Some(size_v), Some(enc_v), Some(data_v)) = (
         m.view.attr_values(bmp, size_id).into_iter().next(),
         m.view.attr_values(bmp, enc_id).into_iter().next(),
@@ -4452,7 +4463,7 @@ pub fn bitmap_get(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
         return Flow::Fail;
     }
     let (x, y) = (x as usize, y as usize);
-    let mono1 = match bitmap_ident(m, "bitmap.encoding.mono1") {
+    let mono1 = match glossary_ident(m, "bitmap.encoding.mono1") {
         Ok(id) => id,
         Err(f) => return f,
     };
@@ -4505,7 +4516,7 @@ pub fn bitmap_put(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
         Ok(items) => items,
         Err(f) => return f,
     };
-    let mono1 = match bitmap_ident(m, "bitmap.encoding.mono1") {
+    let mono1 = match glossary_ident(m, "bitmap.encoding.mono1") {
         Ok(id) => id,
         Err(f) => return f,
     };
@@ -4570,7 +4581,7 @@ fn bitmap_pixel_of(m: &Machine, pixel: &Value) -> Result<(usize, usize), Flow> {
             )));
         }
     };
-    let position = bitmap_ident(m, "bitmap.position")?;
+    let position = glossary_ident(m, "bitmap.position")?;
     if id != position || items.len() != 2 {
         return Err(Flow::Throw(type_mismatch("bitmap.position(x, y)", "box")));
     }
@@ -4614,7 +4625,7 @@ pub fn bitmap_set(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
         return Flow::Fail;
     }
     let (x, y, w) = (x as usize, y as usize, w as usize);
-    let mono1 = match bitmap_ident(m, "bitmap.encoding.mono1") {
+    let mono1 = match glossary_ident(m, "bitmap.encoding.mono1") {
         Ok(id) => id,
         Err(f) => return f,
     };
@@ -4685,7 +4696,7 @@ pub fn bitmap_fill(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
             ));
         }
     };
-    let mono1 = match bitmap_ident(m, "bitmap.encoding.mono1") {
+    let mono1 = match glossary_ident(m, "bitmap.encoding.mono1") {
         Ok(id) => id,
         Err(f) => return f,
     };
@@ -4767,7 +4778,7 @@ fn bitmap_point_operand(m: &Machine, t: &Term) -> Result<(i64, i64), Flow> {
             )));
         }
     };
-    let position = bitmap_ident(m, "bitmap.position")?;
+    let position = glossary_ident(m, "bitmap.position")?;
     if id != position || items.len() != 2 {
         return Err(Flow::Throw(type_mismatch("bitmap.position(x, y)", "box")));
     }
@@ -4822,11 +4833,11 @@ fn bitmap_blit_run(m: &mut Machine, args: &[Term], mode: BlitMode) -> Flow {
         Ok(enc) => enc,
         Err(f) => return f,
     };
-    let mono1 = match bitmap_ident(m, "bitmap.encoding.mono1") {
+    let mono1 = match glossary_ident(m, "bitmap.encoding.mono1") {
         Ok(id) => id,
         Err(f) => return f,
     };
-    let rgba8 = match bitmap_ident(m, "bitmap.encoding.rgba8") {
+    let rgba8 = match glossary_ident(m, "bitmap.encoding.rgba8") {
         Ok(id) => id,
         Err(f) => return f,
     };
@@ -4982,6 +4993,387 @@ pub fn bitmap_blit_xor(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> 
 /// [`bitmap_blit_run`].
 pub fn bitmap_blit_bic(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     bitmap_blit_run(m, args, BlitMode::Bic)
+}
+
+// ---- stdlib.md "Sounds" (ADR-0173): the sound entity vocabulary ----
+//
+// A sound is an attrs-only entity (the `bitmap` shape one medium over):
+// sound.frames, sound.channels, sound.sample_rate (ints), sound.encoding
+// (an enum case box), sound.data (the headerless interleaved samples). The
+// family reads attr values through the task's read checkout (`m.view` — the
+// db.datom discipline); the attr entities and encoding cases are glossary
+// entries, so their ids ride the db.ident records and a session without the
+// glossary has no sound vocabulary — the throw names the missing entry.
+// Discipline: entity reads fail on absence (not a sound here); content
+// violations throw type_mismatch — the player tolerates malformed data
+// (a malformed sound plays silence, never a crash), but readers must not
+// mis-decode.
+
+/// One encoding case's packing contract: bytes per sample and the silence
+/// sample's byte pattern (little-endian where the case is multi-byte).
+#[derive(Clone, Copy)]
+enum SoundKind {
+    /// One unsigned byte per sample; silence 0x80 (the classic Mac/Sound
+    /// Designer format).
+    Pcm8U,
+    /// Signed 16-bit little-endian; silence 0x0000.
+    Pcm16Le,
+}
+
+struct SoundEncoding {
+    kind: SoundKind,
+}
+
+impl SoundEncoding {
+    fn bytes_per_sample(&self) -> usize {
+        match self.kind {
+            SoundKind::Pcm8U => 1,
+            SoundKind::Pcm16Le => 2,
+        }
+    }
+
+    fn silence(&self) -> [u8; 2] {
+        match self.kind {
+            SoundKind::Pcm8U => [0x80, 0x80],
+            SoundKind::Pcm16Le => [0x00, 0x00],
+        }
+    }
+
+    /// One sample at `offset` bytes, normalized to [-1.0, 1.0] with silence
+    /// at 0.0 — the display read's unit (encoding-independent, so the
+    /// waveform geometry stays free of encoding arithmetic).
+    fn sample(&self, data: &[u8], offset: usize) -> f64 {
+        match self.kind {
+            SoundKind::Pcm8U => (data[offset] as f64 - 128.0) / 128.0,
+            SoundKind::Pcm16Le => {
+                let raw = i16::from_le_bytes([data[offset], data[offset + 1]]);
+                raw as f64 / 32768.0
+            }
+        }
+    }
+}
+
+/// The encoding case's contract: a 0-item box whose head is a declared case
+/// (`sound.encoding.pcm8u` or `.pcm16le`). Anything else is a
+/// `sound.encoding` mismatch.
+fn sound_encoding_of(m: &Machine, v: &Value) -> Result<SoundEncoding, Flow> {
+    let pcm8u = glossary_ident(m, "sound.encoding.pcm8u")?;
+    let pcm16le = glossary_ident(m, "sound.encoding.pcm16le")?;
+    let (id, items) = match &*v.0 {
+        ValueData::Box { id, items } => (*id, items),
+        _ => return Err(Flow::Throw(type_mismatch("sound.encoding", v.type_name()))),
+    };
+    if !items.is_empty() {
+        return Err(Flow::Throw(type_mismatch("sound.encoding", "box")));
+    }
+    if id == pcm8u {
+        Ok(SoundEncoding {
+            kind: SoundKind::Pcm8U,
+        })
+    } else if id == pcm16le {
+        Ok(SoundEncoding {
+            kind: SoundKind::Pcm16Le,
+        })
+    } else {
+        Err(Flow::Throw(type_mismatch("sound.encoding", "box")))
+    }
+}
+
+/// The format triple's domain rules and the exact-length invariant:
+/// frames ≥ 0, channels ≥ 1, sample rate ≥ 1 Hz, and data exactly
+/// frames × channels × bytes-per-sample (frame-major, channel-minor — the
+/// rgba8 per-pixel byte sequence one level up). Malformed slots throw; a
+/// constructor has no absence to decline.
+fn sound_check(
+    frames: i64,
+    channels: i64,
+    rate: i64,
+    enc: &SoundEncoding,
+    len: usize,
+) -> Result<(), Flow> {
+    if frames < 0 {
+        return Err(Flow::Throw(type_mismatch("non-negative int", "int")));
+    }
+    if channels < 1 {
+        return Err(Flow::Throw(type_mismatch("positive int", "int")));
+    }
+    if rate < 1 {
+        return Err(Flow::Throw(type_mismatch("positive int", "int")));
+    }
+    let Some(expected) = frames
+        .checked_mul(channels)
+        .and_then(|n| n.checked_mul(enc.bytes_per_sample() as i64))
+    else {
+        return Err(Flow::Throw(type_mismatch(
+            "sound.data of a representable length",
+            "int counts",
+        )));
+    };
+    if len as i64 != expected {
+        return Err(Flow::Throw(type_mismatch(
+            &format!("sound.data of length {expected}"),
+            &format!("bytes of length {len}"),
+        )));
+    }
+    Ok(())
+}
+
+/// The sound entity's parts: (frames, channels, sample rate, encoding, data).
+/// Absent attrs fail (not a sound here); a wrong-typed attr value, a count
+/// out of domain, or a data length violating the invariant throws.
+fn sound_parts(
+    m: &Machine,
+    snd: uuid::Uuid,
+) -> Result<(usize, usize, i64, SoundEncoding, Vec<u8>), Flow> {
+    let frames_id = glossary_ident(m, "sound.frames")?;
+    let channels_id = glossary_ident(m, "sound.channels")?;
+    let rate_id = glossary_ident(m, "sound.sample_rate")?;
+    let enc_id = glossary_ident(m, "sound.encoding")?;
+    let data_id = glossary_ident(m, "sound.data")?;
+    let (Some(frames_v), Some(channels_v), Some(rate_v), Some(enc_v), Some(data_v)) = (
+        m.view.attr_values(snd, frames_id).into_iter().next(),
+        m.view.attr_values(snd, channels_id).into_iter().next(),
+        m.view.attr_values(snd, rate_id).into_iter().next(),
+        m.view.attr_values(snd, enc_id).into_iter().next(),
+        m.view.attr_values(snd, data_id).into_iter().next(),
+    ) else {
+        return Err(Flow::Fail);
+    };
+    let count = |v: &Value| -> Result<i64, Flow> {
+        match &*v.0 {
+            ValueData::Int(i) => Ok(*i),
+            _ => Err(Flow::Throw(type_mismatch("int", v.type_name()))),
+        }
+    };
+    let frames = count(&frames_v)?;
+    let channels = count(&channels_v)?;
+    let rate = count(&rate_v)?;
+    let enc = sound_encoding_of(m, &enc_v)?;
+    let data = match &*data_v.0 {
+        ValueData::Bytes(b) => b.clone(),
+        _ => return Err(Flow::Throw(type_mismatch("bytes", data_v.type_name()))),
+    };
+    sound_check(frames, channels, rate, &enc, data.len())?;
+    Ok((frames as usize, channels as usize, rate, enc, data))
+}
+
+/// `sound.of/6` — the authoring gate (ADR-0173):
+/// `sound.of(out, frames, channels, sample_rate, encoding, data)` unifies
+/// out with data iff the format slots satisfy the packing invariant — the
+/// validation gate a write site runs before asserting sound.data (with `_`
+/// in the slot it reads as a pure check; a non-matching out fails the
+/// predicate, so the gate composes with unification). Malformed slots and a
+/// length violation throw `db.error.type_mismatch`.
+pub fn sound_of(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let enc_v = match materialize(&m.subst, &args[4]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let data = match bytes_operand(m, &args[5]) {
+        Ok(b) => b,
+        Err(f) => return f,
+    };
+    let frames = match bitmap_int_operand(m, &args[1]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    let channels = match bitmap_int_operand(m, &args[2]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    let rate = match bitmap_int_operand(m, &args[3]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    let enc = match sound_encoding_of(m, &enc_v) {
+        Ok(e) => e,
+        Err(f) => return f,
+    };
+    if let Err(f) = sound_check(frames, channels, rate, &enc, data.len()) {
+        return f;
+    }
+    unify_out(m, &args[0], Value::bytes(data))
+}
+
+/// `sound.silence/4` — the silence constructor (the `bitmap.fill`
+/// sibling): `sound.silence(out, frames, channels, encoding)` binds out to
+/// the packed bytes of a silent sound of that shape. Silence is the
+/// encoding's own silence sample — 0x80 for pcm8u, 0x0000 for pcm16le —
+/// never zero bytes, so a silent pcm8u sound is not a full-scale DC offset.
+/// Malformed slots throw; the length invariant holds by construction.
+pub fn sound_silence(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let enc_v = match materialize(&m.subst, &args[3]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let frames = match bitmap_int_operand(m, &args[1]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    let channels = match bitmap_int_operand(m, &args[2]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    let enc = match sound_encoding_of(m, &enc_v) {
+        Ok(e) => e,
+        Err(f) => return f,
+    };
+    if frames < 0 {
+        return Flow::Throw(type_mismatch("non-negative int", "int"));
+    }
+    if channels < 1 {
+        return Flow::Throw(type_mismatch("positive int", "int"));
+    }
+    let Some(len) = frames
+        .checked_mul(channels)
+        .and_then(|n| n.checked_mul(enc.bytes_per_sample() as i64))
+    else {
+        return Flow::Throw(type_mismatch(
+            "sound.data of a representable length",
+            "int counts",
+        ));
+    };
+    // A constructor allocates; cap the request rather than trust the caller.
+    if len > 64 * 1024 * 1024 {
+        return Flow::Throw(type_mismatch(
+            "sound.data of length at most 67108864",
+            "int counts",
+        ));
+    }
+    let sil = enc.silence();
+    let bps = enc.bytes_per_sample();
+    let mut bytes = Vec::with_capacity(len as usize);
+    for i in 0..len as usize {
+        bytes.push(sil[i % bps]);
+    }
+    unify_out(m, &args[0], Value::bytes(bytes))
+}
+
+/// `sound.envelope/3` — the waveform read (ADR-0173): per-column min/max
+/// pairs over the sound entity, normalized to [-1.0, 1.0] with silence at
+/// 0.0. Column c covers the frame range [floor(c·frames/columns),
+/// floor((c+1)·frames/columns)); an empty range reads [0.0, 0.0], so a
+/// short sound over many columns degrades to the baseline rather than
+/// failing. Multichannel samples fold into one column's extremes. A display
+/// read, not a mixer: it decodes to floats and never rewrites bytes.
+pub fn sound_envelope(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let snd = match bitmap_entity_operand(m, &args[2]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let columns = match bitmap_int_operand(m, &args[1]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    if columns < 1 {
+        return Flow::Throw(type_mismatch("positive int", "int"));
+    }
+    let (frames, channels, _rate, enc, data) = match sound_parts(m, snd) {
+        Ok(parts) => parts,
+        Err(f) => return f,
+    };
+    let columns = columns as u128;
+    let frames = frames as u128;
+    let bps = enc.bytes_per_sample();
+    let mut out = Vec::with_capacity(columns as usize);
+    for c in 0..columns {
+        let start = (c * frames) / columns;
+        let end = ((c + 1) * frames) / columns;
+        let mut lo = 0.0f64;
+        let mut hi = 0.0f64;
+        if end > start {
+            let mut first = true;
+            for f in start..end {
+                for ch in 0..channels {
+                    let offset = ((f as usize * channels + ch) * bps) as usize;
+                    let v = enc.sample(&data, offset);
+                    if first {
+                        lo = v;
+                        hi = v;
+                        first = false;
+                    } else {
+                        lo = lo.min(v);
+                        hi = hi.max(v);
+                    }
+                }
+            }
+        }
+        out.push(Value::list(vec![Value::float(lo), Value::float(hi)]));
+    }
+    unify_out(m, &args[0], Value::list(out))
+}
+
+/// A sound entity ref slot: a 0-item box naming the entity (the
+/// entity-reference reading).
+fn sound_ref_operand(m: &Machine, t: &Term) -> Result<uuid::Uuid, Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    match &*v.0 {
+        ValueData::Box { id, items } if items.is_empty() => Ok(*id),
+        _ => Err(Flow::Throw(type_mismatch("sound", v.type_name()))),
+    }
+}
+
+/// A play gain slot: a finite, non-negative number (int or float).
+fn sound_gain_operand(m: &Machine, t: &Term) -> Result<f64, Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    let g = match &*v.0 {
+        ValueData::Int(i) => *i as f64,
+        ValueData::Float(f) => *f,
+        _ => return Err(Flow::Throw(type_mismatch("number", v.type_name()))),
+    };
+    if !g.is_finite() || g < 0.0 {
+        return Err(Flow::Throw(type_mismatch(
+            "non-negative finite number",
+            "number",
+        )));
+    }
+    Ok(g)
+}
+
+fn sound_play_send(m: &mut Machine, snd: uuid::Uuid, gain: Option<f64>) -> Flow {
+    let mut items = vec![Value::box_(snd, Vec::new())];
+    if let Some(g) = gain {
+        items.push(Value::float(g));
+    }
+    m.send(Value::box_(crate::idents::id("sound.play"), items))
+}
+
+/// `sound.play/1` — the play effect (ADR-0174): `sound.play(snd)` sends
+/// `sound.play(snd)` through the receiver chain at gain 1. The native root
+/// handler enqueues the play for the host's audio seam; a provided handler
+/// shadows it innermost-first (the deterministic-test mechanism — the play
+/// trace is sound's test surface, since audio has no pixels). Effects
+/// answer synchronously, so playback is fire-and-forget, and nothing is
+/// appended to the message log: replay, catch-up, and reconnect stay silent
+/// by construction. A non-sound value throws `db.error.type_mismatch`.
+pub fn sound_play1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let snd = match sound_ref_operand(m, &args[0]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    sound_play_send(m, snd, None)
+}
+
+/// `sound.play/2` — the play effect with a gain multiplier:
+/// `sound.play(snd, gain)`. Gain ≥ 0, resolved at play time (the screen's
+/// volume/mute resolve even later, at the host boundary); a malformed gain
+/// throws, a non-sound value throws.
+pub fn sound_play2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let snd = match sound_ref_operand(m, &args[0]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let gain = match sound_gain_operand(m, &args[1]) {
+        Ok(g) => g,
+        Err(f) => return f,
+    };
+    sound_play_send(m, snd, Some(gain))
 }
 
 // ---- stdlib.md "Parsing" (#43): the span value, the parser-value ----

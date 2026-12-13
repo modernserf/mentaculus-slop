@@ -54,7 +54,11 @@ function check(state, name, ok, detail = '') {
   if (!ok) state.fails.push(name);
 }
 
-async function waitForReady(page, timeoutMs = 20000) {
+/// The readiness wait: the worker boots the machine from source (the
+/// glossary and demo are parsed and replayed in WASM), which dominated by
+/// the load can take tens of seconds on a slow host — the budget is the
+/// boot's, not a paint's, so it is generous by design.
+async function waitForReady(page, timeoutMs = 60000) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeoutMs) {
     if (await page.evaluate(() => window.__mentaculusReady === true)) return;

@@ -88,6 +88,20 @@ pub enum Step {
     Parked,
 }
 
+/// One queued playback — the `sound.play` effect's out-of-band request
+/// (ADR-0174). The machine records the target and the play-time gain; the
+/// worker drains the queue after the batch and hands it to the host's audio
+/// seam. Nothing about a play is scene state: it never enters the message
+/// log, so replay, catch-up, and reconnect stay silent by construction.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AudioSend {
+    /// The sound entity (a 0-item box's tag — the shared-resource model).
+    pub sound: uuid::Uuid,
+    /// The play-time gain multiplier; the screen's volume/mute resolve at
+    /// the host boundary, not here.
+    pub gain: f64,
+}
+
 /// One solution: the named top-level variables, deref'd, in display
 /// (first-occurrence) order. Still-unbound vars carry an id-less
 /// `Value::var`, which renders `name = _`.
@@ -446,6 +460,13 @@ pub struct Machine {
     /// ADR-0052 deleted-section precedent). Display state is not database
     /// state: no transaction, no approval flow.
     pub(crate) display_sends: Vec<Option<uuid::Uuid>>,
+    /// The play sends (ADR-0174): `sound.play(snd)`/`sound.play(snd, gain)`
+    /// land here through `send`'s native fallthrough — the `log` mechanic —
+    /// and the worker drains the queue after the batch into the out-of-band
+    /// audio fan-out. A play is an effect in time, never scene state: the
+    /// queue is not the message log, so a joining window replays nothing
+    /// audible.
+    pub(crate) audio_sends: Vec<AudioSend>,
     /// Dynamically-registered builtins — test-only in phase 1 (the static
     /// table dispatches by match; a generator builtin needs registration).
     #[cfg(test)]
@@ -727,6 +748,7 @@ impl Machine {
             cancel: false,
             armed_deadline: None,
             display_sends: Vec::new(),
+            audio_sends: Vec::new(),
             rng: Rng::from_entropy(),
             #[cfg(test)]
             registered: std::collections::HashMap::new(),
@@ -1666,6 +1688,38 @@ impl Machine {
                     return Flow::Fail;
                 }
             }
+            // sound.play — the play effect (ADR-0174): the sound entity and
+            // the optional play-time gain land in the out-of-band queue the
+            // worker drains after the batch. A play is an effect in time,
+            // never scene state: heads reserved (a provide shadows), exactly
+            // one solution per send, answered synchronously — playback is
+            // fire-and-forget and nothing enters the message log, so replay,
+            // catch-up, and reconnect stay silent by construction. The
+            // builtin normalized the sent shape, so a malformed send here is
+            // only the delegation case.
+            if self.idents.name(id) == Some("sound.play") && (items.len() == 1 || items.len() == 2)
+            {
+                let target = deref_value(&self.subst, &items[0]);
+                let sound = match target.resolve_box() {
+                    Ok((sound, rest)) if rest.is_empty() => sound,
+                    _ => {
+                        return Flow::Throw(builtins::type_mismatch("sound", target.type_name()));
+                    }
+                };
+                let gain = if items.len() == 2 {
+                    let g = deref_value(&self.subst, &items[1]);
+                    match &*g.0 {
+                        ValueData::Int(i) => *i as f64,
+                        ValueData::Float(f) => *f,
+                        _ => return Flow::Throw(builtins::type_mismatch("number", g.type_name())),
+                    }
+                } else {
+                    1.0
+                };
+                self.audio_sends.push(AudioSend { sound, gain });
+                self.predicates.push_front(Predicate::Yield);
+                return Flow::Proceed;
+            }
             // ui.focus / ui.unfocus — the display-state sends (ADR-0054
             // decision 6): root-provided base handlers on the log mechanic,
             // heads reserved, performed by recording the target for the
@@ -2019,6 +2073,15 @@ impl Machine {
             ("bitmap.blit.or", 9) => builtins::bitmap_blit_or(self, args, cont),
             ("bitmap.blit.xor", 9) => builtins::bitmap_blit_xor(self, args, cont),
             ("bitmap.blit.bic", 9) => builtins::bitmap_blit_bic(self, args, cont),
+            // The sound family (ADR-0173/0174): the authoring gate, the
+            // silence constructor, the waveform read, and the play effect
+            // (the send-through pair — the native root handler enqueues,
+            // a provide shadows).
+            ("sound.of", 6) => builtins::sound_of(self, args, cont),
+            ("sound.silence", 4) => builtins::sound_silence(self, args, cont),
+            ("sound.envelope", 3) => builtins::sound_envelope(self, args, cont),
+            ("sound.play", 1) => builtins::sound_play1(self, args, cont),
+            ("sound.play", 2) => builtins::sound_play2(self, args, cont),
             // The parsing family (stdlib.md "Parsing", #43): span.of computes
             // the span value; parse.run invokes a parser value's wrapped
             // clause through call_clause (the store-clause splice mechanism);
@@ -7868,6 +7931,48 @@ span.b(
             solution_count(&results),
             1,
             "the enum-wide boundary catches it"
+        );
+    }
+
+    /// ADR-0174: `sound.play` is a send-through effect whose native base
+    /// handler enqueues one play (the worker's out-of-band drain), and a
+    /// cancelled task performs no effect at all — the send is not serviced,
+    /// so the queue stays empty (ADR-0011 decision 2). The queued entry
+    /// carries the sound's entity id and the play-time gain.
+    #[test]
+    fn a_play_is_queued_and_a_cancelled_task_plays_nothing() {
+        let src = "sound.play(sound.encoding.pcm8u())";
+        let mut m = crate::glossary::fixture_machine();
+        let lower_once = |m: &mut Machine| {
+            let items = parse_top(src).expect("parse failed");
+            crate::interp::lower::lower(&items, &mut m.idents).expect("lower failed")
+        };
+        let (predicate, named) = lower_once(&mut m);
+        {
+            let sols: Vec<_> = m.ask(predicate, named).collect();
+            assert_eq!(sols.iter().filter(|s| s.is_ok()).count(), 1);
+        }
+        assert_eq!(m.audio_sends.len(), 1, "the base handler enqueued a play");
+        assert_eq!(m.audio_sends[0].gain, 1.0);
+        m.audio_sends.clear();
+
+        // A deadline in the past cancels the task at its first effect
+        // boundary: no send, no play.
+        let (predicate, named) = lower_once(&mut m);
+        m.arm_deadline(Some(
+            std::time::Instant::now() - std::time::Duration::from_millis(1),
+        ));
+        {
+            let sols: Vec<_> = m.ask(predicate, named).collect();
+            assert_eq!(
+                sols.iter().filter(|s| s.is_ok()).count(),
+                0,
+                "the task was cancelled silently"
+            );
+        }
+        assert!(
+            m.audio_sends.is_empty(),
+            "a cancelled task's pending play plays nothing"
         );
     }
 

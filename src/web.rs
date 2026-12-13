@@ -26,7 +26,11 @@ use crate::render::scene::{Event, Id};
 use crate::render::{Compositor, Framebuffer};
 use crate::runtime::{Delivery, Driver};
 use crate::storage::{Frame, LogSink, ParseError, StorageError, encode_frame};
-use crate::wire::{Batch, events_from_json, events_json, messages_from_json, messages_json};
+use crate::value::ValueData;
+use crate::wire::{
+    AudioBatch, AudioPlay, Batch, audio_key, events_from_json, events_json, messages_from_json,
+    messages_json,
+};
 
 // ---------------------------------------------------------------------------
 // host imports (wired in the import object's `env`)
@@ -46,6 +50,12 @@ unsafe extern "C" {
     /// console (browser wasm has no stderr; without this a panic is just a
     /// bare trap).
     fn ment_host_panic(ptr: *const u8, len: u32);
+    /// The audio seam (ADR-0174): one JSON [`AudioBatch`] — the plays a
+    /// batch produced plus the screen's resolved volume/mute — handed to
+    /// the worker's out-of-band fan-out. No return and no failure channel:
+    /// playback is fire-and-forget, and a host that cannot play simply does
+    /// not (the window bridge decides, under autoplay's gesture gate).
+    fn ment_host_audio(ptr: *const u8, len: u32);
 }
 
 // ---------------------------------------------------------------------------
@@ -358,9 +368,131 @@ fn batch_json_with(
     msgs: Vec<crate::render::scene::Message>,
     mut extra: Vec<String>,
 ) -> u32 {
+    flush_audio(driver);
     let mut logs = driver.machine.drain_emitted();
     logs.append(&mut extra);
     stage_str(Batch::new(msgs, logs).to_json())
+}
+
+/// Drain the machine's play queue into the host's out-of-band audio seam
+/// (ADR-0174). The queue is the boundary's, not the log's: a play performed
+/// here is not a message, so catch-up and reconnect replay nothing audible.
+/// Malformed sounds are skipped silently (the reader tolerates — a bad
+/// sound plays nothing rather than breaking the batch), and an empty
+/// request never reaches the host.
+fn flush_audio(driver: &mut Driver) {
+    let sends = std::mem::take(&mut driver.machine.audio_sends);
+    if sends.is_empty() {
+        return;
+    }
+    let m = &driver.machine;
+    let mut plays = Vec::new();
+    for send in &sends {
+        if let Some(play) = audio_play(m, send.sound, send.gain) {
+            plays.push(play);
+        }
+    }
+    if plays.is_empty() {
+        return;
+    }
+    let batch = AudioBatch {
+        plays,
+        volume: screen_volume(m),
+        muted: screen_muted(m),
+    };
+    let json = batch.to_json();
+    unsafe { ment_host_audio(json.as_ptr(), json.len() as u32) };
+}
+
+/// One queued play as a wire request, or `None` when the entity does not
+/// carry a playable sound (absent attrs, an unknown encoding, a count out of
+/// domain, a payload off the invariant, or zero frames). Never a throw:
+/// the effect already ran, and the boundary's job is to emit what can be
+/// emitted.
+fn audio_play(m: &Machine, snd: uuid::Uuid, gain: f64) -> Option<AudioPlay> {
+    let attr = |name: &str| crate::emit::ident_of(m, name).ok();
+    let (frames_id, channels_id, rate_id, enc_id, data_id) = (
+        attr("sound.frames")?,
+        attr("sound.channels")?,
+        attr("sound.sample_rate")?,
+        attr("sound.encoding")?,
+        attr("sound.data")?,
+    );
+    let int_at = |id| match &*m.checkout.attr_values(snd, id).into_iter().next()?.0 {
+        ValueData::Int(i) => Some(*i),
+        _ => None,
+    };
+    let frames = int_at(frames_id)?;
+    let channels = int_at(channels_id)?;
+    let rate = int_at(rate_id)?;
+    if frames <= 0 || channels < 1 || rate < 1 {
+        return None;
+    }
+    let enc_v = m.checkout.attr_values(snd, enc_id).into_iter().next()?;
+    let (enc_head, items) = match &*enc_v.0 {
+        ValueData::Box { id, items } => (*id, items),
+        _ => return None,
+    };
+    if !items.is_empty() {
+        return None;
+    }
+    let (encoding, bps) = if enc_head == attr("sound.encoding.pcm8u")? {
+        ("pcm8u", 1usize)
+    } else if enc_head == attr("sound.encoding.pcm16le")? {
+        ("pcm16le", 2usize)
+    } else {
+        return None;
+    };
+    let data = match &*m.checkout.attr_values(snd, data_id).into_iter().next()?.0 {
+        ValueData::Bytes(b) => b.clone(),
+        _ => return None,
+    };
+    let expected = frames as usize * channels as usize * bps;
+    if data.len() != expected {
+        return None;
+    }
+    let rate = u32::try_from(rate).ok()?;
+    let channels = u32::try_from(channels).ok()?;
+    Some(AudioPlay {
+        key: audio_key(encoding, rate, channels, &data),
+        rate,
+        channels,
+        encoding: encoding.to_string(),
+        gain,
+        data: Some(crate::interp::builtins::base64_encode(&data)),
+    })
+}
+
+/// The screen's stored volume (`ui.screen.volume`, absent = 1.0), clamped
+/// to [0, 1]. Resolved at play time: muting or lowering the volume silences
+/// the very next play without rewriting any sound.
+fn screen_volume(m: &Machine) -> f64 {
+    let Ok(root) = crate::emit::ident_of(m, "ui.screen.root") else {
+        return 1.0;
+    };
+    let Ok(attr) = crate::emit::ident_of(m, "ui.screen.volume") else {
+        return 1.0;
+    };
+    match m.checkout.attr_values(root, attr).into_iter().next() {
+        Some(v) => match &*v.0 {
+            ValueData::Float(f) => f.clamp(0.0, 1.0),
+            ValueData::Int(i) => (*i as f64).clamp(0.0, 1.0),
+            _ => 1.0,
+        },
+        None => 1.0,
+    }
+}
+
+/// The screen's mute marker (`ui.screen.muted`, present = muted — the
+/// `ui.screen.hidden`/`ui.screen.spring` presence convention).
+fn screen_muted(m: &Machine) -> bool {
+    let Ok(root) = crate::emit::ident_of(m, "ui.screen.root") else {
+        return false;
+    };
+    let Ok(attr) = crate::emit::ident_of(m, "ui.screen.muted") else {
+        return false;
+    };
+    !m.checkout.attr_values(root, attr).is_empty()
 }
 
 fn resize_screen(driver: &mut Driver, w: f64, h: f64) -> Result<(), String> {

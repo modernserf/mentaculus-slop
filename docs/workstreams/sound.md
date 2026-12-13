@@ -81,4 +81,4 @@ What does not transfer:
 - `src/interp/builtins.rs` (and the effect/dispatch table), `src/ids.rs` (the host import), `src/web.rs` (the queue drain export), `src/render/` only if the waveform needs a compositor change (the lean: it does not), `web/mentaculus-wasm.js`, `web/worker.js`, `web/client.js`, `web/README.md`.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/sound.md` itself is this charter.
 
-Status: seeded 2026-12-13, awaiting the workstream sandbox.
+Status: merged into main on 2026-12-13.

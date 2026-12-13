@@ -993,6 +993,889 @@ bitmap.blit.bic(
     end
 )
 
+// Refs: adr/0173-sound-values.md (ADR-0173)
+//   DESIGN.md question #71
+//   adr/0075-bitmap-values.md (ADR-0075)
+sound(
+    db.id("01a27126-3895-7d51-8771-56b5c96e7869")
+    db.doc([
+        text.para([
+            "A sound value: ",
+            text.code("sound.frames"),
+            ", ",
+            text.code("sound.channels"),
+            ", and ",
+            text.code("sound.sample_rate"),
+            " give the shape, ",
+            text.code("sound.encoding"),
+            " the sample format, and ",
+            text.code("sound.data"),
+            " the interleaved samples -- recordings, blips, and tones as database content."
+        ])
+        text.para([
+            "An attrs-only entity like ",
+            text.link(bitmap()),
+            " -- no db.shape, referenced by id (the shared-resource model). The data is headerless sample payload: the format travels as attrs, so metadata is queryable without decoding bytes (",
+            text.code("sound.channels(_, 2)"),
+            " is every stereo sound). The counts are separate attrs, not a punned pair: frames and channels are independently interesting, and audio's natural pair nests outer-then-inner, where the bitmap's ",
+            text.code("bitmap.size"),
+            " nests inner-then-outer (stride is a function of width)."
+        ])
+        text.para([
+            "The packing contract is per ",
+            text.code("sound.encoding"),
+            " case: frame-major, channel-minor interleave -- the ",
+            text.code("rgba8"),
+            " per-pixel byte sequence one level up -- with length exactly frames × channels × bytes-per-sample. ",
+            text.code("sound.of"),
+            " is the authoring gate, ",
+            text.code("sound.silence"),
+            " the constructor, ",
+            text.code("sound.duration"),
+            " and ",
+            text.code("sound.envelope"),
+            " the reads."
+        ])
+        text.para([
+            "The default view draws the waveform (the ",
+            text.link(sound.envelope()),
+            " read, one 1-pixel column per pixel, through ",
+            text.link(sound.view.bars()),
+            "), a format/duration readout, and a transport strip: pressing it plays the morph's value through ",
+            text.link(sound.play()),
+            ". The strip captures the press (and the click, so the shared pressed-chrome rule can invert it for the press's duration -- paint-time only, ADR-0139: the click that plays is also the feedback that it went through, with no stored state). Playing changes no state, so the standard-view read-only posture costs nothing here -- the bitmap view is read-only only because editing is a data change."
+        ])
+        text.para([
+            "Semantics ride the play, never the value: gain, rate conversion, and the screen's volume/mute resolve at play time -- the device's sample rate is the host's business (a cache-keyed AudioBuffer carries the sound's own rate and the device resamples), and a theme switch has nothing to recolor."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.attr_required(sound.frames())
+    db.schema.attr_required(sound.channels())
+    db.schema.attr_required(sound.sample_rate())
+    db.schema.attr_required(sound.encoding())
+    db.schema.attr_required(sound.data())
+
+    db.schema(ui.view())
+    ui.view.of(sound())
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(fw, fh)), ui.morph.value(snd)])
+        db.pull(snd, [
+            sound.frames(frames)
+            sound.channels(channels)
+            sound.sample_rate(rate)
+            sound.encoding(enc)
+        ])
+        sound.duration(dur, frames, rate)
+        try enc = sound.encoding.pcm8u() then enc_label = "pcm8u"
+        else try enc = sound.encoding.pcm16le() then enc_label = "pcm16le"
+             else fail()
+             end
+        end
+        try channels >= 2 then layout = "stereo" else layout = "mono" end
+        string.display(frames_s, frames)
+        string.display(rate_s, rate)
+        string.display(dur_s, dur)
+        string.concat(r1, frames_s, " frames, ")
+        string.concat(r2, r1, rate_s)
+        string.concat(r3, r2, " Hz, ")
+        string.concat(r4, r3, layout)
+        string.concat(r5, r4, ", ")
+        string.concat(r6, r5, enc_label)
+        string.concat(r7, r6, ", ")
+        string.concat(r8, r7, dur_s)
+        string.concat(readout, r8, " s")
+        // geometry: pad, a one-line readout band, a transport strip, and the
+        // waveform filling what is left -- too small a frame degrades to the
+        // empty card (the clause fails, the containment draws the card)
+        pad = 4.0
+        line_h = 14.0
+        strip_h = 24.0
+        wave_w = fw - 2.0 * pad
+        wave_h = fh - 2.0 * pad - line_h - strip_h
+        try wave_w >= 8.0, wave_h >= 8.0
+        then
+            float.floor(cols, wave_w)
+            try cols >= 1
+            then
+                sound.envelope(env, cols, snd)
+                baseline = pad + wave_h / 2.0
+                amp = wave_h / 2.0
+                sound.view.bars(bars, env, cols, pad, baseline, amp)
+                kids = [
+                    ui.rect(
+                        {
+                            ui.rect.position() => point(0.0, 0.0)
+                            ui.rect.size() => size(wave_w, wave_h)
+                            ui.rect.style() => {
+                                ui.style.stroke_color() => color.tone()
+                                ui.style.stroke_width() => 1.0
+                            }
+                        }
+                    )
+                    ui.line(
+                        {
+                            ui.line.style() => {
+                                ui.style.stroke_color() => color.tone()
+                                ui.style.stroke_width() => 1.0
+                            }
+                        },
+                        point(0.0, wave_h / 2.0),
+                        point(wave_w, wave_h / 2.0)
+                    )
+                ]
+                list.append(wave_kids, kids, bars)
+                tree = ui.section(
+                    {
+                        ui.section.position() => point(0.0, 0.0)
+                        ui.section.size() => size(fw, fh)
+                    },
+                    [
+                        ui.text(
+                            {
+                                ui.text.position() => point(pad, pad + wave_h + 2.0)
+                                ui.text.style() => ui.doc.style.body()
+                            },
+                            readout
+                        )
+                        ui.section(
+                            {
+                                ui.section.position() => point(pad, pad)
+                                ui.section.size() => size(wave_w, wave_h)
+                            },
+                            wave_kids
+                        )
+                        ui.section(
+                            {
+                                ui.section.position() => point(pad, fh - pad - strip_h)
+                                ui.section.size() => size(wave_w, strip_h)
+                                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                                ui.section.press() => ui.press(ui.button.mini.style.pressed(), ui.button.label.style.pressed())
+                                ui.section.tag() => "play"
+                            },
+                            [
+                                ui.rect(
+                                    {
+                                        ui.rect.position() => point(0.0, 0.0)
+                                        ui.rect.size() => size(wave_w, strip_h)
+                                        ui.rect.style() => {
+                                            ui.style.fill_color() => color.tint()
+                                            ui.style.stroke_color() => color.tone()
+                                            ui.style.stroke_width() => 1.0
+                                        }
+                                    }
+                                )
+                                ui.text(
+                                    {
+                                        ui.text.position() => point(8.0, 5.0)
+                                        ui.text.style() => ui.doc.style.body()
+                                    },
+                                    "play"
+                                )
+                            ]
+                        )
+                    ]
+                )
+            else fail()
+            end
+        else fail()
+        end
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.pointer.down(_)
+        then
+            db.datom(ui.morph.value(morph, snd))
+            sound.play(snd)
+        else ok()
+        end
+    end
+
+    test()::
+        uuid.now(snd)
+        db.transact(_, [
+            [snd, sound.frames(), 8]
+            [snd, sound.channels(), 1]
+            [snd, sound.sample_rate(), 8000]
+            [snd, sound.encoding(), sound.encoding.pcm8u()]
+            [snd, sound.data(), $80_A0_C0_E0_40_20_00_80]
+        ])
+        uuid.now(morph)
+        db.transact(_, [
+            [morph, ui.morph.view(), sound()]
+            [morph, ui.morph.value(), snd]
+            [morph, ui.morph.size(), size(240.0, 120.0)]
+        ])
+        db.datom(ui.view.render(sound(), clause))
+        apply([tree, morph], clause)
+        ui.section(_, kids) = tree
+        // the readout names the format and the duration (primitives precede
+        // child sections, so it leads the children list)
+        list.at(readout_item, kids, 0)
+        ui.text(readout_props, readout_text) = readout_item
+        map.get(ok(readout_style), readout_props, ui.text.style())
+        test.eq(readout_style, ui.doc.style.body())
+        test.eq(readout_text, "8 frames, 8000 Hz, mono, pcm8u, 0.001 s")
+        list.at(wave_item, kids, 1)
+        ui.section(wave_props, _) = wave_item
+        map.get(ok(wave_size), wave_props, ui.section.size())
+        test.eq(wave_size, size(232.0, 74.0))
+        // the transport strip: tagged, capturing the press
+        list.at(strip_item, kids, 2)
+        ui.section(strip_props, _) = strip_item
+        map.get(ok(tag), strip_props, ui.section.tag())
+        test.eq(tag, "play")
+        // the press plays; the click rides beside it as the pressed-chrome
+        // rule's capture gate (ADR-0139), and the section stamps the
+        // button family's pressed styles so the press inverts the strip
+        map.get(ok(ui.capture(kinds)), strip_props, ui.section.capture())
+        test.eq(kinds, {ui.event.pointer.down(), ui.event.click()})
+        map.get(ok(ui.press(card, label)), strip_props, ui.section.press())
+        test.eq(card, ui.button.mini.style.pressed())
+        test.eq(label, ui.button.label.style.pressed())
+        // a too-small frame degrades: the render clause fails (the
+        // containment draws the empty card)
+        uuid.now(tiny)
+        db.transact(_, [
+            [tiny, ui.morph.view(), sound()]
+            [tiny, ui.morph.value(), snd]
+            [tiny, ui.morph.size(), size(10.0, 10.0)]
+        ])
+        test.fail(apply([tiny_tree, tiny], clause))
+    end
+
+    test("the transport strip's press plays the morph's value")::
+        uuid.now(snd)
+        db.transact(_, [
+            [snd, sound.frames(), 4]
+            [snd, sound.channels(), 1]
+            [snd, sound.sample_rate(), 8000]
+            [snd, sound.encoding(), sound.encoding.pcm8u()]
+            [snd, sound.data(), $80_80_80_80]
+        ])
+        uuid.now(morph)
+        db.transact(_, [
+            [morph, ui.morph.view(), sound()]
+            [morph, ui.morph.value(), snd]
+            [morph, ui.morph.size(), size(240.0, 120.0)]
+        ])
+        uuid.now(trail)
+        provide(evt:: db.transact(_, [[trail, ui.morph.value(), evt]]) end,
+            [test.deliver(morph, ui.event.pointer.down(point(20.0, 100.0)))])
+        test.ok(db.datom(trail, ui.morph.value(), sound.play(snd)))
+    end
+
+    test("a non-press on the transport strip plays nothing")::
+        uuid.now(snd)
+        db.transact(_, [
+            [snd, sound.frames(), 4]
+            [snd, sound.channels(), 1]
+            [snd, sound.sample_rate(), 8000]
+            [snd, sound.encoding(), sound.encoding.pcm8u()]
+            [snd, sound.data(), $80_80_80_80]
+        ])
+        uuid.now(morph)
+        db.transact(_, [
+            [morph, ui.morph.view(), sound()]
+            [morph, ui.morph.value(), snd]
+            [morph, ui.morph.size(), size(240.0, 120.0)]
+        ])
+        uuid.now(trail)
+        provide(evt:: db.transact(_, [[trail, ui.morph.value(), evt]]) end,
+            [test.deliver(morph, ui.event.pointer.move(point(20.0, 100.0)))])
+        test.fail(db.datom(trail, ui.morph.value(), _))
+    end
+)
+
+// Refs: adr/0173-sound-values.md (ADR-0173)
+sound.frames(
+    db.id("01a27126-3895-7a1d-8a02-adb9bdaa6cb9")
+    db.doc([
+        text.para([
+            "The frame count of a ",
+            text.code("sound"),
+            ": one frame is one sample per channel, so the payload is exactly ",
+            text.code("sound.frames"),
+            " × ",
+            text.code("sound.channels"),
+            " × bytes-per-sample bytes. A separate attr, not half of a punned size pair: the two counts are independently interesting (query long clips, query stereo clips) and audio's natural pair nests outer-then-inner. Required, non-negative."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0173-sound-values.md (ADR-0173)
+sound.channels(
+    db.id("01a27126-3895-7a4a-ac88-940286de11d2")
+    db.doc([
+        text.para([
+            "The channel count of a ",
+            text.code("sound"),
+            ": 1 mono, 2 stereo, and so on -- the inner axis of the interleave (frame-major, channel-minor). Required, at least 1; the authoring gate and the readers throw on 0. The legal set is any positive count: the engine packs and the host's decoder interleaves, so more than two channels costs nothing to represent. ",
+            text.link(sound.frames()),
+            " is the outer axis."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0173-sound-values.md (ADR-0173)
+sound.sample_rate(
+    db.id("01a27126-3895-720b-9982-fa071f69d1f3")
+    db.doc([
+        text.para([
+            "The sample rate of a ",
+            text.code("sound"),
+            " in Hz -- the playback clock, not part of the payload. Required, at least 1. The rate is stored, never converted: the host resamples to the device's rate at play time (a 8000 Hz sound plays on a 48000 Hz device with no vocabulary involved), and the waveform read never resamples -- it folds frames into columns."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0173-sound-values.md (ADR-0173)
+sound.encoding(
+    db.id("01a27126-3895-709c-a0c3-f78e50c95df2")
+    db.doc([
+        text.para([
+            "A ",
+            text.code("sound"),
+            "'s sample format, and the enum its values are members of -- one ident in both roles, the ",
+            text.link(bitmap.encoding()),
+            " pun: an attr whose ",
+            text.code("db.attr.type"),
+            " names the enum-type schema declared on the same entity. A value is a 0-item case box; the case's db.doc pins the packing contract its bytes follow. The cases: ",
+            text.code("sound.encoding.pcm8u()"),
+            " and ",
+            text.code("sound.encoding.pcm16le()"),
+            "; codecs (WAV import/export) join as a future codec family over bytes, not as encodings."
+        ])
+    ])
+    db.schema(db.attr())
+    db.schema(db.schema())
+    db.attr.type(sound.encoding())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0173-sound-values.md (ADR-0173 decision 3)
+sound.encoding.pcm8u(
+    db.id("01a27126-3895-7a0c-9dfe-5d3549f957cd")
+    db.doc([
+        text.para([
+            "The 8-bit unsigned encoding: one byte per sample, 0..255, silence 0x80 -- the classic Mac/Sound Designer convention, and the first encoding a low-rate blip reaches for. Frame-major, channel-minor interleave; length exactly frames × channels. The sample unit for the waveform read is normalized to [-1.0, 1.0], with silence 0.0."
+        ])
+        text.para([
+            "Silence is 0x80, never 0x00: unsigned PCM's midpoint is silence, and a payload of zero bytes is a full-scale negative DC offset -- why ",
+            text.code("sound.silence"),
+            " writes the encoding's own silence sample rather than zero bytes."
+        ])
+    ])
+    db.schema(sound.encoding())
+)
+
+// Refs: adr/0173-sound-values.md (ADR-0173 decision 3)
+sound.encoding.pcm16le(
+    db.id("01a27126-3895-7c8e-8085-802d9dbcf4c9")
+    db.doc([
+        text.para([
+            "The 16-bit signed little-endian encoding: two bytes per sample, -32768..32767, silence 0x0000. The first place endianness exists in the system -- the bitmap encodings' \"no endianness question ever arises\" does not survive, because a byte pair is a sample, not a per-channel tuple: the contract is explicit and little-endian, the format every consumer of raw PCM expects."
+        ])
+        text.para([
+            "Frame-major, channel-minor interleave; length exactly frames × channels × 2. The sample unit for the waveform read is normalized to [-1.0, 1.0] (raw / 32768), with silence 0.0."
+        ])
+    ])
+    db.schema(sound.encoding())
+)
+
+// Refs: adr/0173-sound-values.md (ADR-0173)
+sound.data(
+    db.id("01a27126-3895-7cfc-b490-459e3c62e523")
+    db.doc([
+        text.para([
+            "The byte representation of a ",
+            text.code("sound"),
+            "'s samples -- headerless payload packed per ",
+            text.code("sound.encoding"),
+            "'s contract, length exactly frames × channels × bytes-per-sample (",
+            text.code("sound.of"),
+            " is the authoring gate). The ",
+            text.link(bitmap.data()),
+            " sibling, one axis of interleave further in. One attr value; the log stores bytes, never URLs."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(bytes())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0173-sound-values.md (ADR-0173 decision 6)
+sound.view.bar(
+    db.id("01a27126-3895-7111-8d3a-0a6a6a0d9b61")
+    db.doc([
+        text.para([
+            "One waveform column as a ",
+            text.code("ui.rect"),
+            ": ",
+            text.code("sound.view.bar(out, lo, hi, x, baseline, amp)"),
+            " is the 1-pixel-wide bar from the column's maximum down to its minimum, filled in the tone slot -- at least one pixel tall, so a silent or constant column still reads as ink on the baseline rather than vanishing. Pure geometry; the ",
+            text.link(sound.view.bars()),
+            " walk's per-column builder."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, lo, hi, x, baseline, amp]::
+        top = baseline - hi * amp
+        span = (hi - lo) * amp
+        try span < 1.0 then height = 1.0 else height = span end
+        out = ui.rect(
+            {
+                ui.rect.position() => point(x, top)
+                ui.rect.size() => size(1.0, height)
+                ui.rect.style() => {ui.style.fill_color() => color.tone()}
+            }
+        )
+    end
+
+    test()::
+        sound.view.bar(bar, 0.0, 0.0, 10.0, 50.0, 20.0)
+        bar = ui.rect(props)
+        map.get(ok(pos), props, ui.rect.position())
+        test.eq(pos, point(10.0, 50.0))
+        map.get(ok(ext), props, ui.rect.size())
+        test.eq(ext, size(1.0, 1.0))
+        sound.view.bar(tall, -1.0, 1.0, 0.0, 50.0, 20.0)
+        tall = ui.rect(props2)
+        map.get(ok(pos2), props2, ui.rect.position())
+        test.eq(pos2, point(0.0, 30.0))
+        map.get(ok(ext2), props2, ui.rect.size())
+        test.eq(ext2, size(1.0, 40.0))
+    end
+)
+
+// Refs: adr/0173-sound-values.md (ADR-0173 decision 6)
+sound.view.bars(
+    db.id("01a27126-3895-78cf-b1d8-1414b8e0e1e6")
+    db.doc([
+        text.para([
+            "A waveform as a list of 1-pixel bars: ",
+            text.code("sound.view.bars(out, env, cols, x0, baseline, amp)"),
+            " walks the ",
+            text.link(sound.envelope()),
+            " pairs and lays one ",
+            text.link(sound.view.bar()),
+            " per column from x0, one logical pixel apart. The bars are ordinary rects, so the waveform is drawn from landed primitives -- a render stays a pure read and never mints a bitmap entity."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, env, cols, x0, baseline, amp]::
+        out = [
+            @sound.view.bar(lo, hi, x0 + i * 1.0, baseline, amp)
+            for range.through(i, 0, cols - 1)
+            , col = @list.at(env, i)
+            , list.at(lo, col, 0)
+            , list.at(hi, col, 1)
+        ]
+    end
+)
+
+// Refs: adr/0173-sound-values.md (ADR-0173 decision 2)
+sound.of(
+    db.doc([
+        text.para([
+            "The authoring gate: ",
+            text.code("sound.of(out, frames, channels, sample_rate, encoding, data)"),
+            " unifies out with data iff the format slots satisfy the packing invariant -- frames ≥ 0, channels ≥ 1, sample rate ≥ 1, and data exactly frames × channels × bytes-per-sample. The check a write site runs before asserting ",
+            text.link(sound.data()),
+            " (with ",
+            text.code("_"),
+            " in the slot it reads as a pure validation); a non-matching out fails the predicate, so the gate composes with unification. Six slots is the family's widest predicate: the format genuinely has five independent facets, and each is the interesting one for some query -- grouping them into a value would be a type no consumer asked for."
+        ])
+        text.para([
+            "Malformed slots and a length violation throw ",
+            text.code("db.error.type_mismatch"),
+            " (a constructor has no absence to decline). The player tolerates a directly-transacted malformed sound -- it plays silence -- so the gate is the authoring discipline, not a storage invariant."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        sound.of(same, 4, 1, 8000, sound.encoding.pcm8u(), $80_80_80_80)
+        test.eq(same, $80_80_80_80)
+        // a stride-crossing stereo pcm16le triple: 2 frames, 2 channels, 2 bytes
+        sound.of(stereo, 2, 2, 44100, sound.encoding.pcm16le(), $00_80_00_80_FF_7F_FF_7F)
+        test.eq(stereo, $00_80_00_80_FF_7F_FF_7F)
+        test.fail(sound.of($00, 4, 1, 8000, sound.encoding.pcm8u(), $80_80_80_80))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "sound.data of length 4"), test.eq(got1, "bytes of length 2") end,
+            [sound.of(probe1, 4, 1, 8000, sound.encoding.pcm8u(), $80_80)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "positive int"), test.eq(got2, "int") end,
+            [sound.of(probe2, 4, 0, 8000, sound.encoding.pcm8u(), $80_80_80_80)])
+        catch(db.error.type_mismatch(exp3, got3):: test.eq(exp3, "positive int"), test.eq(got3, "int") end,
+            [sound.of(probe3, 4, 1, 0, sound.encoding.pcm8u(), $80_80_80_80)])
+        catch(db.error.type_mismatch(exp4, got4):: test.eq(exp4, "non-negative int"), test.eq(got4, "int") end,
+            [sound.of(probe4, -1, 1, 8000, sound.encoding.pcm8u(), $80_80_80_80)])
+        catch(db.error.type_mismatch(exp5, got5):: test.eq(exp5, "sound.encoding"), test.eq(got5, "int") end,
+            [sound.of(probe5, 1, 1, 8000, 7, $80)])
+    end
+)
+
+// Refs: adr/0173-sound-values.md (ADR-0173 decision 5)
+sound.silence(
+    db.doc([
+        text.para([
+            "The silence constructor, the ",
+            text.code("bitmap.fill"),
+            " sibling: ",
+            text.code("sound.silence(out, frames, channels, encoding)"),
+            " binds out to the packed bytes of a silent sound of that shape. Silence is the encoding's own silent sample -- 0x80 for pcm8u, 0x0000 for pcm16le -- never zero bytes, so a silent pcm8u sound is not a full-scale DC offset. The rate plays no part in the bytes (frames are frames), so the constructor takes the three slots the payload needs."
+        ])
+        text.para([
+            "Malformed counts throw ",
+            text.code("db.error.type_mismatch"),
+            "; the length invariant holds by construction. A silent sound is still a sound: it queries, renders (a flat baseline), and plays (nothing audible), which is what makes it a useful fixture."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        sound.silence(s8, 3, 1, sound.encoding.pcm8u())
+        test.eq(s8, $80_80_80)
+        sound.silence(s16, 2, 2, sound.encoding.pcm16le())
+        test.eq(s16, $00_00_00_00_00_00_00_00)
+        sound.silence(empty, 0, 1, sound.encoding.pcm8u())
+        test.eq(empty, $)
+        // the constructor lands on the gate's invariant: silence authored
+        // through the gate round-trips
+        sound.of(round, 3, 1, 8000, sound.encoding.pcm8u(), s8)
+        test.eq(round, s8)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "positive int"), test.eq(got1, "int") end,
+            [sound.silence(probe1, 1, 0, sound.encoding.pcm8u())])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "non-negative int"), test.eq(got2, "int") end,
+            [sound.silence(probe2, -1, 1, sound.encoding.pcm8u())])
+    end
+)
+
+// Refs: adr/0173-sound-values.md (ADR-0173 decision 5); adr/0025-db-resident-clauses.md (ADR-0025)
+sound.duration(
+    db.id("01a27126-3895-7357-9216-286062946e53")
+    db.doc([
+        text.para([
+            "The duration in seconds: ",
+            text.code("sound.duration(out, frames, sample_rate)"),
+            " -- frames ÷ rate. A glossary clause, deliberately not a builtin: the division the language already has (",
+            text.code("/"),
+            " is always float, ADR-0026) carries it honestly, so the native tier stays for what the language cannot express (the ADR-0025 discipline, the ",
+            text.link(bitmap.line()),
+            " precedent). Zero frames is a zero duration, not a failure."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, frames, rate]::
+        out = frames / rate
+    end
+
+    test()::
+        sound.duration(d, 11025, 22050)
+        test.eq(d, 0.5)
+        sound.duration(z, 0, 8000)
+        test.eq(z, 0.0)
+        sound.duration(half, 1, 2)
+        test.eq(half, 0.5)
+    end
+)
+
+// Refs: adr/0173-sound-values.md (ADR-0173 decision 6)
+sound.envelope(
+    db.doc([
+        text.para([
+            "The waveform read: ",
+            text.code("sound.envelope(out, columns, snd)"),
+            " binds out to a list of ",
+            text.code("[min, max]"),
+            " pairs, one per column, in sample units normalized to [-1.0, 1.0] with silence at 0.0. Column c covers the frame range [floor(c × frames / columns), floor((c + 1) × frames / columns)); an empty range (more columns than frames) reads ",
+            text.code("[0.0, 0.0]"),
+            " -- the baseline, not a failure. Multichannel samples fold into the column's extremes."
+        ])
+        text.para([
+            "Normalized units are a display decision, not a stored one: the read decodes to floats and never rewrites bytes, and the encoding-independent unit keeps the waveform geometry free of per-format arithmetic (there is no integer division in the language to push it back into view code, and the view should not know pcm8u's midpoint). The alternative -- raw sample units -- would put the encoding's baseline and scale in every drawing site."
+        ])
+        text.para([
+            "Reads the entity (the ",
+            text.code("bitmap.get"),
+            " tier): absent attrs fail the predicate, malformed content throws ",
+            text.code("db.error.type_mismatch"),
+            "."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        uuid.now(snd)
+        db.transact(_, [
+            [snd, sound.frames(), 4]
+            [snd, sound.channels(), 1]
+            [snd, sound.sample_rate(), 8000]
+            [snd, sound.encoding(), sound.encoding.pcm8u()]
+            [snd, sound.data(), $80_00_FF_40]
+        ])
+        sound.envelope(env, 2, snd)
+        test.eq(env, [[-1.0, 0.0], [-0.5, 0.9921875]])
+        // little-endian pairs read as signed: -32768, 32767
+        uuid.now(stereo)
+        db.transact(_, [
+            [stereo, sound.frames(), 1]
+            [stereo, sound.channels(), 2]
+            [stereo, sound.sample_rate(), 8000]
+            [stereo, sound.encoding(), sound.encoding.pcm16le()]
+            [stereo, sound.data(), $00_80_FF_7F]
+        ])
+        sound.envelope(env2, 1, stereo)
+        test.eq(env2, [[-1.0, 0.999969482421875]])
+        // more columns than frames: an empty range reads the baseline, and
+        // a one-frame range reads that frame alone
+        sound.envelope(env3, 8, snd)
+        test.eq(@list.at(env3, 0), [0.0, 0.0])
+        test.eq(@list.at(env3, 1), [0.0, 0.0])
+        test.eq(@list.at(env3, 3), [-1.0, -1.0])
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "positive int"), test.eq(got1, "int") end,
+            [sound.envelope(probe1, 0, snd)])
+        // absent attrs fail: an encoding case is not a sound
+        test.fail(sound.envelope(probe2, 1, sound.encoding.pcm8u()))
+    end
+)
+
+// Refs: adr/0174-the-play-seam.md (ADR-0174)
+//   adr/0044-effect-handler-machinery.md (ADR-0044 decision 3)
+sound.play(
+    db.doc([
+        text.para([
+            "Play a sound: ",
+            text.code("sound.play(snd)"),
+            " (gain 1) and ",
+            text.code("sound.play(snd, gain)"),
+            " -- a ",
+            text.code("use"),
+            " effect at the host boundary, the ",
+            text.code("log"),
+            "/",
+            text.code("random"),
+            "/",
+            text.code("uuid.now"),
+            " tier. The call sends ",
+            text.code("sound.play(snd)"),
+            " through the receiver chain; the native root handler enqueues the play for the worker's out-of-band audio seam, and a user ",
+            text.code("provide"),
+            " shadows it innermost-first -- the deterministic-test mechanism, since audio has no pixels: the play trace is the test surface."
+        ])
+        text.para([
+            "Playback is an effect, never scene state. Effects answer synchronously, so a play is fire-and-forget; nothing enters the message log, and the worker replays its live log to every joining window -- so replay, catch-up, and reconnect stay silent by construction. There is no transport, no loop, and no completion event: sequencing is scheduling (a start delay would be a scheduling slot), and a completion notification would need an event kind and an audio clock the language does not have. Stored playback state (a soundtrack surviving navigation, a seek position) is deferred with named reopen conditions (DESIGN.md #71)."
+        ])
+        text.para([
+            "Gain is a play-time multiplier -- finite and non-negative, silences only at 0; the screen's ",
+            text.link(ui.screen.volume()),
+            " and ",
+            text.link(ui.screen.muted()),
+            " resolve even later, at the host boundary, so muting silences every future play without rewriting any entity. A cancelled task's pending play never happens: sends are not serviced for a cancelled task (ADR-0011 decision 2), which is the general effect-boundary rule."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test("the arity-1 play sends sound.play(snd) through the channel")::
+        uuid.now(snd)
+        uuid.now(trail)
+        provide(evt:: db.transact(_, [[trail, ui.morph.value(), evt]]) end, [sound.play(snd)])
+        test.ok(db.datom(trail, ui.morph.value(), sound.play(snd)))
+    end
+
+    test("the gain-carrying arity sends its own shape")::
+        uuid.now(snd)
+        uuid.now(trail)
+        provide(evt:: db.transact(_, [[trail, ui.morph.value(), evt]]) end, [sound.play(snd, 0.5)])
+        test.ok(db.datom(trail, ui.morph.value(), sound.play(snd, 0.5)))
+    end
+
+    test("a non-sound target throws")::
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "sound"), test.eq(got1, "int") end,
+            [sound.play(7)])
+    end
+
+    test("a negative gain throws")::
+        uuid.now(snd)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "non-negative finite number"), test.eq(got1, "number") end,
+            [sound.play(snd, -0.5)])
+    end
+)
+
+// Refs: adr-0174-the-play-seam.md (ADR-0174)
+ui.screen.volume(
+    db.id("01a27126-3895-7de0-b81d-d564ec2280d9")
+    db.doc([
+        text.para([
+            "The screen's stored playback volume, 0.0..1.0 (absent = 1.0) -- the ",
+            text.link(ui.screen.theme()),
+            " analogue: a convergent user preference, resolved at play time so lowering it silences the next play without rewriting any sound. The stored value is the preference; the device's own volume stays per-window, exactly as the device's sample rate does. Written by ",
+            text.link(ui.screen.set_volume()),
+            " (the ",
+            text.code("ui.screen.set_theme"),
+            " command shape)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(float())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr-0174-the-play-seam.md (ADR-0174)
+ui.screen.muted(
+    db.id("01a27126-3895-7d5a-9cca-4a3fab4dfbd3")
+    db.doc([
+        text.para([
+            "The screen's mute marker: present is muted, absent is unmuted -- the ",
+            text.link(ui.screen.spring()),
+            "/",
+            text.code("ui.screen.hidden"),
+            " presence convention, the value the attr's own 0-item box. Resolved at play time (mute silences every future play with no entity rewritten). Written by ",
+            text.link(ui.screen.mute()),
+            " and ",
+            text.link(ui.screen.unmute()),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr-0174-the-play-seam.md (ADR-0174)
+ui.screen.set_volume(
+    db.id("01a27126-3895-7420-8c1a-9730d72752e6")
+    db.doc([
+        text.para([
+            "Set the screen's playback volume: ",
+            text.code("ui.screen.set_volume(screen, v)"),
+            " writes ",
+            text.link(ui.screen.volume()),
+            " -- the ",
+            text.code("ui.screen.set_theme"),
+            " command shape: set-replace, an unchanged value writing nothing (no-op suppression), one command, one transaction. A value outside 0.0..1.0 vetoes the command (the batch has no solutions)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), float()])
+
+    db.command.batch(batch, scr, v)::
+        try v >= 0.0, v <= 1.0
+        then
+            try db.datom(ui.screen.volume(scr, v))
+            then batch = []
+            else
+                try db.datom(ui.screen.volume(scr, old))
+                then batch = [
+                    [db.op.retract(), scr, ui.screen.volume(), old]
+                    [db.op.assert(), scr, ui.screen.volume(), v]
+                ]
+                else batch = [[db.op.assert(), scr, ui.screen.volume(), v]]
+                end
+            end
+        else fail()
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        db.command.execute(_, ui.screen.set_volume(s, 0.25))
+        test.ok(db.datom(ui.screen.volume(s, 0.25)))
+        db.command.execute(_, ui.screen.set_volume(s, 0.25))
+        test.ok(db.datom(ui.screen.volume(s, 0.25)))
+        db.datom(db.command.batch(ui.screen.set_volume(), clause))
+        apply([batch, s, 0.25], clause)
+        test.eq([], batch)
+        test.fail(db.command.execute(_, ui.screen.set_volume(s, 1.5)))
+        test.ok(db.datom(ui.screen.volume(s, 0.25)))
+    end
+)
+
+// Refs: adr-0174-the-play-seam.md (ADR-0174)
+ui.screen.mute(
+    db.id("01a27126-3895-7b3c-82f4-a0d6a6282fef")
+    db.doc([
+        text.para([
+            "Mute the screen: ",
+            text.code("ui.screen.mute(screen)"),
+            " asserts ",
+            text.link(ui.screen.muted()),
+            " -- one command, one transaction, no-op-suppressed when already muted. Resolved at play time, so every future play is silent and nothing stored about any sound changes."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen()])
+
+    db.command.batch(batch, scr)::
+        try db.datom(ui.screen.muted(scr, _))
+        then batch = []
+        else batch = [[db.op.assert(), scr, ui.screen.muted(), ui.screen.muted()]]
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        db.command.execute(_, ui.screen.mute(s))
+        test.ok(db.datom(ui.screen.muted(s, ui.screen.muted())))
+        db.command.execute(_, ui.screen.mute(s))
+        test.ok(db.datom(ui.screen.muted(s, ui.screen.muted())))
+        db.datom(db.command.batch(ui.screen.mute(), clause))
+        apply([batch, s], clause)
+        test.eq([], batch)
+    end
+)
+
+// Refs: adr-0174-the-play-seam.md (ADR-0174)
+ui.screen.unmute(
+    db.id("01a27126-3895-76d2-87f5-5bac2cbb81ab")
+    db.doc([
+        text.para([
+            "Unmute the screen: ",
+            text.code("ui.screen.unmute(screen)"),
+            " retracts ",
+            text.link(ui.screen.muted()),
+            " -- one command, one transaction, a no-op when already unmuted. The pair is two commands rather than one boolean write so each gesture is one stamped, undoable transaction (the ",
+            text.code("ui.screen.layer.hide"),
+            "/",
+            text.code("show"),
+            " shape)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen()])
+
+    db.command.batch(batch, scr)::
+        try db.datom(ui.screen.muted(scr, _))
+        then batch = [[db.op.retract(), scr, ui.screen.muted(), ui.screen.muted()]]
+        else batch = []
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        db.command.execute(_, ui.screen.mute(s))
+        db.command.execute(_, ui.screen.unmute(s))
+        test.fail(db.datom(ui.screen.muted(s, _)))
+        db.command.execute(_, ui.screen.unmute(s))
+        test.fail(db.datom(ui.screen.muted(s, _)))
+        db.command.execute(_, ui.screen.mute(s))
+        db.datom(db.command.batch(ui.screen.unmute(), clause))
+        apply([batch, s], clause)
+        test.eq([[db.op.retract(), s, ui.screen.muted(), ui.screen.muted()]], batch)
+    end
+)
+
 // Refs: adr/0075-bitmap-values.md (ADR-0075)
 bitmap.get(
     db.doc([

@@ -8613,6 +8613,139 @@ demo.board.gallery.bitmap(
     db.command.label("bitmaps")
 }
 
+demo.sound.blip(
+    db.id("01a27130-3e7f-7a9a-ac96-65079b8b0695")
+    db.doc([
+        text.para([
+            "A seeded demo sound: a short decaying 440 Hz blip -- 800 frames, 1 channel, 8000 Hz, pcm8u. "
+        ])
+    ])
+    db.schema(sound())
+    sound.frames(800)
+    sound.channels(1)
+    sound.sample_rate(8000)
+    sound.encoding(sound.encoding.pcm8u())
+    sound.data($EE_ED_ED_ED_ED_EC_EC_EC_EC_EB_14_14_14_15_15_15_15_16_16_E9_E9_E8_E8_E8_E8_E7_E7_E7_18_18_19_19_19_19_1A_1A_1A_E5_E4_E4_E4_E4_E4_E3_E3_E3_1C_1D_1D_1D_1D_1D_1E_1E_1E_E1_E0_E0_E0_E0_E0_DF_DF_DF_20_20_21_21_21_21_22_22_22_DD_DD_DC_DC_DC_DC_DC_DB_DB_24_24_24_25_25_25_25_25_26_D9_D9_D9_D9_D8_D8_D8_D8_D8_28_28_28_28_28_29_29_29_29_29_D5_D5_D5_D5_D5_D4_D4_D4_D4_2B_2C_2C_2C_2C_2C_2C_2D_2D_D2_D2_D2_D1_D1_D1_D1_D1_D1_2F_2F_2F_2F_2F_30_30_30_30_CF_CF_CE_CE_CE_CE_CE_CD_CD_32_32_32_32_33_33_33_33_33_CC_CB_CB_CB_CB_CB_CB_CA_CA_35_35_35_35_36_36_36_36_36_C9_C8_C8_C8_C8_C8_C8_C7_C7_38_38_38_38_39_39_39_39_39_C6_C5_C5_C5_C5_C5_C5_C5_C4_C4_3B_3B_3B_3B_3C_3C_3C_3C_3C_C3_C3_C2_C2_C2_C2_C2_C2_C2_3E_3E_3E_3E_3E_3E_3F_3F_3F_C0_C0_C0_C0_BF_BF_BF_BF_BF_40_40_41_41_41_41_41_41_41_BD_BD_BD_BD_BD_BD_BD_BD_BC_43_43_43_43_43_43_44_44_44_BB_BB_BB_BB_BA_BA_BA_BA_BA_45_45_45_46_46_46_46_46_46_B9_B9_B8_B8_B8_B8_B8_B8_B8_B8_48_48_48_48_48_48_48_48_49_B6_B6_B6_B6_B6_B6_B6_B5_B5_4A_4A_4A_4A_4A_4A_4B_4B_4B_B4_B4_B4_B4_B4_B3_B3_B3_B3_4C_4C_4C_4C_4C_4D_4D_4D_4D_B2_B2_B2_B2_B2_B1_B1_B1_B1_4E_4E_4E_4E_4E_4F_4F_4F_4F_B0_B0_B0_B0_B0_AF_AF_AF_AF_50_50_50_50_50_51_51_51_51_AE_AE_AE_AE_AE_AE_AD_AD_AD_52_52_52_52_52_52_52_53_53_AC_AC_AC_AC_AC_AC_AC_AC_AB_AB_54_54_54_54_54_54_54_54_55_AA_AA_AA_AA_AA_AA_AA_AA_AA_56_56_56_56_56_56_56_56_56_A9_A9_A8_A8_A8_A8_A8_A8_A8_57_57_57_57_58_58_58_58_58_A7_A7_A7_A7_A7_A7_A6_A6_A6_59_59_59_59_59_59_59_59_59_A5_A5_A5_A5_A5_A5_A5_A5_A5_5A_5A_5A_5B_5B_5B_5B_5B_5B_A4_A4_A4_A4_A4_A4_A3_A3_A3_5C_5C_5C_5C_5C_5C_5C_5C_5C_5D_A2_A2_A2_A2_A2_A2_A2_A2_A2_5D_5D_5D_5E_5E_5E_5E_5E_5E_A1_A1_A1_A1_A1_A1_A1_A1_A0_5F_5F_5F_5F_5F_5F_5F_5F_5F_A0_A0_A0_9F_9F_9F_9F_9F_9F_60_60_60_60_60_60_60_60_61_9E_9E_9E_9E_9E_9E_9E_9E_9E_61_61_61_61_61_62_62_62_62_9D_9D_9D_9D_9D_9D_9D_9D_9D_62_62_63_63_63_63_63_63_63_63_9C_9C_9C_9C_9C_9C_9C_9C_9B_64_64_64_64_64_64_64_64_64_9B_9B_9B_9B_9B_9B_9A_9A_9A_65_65_65_65_65_65_65_65_65_9A_9A_9A_9A_9A_99_99_99_99_66_66_66_66_66_66_66_66_66_99_99_99_99_98_98_98_98_98_67_67_67_67_67_67_67_67_67_98_98_98_98_97_97_97_97_97_68_68_68_68_68_68_68_68_68_97_97_97_97_97_96_96_96_96_96_69_69_69_69_69_69_69_69_69_96_96_96_96_96_96_95_95_95_6A_6A_6A_6A_6A_6A_6A_6A_6A_95_95_95_95_95_95_95_95_94_6B_6B_6B_6B_6B_6B_6B_6B_6B_94_94_94_94_94_94_94_94_94_6B_6B_6B_6C_6C_6C_6C_6C_6C_93_93_93_93_93_93_93_93_93_6C_6C_6C_6C_6C_6C_6C_6C_6D_92_92_92_92_92_92_92_92_92_6D_6D_6D_6D_6D_6D_6D_6D_6D)
+)
+
+demo.sound.stereo(
+    db.id("01a27130-3e7f-792d-9c8f-ea726cc9d5b8")
+    db.doc([
+        text.para([
+            "A seeded demo sound: a stereo tone pair -- 660 Hz left, 880 Hz right -- 256 frames, 2 channels, 8000 Hz, pcm16le. "
+        ])
+    ])
+    db.schema(sound())
+    sound.frames(256)
+    sound.channels(2)
+    sound.sample_rate(8000)
+    sound.encoding(sound.encoding.pcm16le())
+    sound.data($00_00_00_00_E3_1E_BD_27_87_35_16_3D_06_3E_5C_36_39_36_C7_16_40_20_EE_EC_EF_01_04_CC_44_E3_12_C3_47_CC_11_D6_F6_C2_2A_FC_B0_C9_D4_23_9E_DE_E4_3A_32_FC_E1_36_9D_1A_C2_19_EA_31_FE_F0_03_3C_4D_CF_55_36_12_C4_71_22_56_D4_9F_05_83_F8_7A_E7_EF_1F_E8_CF_8A_38_0F_C5_23_37_B6_C9_7F_1C_93_DC_F2_F4_A0_F8_A6_D2_77_16_4A_C5_46_2E_E0_D2_D6_39_0E_F5_2E_36_12_1C_58_24_0C_36_12_09_25_37_8F_EB_FD_1E_8C_D3_C5_F8_4F_C7_0D_D6_FD_C9_B5_C6_D0_DA_AD_D1_4C_F5_CC_F1_74_12_42_18_A2_2A_6D_33_84_37_E9_36_C8_35_3D_21_F7_25_76_FC_46_0C_7B_D9_7F_EF_51_C8_30_D7_BA_D0_B2_C9_BE_EE_81_CA_82_14_54_D9_B2_30_37_F2_73_36_97_0E_3E_23_00_27_00_00_11_35_EF_DC_28_35_18_CA_50_27_08_D0_3C_0F_E6_EB_49_F3_D5_10_CF_DA_E0_2D_33_CC_C5_35_3D_CB_02_25_1D_D8_62_03_61_EF_62_E0_E1_0A_07_CC_65_23_92_CF_83_32_45_E9_50_34_3E_0D_65_28_FA_2A_F3_11_E3_34_EA_F6_88_26_64_DE_9B_06_CD_CE_D2_E3_2F_CC_1B_CE_28_D7_58_CF_C9_EC_DA_E6_56_07_C1_09_D6_1F_06_28_DE_2F_D0_33_47_33_D2_27_3A_29_A9_09_6C_14_3A_E7_5F_FA_4E_D0_ED_E1_56_CF_7B_D1_A7_E4_50_CD_61_06_73_D6_05_25_6E_EA_8F_32_F7_03_E2_28_55_1C_89_0C_27_2D_98_EA_0E_32_9E_D2_D1_29_8B_CF_A8_16_AB_E2_A8_FD_20_03_65_E5_FE_21_3A_D4_24_31_9E_CE_B8_29_FA_D5_3B_0F_51_E8_E7_ED_C5_00_07_D5_E6_18_F3_CF_62_2A_E6_E0_AC_30_00_00_2C_2A_F2_1E_A7_18_93_2F_C2_00_55_2A_C9_E8_BD_11_04_D7_26_F1_13_D0_84_D7_BB_D5_8C_D0_70_E6_57_DF_C3_FD_03_FD_8D_15_E7_1B_94_27_DD_2D_24_2F_BD_2A_50_2A_0F_14_6B_1A_50_F4_AD_03_13_DA_17_EC_54_D1_D6_D9_FF_DD_AD_D1_2B_FA_B3_D5_DF_18_C9_E4_08_2C_EF_FA_F1_2A_4B_12_31_16_BF_24_64_F7_7A_2D_AE_DC_3E_2A_47_D2_F4_1B_DC_DC_69_06_7A_F7_4B_EF_DD_15_AC_DC_17_2A_66_D3_F2_2A_DD_D5_22_18_5C_E3_5F_FA_4C_F8_54_DF_24_0F_62_D3_E9_21_EC_DB_B2_2B_F0_F4_FB_29_E4_12_45_1D_0D_28_F4_08_C4_2A_64_F2_E3_19_82_DF_3E_FD_3C_D5_01_E2_38_D6_A2_D4_27_E2_2F_DB_D9_F5_90_F2_1A_0C_F8_0F_14_1F_EC_25_D0_29_67_2A_89_29_73_1B_5F_1E_00_00_4E_0B_B0_E4_5F_F5_05_D6_55_E2_A4_DA_2A_D7_59_F0_C1_D6_1B_0D_28_E1_BA_23_97_F3_E0_29_2F_09_D2_1C_44_1C_A3_02_D8_27_60_E7_EC_28_86_D7_44_1F_49_DA_78_0D_4C_EE_3B_F8_50_0A_22_E5_79_21_2C_D9_30_29_72_D7_02_1E_5C_E0_25_05_86_F1_0E_EA_64_06_24_D9_7B_19_1B_DA_CD_25_6A_EC_26_28_99_07_F7_1F_2B_1F_71_0F_5A_28_F5_FA_03_1F_E5_E7_86_07_3F_DB_B5_EC_4B_D8_DB_DA_C3_DF_1A_DA_A5_EF_B4_EA_BB_03_F8_04_BE_16_D5_1C_B3_23_60_27_3C_27_D7_1F_78_20_C3_09_3A_11_54_EF_8D_FD_A8_DC_9C_EA_43_DA_5F_DD_28_E9_46_D9_6F_02_59_DF_79_1A_F3_ED_45_26_35_01_7D_20_0E_14_DC_0B_8D_21_E8_F1_30_26_88_DE_CA_20_94_DA_D4_12_C7_E7_00_00_00_00_44_ED_1A_18_89_DF_0D_25_62_DA_F8_20_1D_DF_D0_0D_71_EC_6F_F4_D4_FE_79_E0_6E_11_0C_DB_5F_1F_91_E6_06_25_AD_FD_F1_20_BB_15_3F_14_B8_23_4F_02_49_21_DC_EF_9F_0F_BA_E1_E6_F6_9A_DB_76_E2_0C_DF_A7_DB_1D_EB_85_E5_97_FC_76_FB_E0_0E_5E_13_2C_1D_4B_22_C0_23_71_21_ED_20_48_11_7D_15_4C_F9_79_04_7F_E4_60_F2_64_DC_EF_E3_A2_E4_EC_DC_5D_F9_24_DF_07_11_F5_E9_C7_20_80_FA_72_21_66_0C_CC_12_F6_1A_9E_FB_62_22_8E_E6_C2_20_40_DD_8E_16_E7_E3_7D_06_63_F7_CF_F4_B6_0E_25_E6_31_1F_54_DE_4E_21_61_DF_29_14_FA_E8_DB_FD_8F_F8_A3_E8_02_0A_3A_DE_C1_18_54_E3_F0_20_89_F5_72_20_70_0C_74_17_89_1D_5C_08_06_21_27_F7_60_15_59_E8_00_00_D0_DF_BB_EA_C3_DF_4E_DF_28_E8_E8_E2_C3_F6_CF_F3_B6_07_35_0A)
+)
+
+demo.sound.silence(
+    db.id("01a27130-3e7f-7227-a4ec-bb4d25f69dd3")
+    db.doc([
+        text.para([
+            "A seeded demo sound: silence at the encoding midpoint -- a flat waveform that still plays -- 400 frames, 1 channel, 8000 Hz, pcm8u. "
+        ])
+    ])
+    db.schema(sound())
+    sound.frames(400)
+    sound.channels(1)
+    sound.sample_rate(8000)
+    sound.encoding(sound.encoding.pcm8u())
+    sound.data($80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80_80)
+)
+
+
+// The sound gallery: the sound view's catalog page -- a decaying blip, a
+// stereo pcm16le pair, and silence, each through the standard playable view
+// (the waveform, the format/duration readout, and the transport strip;
+// ADR-0065's stored-state discipline, ADR-0173/0175). Reached from the
+// graphics board's sounds button.
+demo.board.gallery.sound(
+    db.id("01a27130-3e7f-719f-96ad-4d97fd49436d")
+    db.schema(ui.board())
+    demo.board.label("sound")
+    test.screenshot("docs/screenshots/demo.board.gallery.sound.png")
+)
+
+{
+    db.id("01a27130-3e7f-7f67-affe-42db971bd434")
+    db.schema(ui.morph())
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 200.0))
+    ui.morph.parent(demo.board.gallery.sound())
+    ui.morph.value([
+        text.heading(["sound"])
+        text.para([
+            "A sound is a ",
+            text.link(bitmap()),
+            " one medium over: an attrs-only entity whose headerless samples sit beside queryable format metadata. The standard view draws the waveform, the format and duration, and a transport strip -- pressing it plays the morph's value through ",
+            text.code("sound.play"),
+            ", an effect at the host boundary, never scene state."
+        ])
+    ])
+}
+
+{
+    db.id("01a27130-3e7f-78d9-8238-157e9ea250d3")
+    db.schema(ui.morph())
+    ui.morph.view(sound())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(240.0, 120.0))
+    ui.morph.parent(demo.board.gallery.sound())
+    ui.morph.value(demo.sound.blip())
+}
+
+{
+    db.id("01a27130-3e7f-7b10-8ef8-d68bded09a59")
+    db.schema(ui.morph())
+    ui.morph.view(sound())
+    ui.morph.position(point(536.0, 24.0))
+    ui.morph.size(size(240.0, 120.0))
+    ui.morph.parent(demo.board.gallery.sound())
+    ui.morph.value(demo.sound.silence())
+}
+
+{
+    db.id("01a27130-3e7f-7b4b-ae19-c7d005eb90d4")
+    db.schema(ui.morph())
+    ui.morph.view(sound())
+    ui.morph.position(point(280.0, 176.0))
+    ui.morph.size(size(240.0, 120.0))
+    ui.morph.parent(demo.board.gallery.sound())
+    ui.morph.value(demo.sound.stereo())
+}
+
+{
+    db.id("01a27130-3e7f-787a-82f6-d5ae6808e25a")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(640.0, 144.0))
+    ui.morph.size(size(96.0, 24.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.sound(), {}))
+    db.command.label("sounds")
+}
+
+// The third launch column: a new column rather than column 2's next slot,
+// which a parallel workstream claims. The column's anchor -- later galleries
+// stack below it at the 44-pixel pitch the other columns use.
+demo.morph.home.link.sound(
+    db.id("01a271b9-dfd5-7729-9cf0-5ae4dd901a8b")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(688.0, 24.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.sound(), {}))
+    db.command.label("sound")
+)
+
+
 demo.board.gallery.pretty(
     db.id("01a243de-bed2-73ee-845e-564c943b25f3")
     db.schema(ui.board())

@@ -25,7 +25,9 @@
 
   /// One instantiated module plus its typed wrappers. `hostEnv` supplies the
   /// substrate imports (env.ment_host_init/append/truncate) — the worker's
-  /// are storage-backed; the window's are never called (stubs).
+  /// are storage-backed; the window's are never called (stubs). The audio
+  /// seam (env.ment_host_audio, ADR-0174) is the worker's fan-out; the
+  /// window's is a stub too — no window runs a machine.
   /// `urlOrBytes`: a URL (fetch) or raw bytes (node smoke tooling).
   async function load(urlOrBytes, hostEnv) {
     const bytes =
@@ -41,7 +43,7 @@
     // dependency bump that adds non-env imports fails loudly at load instead
     // of mysteriously at call time.
     const env = {};
-    for (const name of ['ment_host_init', 'ment_host_append', 'ment_host_truncate', 'ment_host_panic', 'ment_host_random', 'ment_host_now']) {
+    for (const name of ['ment_host_init', 'ment_host_append', 'ment_host_truncate', 'ment_host_panic', 'ment_host_random', 'ment_host_now', 'ment_host_audio']) {
       if (typeof hostEnv[name] !== 'function') {
         throw new Error(`MentaculusWasm.load: missing host import env.${name}`);
       }

@@ -290,6 +290,9 @@ async function ensureCompositor() {
     ment_host_panic: (ptr, len) => console.error('[compositor panic]', mod.readStr(ptr, len)),
     ment_host_random: () => {},
     ment_host_now: () => Date.now(),
+    // The audio seam is the worker's (ADR-0174): the window instantiation
+    // runs no machine, so its import exists as a stub.
+    ment_host_audio: () => {},
   });
   comp = mod.compositor();
   // The build stamp in the status line: the worker ships its own in the
@@ -434,6 +437,15 @@ function dropClient() {
 async function onWorkerMessage(ev) {
   const m = ev.data;
   if (m.marks) window.__perf.wmarks.push(...m.marks);
+  if (m.type === 'audio.owner') {
+    // This window is the machine's one audio performer (ADR-0174).
+    audioOwner = true;
+    return;
+  }
+  if (m.type === 'audio') {
+    onAudio(m);
+    return;
+  }
   if (m.type === 'restarting') {
     // The worker closed itself for a fresh module (the restart-worker
     // affordance): drop the client cache and reconnect — a fresh module
@@ -498,6 +510,158 @@ async function onWorkerMessage(ev) {
   }
 }
 
+// ---- the audio bridge (ADR-0174) -----------------------------------------
+//
+// The window's half of the out-of-band play seam. The worker elects exactly
+// one window the owner (two windows playing the same clip is doubled audio);
+// only the owner performs, and every window keeps the decoded-buffer cache
+// anyway so an ownership handoff costs one re-decode. Plays arrive with their
+// payload (base64) unless the worker's memo says the owner already has that
+// content key — the cache is content-keyed, so identical samples decode once.
+//
+// The device is the window's business: AudioBuffer carries the sound's own
+// sample rate and the AudioContext resamples on playback, so a 8 kHz blip
+// plays on a 48 kHz device with no vocabulary involved. Autoplay policy is
+// the one gate: a context starts suspended and only a gesture resumes it, so
+// a play arriving before the context runs is held (bounded) and flushed on
+// the first running state; the shell resumes on the pointer/key gesture that
+// triggered the play, so the common case plays immediately.
+let audioOwner = false;
+let audioCtx = null;
+let audioVolume = 1;
+let audioMuted = false;
+const audioBuffers = new Map(); // content key → decoded AudioBuffer
+const audioHeld = []; // plays waiting for the context to run (bounded)
+const AUDIO_HELD_MAX = 8;
+
+function ensureAudioContext() {
+  if (audioCtx) return audioCtx;
+  const Ctor = window.AudioContext || window.webkitAudioContext;
+  if (!Ctor) return null; // no Web Audio: sounds are silently unavailable
+  audioCtx = new Ctor();
+  audioCtx.addEventListener('statechange', () => {
+    if (audioCtx.state === 'running') {
+      const held = audioHeld.splice(0);
+      for (const play of held) performPlay(play);
+    }
+  });
+  return audioCtx;
+}
+
+/// Resume from a real gesture (pointerdown/keydown). The context is created
+/// **inside** the gesture when it does not exist yet: a context constructed
+/// outside user activation starts suspended, and creating it here is what
+/// lets the click that triggers a play leave the context running by the time
+/// the play message (one round trip later) is performed.
+function audioResume() {
+  const ctx = ensureAudioContext();
+  if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+}
+
+function base64Bytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/// Decode one play into an AudioBuffer at the sound's own rate, interleave
+/// undone (frame-major, channel-minor in the payload — the rgba8 per-pixel
+/// byte sequence one level up). Returns null for an unplayable payload
+/// (an unknown encoding, a rate the device's buffer refuses): the reader
+/// tolerates, so a malformed sound plays nothing.
+function decodePlay(p) {
+  const ctx = ensureAudioContext();
+  if (!ctx) return null;
+  const bps = p.encoding === 'pcm16le' ? 2 : p.encoding === 'pcm8u' ? 1 : 0;
+  if (!bps || !p.channels) return null;
+  let bytes;
+  try {
+    bytes = base64Bytes(p.data);
+  } catch (e) {
+    return null;
+  }
+  const frames = Math.floor(bytes.length / (p.channels * bps));
+  if (!frames) return null;
+  let buf;
+  try {
+    buf = ctx.createBuffer(p.channels, frames, p.rate);
+  } catch (e) {
+    return null; // an unplayable rate: silence, not a broken display
+  }
+  for (let ch = 0; ch < p.channels; ch++) {
+    const data = buf.getChannelData(ch);
+    for (let i = 0; i < frames; i++) {
+      const o = (i * p.channels + ch) * bps;
+      data[i] =
+        bps === 1
+          ? (bytes[o] - 128) / 128
+          : ((bytes[o] | (bytes[o + 1] << 8)) << 16 >> 16) / 32768;
+    }
+  }
+  return buf;
+}
+
+/// The gain resolves at play time: the sound's own gain × the screen's
+/// stored volume, and mute silences outright. The stored preference is
+/// convergent (database state); the device volume stays per-window, the way
+/// the device's sample rate does.
+function performPlay(p) {
+  if (!audioOwner) return;
+  if (audioMuted || audioVolume <= 0) return;
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+  if (ctx.state !== 'running') {
+    // Autoplay's gesture gate: hold a few plays until the context runs.
+    if (audioHeld.length < AUDIO_HELD_MAX) audioHeld.push(p);
+    return;
+  }
+  let buf = audioBuffers.get(p.key);
+  if (!buf) {
+    if (!p.data) return; // the worker believed we had it; drop this one
+    buf = decodePlay(p);
+    if (!buf) return;
+    // Bounded decoded-buffer memo: evict oldest-first and tell the worker,
+    // so its "the owner already has this content" memo stays coherent — a
+    // key forgotten here is re-sent with the next play.
+    if (audioBuffers.size >= 64) {
+      const oldest = audioBuffers.keys().next().value;
+      audioBuffers.delete(oldest);
+      try {
+        worker.port.postMessage({ type: 'audio.forget', keys: [oldest] });
+      } catch (e) {
+        // a dead port forgets everything on handoff anyway
+      }
+    }
+    audioBuffers.set(p.key, buf);
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const gain = ctx.createGain();
+  gain.gain.value = Math.min(4, Math.max(0, p.gain)) * audioVolume;
+  src.connect(gain);
+  gain.connect(ctx.destination);
+  src.start();
+}
+
+function onAudio(batch) {
+  if (!audioOwner) return;
+  if (typeof batch.volume === 'number') audioVolume = Math.min(1, Math.max(0, batch.volume));
+  audioMuted = batch.muted === true;
+  for (const play of batch.plays || []) performPlay(play);
+}
+
+// A closing window tells the worker, so the audio owner can hand off instead
+// of the machine going silent (the worker cannot observe a port's death
+// reliably across engines).
+window.addEventListener('pagehide', () => {
+  try {
+    worker.port.postMessage({ type: 'bye' });
+  } catch (e) {
+    // the port may already be gone; nothing to say
+  }
+});
+
 // ---- the status line: live vs stale ---------------------------------------
 
 const fmtStamp = (s) => new Date(s * 1000).toISOString().replace('.000Z', 'Z');
@@ -534,6 +698,7 @@ function flushEvents() {
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault()); // ctrl+click selects, macOS's menu stays down
 canvas.addEventListener('pointerdown', (e) => {
+  audioResume(); // autoplay's gesture: the play this press triggers arrives after
   if (!comp) return;
   const [x, y] = toLogical(e);
   // The routing result is the gesture engine's input: the board plane
@@ -760,6 +925,7 @@ const KEY_NAMES = {
 };
 
 document.addEventListener('keydown', (e) => {
+  audioResume();
   if (!comp) return;
   // The spring-select chord (ADR-0084): hold Control and select mode
   // stands for the gesture's duration — the rings, the press-select, and
