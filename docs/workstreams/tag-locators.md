@@ -54,4 +54,4 @@ The asymmetry that makes this cheap: the **event side** is already tag-based. AD
 - `web/README.md` — the probe rows if any `check` names change (the drift test pins them).
 - Workstream must not touch `bin/`, `docs/workstreams/README.md`, `docs/adr/RESERVED.md`, or other workstreams' charters.
 
-Status: triaged 2026-12-12; ADRs 0159-0162 reserved; execution gated on inspector-layout landing (first slice step: rebase onto main and re-read the landed palette).
+Status: merged into main on 2026-12-13.

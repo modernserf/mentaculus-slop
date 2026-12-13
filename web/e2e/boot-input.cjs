@@ -1,8 +1,8 @@
 // Boot + the editor input loop over the real browser: the ADR-0053 gesture
 // (click → focus → keys → commands → deltas → repaint) with the text
-// board's button and the editor field both located by ident through the
-// rects hook — the only hardcoded geometry left is the offsets *inside*
-// each target morph, documented at the call sites.
+// board's button and the editor field both located by identity through the
+// hooks — the button by morph ident (the frame is the button), the field
+// by its tag (ADR-0160). No geometry is spelled.
 'use strict';
 
 const {
@@ -15,7 +15,8 @@ const {
   waitForCanvasChange,
   canvasData,
   deltas,
-  clickMorph,
+  clickMorphCenter,
+  clickTag,
   waitForRects,
   waitForSettled,
 } = require('./helpers.cjs');
@@ -32,17 +33,18 @@ const {
     const data1 = await canvasData(page);
     check(state, 'boot + catch-up + paint', data1.length > 2000, `${data1.length} bytes of PNG`);
 
-    // The text board's home-board button (offset 120,20: mid-button,
-    // right of the viewport-fixed chrome the button column boots behind).
-    // A click-only section loses its press to the plane's pan capture, so
+    // The text board's home-board button, addressed as the morph it is
+    // (a db.command link — the frame is the button): a center click. A
+    // click-only section loses its press to the plane's pan capture, so
     // the button captures the press too — the click commit navigates.
-    await clickMorph(page, 'demo.morph.home.link.text', 120, 20);
+    await clickMorphCenter(page, 'demo.morph.home.link.text');
     await waitForDeltasGE(page, (await deltas(page)) + 1); // the navigation round-trip
     await sleep(400); // the presented board's repaint
 
-    // The editor field (offset 76,6: inside the buffer's first cell band).
+    // The editor field, by its tag (ADR-0159 stamped it, ADR-0160 reads
+    // it): the click focuses the field wherever the palette sits.
     const before = await deltas(page);
-    await clickMorph(page, 'demo.editor', 76, 6);
+    await clickTag(page, 'field');
     await waitForDeltasGE(page, before + 1); // the click's focus round-trip
     await page.keyboard.press('End'); // unmapped key — drops, harmless
     await page.keyboard.type('hello');

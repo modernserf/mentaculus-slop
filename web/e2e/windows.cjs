@@ -14,7 +14,8 @@ const {
   waitForCanvasMatch,
   canvasData,
   deltas,
-  clickMorph,
+  clickMorphCenter,
+  clickTag,
   moveToLogical,
   waitForSettled,
 } = require('./helpers.cjs');
@@ -29,14 +30,14 @@ const {
     await page1.goto(state.url);
     await waitForReady(page1);
     await waitForSettled(page1);
-    // offset 120,20: mid-button, right of the viewport-fixed chrome the
-    // button column boots behind
-    await clickMorph(page1, 'demo.morph.home.link.text', 120, 20);
+    // The text board's link (a db.command link: a center click) and the
+    // editor field, by its tag — identity, not geometry (ADR-0160).
+    await clickMorphCenter(page1, 'demo.morph.home.link.text');
     await waitForDeltasGE(page1, (await deltas(page1)) + 1);
     await sleep(400);
     const dataTyped = await canvasData(page1); // the baseline: post-nav, pre-focus
     const before = await deltas(page1);
-    await clickMorph(page1, 'demo.editor', 76, 6);
+    await clickTag(page1, 'field');
     await waitForDeltasGE(page1, before + 1);
     await page1.keyboard.type('hello');
     await waitForDeltasGE(page1, before + 6);
@@ -57,7 +58,7 @@ const {
 
     // Type on window 2; window 1 converges.
     const before2 = await deltas(page2);
-    await clickMorph(page2, 'demo.editor', 76, 6);
+    await clickTag(page2, 'field');
     await waitForDeltasGE(page2, before2 + 1);
     await page2.keyboard.type('!');
     await waitForDeltasGE(page2, before2 + 2);

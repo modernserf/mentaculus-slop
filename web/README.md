@@ -111,9 +111,13 @@ npm run test:e2e            # every probe
 web/e2e/run.cjs`.)
 
 The probes are isolated: each script spawns its own server and Chromium with
-one browser context (a fresh substrate per probe), and locates morphs by
-ident through the rects hook (`window.__mentaculusRects`, shipped with every
-batch) — a single probe's rows:
+one browser context (a fresh substrate per probe), and locates by identity,
+never geometry (ADR-0160): morphs by ident through the rects hook
+(`window.__mentaculusRects`), tagged sections by tag through the sections
+hook (`window.__mentaculusSections`) — both shipped with every batch, the
+helpers' `clickTag` failing loudly on zero or multiple matches (scope by
+owning morph when a screen genuinely carries collisions). A single probe's
+rows:
 
 - `boot-input.cjs`: boot + catch-up + paint · input loop: click → type → deltas → repaint · layer chord: chrome hides · layer chord: chrome returns · spring chord: hold arms select · spring chord: release restores browse
 - `inspector.cjs`: mode toggle arms select · select-mode press selects and rings · mode and selection converge by log replay · toggle back to browse; window 2 converges by replay · browse acts on the selection: close commits · the browse close converges by replay

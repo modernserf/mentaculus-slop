@@ -160,6 +160,11 @@
         // locator hook (testing.md). Re-read after every applied batch; the
         // worker ships it alongside the deltas it belongs to.
         rects: () => this.takeStagedStr(x.ment_rects(sptr)),
+        // The tagged sections' rects, canvas-relative JSON — the test
+        // driver's second locator hook (ADR-0160): one {tag, ident, x, y,
+        // w, h} entry per tagged section. Shipped alongside the rects like
+        // the embeds.
+        sections: () => this.takeStagedStr(x.ment_sections(sptr)),
         // The presented embeds' gesture table (ADR-0104): JSON
         // [{plane, w, h}] — the nested plane's protocol id and the window
         // frame's size, the client's pan arithmetic per embed. Shipped

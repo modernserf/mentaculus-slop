@@ -403,6 +403,7 @@ async function resetSession() {
         plane: session.plane(),
         json: catchupJson,
         rects: session.rects(),
+        sections: session.sections(),
         embeds: session.embeds(),
       });
     }
@@ -473,6 +474,7 @@ function sendCatchup(port) {
   const json = session ? session.messages() : catchupJson;
   const plane = session ? session.plane() : 0n;
   const rects = session ? session.rects() : '[]';
+  const sections = session ? session.sections() : '[]';
   const embeds = session ? session.embeds() : '[]';
   port.postMessage({
     type: 'catchup',
@@ -481,6 +483,7 @@ function sendCatchup(port) {
     plane,
     json,
     rects,
+    sections,
     embeds,
   });
 }
@@ -493,10 +496,13 @@ function broadcast(json) {
   // The embeds table rides the same freshness contract (ADR-0104): the
   // gesture engine pans the embed whose plane wins a press or a wheel.
   const embeds = session ? session.embeds() : '[]';
+  // The sections table rides the same freshness contract too (ADR-0160):
+  // the tag locator reads the paint the deltas produce.
+  const sections = session ? session.sections() : '[]';
   // The timeline marks splice onto every fan-out: the window merges them
   // into window.__perf.wmarks (separate performance realms).
   const marks = wmarks.splice(0);
-  for (const port of ports) port.postMessage({ type: 'deltas', json, rects, embeds, marks });
+  for (const port of ports) port.postMessage({ type: 'deltas', json, rects, sections, embeds, marks });
 }
 
 onconnect = (e) => {

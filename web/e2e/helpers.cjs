@@ -1,9 +1,11 @@
 // Shared harness for the e2e probes (web/README.md § Tests). Every probe
 // is an isolated run: its own static server, its own Chromium, one browser
 // context — a fresh substrate per probe, so reload/reset stories stay
-// inside the probes that test them. Locators go through the rects hook
-// (window.__mentaculusRects): morphs are addressed by ident, so reflowing
-// the demo cannot silently retarget a click.
+// inside the probes that test them. Locators are identity, never geometry
+// (ADR-0160): morphs are addressed by ident through the rects hook
+// (window.__mentaculusRects), tagged sections by tag through the sections
+// hook (window.__mentaculusSections), so reflowing the demo cannot
+// silently retarget a click.
 'use strict';
 
 const { spawn } = require('child_process');
@@ -171,15 +173,77 @@ async function pxPerLogical(page) {
   return { box, scale: box.width / (devW / 2) };
 }
 
-/// Clicks inside a morph by ident: the morph frame's canvas-relative rect
-/// plus a logical offset within it (documented per call site — the offset
-/// is the target morph's own geometry, nothing else's).
-async function clickMorph(page, ident, dx, dy) {
+/// Clicks a morph frame's center by ident — the morph-level addressing
+/// (the frame-is-the-button db.command links, the select-mode press that
+/// addresses the morph as a whole). The center is the one point of the
+/// frame that is definitionally the morph's; nothing else is spelled.
+async function clickMorphCenter(page, ident) {
   const rect = await rectOf(page, ident);
   const { box, scale } = await pxPerLogical(page);
   await page.mouse.click(
-    box.x + (rect.x + dx) * scale,
-    box.y + (rect.y + dy) * scale,
+    box.x + (rect.x + rect.w / 2) * scale,
+    box.y + (rect.y + rect.h / 2) * scale,
+  );
+}
+
+/// Polls the sections table until the tag is present — the gate for
+/// presence assertions (the table ships with every batch, so presence is
+/// pollable observable state, never a sleep). `ident` scopes to one
+/// morph's sections when a screen genuinely carries collisions.
+async function waitForTag(page, tag, ident, timeoutMs = 8000) {
+  const t0 = Date.now();
+  for (;;) {
+    const hits = await sectionsByTag(page, tag);
+    const found = ident ? hits.filter((s) => s.ident === ident) : hits;
+    if (found.length) return found;
+    if (Date.now() - t0 > timeoutMs) {
+      throw new Error(
+        `no section tagged ${tag}${ident ? ' in ' + ident : ''} (have: ${(
+          await page.evaluate(() => window.__mentaculusSections || [])
+        )
+          .map((s) => s.tag)
+          .join(', ')})`,
+      );
+    }
+    await sleep(150);
+  }
+}
+
+/// All sections carrying the tag — ambiguity is data (two boards can each
+/// carry `close`); nothing here auto-picks. `ident` scopes by owning morph.
+async function sectionsByTag(page, tag, ident) {
+  const hits = (await page.evaluate(() => window.__mentaculusSections || [])).filter(
+    (s) => s.tag === tag,
+  );
+  return ident ? hits.filter((s) => s.ident === ident) : hits;
+}
+
+/// Clicks the tagged section's center — a real pointer event through the
+/// compositor's hit-test (which retargets to the capturing section and
+/// rides the tag's commit), never a synthesized delivery. Fails loudly on
+/// zero or multiple matches, listing the owning idents — a collision is
+/// exactly when a probe must say which target it means, via the `ident`
+/// scope.
+async function clickTag(page, tag, ident) {
+  const hits = await sectionsByTag(page, tag, ident);
+  if (hits.length === 0) {
+    const have = (await page.evaluate(() => window.__mentaculusSections || []))
+      .map((s) => s.tag)
+      .join(', ');
+    throw new Error(`no section tagged ${tag}${ident ? ' in ' + ident : ''} (have: ${have})`);
+  }
+  if (hits.length > 1) {
+    throw new Error(
+      `${hits.length} sections tagged ${tag} — scope by owning morph: ${hits
+        .map((s) => s.ident)
+        .join(', ')}`,
+    );
+  }
+  const hit = hits[0];
+  const { box, scale } = await pxPerLogical(page);
+  await page.mouse.click(
+    box.x + (hit.x + hit.w / 2) * scale,
+    box.y + (hit.y + hit.h / 2) * scale,
   );
 }
 
@@ -203,7 +267,10 @@ module.exports = {
   waitForDeltasGE,
   waitForSettled,
   rectOf,
-  clickMorph,
+  clickMorphCenter,
+  sectionsByTag,
+  clickTag,
+  waitForTag,
   moveToLogical,
   pxPerLogical,
   waitForRects,

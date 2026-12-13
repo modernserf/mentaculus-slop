@@ -269,6 +269,8 @@ Cross-cutting docs:
 - [0155 — The slideshow deck's record — one ordered `list.of(ui.board())` value and a stored authoritative cursor (absent reads 0), the whole-list write as the undo/merge unit, the cursor-remap rules, and the named slide-entity migration](adr/0155-the-slideshow-record.md)
 - [0156 — Running is derived — the no-flag thesis, board identity as the on-deck test (the duplicate under-report deliberate), the empty-deck guard, `status`/`on_deck`, one expansion (`go`) with four heads, `prev` ≠ back and the accepted history pollution, the per-slide pan reset](adr/0156-running-is-derived.md)
 - [0157 — The deck's two views — the list editor (bordered card, hit-tested rows, mark, up/dn/rm, controls/add/new), the existing-board picker and the new-board command, the presenter's remote (`ui.button.cell` middle band, seeded on the deck board, a screen-mounting controls command; not a palette, inert in select mode), the seeding and the golden bless](adr/0157-the-two-views-and-the-remote.md)
+- [0159 — The tag locator vocabulary — `ui.tree.tagged` the read side of the section tag (topmost-first over the route walk's order, absence fails, duplicates resolve topmost), `ui.tree.tags` the roster collector, the shape-pin default with the preset-internal and order-semantic residues, the migration classes](adr/0159-the-tag-locator-vocabulary.md)
+- [0160 — The sections hook and the click helpers — `ment_sections` the tagged-only table riding every batch beside the rects hook, `clickTag` fail-on-ambiguous with the ident scope, `clickMorphCenter` for the frame-is-the-button morphs, no fractional anchors until consumed, Invariant 11 retired for locate-by-identity](adr/0160-the-sections-hook-and-the-click-helpers.md)
 
 ## Open Questions
 

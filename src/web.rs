@@ -522,6 +522,52 @@ fn sync_shadow(session: &mut Session, msgs: &[crate::render::scene::Message]) {
     session.shadow.apply_log(msgs);
 }
 
+/// The parent map over the shadow compositor's live tree: child id →
+/// parent id, one walk from the root. The arithmetic both locator hooks
+/// build on — each builds its own map per call (no cached-walk machinery:
+/// the shadow tree is hundreds of sections, the walk is noise beside
+/// paint, and a cache would be a coherence liability across batch
+/// boundaries; ADR-0160).
+fn shadow_parents(
+    shadow: &crate::render::Compositor,
+    root: u64,
+) -> std::collections::HashMap<u64, u64> {
+    let mut parents = std::collections::HashMap::new();
+    let mut walk = vec![root];
+    while let Some(id) = walk.pop() {
+        if let Some(sec) = shadow.section(id) {
+            for child in &sec.children {
+                parents.insert(*child, id);
+                walk.push(*child);
+            }
+        }
+    }
+    parents
+}
+
+/// A section's position accumulated root-relative by the parent walk (the
+/// compositor stores positions parent-relative), so a click at the
+/// accumulated point lands where the paint is.
+fn root_relative(
+    shadow: &crate::render::Compositor,
+    parents: &std::collections::HashMap<u64, u64>,
+    id: u64,
+) -> (f64, f64) {
+    let (mut x, mut y) = match shadow.section(id) {
+        Some(sec) => (sec.position.x, sec.position.y),
+        None => (0.0, 0.0),
+    };
+    let mut cur = id;
+    while let Some(&parent) = parents.get(&cur) {
+        if let Some(ps) = shadow.section(parent) {
+            x += ps.position.x;
+            y += ps.position.y;
+        }
+        cur = parent;
+    }
+    (x, y)
+}
+
 /// The morph frames' rects, canvas-relative, as JSON — the test driver's
 /// locator hook (testing.md): one `{ident, x, y, w, h}` entry per morph
 /// frame the driver assembled. Coordinates accumulate root-relative from
@@ -537,17 +583,7 @@ pub unsafe extern "C" fn ment_rects(s: *mut Session) -> u32 {
     let session = unsafe { &mut *s };
     let mut out = String::from("[");
     if let Some(root) = session.driver.root_id() {
-        // parent map: child id → parent id, one walk over the live tree
-        let mut parents: std::collections::HashMap<u64, u64> = std::collections::HashMap::new();
-        let mut walk = vec![root];
-        while let Some(id) = walk.pop() {
-            if let Some(sec) = session.shadow.section(id) {
-                for child in &sec.children {
-                    parents.insert(*child, id);
-                    walk.push(*child);
-                }
-            }
-        }
+        let parents = shadow_parents(&session.shadow, root);
         let mut frames: Vec<(uuid::Uuid, u64)> = session
             .driver
             .frame_of()
@@ -560,15 +596,7 @@ pub unsafe extern "C" fn ment_rects(s: *mut Session) -> u32 {
             let Some(sec) = session.shadow.section(frame) else {
                 continue;
             };
-            let (mut x, mut y) = (sec.position.x, sec.position.y);
-            let mut cur = frame;
-            while let Some(&parent) = parents.get(&cur) {
-                if let Some(ps) = session.shadow.section(parent) {
-                    x += ps.position.x;
-                    y += ps.position.y;
-                }
-                cur = parent;
-            }
+            let (x, y) = root_relative(&session.shadow, &parents, frame);
             let name = session
                 .driver
                 .machine
@@ -582,6 +610,81 @@ pub unsafe extern "C" fn ment_rects(s: *mut Session) -> u32 {
             first = false;
             out.push_str(&format!(
                 "{{\"ident\":{},\"x\":{x},\"y\":{y},\"w\":{},\"h\":{}}}",
+                serde_json::to_string(&name).unwrap_or_else(|_| "\"?\"".to_string()),
+                sec.size.w,
+                sec.size.h
+            ));
+        }
+    }
+    out.push(']');
+    stage_str(out)
+}
+
+/// The tagged sections' rects, canvas-relative, as JSON — the test
+/// driver's second locator hook (ADR-0160, the browser half of
+/// ADR-0159's read side): one `{tag, ident, x, y, w, h}` entry per section
+/// carrying a `ui.section.tag`. `ident` is the owning morph's entity name
+/// (the envelope reversed — the rects hook's own join), coordinates
+/// accumulate root-relative by the same parent-walk arithmetic
+/// `ment_rects` runs. Tagged sections only: anonymous sections have no
+/// locator meaning, and the table stays small. Report order is the shadow
+/// tree's own depth-first child-list walk — deterministic, the same
+/// documented order the in-language finder reads. The worker ships the
+/// table with every batch; the client mirrors it onto
+/// `window.__mentaculusSections`.
+///
+/// # Safety
+/// `s` must be a session pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_sections(s: *mut Session) -> u32 {
+    let session = unsafe { &mut *s };
+    let mut out = String::from("[");
+    if let Some(root) = session.driver.root_id() {
+        let parents = shadow_parents(&session.shadow, root);
+        let frames: std::collections::HashMap<u64, uuid::Uuid> = session
+            .driver
+            .frame_of()
+            .iter()
+            .map(|(e, f)| (*f, *e))
+            .collect();
+        // depth-first, child-list order (pre-order): children pushed in
+        // reverse so the stack pops them in paint order
+        let mut walk = vec![root];
+        while let Some(id) = walk.pop() {
+            let Some(sec) = session.shadow.section(id) else {
+                continue;
+            };
+            for child in sec.children.iter().rev() {
+                walk.push(*child);
+            }
+            let Some(tag) = &sec.tag else {
+                continue;
+            };
+            // the owning morph: the nearest enclosing frame (the section
+            // itself included), the envelope walked upward
+            let mut owner = None;
+            let mut cur = id;
+            loop {
+                if let Some(&entity) = frames.get(&cur) {
+                    owner = Some(entity);
+                    break;
+                }
+                match parents.get(&cur) {
+                    Some(&parent) => cur = parent,
+                    None => break,
+                }
+            }
+            let name = owner
+                .and_then(|e| session.driver.machine.idents.name(&e))
+                .unwrap_or("")
+                .to_string();
+            let (x, y) = root_relative(&session.shadow, &parents, id);
+            if !out.ends_with('[') {
+                out.push(',');
+            }
+            out.push_str(&format!(
+                "{{\"tag\":{},\"ident\":{},\"x\":{x},\"y\":{y},\"w\":{},\"h\":{}}}",
+                serde_json::to_string(tag).unwrap_or_else(|_| "\"?\"".to_string()),
                 serde_json::to_string(&name).unwrap_or_else(|_| "\"?\"".to_string()),
                 sec.size.w,
                 sec.size.h

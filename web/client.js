@@ -461,6 +461,9 @@ async function onWorkerMessage(ev) {
       // The locator hook (testing.md): the morph frames' rects,
       // canvas-relative — the test driver clicks by ident, not geometry.
       window.__mentaculusRects = JSON.parse(m.rects || '[]');
+      // The second locator hook (ADR-0160): the tagged sections' rects —
+      // the test driver clicks by tag, never by offset.
+      window.__mentaculusSections = JSON.parse(m.sections || '[]');
       sessionUp = true;
       updateStatus();
       reportViewport();
@@ -475,6 +478,7 @@ async function onWorkerMessage(ev) {
       deltaCount++;
       window.__mentaculusDeltas = deltaCount;
       if (m.rects) window.__mentaculusRects = JSON.parse(m.rects);
+      if (m.sections) window.__mentaculusSections = JSON.parse(m.sections);
       if (m.embeds) embeds = new Map(JSON.parse(m.embeds).map((e) => [e.plane, e]));
     } catch (err) {
       console.error(err);

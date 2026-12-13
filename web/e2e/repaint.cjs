@@ -20,7 +20,8 @@ const {
   waitForDeltasGE,
   waitForSettled,
   rectOf,
-  clickMorph,
+  clickMorphCenter,
+  clickTag,
   pxPerLogical,
 } = require('./helpers.cjs');
 
@@ -71,14 +72,13 @@ async function dragMorph(page, ident, dxLogical, dyLogical, steps = 5) {
       `${bootPaint.length} paints, ${bootMs.toFixed(0)} ms total (raster ${bootRaster.toFixed(0)}, blit ${bootBlit.toFixed(0)})`,
     );
 
-    // Navigate to the font gallery (the home board's fonts link,
-    // mid-button), then settle — the present is one whole-plane
-    // deliverBatch + paint on the browser.
+    // Navigate to the font gallery (the home board's fonts link — a
+    // db.command link, the frame is the button: a center click), then
+    // settle — the present is one whole-plane deliverBatch + paint on the
+    // browser.
     const before = await page.evaluate(() => window.__mentaculusDeltas);
     console.log('  [probe] deltas before nav:', before);
-    // Offset 120,20: mid-button, right of the viewport-fixed chrome the
-    // button column boots behind (the text link's precedent).
-    await clickMorph(page, 'demo.morph.home.link.fonts', 120, 20);
+    await clickMorphCenter(page, 'demo.morph.home.link.fonts');
     await waitForDeltasGE(page, before + 1);
     await waitForSettled(page);
     console.log('  [probe] deltas after nav:', await page.evaluate(() => window.__mentaculusDeltas));
@@ -95,12 +95,12 @@ async function dragMorph(page, ident, dxLogical, dyLogical, steps = 5) {
         `deliverBatch ${d.toFixed(0)} ms, paint ${p.toFixed(0)} ms`);
     }
 
-    // Arm select mode (the chrome toggle's select card, frame-local 85,32):
+    // Arm select mode (the chrome toggle's select card, by its tag):
     // select-mode frames opt into ui.event.moved, so a press over the
     // editor frame drags the morph (ADR-0070 decision 2).
     const beforeMode = await page.evaluate(() => window.__mentaculusDeltas);
     console.log('  [probe] deltas before mode:', beforeMode);
-    await clickMorph(page, 'demo.morph.chrome', 85, 32);
+    await clickTag(page, 'select');
     await waitForDeltasGE(page, beforeMode + 1);
     console.log('  [probe] deltas after mode:', await page.evaluate(() => window.__mentaculusDeltas));
     await sleep(300);

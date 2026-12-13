@@ -74,6 +74,43 @@ const MAGIC = Buffer.from([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]);
   }
   console.log('rects:', rects.length, 'morph frames —', rects.map((r) => r.ident).join(', '));
 
+  // The second locator hook (ADR-0160): the tagged sections' rects — the
+  // fresh demo's chrome carries the control tags, the board's tagged
+  // fields ride with their owning morphs.
+  const sections = JSON.parse(session.sections());
+  if (
+    !sections.length ||
+    !sections.every(
+      (s) =>
+        typeof s.tag === 'string' &&
+        typeof s.ident === 'string' &&
+        Number.isFinite(s.x) &&
+        Number.isFinite(s.y) &&
+        s.w > 0 &&
+        s.h > 0,
+    )
+  ) {
+    throw new Error('sections table missing or malformed: ' + JSON.stringify(sections));
+  }
+  const selectCard = sections.find((s) => s.tag === 'select' && s.ident === 'demo.morph.chrome');
+  if (!selectCard) {
+    throw new Error(
+      'no select card in the sections table: ' + JSON.stringify(sections.map((s) => s.tag)),
+    );
+  }
+  // the tagged card sits inside its chrome frame — the rects hook's own
+  // join must agree on the owning morph
+  const chrome = rects.find((r) => r.ident === 'demo.morph.chrome');
+  if (
+    selectCard.x < chrome.x ||
+    selectCard.y < chrome.y ||
+    selectCard.x + selectCard.w > chrome.x + chrome.w ||
+    selectCard.y + selectCard.h > chrome.y + chrome.h
+  ) {
+    throw new Error('the select card escapes its chrome frame: ' + JSON.stringify(selectCard));
+  }
+  console.log('sections:', sections.length, 'tagged sections —', sections.map((s) => s.tag).join(', '));
+
   // The external layer toggle (ADR-0076): the chrome toggle commits the
   // stamped command machinery-side and the delta batch drops the chrome
   // frames; the toggle back re-presents them.

@@ -16,7 +16,8 @@ const {
   waitForCanvasMatch,
   canvasData,
   deltas,
-  clickMorph,
+  clickMorphCenter,
+  clickTag,
   waitForSettled,
 } = require('./helpers.cjs');
 
@@ -34,18 +35,20 @@ const {
     await waitForReady(peer);
     await waitForSettled(peer);
 
-    // The home board's repl link (offset 48,20: mid-button) navigates to
-    // the repl gallery — the live REPL surface is the gallery board's
-    // cell-8 variant now, the home board's own morph retired. The input
-    // line: offset (40, 130) — the field at the variant's bottom edge (the
-    // 28px input band of a 144-tall morph), the "> " prompt always drawn.
+    // The home board's repl link (a db.command link — the frame is the
+    // button: a center click) navigates to the repl gallery — the live
+    // REPL surface is the gallery board's cell-8 variant now, the home
+    // board's own morph retired. The input line, by its tag, scoped to
+    // the fresh variant: both presented repl sessions carry `input`, and
+    // a collision is exactly when a probe says which target it means
+    // (ADR-0160).
     const clickField = async (page) => {
       const before = await deltas(page);
-      await clickMorph(page, 'demo.morph.home.link.repl', 48, 20);
+      await clickMorphCenter(page, 'demo.morph.home.link.repl');
       await waitForDeltasGE(page, before + 1); // the navigation round-trip
       await sleep(400); // the presented board's repaint (the boot-input posture)
       const nav = await deltas(page);
-      await clickMorph(page, 'demo.morph.gallery.repl.fresh', 40, 130);
+      await clickTag(page, 'input', 'demo.morph.gallery.repl.fresh');
       await waitForDeltasGE(page, nav + 1); // the focus round-trip
       await sleep(400); // the SetFocus lands client-side before the first key
       return deltas(page);

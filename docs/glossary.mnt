@@ -8327,7 +8327,13 @@ repl.session(
             " stance) -- and the input line at the bottom edge: the \"> \" prompt a text section beside the field (always drawn -- the CLI's signature, and the empty session's one visible mark), the field the ",
             text.link(ui.input.body()),
             " preset ",
-            "carrying the [buffer, caret, anchor] triple -- the caret and selection riding the walk's measured arithmetic, ui.input staying prompt-free -- the capture set the preset's events key verbatim: the press so the field wins the pointer stream, the moves for the drag-extends-selection, the keys for the whole editing stream."
+            "carrying the [buffer, caret, anchor] triple -- the caret and selection riding the walk's measured arithmetic, ui.input staying prompt-free -- the capture set the preset's events key verbatim: the press so the field wins the pointer stream, the moves for the drag-extends-selection, the keys for the whole editing stream. The field stamps the fixed locator tag ",
+            text.code("input"),
+            " (",
+            text.code("ui.input.tag()"),
+            ", ",
+            text.link("adr/0159-the-tag-locator-vocabulary.md", ["ADR-0159"]),
+            ") -- the probes' address, scoped by owning morph when two sessions share a screen."
         ])
         text.para([
             "The handle is the dispatch: press, drag, and key events flow through ",
@@ -8408,6 +8414,9 @@ repl.session(
             ui.input.events() => ui.capture(
                 {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
             )
+            // the input line's fixed locator tag (ADR-0159) -- both gallery
+            // sessions carry it, the probes scoping by owning morph
+            ui.input.tag() => "input"
         }, [buffer, caret, anchor])
         prompt = ui.text(
             {
@@ -16643,6 +16652,232 @@ ui.route.scroll(
     end
 )
 
+// Refs: adr/0159-the-tag-locator-vocabulary.md (ADR-0159)
+ui.tree.tagged(
+    db.id("01a2800a-0000-7000-8000-000000000001")
+    db.doc([
+        text.para([
+            "The tag locator -- the read side of the section tag (",
+            text.link(ui.section.tag()),
+            "): ",
+            text.code("ui.tree.tagged(sec, tree, tag)"),
+            " binds the section of the element tree ",
+            text.code("tree"),
+            " whose ",
+            text.code("ui.section.tag()"),
+            " prop is ",
+            text.code("tag"),
+            " -- the test layers' address vocabulary, the finder over the identity the click commit already reports (",
+            text.link("adr/0159-the-tag-locator-vocabulary.md", ["ADR-0159"]),
+            "). The walk enumerates depth-first in child-list order -- ",
+            text.link(ui.route.hit()),
+            "'s documented order -- and the plain call binds the first match of the reversed collection: topmost-first, painter's order, the section a click at that identity would address first. Single-solution: absence fails (zero solutions -- the legible \"no section tagged\" outcome, never an assertion against the wrong child), and duplicate tags resolve topmost, the same redirect an accidental double-tag has always delivered. Sections only -- the walk destructures ",
+            text.code("ui.section(props, kids)"),
+            ", so primitives (rects, texts, images) are skipped: only sections carry tags. Not a view or handler vocabulary -- the consumers are ",
+            text.code("test()"),
+            " attrs and, through the compositor's own walk of the same tree, the browser test driver (",
+            text.link("adr/0160-the-sections-hook-and-the-click-helpers.md", ["ADR-0160"]),
+            "). The walk is shared with the roster collector, ",
+            text.link(ui.tree.tags()),
+            ", so finder and roster can never disagree about what the tree carries. See ",
+            text.link(ui.tree.tagged.walk()),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [sec, tree, tag]::
+        list.collect(
+            hits,
+            [hit]:: ui.tree.tagged.walk(hit, tree, tag) end
+        )
+        list.reverse(ordered, hits)
+        list.first(sec, ordered)
+    end
+
+    test()::
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(100.0, 80.0)
+            },
+            [
+                ui.section(
+                    {
+                        ui.section.position() => point(4.0, 4.0)
+                        ui.section.size() => size(40.0, 60.0)
+                    },
+                    [
+                        ui.rect(
+                            {
+                                ui.rect.position() => point(2.0, 2.0)
+                                ui.rect.size() => size(10.0, 10.0)
+                            }
+                        )
+                        ui.section(
+                            {
+                                ui.section.position() => point(6.0, 6.0)
+                                ui.section.size() => size(20.0, 8.0)
+                                ui.section.tag() => "deep"
+                            },
+                            []
+                        )
+                    ]
+                )
+                ui.section(
+                    {
+                        ui.section.position() => point(0.0, 0.0)
+                        ui.section.size() => size(10.0, 10.0)
+                        ui.section.tag() => "select"
+                    },
+                    []
+                )
+                ui.section(
+                    {
+                        ui.section.position() => point(50.0, 50.0)
+                        ui.section.size() => size(10.0, 10.0)
+                        ui.section.tag() => "select"
+                    },
+                    []
+                )
+                ui.section(
+                    {
+                        ui.section.position() => point(70.0, 0.0)
+                        ui.section.size() => size(20.0, 20.0)
+                    },
+                    [
+                        ui.section(
+                            {
+                                ui.section.position() => point(2.0, 2.0)
+                                ui.section.size() => size(8.0, 8.0)
+                                ui.section.tag() => "inner"
+                            },
+                            []
+                        )
+                    ]
+                )
+            ]
+        )
+        // topmost-first: of the two "select" carriers the later sibling
+        // (the last painted) binds -- the one a click would address
+        ui.tree.tagged(sel, tree, "select")
+        ui.section(sprops, _) = sel
+        map.get(ok(point(50.0, 50.0)), sprops, ui.section.position())
+        // the nested match binds through untagged ancestors and past the
+        // leaf rect -- sections only, depth-first
+        ui.tree.tagged(deep, tree, "deep")
+        ui.section(dprops, _) = deep
+        map.get(ok(point(6.0, 6.0)), dprops, ui.section.position())
+        // absence is failure -- the legible outcome
+        test.fail(ui.tree.tagged(_, tree, "absent"))
+        // the tagged root binds whole
+        root = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(4.0, 4.0)
+                ui.section.tag() => "root"
+            },
+            []
+        )
+        test.ok(ui.tree.tagged(_, root, "root"))
+    end
+)
+
+// Refs: adr/0159-the-tag-locator-vocabulary.md (ADR-0159)
+ui.tree.tagged.walk(
+    db.id("01a2800a-0000-7000-8000-000000000002")
+    db.doc([
+        text.para([
+            "The locator's walk (",
+            text.link(ui.tree.tagged()),
+            "): two clauses whose enumeration is the documented order -- the tag match (the section itself, ",
+            text.code("ui.section.tag()"),
+            " read from the props map) and the depth-first recursion over ",
+            text.code("list.member"),
+            " of the child list. Pre-order: a section enumerates before its children, each child list in order; primitives fail both clauses and yield nothing. ",
+            text.link(ui.route.hit()),
+            "'s collect-and-reverse consumption makes the shared order the published one."
+        ])
+    ])
+    db.schema(predicate())
+
+    [sec, tree, tag]::
+        ui.section(props, kids) = tree
+        map.get(ok(stamped), props, ui.section.tag())
+        stamped = tag
+        sec = tree
+    end
+
+    [sec, tree, tag]::
+        ui.section(_, kids) = tree
+        list.member(child, kids)
+        ui.tree.tagged.walk(sec, child, tag)
+    end
+)
+
+// Refs: adr/0159-the-tag-locator-vocabulary.md (ADR-0159)
+ui.tree.tags(
+    db.id("01a2800a-0000-7000-8000-000000000003")
+    db.doc([
+        text.para([
+            "The roster collector (",
+            text.link(ui.tree.tagged()),
+            "): ",
+            text.code("ui.tree.tags(tags, tree)"),
+            " binds the set of tag strings the sections of ",
+            text.code("tree"),
+            " carry -- the shape claim's home after the positional lists migrate: a test whose point is the roster (\"these tiers exist, nothing else\") asserts this set and survives re-layout while still catching additions and removals. A set, deliberately: duplicates collapse, order is absent -- paint order is the golden layer's business. Rides the same walk as the finder."
+        ])
+    ])
+    db.schema(predicate())
+
+    [tags, tree]::
+        tags = {t for ui.tree.tagged.walk(_, tree, t)}
+    end
+
+    test()::
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(60.0, 40.0)
+                ui.section.tag() => "grip"
+            },
+            [
+                ui.section(
+                    {
+                        ui.section.position() => point(4.0, 4.0)
+                        ui.section.size() => size(20.0, 20.0)
+                        ui.section.tag() => "select"
+                    },
+                    [
+                        ui.section(
+                            {
+                                ui.section.position() => point(2.0, 2.0)
+                                ui.section.size() => size(8.0, 8.0)
+                                ui.section.tag() => "select"
+                            },
+                            []
+                        )
+                    ]
+                )
+                ui.text(
+                    {
+                        ui.text.position() => point(4.0, 30.0)
+                        ui.text.style() => ui.doc.style.body()
+                    },
+                    "untagged leaf"
+                )
+            ]
+        )
+        // exactly-these: duplicates collapse, the leaf contributes nothing
+        ui.tree.tags(roster, tree)
+        test.eq({"grip", "select"}, roster)
+        // the roster catches additions and removals, not re-layout
+        test.fail(ui.tree.tags({"grip"}, tree))
+        test.fail(ui.tree.tags({"grip", "select", "extra"}, tree))
+    end
+)
+
 // Refs: adr/0054-view-runtime-morph-presentation.md (ADR-0054)
 //   adr/0055-board-plane-viewport-pan.md (ADR-0055)
 //   adr/0057-screen-chrome-drop-shadow.md (ADR-0057)
@@ -19623,6 +19858,23 @@ ui.input.events(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0159-the-tag-locator-vocabulary.md (ADR-0159); adr/0126-section-tags.md (ADR-0126)
+ui.input.tag(
+    db.id("01a256ae-9618-72b9-a418-ca1500000001")
+    db.doc([
+        text.para([
+            "The input preset's identity: the tag string the field's section stamps as its ",
+            text.link(ui.section.tag()),
+            " prop -- the field the walk renders, inside the chrome, where the capture set and the caret live (",
+            text.code("ui.button.tag()"),
+            "'s analog keyed per-preset so the params map stays the component's). Optional, absent = untagged. The tag is identity, not behavior: the field's delivered events carry it only where the event kind has a slot (the click), and the editing set is presses, moves, and keys -- so stamping it changes no delivery, the locator's read side the only consumer."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+
 // Refs: adr/0111-delivered-event-coordinate-space.md (ADR-0111); adr/0053-text-editing-gesture.md (ADR-0053)
 ui.input.focused(
     db.id("01a256ae-9618-72b9-a418-ca0f0cafe111")
@@ -19697,6 +19949,14 @@ ui.input.body(
             else fprops = fprops0
             end
         end
+        // the tag (ADR-0159): stamped on the field section -- the capture
+        // and caret carrier -- absent = untagged, delivery-neutral
+        try map.get(ok(tag), params, ui.input.tag())
+        then
+            map.put(tprops, fprops, ui.section.tag(), tag)
+        else
+            tprops = fprops
+        end
         try map.get(ok(events), params, ui.input.events())
         then
             props = {
@@ -19720,7 +19980,7 @@ ui.input.body(
                     ui.rect.size() => size(w, 20.0)
                     ui.rect.style() => st
                 })
-                ui.section(fprops, walk_kids)
+                ui.section(tprops, walk_kids)
             ]
         )
     end
@@ -19860,6 +20120,14 @@ ui.input.headline(
             else fprops = fprops0
             end
         end
+        // the tag (ADR-0159): stamped on the field section -- the capture
+        // and caret carrier -- absent = untagged, delivery-neutral
+        try map.get(ok(tag), params, ui.input.tag())
+        then
+            map.put(tprops, fprops, ui.section.tag(), tag)
+        else
+            tprops = fprops
+        end
         try map.get(ok(events), params, ui.input.events())
         then
             props = {
@@ -19883,7 +20151,7 @@ ui.input.headline(
                     ui.rect.size() => size(w, 22.0)
                     ui.rect.style() => st
                 })
-                ui.section(fprops, walk_kids)
+                ui.section(tprops, walk_kids)
             ]
         )
     end
