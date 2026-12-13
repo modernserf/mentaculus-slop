@@ -56,6 +56,10 @@ setup:
           | sh -s -- -y --default-toolchain nightly-2026-10-27 --profile minimal --no-modify-path
         # `--profile minimal` omits rustfmt; the fmt gate needs it explicitly.
         "$CARGO_HOME/bin/rustup" component add --toolchain nightly-2026-10-27 rustfmt
+        # `web/build.sh` cross-compiles for the browser shell (ADR-0051).
+        # rust-toolchain.toml also declares this target, so rustup would fetch it
+        # on first cargo run; installing it here keeps the sandbox offline-clean.
+        "$CARGO_HOME/bin/rustup" target add --toolchain nightly-2026-10-27 wasm32-unknown-unknown
         ln -sf "$CARGO_HOME/bin"/* /usr/local/bin/
         # Cargo/rustup caches must be writable by the agent user (uid 1000),
         # or cargo fails with "failed to write cache: permission denied".

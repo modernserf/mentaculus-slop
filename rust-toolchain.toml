@@ -7,3 +7,9 @@
 channel = "nightly-2026-10-27"
 profile = "minimal"
 components = ["rustfmt"]
+# `web/build.sh` cross-compiles the browser shell's core. rustup installs
+# targets declared here automatically, so a fresh toolchain (a channel bump
+# gets a fresh target set) still has the wasm std on hand — otherwise
+# `cargo build --target wasm32-unknown-unknown` dies with E0463 "can't find
+# crate for `core`".
+targets = ["wasm32-unknown-unknown"]
