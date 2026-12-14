@@ -47,7 +47,7 @@ pub mod scene;
 pub use raster::{Framebuffer, Painter};
 pub use scene::{
     Bitmap, BitmapEncoding, Color, DrawOp, Event, EventKind, FaceGlyph, FaceRes, Id, Message,
-    Pattern, Point, Rect, Section, Size, Slider, Style, Theme,
+    Pattern, Playhead, Point, Rect, Section, Size, Slider, Style, Theme,
 };
 
 /// The select-mode resize ring's stroke width, in logical pixels (ADR-0074).
@@ -239,6 +239,17 @@ pub struct Compositor {
     /// a form erased or moved under a dirty region repaints exactly. The
     /// full `paint` path never touches it.
     painted_pressed: Option<raster::PlaneRect>,
+    /// The playhead's painted bands (ADR-0183/0185): the declared ephemeral
+    /// phase's bars as of the last `paint_delta`, so a phase move or a scene
+    /// mutation under a bar repaints exactly. The full `paint` path never
+    /// touches it.
+    painted_playhead: Vec<raster::PlaneRect>,
+    /// The playhead's phase — a **browser paint parameter**, never scene
+    /// state (the declared ephemeral-phase tier ADR-0183 fixed): the browser
+    /// computes the current song-frame position from its own audio clock and
+    /// sets it before painting. `None` = the scene's static origin (the
+    /// golden's posture, and a paused transport's).
+    playhead_phase: Option<f64>,
     /// The live pointer position (world coordinates, ADR-0139's subject
     /// walk): the press granted it, grabbed moves update it, and the
     /// pressed-subject walk reads it — the TrackControl posture, the hilite
@@ -1072,6 +1083,72 @@ impl Compositor {
         Some(band)
     }
 
+    /// Sets the playhead's phase (ADR-0183/0185) — the browser's computed
+    /// song-frame position, a paint-time parameter. The old bar erases and
+    /// the new one paints: both bands note dirty (the overlay forms'
+    /// discipline, ADR-0097). Non-finite phases read as `None` (the pans'
+    /// NaN guard — the phase is client arithmetic, trusted only while
+    /// finite).
+    #[cfg_attr(not(test), allow(dead_code))] // the JS compositor's per-frame call
+    pub fn set_playhead_phase(&mut self, phase: Option<f64>) {
+        let phase = phase.filter(|p| p.is_finite());
+        if self.playhead_phase == phase {
+            return;
+        }
+        for band in self.playhead_bands(self.playhead_phase) {
+            self.note_dirty(band);
+        }
+        self.playhead_phase = phase;
+        for band in self.playhead_bands(self.playhead_phase) {
+            self.note_dirty(band);
+        }
+    }
+
+    #[cfg(test)]
+    /// The painted phase, for the tests.
+    pub fn playhead_phase(&self) -> Option<f64> {
+        self.playhead_phase
+    }
+
+    /// The playhead bars' bands at a given phase — every section carrying a
+    /// `ui.section.playhead` prop, at `phase / frames` across its own width,
+    /// translated by its root position and any ancestor pan.
+    fn playhead_bands(&self, phase: Option<f64>) -> Vec<raster::PlaneRect> {
+        let mut out = Vec::new();
+        for section in self.sections.values() {
+            let Some(ph) = section.playhead else { continue };
+            if let Some(band) = self.playhead_band(section, ph, phase) {
+                out.push(band);
+            }
+        }
+        out
+    }
+
+    fn playhead_band(
+        &self,
+        section: &Section,
+        ph: Playhead,
+        phase: Option<f64>,
+    ) -> Option<raster::PlaneRect> {
+        let w = section.size.w;
+        if !(w >= 1.0) {
+            return None;
+        }
+        let abs = self.absolute_bounds(section.id)?;
+        let pan = self.gesture_pan_sum(section.id);
+        let frames = ph.frames.max(1) as f64;
+        let frame = phase
+            .map(|p| p.clamp(0.0, frames))
+            .unwrap_or(ph.origin as f64);
+        let x = (frame / frames * w).round().clamp(0.0, w - 1.0);
+        Some(raster::PlaneRect {
+            x0: abs.x0 + pan.x + x,
+            y0: abs.y0 + pan.y,
+            x1: abs.x0 + pan.x + x + 1.0,
+            y1: abs.y0 + pan.y + section.size.h,
+        })
+    }
+
     /// Re-resolves the pressed subject (ADR-0139), noting the erase and
     /// paint bands when it changed — the TrackControl transition points:
     /// press (the subject appears), grabbed move (it follows the pointer),
@@ -1739,6 +1816,7 @@ impl Compositor {
             self.painted_outline = None;
             self.painted_ring = None;
             self.painted_pressed = None;
+            self.painted_playhead.clear();
         }
         if self.dirty.is_empty() && !self.dirty_all {
             return PaintDelta::default();
@@ -1758,6 +1836,8 @@ impl Compositor {
         regions.extend(self.painted_outline);
         regions.extend(self.painted_ring);
         regions.extend(self.painted_pressed);
+        regions.extend(self.painted_playhead.iter().copied());
+        regions.extend(self.playhead_bands(self.playhead_phase));
         if let Some((id, off)) = self.gesture_outline {
             if let Some(band) = self.outline_band(id, off) {
                 regions.push(band);
@@ -1807,6 +1887,7 @@ impl Compositor {
             .gesture_rect
             .and_then(|(id, rect)| self.ring_band(id, rect));
         self.painted_pressed = self.pressed_subject.and_then(|id| self.pressed_band(id));
+        self.painted_playhead = self.playhead_bands(self.playhead_phase);
         let rects = if self.dirty_all {
             vec![DeviceRect {
                 x0: 0,
@@ -2130,6 +2211,37 @@ impl Compositor {
                 );
             }
         }
+        // The playhead (ADR-0183/0185): the declared ephemeral phase's bar,
+        // painted after the subtree like the caret — annotation on the
+        // composite, never a section (nothing hit-tests it). The phase is the
+        // browser's paint parameter; absent, the bar stands at the scene's
+        // static origin (the golden's posture).
+        if let Some(ph) = section.playhead {
+            let w = section.size.w;
+            if w >= 1.0 {
+                let frames = ph.frames.max(1) as f64;
+                let frame = self
+                    .playhead_phase
+                    .map(|p| p.clamp(0.0, frames))
+                    .unwrap_or(ph.origin as f64);
+                let x = (frame / frames * w).round().clamp(0.0, w - 1.0);
+                let mut painter = Painter {
+                    fb,
+                    scale,
+                    origin: pos,
+                    clip,
+                    theme: self.theme,
+                    warnings: &mut self.warnings,
+                };
+                painter.fill_rect(
+                    Point::new(x, 0.0),
+                    Size::new(1.0, section.size.h),
+                    Color::Foreground,
+                    None,
+                    None,
+                );
+            }
+        }
     }
 }
 
@@ -2317,6 +2429,7 @@ fn fixture_log() -> Vec<Message> {
         capture: vec![],
         children: vec![card],
         caret: None,
+        playhead: None,
         tag: None,
         pressed: None,
         drag: false,
@@ -2329,6 +2442,7 @@ fn fixture_log() -> Vec<Message> {
         capture: vec!["click".into()],
         children: vec![content],
         caret: None,
+        playhead: None,
         tag: None,
         pressed: None,
         drag: false,
@@ -2341,6 +2455,7 @@ fn fixture_log() -> Vec<Message> {
         capture: vec![],
         children: vec![],
         caret: None,
+        playhead: None,
         tag: None,
         pressed: None,
         drag: false,
@@ -2491,6 +2606,7 @@ mod tests {
                 capture: vec![],
                 children: vec![CARD],
                 caret: None,
+                playhead: None,
                 tag: None,
                 pressed: None,
                 drag: false,
@@ -2512,6 +2628,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2552,6 +2669,7 @@ mod tests {
             ],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2587,6 +2705,7 @@ mod tests {
             capture: vec!["ui.event.pointer.down".to_string()],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2604,6 +2723,7 @@ mod tests {
             capture: vec!["ui.event.any".to_string()],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2640,6 +2760,7 @@ mod tests {
             ],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2724,6 +2845,7 @@ mod tests {
             capture: vec![],
             children: vec![2],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2736,6 +2858,7 @@ mod tests {
             capture: vec!["ui.event.pointer.down".to_string()],
             children: vec![3],
             caret: None,
+            playhead: None,
             tag: Some("r".into()),
             pressed: None,
             drag: false,
@@ -2748,6 +2871,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2819,6 +2943,7 @@ mod tests {
             capture: capture.iter().map(|s| s.to_string()).collect(),
             children: children.to_vec(),
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2836,6 +2961,7 @@ mod tests {
             capture: vec!["ui.event.pointer.down".to_string()],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: true,
@@ -2886,6 +3012,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2980,6 +3107,7 @@ mod tests {
                 capture: capture.iter().map(|s| s.to_string()).collect(),
                 children: children.to_vec(),
                 caret: None,
+                playhead: None,
                 tag: None,
                 pressed: None,
                 drag: false,
@@ -3135,6 +3263,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3171,6 +3300,7 @@ mod tests {
             capture: vec!["ui.event.pointer.down".into()],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3266,6 +3396,7 @@ mod tests {
             capture: vec![],
             children: vec![CARD, BADGE],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3278,6 +3409,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3290,6 +3422,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3325,6 +3458,7 @@ mod tests {
             capture: vec![],
             children: vec![BADGE],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3342,6 +3476,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3372,6 +3507,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3391,6 +3527,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3416,6 +3553,7 @@ mod tests {
             capture: vec![],
             children: vec![BADGE],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3428,6 +3566,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3470,6 +3609,7 @@ mod tests {
             capture: vec![],
             children: vec![99],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3507,6 +3647,7 @@ mod tests {
             capture: vec![],
             children: vec![BADGE],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3552,6 +3693,7 @@ mod tests {
             capture: vec!["ui.event.pointer.down".to_string()],
             children: vec![2],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3564,6 +3706,7 @@ mod tests {
             capture: button_capture.iter().map(|s| s.to_string()).collect(),
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed,
             drag: false,
@@ -3685,6 +3828,7 @@ mod tests {
             ],
             children: vec![3],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3697,6 +3841,7 @@ mod tests {
             capture: vec!["ui.event.click".to_string()],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: Some(PressedChrome {
                 card: 11,
@@ -3794,6 +3939,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3848,6 +3994,7 @@ mod tests {
             capture: capture.iter().map(|s| s.to_string()).collect(),
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3860,6 +4007,7 @@ mod tests {
             capture: vec![],
             children: vec![2, 3],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3925,6 +4073,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3943,6 +4092,7 @@ mod tests {
             capture: vec!["ui.event.any".into()],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3967,6 +4117,7 @@ mod tests {
             capture: vec![],
             children: vec![2],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3979,6 +4130,7 @@ mod tests {
             capture: vec!["ui.event.pointer.down".into(), "ui.event.click".into()],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4043,6 +4195,7 @@ mod tests {
             ],
             children: vec![2, 3, 4],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4059,6 +4212,7 @@ mod tests {
             },
             children: vec![],
             caret: None,
+            playhead: None,
             tag: tag.map(str::to_string),
             pressed: None,
             drag: false,
@@ -4290,6 +4444,7 @@ mod tests {
             ],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4346,6 +4501,7 @@ mod tests {
             capture: vec![],
             children: vec![2, 5],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4359,6 +4515,7 @@ mod tests {
             capture: vec!["ui.event.scrolled".into()],
             children: vec![3],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4372,6 +4529,7 @@ mod tests {
             capture: vec!["ui.event.pointer.down".into()],
             children: vec![4],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4385,6 +4543,7 @@ mod tests {
             capture: vec!["ui.event.pointer.down".into()],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4398,6 +4557,7 @@ mod tests {
             capture: vec!["ui.event.pointer.down".into()],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4447,6 +4607,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4536,6 +4697,7 @@ mod tests {
             pressed: None,
             drag: false,
             slider: None,
+            playhead: None,
         };
         comp.apply(&Message::UpsertSection(frame.clone()));
         let chrome = Section {
@@ -4545,6 +4707,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4638,6 +4801,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4670,6 +4834,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4697,6 +4862,7 @@ mod tests {
             capture: vec![],
             children: vec![CARD, BADGE],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4719,6 +4885,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4756,6 +4923,7 @@ mod tests {
             pressed: None,
             drag: false,
             slider: None,
+            playhead: None,
         }));
         comp.apply(&Message::SetFocus(Some(CARD)));
         check_delta(&mut comp, canvas, "focus + caret");
@@ -4783,6 +4951,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4830,6 +4999,7 @@ mod tests {
             capture: vec![],
             children: vec![],
             caret: None,
+            playhead: None,
             tag: None,
             pressed: None,
             drag: false,

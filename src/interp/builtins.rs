@@ -258,6 +258,16 @@ pub const HEAD_NAMES: &[&str] = &[
     "sound.of",
     "sound.silence",
     "sound.envelope",
+    // The tracked play effects (ADR-0183): the scheduled sibling that answers
+    // a machine-minted voice and the single-voice stop. Same tier as
+    // `sound.play` — reserved, a provide shadows, nothing in the log.
+    "sound.schedule",
+    "sound.stop",
+    // The song value's authoring gate (ADR-0184): the one song member that
+    // needs the engine -- it verifies each cue's referenced sound through
+    // the sound reader. The scheduler (song.plan) and the list helpers are
+    // DB-resident clauses.
+    "song.of",
     // The display-state sends (ADR-0054 decision 6): send-through builtins
     // on the log mechanic — the base handler records the target for the
     // display driver, which translates it into `SetFocus` on the morph's
@@ -5374,6 +5384,198 @@ pub fn sound_play2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
         Err(f) => return f,
     };
     sound_play_send(m, snd, Some(gain))
+}
+
+/// A scheduled play's frame time: the absolute owner-clock frame the voice
+/// starts at (ADR-0183's clock — integer frames at the song's rate).
+fn sound_at_operand(m: &Machine, t: &Term) -> Result<i64, Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    match &*v.0 {
+        ValueData::Int(i) => Ok(*i),
+        _ => Err(Flow::Throw(type_mismatch("int", v.type_name()))),
+    }
+}
+
+/// A voice slot: the machine-minted 0-item box (`sound.stop(voice)`).
+fn sound_voice_operand(m: &Machine, t: &Term) -> Result<uuid::Uuid, Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    match &*v.0 {
+        ValueData::Box { id, items } if items.is_empty() => Ok(*id),
+        _ => Err(Flow::Throw(type_mismatch("voice", v.type_name()))),
+    }
+}
+
+/// `sound.schedule/3` — the tracked play effect without an explicit gain:
+/// `sound.schedule(voice, snd, at)` sends through the receiver chain; the
+/// native root handler mints the voice, enqueues the play with its absolute
+/// owner-clock frame, and binds the voice into the outputs-first slot (the
+/// `uuid.now` binding shape). A provided handler shadows it innermost-first,
+/// so the play trace is the test surface. A non-sound target or a non-int
+/// frame throws.
+pub fn sound_schedule1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let out = match materialize(&m.subst, &args[0]) {
+        Some(v) => v,
+        None => return Flow::Fail,
+    };
+    let snd = match sound_ref_operand(m, &args[1]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let at = match sound_at_operand(m, &args[2]) {
+        Ok(a) => a,
+        Err(f) => return f,
+    };
+    m.send(Value::box_(
+        crate::idents::id("sound.schedule"),
+        vec![out, Value::box_(snd, Vec::new()), Value::int(at)],
+    ))
+}
+
+/// `sound.schedule/4` — the tracked play with a gain: `sound.schedule(voice,
+/// snd, at, gain)`; gain ≥ 0 and finite, the `sound.play` rule.
+pub fn sound_schedule2(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let out = match materialize(&m.subst, &args[0]) {
+        Some(v) => v,
+        None => return Flow::Fail,
+    };
+    let snd = match sound_ref_operand(m, &args[1]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let at = match sound_at_operand(m, &args[2]) {
+        Ok(a) => a,
+        Err(f) => return f,
+    };
+    let gain = match sound_gain_operand(m, &args[3]) {
+        Ok(g) => g,
+        Err(f) => return f,
+    };
+    m.send(Value::box_(
+        crate::idents::id("sound.schedule"),
+        vec![
+            out,
+            Value::box_(snd, Vec::new()),
+            Value::int(at),
+            Value::float(gain),
+        ],
+    ))
+}
+
+/// `sound.stop/1` — stop one tracked voice: `sound.stop(voice)` sends through
+/// the receiver chain; the native root handler enqueues the cancel, and the
+/// owner's registry stops the node — a scheduled voice that has not started
+/// never sounds (ADR-0183 decision 10). A non-voice value throws.
+pub fn sound_stop1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let voice = match sound_voice_operand(m, &args[0]) {
+        Ok(v) => v,
+        Err(f) => return f,
+    };
+    m.send(Value::box_(
+        crate::idents::id("sound.stop"),
+        vec![Value::box_(voice, Vec::new())],
+    ))
+}
+
+// ---- stdlib.md "Songs" (ADR-0184): the cue list's authoring gate ----
+//
+// A song is an attrs-only entity one medium up from a sound (ADR-0184):
+// song.rate (frames per second, the timeline's own clock), song.frames (its
+// length in frames), and song.events (an ordered list of
+// song.event(sound, at, gain) boxes). The gate validates a candidate event
+// list against the shape and the timeline invariants; the scheduler
+// (song.plan) and the list helpers are DB-resident clauses, so this is the
+// only song vocabulary that needs the engine — it must read a *referenced*
+// entity (each event's sound) through the sound reader and throw with the
+// family's wording.
+
+/// `song.of/4` — the authoring gate (ADR-0184):
+/// `song.of(out, rate, frames, events)` unifies out with events iff the
+/// timeline slots satisfy the cue list's invariants: rate and frames are
+/// positive ints; every event is a `song.event(snd, at, gain)` whose sound
+/// is a sound (the full reader, payload invariant included), whose offset
+/// lies in `[0, frames)`, and whose gain is finite and non-negative; and
+/// the offsets are in non-decreasing order. The gate **rejects** rather
+/// than sorts: a cue list is a timeline, and an out-of-order list is a
+/// construction error the list helpers exist to prevent (sorting silently
+/// would make a write's undo disagree with what the author typed). A
+/// non-matching out fails the predicate, so `_` in the out slot reads as a
+/// pure check; every domain violation throws `db.error.type_mismatch`.
+pub fn song_of(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let rate = match bitmap_int_operand(m, &args[1]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    let frames = match bitmap_int_operand(m, &args[2]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    if rate < 1 || frames < 1 {
+        return Flow::Throw(type_mismatch("positive int", "int"));
+    }
+    let events = match materialize(&m.subst, &args[3]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let items = match &*events.0 {
+        ValueData::Box { id, items } if *id == crate::idents::LIST => items.clone(),
+        _ => return Flow::Throw(type_mismatch("list of song.event", events.type_name())),
+    };
+    let event_head = match glossary_ident(m, "song.event") {
+        Ok(h) => h,
+        Err(f) => return f,
+    };
+    let mut last: Option<i64> = None;
+    for item in &items {
+        let value = deref_value(&m.subst, item);
+        let (head, parts) = match value.resolve_box() {
+            Ok(v) => v,
+            Err(_) => return Flow::Throw(type_mismatch("song.event", value.type_name())),
+        };
+        if head != event_head || parts.len() != 3 {
+            return Flow::Throw(type_mismatch("song.event", value.type_name()));
+        }
+        let sound = match parts[0].resolve_box() {
+            Ok((sound, rest)) if rest.is_empty() => sound,
+            _ => return Flow::Throw(type_mismatch("sound", parts[0].type_name())),
+        };
+        // The sound reader's absence is "not a sound here" -- for a gate
+        // that is a domain violation, so it throws where the reader fails.
+        if let Err(f) = sound_parts(m, sound) {
+            return match f {
+                Flow::Fail => Flow::Throw(type_mismatch("sound", "entity")),
+                other => other,
+            };
+        }
+        let at = match &*deref_value(&m.subst, &parts[1]).0 {
+            ValueData::Int(i) => *i,
+            _ => return Flow::Throw(type_mismatch("int", parts[1].type_name())),
+        };
+        if at < 0 || at >= frames {
+            return Flow::Throw(type_mismatch("song.event at in [0, frames)", "int"));
+        }
+        let gain = match &*deref_value(&m.subst, &parts[2]).0 {
+            ValueData::Int(i) => *i as f64,
+            ValueData::Float(f) => *f,
+            _ => return Flow::Throw(type_mismatch("number", parts[2].type_name())),
+        };
+        if !gain.is_finite() || gain < 0.0 {
+            return Flow::Throw(type_mismatch("non-negative finite number", "number"));
+        }
+        if last.is_some_and(|prev| at < prev) {
+            return Flow::Throw(type_mismatch(
+                "song.event in non-decreasing at order",
+                "song.event",
+            ));
+        }
+        last = Some(at);
+    }
+    unify_out(m, &args[0], events)
 }
 
 // ---- stdlib.md "Parsing" (#43): the span value, the parser-value ----

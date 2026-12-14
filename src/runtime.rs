@@ -165,6 +165,10 @@ pub fn load_glossary_text(m: &mut Machine, text: &str, force: bool) -> Result<bo
         // re-lands so the new flow's vocabulary resolves.
         && id(m, "db.create").is_ok()
         && id(m, "db.create.type").is_ok()
+        // ADR-0183/0184's playback vocabulary: a log predating the song value
+        // re-lands so the scheduler and the playhead prop resolve.
+        && id(m, "song.plan").is_ok()
+        && id(m, "ui.playhead").is_ok()
     {
         return Ok(false);
     }
@@ -266,6 +270,12 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
     // which is also the honest answer for a log the probe cannot
     // understand.
     if id(m, "demo.form.bitmap").is_err() {
+        return false;
+    }
+    // ADR-0185's song gallery: a log seeded before the cue-form song re-lands
+    // the demo definitions once (the graphics board's cue list button and the
+    // song view's page would otherwise never arrive).
+    if id(m, "demo.song.cue").is_err() {
         return false;
     }
     // ADR-0139's pressed chrome: the stored demo must carry the button

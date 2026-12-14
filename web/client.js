@@ -329,6 +329,7 @@ function applyBatch(json) {
 
 function paint() {
   if (!comp) return;
+  updatePlayhead();
   const t0 = performance.now();
   const w = comp.sectionW(root);
   const h = comp.sectionH(root);
@@ -413,6 +414,10 @@ function paint() {
 /// reset buys nothing.
 function dropClient() {
   comp = null;
+  transport = null;
+  nextFrom = 0;
+  stopTransportLoop();
+  cancelVoices();
   plane = 0n;
   embeds = new Map();
   pan.dragging = false;
@@ -535,6 +540,19 @@ const audioHeld = []; // plays waiting for the context to run (bounded)
 const AUDIO_HELD_MAX = 8;
 let audioMaster = null; // the one bus every voice feeds (volume × mute)
 
+// The transport (ADR-0183): the machine's stored intent, the owner's epoch,
+// the next raw frame to plan, the node registry, and the two loops that keep
+// it live. All of it is browser-local derived state — the record stores
+// intent, never a position.
+let transport = null; // {playing, rate, frames, start, looping}
+let transportEpoch = 0; // owner-clock frame at which raw frame 0 sounds
+let nextFrom = 0; // the next raw frame the owner will ask the machine to plan
+let refillTimer = 0;
+let playheadRaf = 0;
+const voices = new Map(); // voice id -> {src, gain}
+const TRANSPORT_LOOKAHEAD_S = 0.5; // how far ahead the owner schedules
+const TRANSPORT_REFILL_MS = 100; // how often it checks the horizon
+
 /// The master bus: one `GainNode` under every voice, so the screen's stored
 /// volume and mute are **live** parameters rather than a per-play
 /// multiplier — muting silences what is already sounding, a volume change
@@ -633,15 +651,74 @@ function decodePlay(p) {
   return buf;
 }
 
-/// The gain resolves at the host boundary, in two places: the sound's own
-/// gain is the **voice's**, and the screen's stored volume/mute are the
-/// **master bus's** (live parameters, so a mute applies to what is already
-/// sounding). A muted play still decodes and still starts — silently — which
-/// is what keeps mute a parameter and not a filter.
+/// The decoded buffer for a play, through the content-key memo — the shared
+/// half of both play paths. The gain resolves at the host boundary, in two
+/// places: the sound's own gain is the **voice's**, and the screen's stored
+/// volume/mute are the **master bus's** (live parameters, so a mute applies
+/// to what is already sounding). A muted play still decodes and still starts,
+/// silently, which is what keeps mute a parameter and not a filter.
 ///
-/// The content-key memo is the owner's acknowledgement: the worker only
-/// memoizes a payload once it lands here decoded, so a play dropped anywhere
-/// before that point costs one sound, never the key.
+/// The memo is the owner's acknowledgement: the worker only memoizes a
+/// payload once it lands here decoded, so a play dropped anywhere before that
+/// point costs one sound, never the key. `null` means the play cannot sound
+/// now — a missing payload (`audio.forget` sent, the memo heals) or an
+/// unplayable encoding.
+function bufferFor(p) {
+  const ctx = ensureAudioContext();
+  if (!ctx) return null;
+  let buf = audioBuffers.get(p.key);
+  if (buf) return buf;
+  if (!p.data) {
+    // The worker's memo said we had this content and we do not (an evicted
+    // key, a lost ack): tell it to forget, so the next play carries the
+    // bytes again. The memo heals; the sound does not go silent for good.
+    try {
+      worker.port.postMessage({ type: 'audio.forget', keys: [p.key] });
+    } catch (e) {
+      // a dead port forgets everything on handoff anyway
+    }
+    return null;
+  }
+  buf = decodePlay(p);
+  if (!buf) return null;
+  // Bounded decoded-buffer memo: evict oldest-first and tell the worker, so
+  // its "the owner already has this content" memo stays coherent — a key
+  // forgotten here is re-sent with the next play.
+  if (audioBuffers.size >= 64) {
+    const oldest = audioBuffers.keys().next().value;
+    audioBuffers.delete(oldest);
+    try {
+      worker.port.postMessage({ type: 'audio.forget', keys: [oldest] });
+    } catch (e) {
+      // a dead port forgets everything on handoff anyway
+    }
+  }
+  audioBuffers.set(p.key, buf);
+  // The acknowledgement the worker memoizes on — after the decode, so a play
+  // this window never decoded cannot strand its content key.
+  try {
+    worker.port.postMessage({ type: 'audio.have', keys: [p.key] });
+  } catch (e) {
+    // a dead port forgets everything on handoff anyway
+  }
+  return buf;
+}
+
+/// One node (source + its own gain) under the master bus. The voice's gain is
+/// its own; the screen's volume/mute stay live on the bus (ADR-0174's
+/// master-bus amendment).
+function makeVoice(ctx, buf, gainValue) {
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const gain = ctx.createGain();
+  gain.gain.value = Math.min(4, Math.max(0, gainValue));
+  src.connect(gain);
+  gain.connect(masterBus(ctx));
+  return { src, gain };
+}
+
+/// The untracked play (`sound.play`): fire at arrival, held briefly under
+/// autoplay's gesture gate.
 function performPlay(p) {
   if (!audioOwner) return;
   const ctx = ensureAudioContext();
@@ -651,51 +728,73 @@ function performPlay(p) {
     if (audioHeld.length < AUDIO_HELD_MAX) audioHeld.push(p);
     return;
   }
-  let buf = audioBuffers.get(p.key);
-  if (!buf) {
-    if (!p.data) {
-      // The worker's memo said we had this content and we do not (an evicted
-      // key, a lost ack): tell it to forget, so the next play carries the
-      // bytes again. The memo heals; the sound does not go silent for good.
-      try {
-        worker.port.postMessage({ type: 'audio.forget', keys: [p.key] });
-      } catch (e) {
-        // a dead port forgets everything on handoff anyway
-      }
-      return;
-    }
-    buf = decodePlay(p);
-    if (!buf) return;
-    // Bounded decoded-buffer memo: evict oldest-first and tell the worker,
-    // so its "the owner already has this content" memo stays coherent — a
-    // key forgotten here is re-sent with the next play.
-    if (audioBuffers.size >= 64) {
-      const oldest = audioBuffers.keys().next().value;
-      audioBuffers.delete(oldest);
-      try {
-        worker.port.postMessage({ type: 'audio.forget', keys: [oldest] });
-      } catch (e) {
-        // a dead port forgets everything on handoff anyway
-      }
-    }
-    audioBuffers.set(p.key, buf);
-    // The acknowledgement the worker memoizes on — after the decode, so a
-    // play this window never decoded cannot strand its content key.
-    try {
-      worker.port.postMessage({ type: 'audio.have', keys: [p.key] });
-    } catch (e) {
-      // a dead port forgets everything on handoff anyway
-    }
-  }
-  const src = ctx.createBufferSource();
-  src.buffer = buf;
-  const gain = ctx.createGain();
-  gain.gain.value = Math.min(4, Math.max(0, p.gain));
-  src.connect(gain);
-  gain.connect(masterBus(ctx));
-  src.start();
+  const buf = bufferFor(p);
+  if (!buf) return;
+  makeVoice(ctx, buf, p.gain).src.start();
 }
 
+/// The tracked play (ADR-0183): start the voice at its absolute owner-clock
+/// frame (`at / transport.rate` seconds on the AudioContext clock), register
+/// it by voice id, and release the entry on `ended`. A time already past
+/// starts at once — a late refill is audible, not silent. A scheduled play
+/// bypasses the autoplay hold: its start time is absolute, so a suspended
+/// context schedules it correctly and resumes it with the clock.
+function schedulePlay(p) {
+  if (!audioOwner) return;
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+  const buf = bufferFor(p);
+  if (!buf) return;
+  const { src, gain } = makeVoice(ctx, buf, p.gain);
+  const voice = p.voice;
+  if (voice) {
+    voices.set(voice, { src, gain });
+    src.onended = () => {
+      voices.delete(voice);
+      try {
+        gain.disconnect();
+      } catch (e) {
+        // already torn down
+      }
+    };
+  }
+  if (typeof p.at === 'number' && transport && transport.rate > 0) {
+    const when = p.at / transport.rate;
+    if (when > ctx.currentTime) src.start(when);
+    else src.start();
+  } else {
+    src.start();
+  }
+}
+
+/// Stop one tracked voice. A scheduled source permits `stop()` before its
+/// start time, so a cue into the future simply never sounds — the registry's
+/// first real job (ADR-0183 decision 10).
+function stopVoice(voice) {
+  const entry = voices.get(voice);
+  if (!entry) return;
+  voices.delete(voice);
+  try {
+    entry.src.stop();
+  } catch (e) {
+    // already stopped
+  }
+  try {
+    entry.gain.disconnect();
+  } catch (e) {
+    // already torn down
+  }
+}
+
+/// Cancel every voice the registry holds — the transport stopped, seeked, or
+/// a new owner took over.
+function cancelVoices() {
+  for (const voice of [...voices.keys()]) stopVoice(voice);
+}
+
+/// A batch (ADR-0174, ADR-0183): the live mix, the transport basis, the
+/// stops, and then the plays. The basis first, so a scheduled play knows the
+/// rate; the stops before the plays; the untracked plays last.
 function onAudio(batch) {
   if (!audioOwner) return;
   let changed = false;
@@ -708,7 +807,143 @@ function onAudio(batch) {
   changed = changed || muted !== audioMuted;
   audioMuted = muted;
   if (changed) applyMix();
-  for (const play of batch.plays || []) performPlay(play);
+  if (Array.isArray(batch.stops)) for (const voice of batch.stops) stopVoice(voice);
+  if (batch.transport) onTransport(batch.transport);
+  else onNoTransport();
+  for (const play of batch.plays || []) {
+    if (play.voice) schedulePlay(play);
+    else performPlay(play);
+  }
+}
+
+/// A transport basis arrived (ADR-0183 decision 7). A stopped or absent
+/// transport cancels every future voice and stops both loops. A running one
+/// establishes the epoch — the owner-clock frame at which raw frame 0 sounds
+/// — unless the timeline basis (rate, length, start, and the restart nonce)
+/// is unchanged, so a loop toggle does not restart the phrase while a play
+/// does. An attaching owner always re-epochs
+/// and starts the phrase at the stored start frame: the record stores no
+/// position, and the audio clock does not survive its page.
+function onTransport(t) {
+  const prev = transport;
+  transport = t;
+  if (!t.playing) {
+    stopTransportLoop();
+    cancelVoices();
+    return;
+  }
+  const ctx = ensureAudioContext();
+  if (!ctx) {
+    stopTransportLoop();
+    return;
+  }
+  // A play, a seek, a song change, or a restart all move the basis; the
+  // restart nonce is what makes a play-again observable when nothing else
+  // changed (ADR-0185 decision 2).
+  const rebased =
+    !prev ||
+    prev.playing !== true ||
+    prev.rate !== t.rate ||
+    prev.frames !== t.frames ||
+    prev.start !== t.start ||
+    prev.run !== t.run;
+  if (rebased) {
+    cancelVoices();
+    transportEpoch = Math.floor(ctx.currentTime * t.rate) - t.start;
+    nextFrom = t.start;
+  }
+  startTransportLoop();
+}
+
+function onNoTransport() {
+  transport = null;
+  stopTransportLoop();
+  cancelVoices();
+}
+
+function startTransportLoop() {
+  if (!refillTimer) {
+    refillTick();
+    refillTimer = setInterval(refillTick, TRANSPORT_REFILL_MS);
+  }
+  if (!playheadRaf) playheadRaf = requestAnimationFrame(playheadFrame);
+}
+
+function stopTransportLoop() {
+  if (refillTimer) {
+    clearInterval(refillTimer);
+    refillTimer = 0;
+  }
+  if (playheadRaf) {
+    cancelAnimationFrame(playheadRaf);
+    playheadRaf = 0;
+  }
+}
+
+/// The owner's horizon check: keep `TRANSPORT_LOOKAHEAD_S` of audio planned.
+/// Only the owner knows when its horizon runs low, so the cadence and the
+/// lookahead are browser constants — no tick reaches the machine or the log
+/// (ADR-0183 decision 9). A suspended context freezes its clock, so nothing
+/// is requested until it runs again.
+function refillTick() {
+  if (!audioOwner || !transport || !transport.playing) return;
+  const ctx = ensureAudioContext();
+  if (!ctx || ctx.state !== 'running') return;
+  const rate = transport.rate;
+  if (!(rate > 0)) return;
+  const lookahead = Math.max(1, Math.ceil(TRANSPORT_LOOKAHEAD_S * rate));
+  const window = Math.max(1, Math.min(transport.frames, lookahead));
+  const now = Math.floor(ctx.currentTime * rate);
+  const end = transport.start + transport.frames;
+  let guard = 0;
+  while (nextFrom < now + lookahead && guard < 8) {
+    let to = nextFrom + window;
+    if (!transport.looping) {
+      if (nextFrom >= end) break;
+      to = Math.min(to, end);
+    }
+    try {
+      worker.port.postMessage({ type: 'refill', from: nextFrom, to, epoch: transportEpoch });
+    } catch (e) {
+      return; // the port is gone; the next owner starts a fresh epoch
+    }
+    nextFrom = to;
+    guard += 1;
+  }
+  if (!transport.looping && nextFrom >= end) {
+    // The phrase is over: stop asking. The store still says playing (this
+    // stage has no completion event), the playhead stands at the end, and
+    // the next play press restarts through the run nonce.
+    clearInterval(refillTimer);
+    refillTimer = 0;
+  }
+}
+
+/// The playhead's per-frame repaint: the loop only ticks while the transport
+/// plays. `paint()` sets the phase before painting, so the compositor's dirty
+/// bands follow the moved bar; a paused transport keeps the static head.
+function playheadFrame() {
+  playheadRaf = 0;
+  if (!transport || !transport.playing) return;
+  paint();
+  playheadRaf = requestAnimationFrame(playheadFrame);
+}
+
+/// The phase the scene's declared playhead is painted at (ADR-0183/0185):
+/// the current position within the song, in frames — the browser's own clock
+/// against the owner's epoch, folded by the loop rule. Never read back, never
+/// in the log; `0` with `on = 0` restores the scene's static origin.
+function updatePlayhead() {
+  if (!comp) return;
+  if (audioOwner && transport && transport.playing && audioCtx && transport.frames > 0) {
+    const raw = Math.floor(audioCtx.currentTime * transport.rate) - transportEpoch;
+    const pos = transport.looping
+      ? ((raw % transport.frames) + transport.frames) % transport.frames
+      : Math.max(0, Math.min(raw, transport.frames));
+    comp.playhead(1, pos);
+  } else {
+    comp.playhead(0, 0);
+  }
 }
 
 // A closing window tells the worker, so the audio owner can hand off instead

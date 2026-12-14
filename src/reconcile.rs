@@ -363,6 +363,11 @@ pub(crate) struct ShadowSection {
     /// content like the tag (a domain-only change is one upsert). Absent =
     /// the section is not a slider.
     pub(crate) slider: Option<(i64, i64)>,
+    /// The playhead's mapping (ADR-0183/0185): presence of the
+    /// `ui.section.playhead` prop, decoded to its origin frame and length —
+    /// protocol-final content like the tag (a mapping-only change is one
+    /// upsert). The phase is browser-local and never rides this.
+    pub(crate) playhead: Option<crate::render::scene::Playhead>,
     /// Root-only (`ui.section.theme`): resolved slots; refreshed like any
     /// resource, riding `SetTheme`.
     pub(crate) theme: Option<ShadowRes>,
@@ -591,6 +596,13 @@ impl<'m> Resolver<'m> {
             Some(v) => Some(crate::emit::slider_of(m, &v, "ui.section.slider")?),
             None => None,
         };
+        // ADR-0183/0185: the playhead's mapping rides the props as
+        // ui.section.playhead — a ui.playhead(origin, frames) value. Absent =
+        // no playhead, the default; the phase is browser-local paint state.
+        let playhead = match prop(m, &props, "ui.section.playhead")? {
+            Some(v) => Some(crate::emit::playhead_of(m, &v, "ui.section.playhead")?),
+            None => None,
+        };
         let children = list_of(&items[1], "ui.section children")?;
         let mut out = ShadowSection {
             id: 0,
@@ -602,6 +614,7 @@ impl<'m> Resolver<'m> {
             press,
             drag,
             slider,
+            playhead,
             theme: None,
             children: Vec::with_capacity(children.len()),
         };
@@ -1438,6 +1451,7 @@ impl<'a> Walk<'a> {
                     || new.press != p.press
                     || new.drag != p.drag
                     || new.slider != p.slider
+                    || new.playhead != p.playhead
             }
             None => true,
         };
@@ -1465,6 +1479,7 @@ impl<'a> Walk<'a> {
                 slider: new
                     .slider
                     .map(|(min, max)| crate::render::scene::Slider { min, max }),
+                playhead: new.playhead,
             }));
         } else if reorder {
             self.msgs.push(Message::ReorderChildren {

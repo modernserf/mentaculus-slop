@@ -384,6 +384,69 @@ fn flush_audio(driver: &mut Driver) {
     unsafe { ment_host_audio(json.as_ptr(), json.len() as u32) };
 }
 
+/// One refill request (ADR-0183 decision 6): the raw window the audio owner
+/// needs planned and the owner's epoch, both integer frames at the song's
+/// rate. The window is clamped by [`crate::audio::refill`], so a bad request
+/// cannot make the plan or the batch explode.
+#[derive(serde::Deserialize, Default)]
+struct RefillRequest {
+    #[serde(default)]
+    from: i64,
+    #[serde(default)]
+    to: i64,
+    #[serde(default)]
+    epoch: i64,
+}
+
+/// The audio owner's refill request (ADR-0183 decision 6): plan the stored
+/// transport's window through the DB-resident `song.plan`, mint a voice per
+/// play, and drain the ordinary audio batch — so the answer is one targeted
+/// `{type:'audio'}` message and there is exactly one path from machine to
+/// window. Returns a small status JSON for the worker's log. Out of band on
+/// purpose: the worker replays the message log to every joining window, and a
+/// refill in the log would re-plan per connection.
+///
+/// # Safety
+/// `s` must be a session pointer; `[json_ptr, json_ptr + json_len)` must be
+/// readable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_audio_refill(
+    s: *mut Session,
+    json_ptr: *const u8,
+    json_len: u32,
+) -> u32 {
+    let session = unsafe { &mut *s };
+    let json = if json_ptr.is_null() || json_len == 0 {
+        "{}"
+    } else {
+        match std::str::from_utf8(unsafe {
+            std::slice::from_raw_parts(json_ptr, json_len as usize)
+        }) {
+            Ok(s) => s,
+            Err(_) => r#"{"status":"error","detail":"request is not UTF-8"}"#,
+        }
+    };
+    let req: RefillRequest = match serde_json::from_str(json) {
+        Ok(r) => r,
+        Err(_) => RefillRequest::default(),
+    };
+    let status = crate::audio::refill(&mut session.driver.machine, req.from, req.to, req.epoch);
+    flush_audio(&mut session.driver);
+    stage_str(status)
+}
+
+/// The audio owner-election state (ADR-0183 decision 7): the transport basis
+/// and the mix, with no plays. The worker posts it to a newly elected owner so
+/// a reload or a handoff learns what to play without waiting for a command.
+///
+/// # Safety
+/// `s` must be a session pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_audio_state(s: *mut Session) -> u32 {
+    let session = unsafe { &mut *s };
+    stage_str(crate::audio::state_batch(&session.driver.machine).to_json())
+}
+
 fn resize_screen(driver: &mut Driver, w: f64, h: f64) -> Result<(), String> {
     use crate::db::Op;
     let m = &mut driver.machine;
@@ -1284,6 +1347,23 @@ pub unsafe extern "C" fn ment_compositor_paint_outline(
     with_comp(c, |wc| {
         wc.comp
             .set_gesture_outline(id, crate::render::scene::Point::new(ox, oy))
+    })
+}
+
+/// The playhead's phase (ADR-0183/0185): the browser's computed song-frame
+/// position for the declared ephemeral phase, applied to every
+/// `ui.section.playhead`-stamped section before the next paint. `on = 0`
+/// clears the phase, and the bar falls back to the scene's static origin (a
+/// paused transport, and the golden path, which never calls this). The phase
+/// is browser-local time, never in the log; the paint path records the moved
+/// bars' bands as dirty so the incremental blit follows them.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_playhead(c: *mut WebCompositor, on: u32, phase: f64) {
+    with_comp(c, |wc| {
+        wc.comp.set_playhead_phase((on != 0).then_some(phase));
     })
 }
 

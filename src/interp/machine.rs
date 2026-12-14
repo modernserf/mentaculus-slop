@@ -88,18 +88,26 @@ pub enum Step {
     Parked,
 }
 
-/// One queued playback — the `sound.play` effect's out-of-band request
-/// (ADR-0174). The machine records the target and the play-time gain; the
-/// worker drains the queue after the batch and hands it to the host's audio
-/// seam. Nothing about a play is scene state: it never enters the message
-/// log, so replay, catch-up, and reconnect stay silent by construction.
+/// One queued playback — the `sound.play` / `sound.schedule` effect's
+/// out-of-band request (ADR-0174, ADR-0183). The machine records the target,
+/// the play-time gain, and — for a tracked effect — the minted voice and the
+/// absolute owner-clock frame it starts at. The worker drains the queue after
+/// the batch and hands it to the host's audio seam. Nothing about a play is
+/// scene state: it never enters the message log, so replay, catch-up, and
+/// reconnect stay silent by construction.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioSend {
     /// The sound entity (a 0-item box's tag — the shared-resource model).
     pub sound: uuid::Uuid,
-    /// The play-time gain multiplier; the screen's volume/mute resolve at
-    /// the host boundary, not here.
+    /// The play-time gain multiplier (already carrying the transport's stored
+    /// gain when the refill export built it); the screen's volume/mute resolve
+    /// at the host boundary, not here.
     pub gain: f64,
+    /// The machine-minted voice — `None` for an untracked `sound.play` (start
+    /// at arrival), `Some` for a scheduled play the owner's registry can stop.
+    pub voice: Option<uuid::Uuid>,
+    /// The absolute owner-clock frame the voice starts at — `None` means now.
+    pub at: Option<i64>,
 }
 
 /// One solution: the named top-level variables, deref'd, in display
@@ -467,6 +475,16 @@ pub struct Machine {
     /// queue is not the message log, so a joining window replays nothing
     /// audible.
     pub(crate) audio_sends: Vec<AudioSend>,
+    /// The tracked stops (ADR-0183): `sound.stop(voice)` lands here, and the
+    /// batch carries the voice ids so the owner cancels exactly those nodes —
+    /// including a scheduled voice that has not started yet.
+    pub(crate) audio_stops: Vec<uuid::Uuid>,
+    /// The transport basis last shipped to the audio owner (ADR-0183):
+    /// `(playing, rate, frames, start, looping)`. A transport command changes
+    /// no play, so the batch boundary ships the basis on its own when it
+    /// moved; the outer `Option` distinguishes "never compared" from "no
+    /// transport to ship".
+    pub(crate) audio_transport_sent: Option<Option<crate::wire::AudioTransport>>,
     /// The mix the host was last told about — `(volume, muted)` as drained
     /// (ADR-0174 decisions 7-8). A volume/mute command changes no play, so
     /// the batch boundary ships the pair on its own when it differs from this
@@ -556,6 +574,16 @@ enum Backtrack {
 }
 
 impl Machine {
+    /// Mint a voice — the machine's one identity source for playing instances
+    /// ([ADR-0183](../../docs/adr/0183-the-playback-spine.md) decision 4): a
+    /// fresh UUIDv7, the `uuid.now` box shape, never reused. The
+    /// `sound.schedule` base handler and the refill export both call this, so
+    /// a language-made play and a refill-made play share one discipline; plan
+    /// itself never mints (it is pure, which is what keeps its dumps exact).
+    pub(crate) fn mint_voice(&mut self) -> uuid::Uuid {
+        crate::ids::now_v7()
+    }
+
     /// A fresh machine: empty subst, builtin heads seeded into the session
     /// ident table (ADR-0022(e)), then the session database booted:
     /// every core ident registered by name (so `db.ident()`,
@@ -755,6 +783,8 @@ impl Machine {
             armed_deadline: None,
             display_sends: Vec::new(),
             audio_sends: Vec::new(),
+            audio_stops: Vec::new(),
+            audio_transport_sent: None,
             audio_mix_sent: None,
             rng: Rng::from_entropy(),
             #[cfg(test)]
@@ -1723,7 +1753,76 @@ impl Machine {
                 } else {
                     1.0
                 };
-                self.audio_sends.push(AudioSend { sound, gain });
+                self.audio_sends.push(AudioSend {
+                    sound,
+                    gain,
+                    voice: None,
+                    at: None,
+                });
+                self.predicates.push_front(Predicate::Yield);
+                return Flow::Proceed;
+            }
+            // sound.schedule — the tracked play (ADR-0183): the machine mints
+            // a voice (a fresh UUIDv7 0-item box, the uuid.now binding shape),
+            // enqueues the play with its absolute owner-clock frame, and binds
+            // the voice into the send's out slot. `sound.stop(voice)` enqueues
+            // the cancel. Both share the untracked head's tier: reserved, a
+            // provide shadows, exactly one solution per send, nothing in the
+            // message log. The refill export is v1's only producer (it mints
+            // through the same function), so the two paths can never mint or
+            // enqueue differently.
+            if self.idents.name(id) == Some("sound.schedule")
+                && (items.len() == 3 || items.len() == 4)
+            {
+                let voice_slot = deref_value(&self.subst, &items[0]);
+                let sound = match deref_value(&self.subst, &items[1]).resolve_box() {
+                    Ok((sound, rest)) if rest.is_empty() => sound,
+                    _ => {
+                        return Flow::Throw(builtins::type_mismatch(
+                            "sound",
+                            deref_value(&self.subst, &items[1]).type_name(),
+                        ));
+                    }
+                };
+                let at = match &*deref_value(&self.subst, &items[2]).0 {
+                    ValueData::Int(i) => *i,
+                    _ => return Flow::Throw(builtins::type_mismatch("int", "frame time")),
+                };
+                let gain = if items.len() == 4 {
+                    let g = deref_value(&self.subst, &items[3]);
+                    match &*g.0 {
+                        ValueData::Int(i) => *i as f64,
+                        ValueData::Float(f) => *f,
+                        _ => return Flow::Throw(builtins::type_mismatch("number", g.type_name())),
+                    }
+                } else {
+                    1.0
+                };
+                let voice = self.mint_voice();
+                self.audio_sends.push(AudioSend {
+                    sound,
+                    gain,
+                    voice: Some(voice),
+                    at: Some(at),
+                });
+                let fresh = Value::box_(voice, Vec::new());
+                if !unify_values(&mut self.subst, &voice_slot, &fresh) {
+                    return Flow::Fail; // a pre-bound voice slot never matches
+                }
+                self.predicates.push_front(Predicate::Yield);
+                return Flow::Proceed;
+            }
+            if self.idents.name(id) == Some("sound.stop") && items.len() == 1 {
+                let voice = match deref_value(&self.subst, &items[0]).resolve_box() {
+                    Ok((voice, rest)) if rest.is_empty() => voice,
+                    _ => {
+                        return Flow::Throw(builtins::type_mismatch(
+                            "voice",
+                            deref_value(&self.subst, &items[0]).type_name(),
+                        ));
+                    }
+                };
+                self.audio_stops.push(voice);
                 self.predicates.push_front(Predicate::Yield);
                 return Flow::Proceed;
             }
@@ -2089,6 +2188,16 @@ impl Machine {
             ("sound.envelope", 3) => builtins::sound_envelope(self, args, cont),
             ("sound.play", 1) => builtins::sound_play1(self, args, cont),
             ("sound.play", 2) => builtins::sound_play2(self, args, cont),
+            // The tracked play effects (ADR-0183): the scheduled play binds a
+            // machine-minted voice; the stop names one.
+            ("sound.schedule", 3) => builtins::sound_schedule1(self, args, cont),
+            ("sound.schedule", 4) => builtins::sound_schedule2(self, args, cont),
+            ("sound.stop", 1) => builtins::sound_stop1(self, args, cont),
+            // The song value's authoring gate (ADR-0184): the cue list's
+            // shape and timeline invariants, each cue's sound verified
+            // through the sound reader. plan and the list helpers are
+            // DB-resident clauses (the glossary's Songs block).
+            ("song.of", 4) => builtins::song_of(self, args, cont),
             // The parsing family (stdlib.md "Parsing", #43): span.of computes
             // the span value; parse.run invokes a parser value's wrapped
             // clause through call_clause (the store-clause splice mechanism);
@@ -7981,6 +8090,60 @@ span.b(
             m.audio_sends.is_empty(),
             "a cancelled task's pending play plays nothing"
         );
+    }
+
+    /// ADR-0183: the tracked effect heads. `sound.schedule` mints a fresh
+    /// voice through the machine's one source, binds it into the out slot, and
+    /// enqueues the absolute frame; two schedules mint distinct voices; a
+    /// `sound.stop` enqueues the cancel for the named voice.
+    #[test]
+    fn a_scheduled_play_mints_a_voice_and_a_stop_queues_it() {
+        let mut m = crate::glossary::fixture_machine();
+        let run = |m: &mut Machine, src: &str| {
+            let items = parse_top(src).expect("parse failed");
+            let (predicate, named) =
+                crate::interp::lower::lower(&items, &mut m.idents).expect("lower failed");
+            m.ask(predicate, named).collect::<Vec<_>>()
+        };
+        let sols = run(&mut m, "sound.schedule(v, sound.encoding.pcm8u(), 120)");
+        assert_eq!(sols.iter().filter(|s| s.is_ok()).count(), 1);
+        assert_eq!(m.audio_sends.len(), 1);
+        let first = m.audio_sends[0].clone();
+        assert_eq!(first.at, Some(120));
+        assert_eq!(first.gain, 1.0);
+        let voice = first.voice.expect("a scheduled play is tracked");
+        let bound = sols[0]
+            .as_ref()
+            .unwrap()
+            .bindings
+            .iter()
+            .find(|(n, _)| n == "v")
+            .expect("v bound")
+            .1
+            .clone();
+        assert_eq!(
+            bound,
+            Value::box_(voice, Vec::new()),
+            "out binds the voice box"
+        );
+
+        // a second schedule mints a distinct voice (never reused)
+        m.audio_sends.clear();
+        let _ = run(
+            &mut m,
+            "sound.schedule(v2, sound.encoding.pcm8u(), 240, 0.5)",
+        );
+        assert_eq!(m.audio_sends.len(), 1);
+        let second = m.audio_sends[0].clone();
+        assert_eq!(second.gain, 0.5);
+        assert!(second.voice.is_some_and(|v| v != voice));
+
+        // the stop names a voice box (any 0-item box is one) and enqueues it
+        m.audio_sends.clear();
+        let _ = run(&mut m, "sound.stop(sound.encoding.pcm8u())");
+        assert_eq!(m.audio_stops.len(), 1);
+        let pcm8u = crate::emit::ident_of(&m, "sound.encoding.pcm8u").expect("pcm8u ident");
+        assert_eq!(m.audio_stops[0], pcm8u);
     }
 
     /// ADR-0019: `uuid.now(out)` binds a fresh UUIDv7 as a 0-item box; two

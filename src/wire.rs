@@ -70,6 +70,12 @@ pub fn events_from_json(s: &str) -> Result<Vec<Event>, String> {
 /// (base64 → samples → AudioBuffer) happens once per content, and `data` is
 /// omitted when the worker knows the owner already holds it (the payload
 /// memo, ADR-0174 decision 5).
+///
+/// The scheduled form (ADR-0183) adds two optional fields: `voice`, the
+/// machine-minted id the owner's node registry keys by, and `at`, the
+/// absolute owner-clock frame the node starts at (the browser divides by the
+/// transport rate). An untracked `sound.play` leaves both absent and starts
+/// at arrival.
 #[derive(Serialize, Deserialize, Debug, Default, PartialEq, Clone)]
 pub struct AudioPlay {
     /// Content key: stable over (encoding, rate, channels, data) — the
@@ -83,10 +89,46 @@ pub struct AudioPlay {
     pub encoding: String,
     /// The play-time gain multiplier.
     pub gain: f64,
+    /// The machine-minted voice (a UUID in canonical string form); absent for
+    /// an untracked play.
+    #[serde(default)]
+    pub voice: Option<String>,
+    /// The absolute owner-clock frame the voice starts at; absent = now.
+    #[serde(default)]
+    pub at: Option<i64>,
     /// Base64 of the headerless interleaved sample payload; absent when the
     /// owner is known to have that content key already.
     #[serde(default)]
     pub data: Option<String>,
+}
+
+/// The transport basis (ADR-0183): the stored intent the owner needs to plan
+/// windows — the song's rate and length, the stored start frame, whether it
+/// loops, and whether it is playing. It carries no position: the owner
+/// derives that from its own audio clock and the start. The transport's stored
+/// gain is not here — the boundary applies it where it builds plays.
+#[derive(Serialize, Deserialize, Debug, Default, PartialEq, Clone)]
+pub struct AudioTransport {
+    /// `ui.screen.song_playing` present.
+    #[serde(default)]
+    pub playing: bool,
+    /// `song.rate` — frames per second, the timeline's clock.
+    #[serde(default)]
+    pub rate: i64,
+    /// `song.frames` — the length, and the loop length.
+    #[serde(default)]
+    pub frames: i64,
+    /// `ui.screen.song_start` (absent = 0).
+    #[serde(default)]
+    pub start: i64,
+    /// `ui.screen.song_loop` present.
+    #[serde(default)]
+    pub looping: bool,
+    /// `ui.screen.song_run`, absent = 0 — the restart nonce. Every
+    /// `song.play` bumps it, so a play that changes nothing else is still a
+    /// basis change the owner re-epochs on.
+    #[serde(default)]
+    pub run: i64,
 }
 
 /// One audio fan-out message: the plays to perform under the screen's
@@ -96,6 +138,15 @@ pub struct AudioPlay {
 pub struct AudioBatch {
     #[serde(default)]
     pub plays: Vec<AudioPlay>,
+    /// The voices to stop (ADR-0183): `sound.stop`, and the owner's own
+    /// cancel-the-future rule when a transport stops. The owner stops those
+    /// nodes — a scheduled voice that has not started never sounds.
+    #[serde(default)]
+    pub stops: Vec<String>,
+    /// The transport basis, present whenever a transport is stored (ADR-0183).
+    /// Absent = no transport; the owner silences and stops refilling.
+    #[serde(default)]
+    pub transport: Option<AudioTransport>,
     /// `ui.screen.volume`, absent = 1.0.
     #[serde(default = "default_volume")]
     pub volume: f64,
@@ -163,8 +214,19 @@ mod tests {
                 channels: 1,
                 encoding: "pcm8u".to_string(),
                 gain: 0.5,
+                voice: Some("01a27219-b65b-700f-8865-15e83dd59e1e".to_string()),
+                at: Some(120),
                 data: Some("gAA=".to_string()),
             }],
+            stops: vec!["01a27219-b65b-700f-8865-15e83dd59e1e".to_string()],
+            transport: Some(AudioTransport {
+                playing: true,
+                rate: 1000,
+                frames: 100,
+                start: 0,
+                looping: true,
+                run: 3,
+            }),
             volume: 1.0,
             muted: false,
         };
@@ -179,7 +241,8 @@ mod tests {
             batch.plays[0].key,
             audio_key("pcm8u", 8000, 1, &[0x80, 0x01])
         );
-        // absent volume/mute defaults; a payload-less play is legal
+        // absent volume/mute defaults; a payload-less play is legal, and a
+        // bare batch carries no stops and no transport
         let bare: AudioBatch = serde_json::from_str(
             r#"{"plays":[{"key":"k","rate":8000,"channels":1,"encoding":"pcm8u","gain":1.0}]}"#,
         )
@@ -187,6 +250,10 @@ mod tests {
         assert_eq!(bare.volume, 1.0);
         assert!(!bare.muted);
         assert_eq!(bare.plays[0].data, None);
+        assert_eq!(bare.plays[0].voice, None);
+        assert_eq!(bare.plays[0].at, None);
+        assert!(bare.stops.is_empty());
+        assert!(bare.transport.is_none());
     }
 
     /// A representative log: every message category (ADR-0010 decision 1's
@@ -264,6 +331,7 @@ mod tests {
                 capture: vec!["ui.event.pointer.down".to_string()],
                 children: vec![child],
                 caret: None,
+                playhead: None,
                 tag: None,
                 pressed: None,
                 drag: false,
@@ -287,6 +355,7 @@ mod tests {
                 pressed: Some(crate::render::scene::PressedChrome { card: 8, label: 9 }),
                 drag: false,
                 slider: None,
+                playhead: None,
             }),
             Message::ReorderChildren {
                 parent: 1,

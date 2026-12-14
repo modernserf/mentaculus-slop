@@ -1495,6 +1495,7 @@ mod tests {
                 capture: vec![],
                 children: vec![],
                 caret: None,
+                playhead: None,
                 tag: None,
                 pressed: None,
                 drag: false,

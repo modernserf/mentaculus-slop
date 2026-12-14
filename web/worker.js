@@ -386,7 +386,18 @@ const audioSent = new Set();
 function electAudioOwner() {
   audioOwner = [...ports].find((p) => !gone.has(p)) || null;
   audioSent.clear();
-  if (audioOwner) audioOwner.postMessage({ type: 'audio.owner' });
+  if (!audioOwner) return;
+  audioOwner.postMessage({ type: 'audio.owner' });
+  // The new owner has no basis and no mix of its own (ADR-0183 decision 7):
+  // ship the machine's current state with the election, so a reload, a new
+  // tab, or a handoff starts refilling without waiting for a command.
+  if (session) {
+    try {
+      postAudio(session.audioState());
+    } catch (e) {
+      console.warn('[mentaculus] audio state unavailable:', e);
+    }
+  }
 }
 
 /// The machine's play queue, drained at each batch boundary into the
@@ -412,6 +423,8 @@ function postAudio(json) {
     audioOwner.postMessage({
       type: 'audio',
       plays,
+      stops: batch.stops || [],
+      transport: batch.transport == null ? null : batch.transport,
       volume: batch.volume == null ? 1 : batch.volume,
       muted: batch.muted === true,
     });
@@ -632,6 +645,15 @@ function handleInner(port, m) {
     // The same posture — the typed commands execute machinery-side, the
     // deltas fan out, every window's rings come and go together.
     broadcast(session.springSelect(m.on ? 1 : 0));
+  } else if (m.type === 'refill') {
+    // The audio owner's window request (ADR-0183): plan the stored
+    // transport's raw frame window and answer through the ordinary audio
+    // batch. Only the owner drives the mix; a non-owner's request is
+    // ignored. The export drains env.ment_host_audio, so the answer is the
+    // next targeted {type:'audio'} message and no reply channel exists.
+    if (!session || audioOwner !== port) return;
+    const status = session.refill({ from: m.from | 0, to: m.to | 0, epoch: m.epoch | 0 });
+    if (status) console.log('[mentaculus] refill:', status);
   } else if (m.type === 'audio.have') {
     // The owner decoded these content keys: memoize them, so later plays
     // for them carry no payload. Fed by acknowledgement only (see

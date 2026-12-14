@@ -1675,7 +1675,15 @@ sound.play(
             " shadows it innermost-first -- the deterministic-test mechanism, since audio has no pixels: the play trace is the test surface."
         ])
         text.para([
-            "Playback is an effect, never scene state. Effects answer synchronously, so a play is fire-and-forget; nothing enters the message log, and the worker replays its live log to every joining window -- so replay, catch-up, and reconnect stay silent by construction. There is no transport, no loop, and no completion event: sequencing is scheduling (a start delay would be a scheduling slot), and a completion notification would need an event kind and an audio clock the language does not have. Stored playback state (a soundtrack surviving navigation, a seek position) is deferred with named reopen conditions (DESIGN.md #71)."
+            "Playback is an effect, never scene state. Effects answer synchronously, so a play is fire-and-forget; nothing enters the message log, and the worker replays its live log to every joining window -- so replay, catch-up, and reconnect stay silent by construction. This head is the **untracked** one-shot: no identity, no start time, no position. The tracked sibling is ",
+            text.link(sound.schedule()),
+            " (it answers a machine-minted voice), and the timeline with its stored intent, loop rule, seek, and playhead is the transport (",
+            text.link(song.play()),
+            ", ",
+            text.link(song.plan()),
+            ", ",
+            text.link(ui.screen.song()),
+            "). A completion event still does not exist: the end of a non-looping phrase is an empty window, not a notification."
         ])
         text.para([
             "Gain is a play-time multiplier -- finite and non-negative, silences only at 0; the screen's ",
@@ -1710,6 +1718,943 @@ sound.play(
         uuid.now(snd)
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "non-negative finite number"), test.eq(got1, "number") end,
             [sound.play(snd, -0.5)])
+    end
+)
+
+// Refs: adr/0183-the-playback-spine.md (ADR-0183)
+sound.schedule(
+    db.doc([
+        text.para([
+            "Start a sound at a future moment and answer its identity: ",
+            text.code("sound.schedule(voice, snd, at)"),
+            " and ",
+            text.code("sound.schedule(voice, snd, at, gain)"),
+            " -- a tracked play on ",
+            text.link(sound.play()),
+            "'s tier (reserved, a ",
+            text.code("provide"),
+            " shadows, nothing in the message log, one solution per send). ",
+            text.code("at"),
+            " is an absolute owner-clock frame (integer frames at the song's rate); the native handler mints a fresh voice -- a UUIDv7 0-item box, the ",
+            text.link(uuid.now()),
+            " binding shape -- enqueues the play with the voice and time, and binds it into the outputs-first slot. The audio owner keys its node registry by the voice, so a future ",
+            text.link(sound.stop()),
+            " cancels exactly this node, even before it starts."
+        ])
+        text.para([
+            "One mint, two producers: the refill export mints through the same machine function, so a play the transport scheduled and a play language code scheduled share one identity discipline. The plan never mints -- it is pure -- which is what keeps its exact output exact."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test("the arity-3 schedule sends its own shape")::
+        uuid.now(v)
+        uuid.now(snd)
+        uuid.now(trail)
+        provide(evt:: db.transact(_, [[trail, ui.morph.value(), evt]]) end, [sound.schedule(v, snd, 120)])
+        test.ok(db.datom(trail, ui.morph.value(), sound.schedule(v, snd, 120)))
+    end
+
+    test("the gain-carrying arity sends its own shape")::
+        uuid.now(v)
+        uuid.now(snd)
+        uuid.now(trail)
+        provide(evt:: db.transact(_, [[trail, ui.morph.value(), evt]]) end, [sound.schedule(v, snd, 120, 0.5)])
+        test.ok(db.datom(trail, ui.morph.value(), sound.schedule(v, snd, 120, 0.5)))
+    end
+
+    test("a non-sound target and a non-int frame throw")::
+        uuid.now(v)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "sound"), test.eq(got1, "int") end,
+            [sound.schedule(v, 7, 120)])
+        uuid.now(snd)
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "int") end,
+            [sound.schedule(v, snd, "soon")])
+    end
+)
+
+// Refs: adr/0183-the-playback-spine.md (ADR-0183)
+sound.stop(
+    db.doc([
+        text.para([
+            "Stop one tracked voice: ",
+            text.code("sound.stop(voice)"),
+            " enqueues the cancel for the machine-minted voice box. The audio owner stops the node -- including a scheduled voice that has not started, which simply never sounds (Web Audio permits stopping before the start time). A journey into the future is exactly what 'stop' must be able to cancel: that is the registry's first job."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test("the stop sends its voice through the channel")::
+        uuid.now(v)
+        uuid.now(trail)
+        provide(evt:: db.transact(_, [[trail, ui.morph.value(), evt]]) end, [sound.stop(v)])
+        test.ok(db.datom(trail, ui.morph.value(), sound.stop(v)))
+    end
+
+    test("a non-voice target throws")::
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "voice"), test.eq(got1, "int") end,
+            [sound.stop(7)])
+    end
+)
+
+// ---- Songs (ADR-0184): the cue list, the gate, the scheduler ----
+// ---- and the list helpers ----
+//
+// A song is a timeline, one medium up from a sound: a declared rate, a
+// length, and an ordered list of events. An event is data, not an entity
+// (the deck's list-value precedent, ADR-0155); a voice is not part of a
+// song at all (ADR-0183). The vocabulary here is the value, the gate, the
+// pure scheduler the audio seam's refill calls, and the list arithmetic an
+// editor needs so it never hand-writes insertion order.
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); adr/0183-the-playback-spine.md (ADR-0183)
+//   stdlib.md § Songs
+song(
+    db.id("01a27219-b65b-700f-8865-15e83dd59e1e")
+    db.doc([
+        text.para([
+            "A song: an ordered list of events over a declared rate and length -- the timeline the transport plays and the scheduler plans. An attrs-only entity like ",
+            text.link(sound()),
+            ", referenced by id: ",
+            text.code("song.rate"),
+            " is the timeline's own clock (frames per second), ",
+            text.code("song.frames"),
+            " its length in frames (and its loop length), and ",
+            text.code("song.events"),
+            " one ordered list of ",
+            text.link(song.event()),
+            " boxes with offsets in frames from zero."
+        ])
+        text.para([
+            "The value holds no transport state: whether it is playing, from which frame, whether it loops, and at what gain are the transport's stored intent (ADR-0185), and the position is derived from a clock the browser owns. There is also no voice here -- a voice is a playing instance the machine mints, never a song datum. Later stages accrete facets onto this same value (a pitch slot, note spans and control lanes, pattern placements); ",
+            text.code("pattern"),
+            ", ",
+            text.code("track"),
+            ", and ",
+            text.code("instrument"),
+            " arrive with their stages and are not spelled here."
+        ])
+        text.para([
+            "Musical time is integer frames at the song's own rate, never a stored float; a window is a half-open frame range, and the plan's absolute time is an owner-clock frame the browser divides by the rate. The cue-form shape is the deck's list-value precedent (one ordered list, the whole-list write the undo unit, per-element entities the named later migration): ",
+            text.code("song.of"),
+            " is the authoring gate, ",
+            text.link(song.plan()),
+            " the scheduler, and ",
+            text.link(song.add()),
+            "/",
+            text.link(song.remove()),
+            "/",
+            text.link(song.move()),
+            "/",
+            text.link(song.at()),
+            " the list arithmetic."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.attr_required(song.rate())
+    db.schema.attr_required(song.frames())
+    db.schema.attr_required(song.events())
+
+    // The standard view: the pun (ADR-0093) -- a cue strip whose marks sit at
+    // each event's offset, the declared playhead on the same strip, a readout
+    // line, and a play/stop/loop transport row. The strip's marks and the
+    // head share the geometry, so what the eye calls a cue is where the
+    // scheduler says it is.
+    db.schema(ui.view())
+    ui.view.of(song())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(fw, fh)), ui.morph.value(sng)])
+        db.pull(sng, [song.rate(rate), song.frames(frames), song.events(events)])
+        list.length(n, events)
+        string.display(n_s, n)
+        string.display(rate_s, rate)
+        string.display(frames_s, frames)
+        string.concat(r1, n_s, " cues, ")
+        string.concat(r2, r1, rate_s)
+        string.concat(r3, r2, " Hz, ")
+        string.concat(r4, r3, frames_s)
+        string.concat(readout, r4, " frames")
+        // geometry: a readout band, the cue strip, and a transport row --
+        // too small a frame degrades to the empty card
+        try fw >= 160.0, fh >= 96.0
+        then
+            pad = 4.0
+            line_h = 14.0
+            strip_h = 34.0
+            row_h = 20.0
+            inner_w = fw - 2.0 * pad
+            // the static head stands at the transport's stored start frame
+            try ui.screen.of(screen, morph)
+            then
+                try db.datom(ui.screen.song_start(screen, start))
+                then ok()
+                else start = 0
+                end
+            else start = 0
+            end
+            ui.view.song.marks(marks, events, frames, inner_w)
+            list.append(strip_kids, [ui.rect(
+                {
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(inner_w, strip_h)
+                    ui.rect.style() => {
+                        ui.style.fill_color() => color.tint()
+                        ui.style.stroke_color() => color.tone()
+                        ui.style.stroke_width() => 1.0
+                    }
+                }
+            )], marks)
+            tree = ui.section(
+                {
+                    ui.section.position() => point(0.0, 0.0)
+                    ui.section.size() => size(fw, fh)
+                },
+                [
+                    ui.text(
+                        {
+                            ui.text.position() => point(pad, pad)
+                            ui.text.style() => ui.doc.style.body()
+                        },
+                        readout
+                    )
+                    ui.section(
+                        {
+                            ui.section.position() => point(pad, pad + line_h)
+                            ui.section.size() => size(inner_w, strip_h)
+                            ui.section.playhead() => ui.playhead(start, frames)
+                        },
+                        strip_kids
+                    )
+                    ui.section(
+                        {
+                            ui.section.position() => point(pad, pad + line_h + strip_h + 4.0)
+                            ui.section.size() => size(48.0, row_h)
+                            ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                            ui.section.tag() => "play"
+                        },
+                        [
+                            ui.rect(
+                                {
+                                    ui.rect.position() => point(0.0, 0.0)
+                                    ui.rect.size() => size(48.0, row_h)
+                                    ui.rect.style() => {
+                                        ui.style.fill_color() => color.tint()
+                                        ui.style.stroke_color() => color.tone()
+                                        ui.style.stroke_width() => 1.0
+                                    }
+                                }
+                            )
+                            ui.text(
+                                {
+                                    ui.text.position() => point(6.0, 3.0)
+                                    ui.text.style() => ui.doc.style.body()
+                                },
+                                "play"
+                            )
+                        ]
+                    )
+                    ui.section(
+                        {
+                            ui.section.position() => point(pad + 52.0, pad + line_h + strip_h + 4.0)
+                            ui.section.size() => size(48.0, row_h)
+                            ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                            ui.section.tag() => "stop"
+                        },
+                        [
+                            ui.rect(
+                                {
+                                    ui.rect.position() => point(0.0, 0.0)
+                                    ui.rect.size() => size(48.0, row_h)
+                                    ui.rect.style() => {
+                                        ui.style.fill_color() => color.tint()
+                                        ui.style.stroke_color() => color.tone()
+                                        ui.style.stroke_width() => 1.0
+                                    }
+                                }
+                            )
+                            ui.text(
+                                {
+                                    ui.text.position() => point(6.0, 3.0)
+                                    ui.text.style() => ui.doc.style.body()
+                                },
+                                "stop"
+                            )
+                        ]
+                    )
+                    ui.section(
+                        {
+                            ui.section.position() => point(pad + 104.0, pad + line_h + strip_h + 4.0)
+                            ui.section.size() => size(48.0, row_h)
+                            ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                            ui.section.tag() => "loop"
+                        },
+                        [
+                            ui.rect(
+                                {
+                                    ui.rect.position() => point(0.0, 0.0)
+                                    ui.rect.size() => size(48.0, row_h)
+                                    ui.rect.style() => {
+                                        ui.style.fill_color() => color.tint()
+                                        ui.style.stroke_color() => color.tone()
+                                        ui.style.stroke_width() => 1.0
+                                    }
+                                }
+                            )
+                            ui.text(
+                                {
+                                    ui.text.position() => point(6.0, 3.0)
+                                    ui.text.style() => ui.doc.style.body()
+                                },
+                                "loop"
+                            )
+                        ]
+                    )
+                ]
+            )
+        else fail()
+        end
+    end
+
+    // The transport row's gestures: execute the stored intent's commands with
+    // the presenting screen completed in (the standard button's context rule,
+    // in-language). Play names the morph's own song, so the strip plays what
+    // it shows; loop toggles by reading the intent.
+    ui.view.handle(morph, ev)::
+        try ev = ui.event.click(_, "play")
+        then
+            db.datom(ui.morph.value(morph, sng))
+            ui.screen.of(screen, morph)
+            db.command.execute(_, song.play(screen, sng))
+        else
+            try ev = ui.event.click(_, "stop")
+            then
+                ui.screen.of(screen, morph)
+                db.command.execute(_, song.stop(screen))
+            else
+                try ev = ui.event.click(_, "loop")
+                then
+                    ui.screen.of(screen, morph)
+                    try db.datom(ui.screen.song_loop(screen, _))
+                    then db.command.execute(_, song.unloop(screen))
+                    else db.command.execute(_, song.loop(screen))
+                    end
+                else ok()
+                end
+            end
+        end
+    end
+
+    test()::
+        uuid.now(sng)
+        uuid.now(snd)
+        db.transact(_, [
+            [sng, db.schema(), song()]
+            [sng, song.rate(), 1000]
+            [sng, song.frames(), 100]
+            [sng, song.events(), [song.event(snd, 10, 1.0)]]
+        ])
+        test.ok(db.datom(sng, db.schema(), song()))
+        test.ok(db.datom(sng, song.events(), [song.event(snd, 10, 1.0)]))
+    end
+
+    test("the transport row executes the play and stop commands")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(sng)
+        uuid.now(snd)
+        uuid.now(morph)
+        db.transact(_, [
+            [sng, db.schema(), song()]
+            [sng, song.rate(), 1000]
+            [sng, song.frames(), 100]
+            [sng, song.events(), [song.event(snd, 10, 1.0)]]
+            [morph, ui.morph.view(), song()]
+            [morph, ui.morph.value(), sng]
+            [morph, ui.morph.parent(), b]
+            [morph, ui.morph.size(), size(300.0, 96.0)]
+        ])
+        // the play cell completes the subject-open command with the
+        // presenting screen and commits the stamped transaction
+        test.deliver(morph, ui.event.click(point(10.0, 70.0), "play"))
+        test.ok(db.datom(ui.screen.song(s, sng)))
+        test.ok(db.datom(ui.screen.song_playing(s, _)))
+        // the stop cell retracts the intent
+        test.deliver(morph, ui.event.click(point(60.0, 70.0), "stop"))
+        test.fail(db.datom(ui.screen.song_playing(s, _)))
+    end
+)
+
+// Refs: adr/0183-the-playback-spine.md (ADR-0183); adr/0185-the-transport-and-the-seam.md (ADR-0185)
+ui.view.song.marks(
+    db.id("01a27238-3490-701a-969c-c87fb210ef01")
+    db.doc([
+        text.para([
+            "The cue strip's marks: ",
+            text.code("ui.view.song.marks(marks, events, frames, strip_w)"),
+            " binds one 2-pixel foreground column per event, at ",
+            text.code("at / frames × strip_w"),
+            " -- the same geometry the playhead maps its phase onto, so a cue's mark and the bar agree about where in the song a frame is. The song view's per-cue builder; pure geometry."
+        ])
+    ])
+    db.schema(predicate())
+
+    [marks, events, frames, strip_w]::
+        marks = [
+            ui.rect(
+                {
+                    ui.rect.position() => point(at / frames * (strip_w - 2.0), 0.0)
+                    ui.rect.size() => size(2.0, 34.0)
+                    ui.rect.style() => {ui.style.fill_color() => color.tone()}
+                }
+            )
+            for list.member(song.event(_, at, _), events)
+        ]
+    end
+
+    test()::
+        uuid.now(snd)
+        uuid.now(snd2)
+        ui.view.song.marks(marks, [song.event(snd, 0, 1.0), song.event(snd2, 50, 0.5)], 100, 98.0)
+        test.eq(
+            [
+                ui.rect(
+                    {
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(2.0, 34.0)
+                        ui.rect.style() => {ui.style.fill_color() => color.tone()}
+                    }
+                )
+                ui.rect(
+                    {
+                        ui.rect.position() => point(48.0, 0.0)
+                        ui.rect.size() => size(2.0, 34.0)
+                        ui.rect.style() => {ui.style.fill_color() => color.tone()}
+                    }
+                )
+            ],
+            marks
+        )
+    end
+)
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
+song.rate(
+    db.id("01a27219-b65c-78aa-9004-fa5cd3884afa")
+    db.doc([
+        text.para([
+            "The song's frame clock: frames per second, a positive int. The timeline's own rate, not the device's -- the browser converts frames to ",
+            text.code("AudioContext"),
+            " seconds at this rate, exactly as the host resamples a sound's stored sample rate to the device. Stored as an int because musical time is integer frame counts, never floats."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
+song.frames(
+    db.id("01a27219-b65d-7960-9e3a-9bdbb21a9e5c")
+    db.doc([
+        text.para([
+            "The song's length in frames: a positive int, and its loop length -- the timeline repeats every ",
+            text.code("song.frames"),
+            " frames when the transport loops. Event offsets lie in ",
+            text.code("[0, frames)"),
+            ": an event at exactly the length is the same frame as offset zero of the next repetition, so the gate rejects it rather than letting a cue double-fire at the seam."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
+song.events(
+    db.id("01a27219-b65e-708f-b435-a4075d475b08")
+    db.doc([
+        text.para([
+            "The cue list: one ordered list of ",
+            text.link(song.event()),
+            " boxes, in non-decreasing offset order. One list value, not per-event entities -- the deck's precedent (ADR-0155): the whole-list write is the undo and merge unit, and authoring is exchanging a list. The order is a construction invariant the helpers preserve and the gate checks; the plan's output order is the list's order within a repetition."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(list.of(song.event()))
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
+song.event(
+    db.id("01a27219-b65f-79c8-a260-e749a2fffe3c")
+    db.doc([
+        text.para([
+            "One cue: ",
+            text.code("song.event(sound, at, gain)"),
+            " -- a ",
+            text.link(sound()),
+            " entity reference, the offset in integer frames from the song's zero (in ",
+            text.code("[0, frames)"),
+            "), and the event's own gain multiplier (finite, non-negative). The sound's own play-time semantics stay on the sound and on the play: the event adds a place in time and a level, nothing else."
+        ])
+        text.para([
+            "A value, not an entity: a cue has no identity in this stage (the deck's list element), so two identical cues are one value and the whole list is the write unit. The per-element entity migration is named with the deck's, and it waits for the first consumer needing identity -- a note span or a per-event channel (stages 4 and 6). The gain is required rather than defaulted because the box is data and a default would have to live at every constructor; ",
+            text.link(song.add()),
+            " takes a built event."
+        ])
+    ])
+    db.shape([sound(), int(), float()])
+
+    test()::
+        uuid.now(snd)
+        db.transact(_, [
+            [snd, db.schema(), sound()]
+            [snd, sound.frames(), 4]
+            [snd, sound.channels(), 1]
+            [snd, sound.sample_rate(), 8000]
+            [snd, sound.encoding(), sound.encoding.pcm8u()]
+            [snd, sound.data(), $80_80_80_80]
+        ])
+        // the box conforms to the ident's own type expression by the shape
+        test.ok(type.check(song.event(), song.event(snd, 10, 1.0)))
+        test.fail(type.check(song.event(), song.event(snd, 10.5, 1.0)))
+        test.fail(type.check(song.event(), [snd, 10, 1.0]))
+    end
+)
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
+song.plan.play(
+    db.id("01a27219-b660-7894-885a-6198c57c5014")
+    db.doc([
+        text.para([
+            "One planned play: ",
+            text.code("song.plan.play(sound, at, gain)"),
+            " -- the sound to start, the absolute owner-clock frame it sounds at, and its per-voice gain. The scheduler's output datum and the boundary's input: the export mints a voice per box and stamps the voice onto the scheduled-play record, so this box deliberately has no voice slot (a voice is the boundary's mint, and plan is pure)."
+        ])
+    ])
+    db.shape([sound(), int(), float()])
+)
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
+song.of(
+    db.doc([
+        text.para([
+            "The authoring gate: ",
+            text.code("song.of(out, rate, frames, events)"),
+            " unifies out with events iff the timeline slots satisfy the cue list's invariants. Rate and frames are positive ints; every event is a ",
+            text.link(song.event()),
+            " whose sound is a sound (the full sound reader, payload invariant included), whose offset lies in ",
+            text.code("[0, frames)"),
+            ", and whose gain is finite and non-negative; and the offsets are in non-decreasing order. A non-matching out fails the predicate, so ",
+            text.code("_ "),
+            " in the out slot reads as a pure check (the write site's shape check before asserting ",
+            text.code("song.events"),
+            ")."
+        ])
+        text.para([
+            "The gate rejects rather than sorts. A cue list is a timeline, so an out-of-order list is a construction error the helpers exist to prevent -- sorting silently would make a write's undo unit disagree with what the author typed. Every domain violation throws ",
+            text.code("db.error.type_mismatch"),
+            ", naming the side; malformed sounds are the sound family's own throws. The gate covers the three required facets only, the sound gate's discipline: a facet that joins the value later carries its own checked helper, never a wider gate."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        uuid.now(snd)
+        uuid.now(snd2)
+        uuid.now(other)
+        db.transact(_, [
+            [snd, db.schema(), sound()]
+            [snd, sound.frames(), 8]
+            [snd, sound.channels(), 1]
+            [snd, sound.sample_rate(), 8000]
+            [snd, sound.encoding(), sound.encoding.pcm8u()]
+            [snd, sound.data(), $80_80_80_80_80_80_80_80]
+            [snd2, db.schema(), sound()]
+            [snd2, sound.frames(), 4]
+            [snd2, sound.channels(), 1]
+            [snd2, sound.sample_rate(), 8000]
+            [snd2, sound.encoding(), sound.encoding.pcm8u()]
+            [snd2, sound.data(), $80_80_80_80]
+            [other, db.schema(), db.schema()]
+        ])
+        // the gate composes with unification: out is the list
+        song.of(ok_events, 1000, 100, [song.event(snd, 10, 1.0), song.event(snd2, 50, 0.5)])
+        test.eq(ok_events, [song.event(snd, 10, 1.0), song.event(snd2, 50, 0.5)])
+        // the pure-check reading
+        test.ok(song.of(_, 1000, 100, []))
+        // a non-matching out fails
+        test.fail(song.of([song.event(snd, 10, 1.0)], 1000, 100, [song.event(snd, 10, 2.0)]))
+        // a non-positive rate or length throws
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "positive int"), test.eq(got1, "int") end,
+            [song.of(_, 0, 100, [])])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "positive int"), test.eq(got2, "int") end,
+            [song.of(_, 1000, 0, [])])
+        // an offset outside [0, frames) throws
+        catch(db.error.type_mismatch(exp3, got3):: test.eq(exp3, "song.event at in [0, frames)"), test.eq(got3, "int") end,
+            [song.of(_, 1000, 100, [song.event(snd, 100, 1.0)])])
+        // an out-of-order list throws (the gate rejects, never sorts)
+        catch(db.error.type_mismatch(exp4, got4):: test.eq(exp4, "song.event in non-decreasing at order") end,
+            [song.of(_, 1000, 100, [song.event(snd, 50, 1.0), song.event(snd2, 10, 1.0)])])
+        // a negative gain, a non-sound reference, and a non-event item throw
+        catch(db.error.type_mismatch(exp5, got5):: test.eq(exp5, "non-negative finite number") end,
+            [song.of(_, 1000, 100, [song.event(snd, 10, -1.0)])])
+        catch(db.error.type_mismatch(exp6, got6):: test.eq(exp6, "sound"), test.eq(got6, "entity") end,
+            [song.of(_, 1000, 100, [song.event(other, 10, 1.0)])])
+        catch(db.error.type_mismatch(exp7, got7):: test.eq(exp7, "song.event") end,
+            [song.of(_, 1000, 100, [[snd, 10, 1.0]])])
+    end
+)
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
+song.plan(
+    db.id("01a27219-b662-74d7-a930-8b2b7e3fecf7")
+    db.doc([
+        text.para([
+            "The window scheduler: ",
+            text.code("song.plan(out, song, from, to, epoch)"),
+            " binds out to the plays sounding in the raw frame window ",
+            text.code("[from, to)"),
+            " -- a list of ",
+            text.link(song.plan.play()),
+            " boxes in non-decreasing ",
+            text.code("at"),
+            " order. It is what the audio owner's refill request runs, and it is pure: it reads the song entity's attrs and its arguments, mints nothing, writes nothing, sends nothing, and consults no clock (the epoch is handed to it). Because it is pure and voice-free its output is exact data, which is the one automated claim audio can carry."
+        ])
+        text.para([
+            "The coordinate is the raw timeline frame: frame 0 is the song's first frame and the axis runs on past ",
+            text.code("song.frames"),
+            " across repetitions. An event at offset ",
+            text.code("at"),
+            " sounds at every raw frame ",
+            text.code("k × frames + at"),
+            " (k >= 0), so a window crossing the loop point schedules the wrap as an ordinary later play -- the output time is absolute (",
+            text.code("epoch + k × frames + at"),
+            "), so the wrap needs no report and the list stays sorted. An empty window binds ",
+            text.code("[]"),
+            "; a window longer than the song repeats it. A non-looping transport is the caller's clamp (a window that stops at the phrase's end), never a plan input."
+        ])
+        text.para([
+            "Absence fails: an entity that is not a song (a required attr missing) yields zero solutions -- the empty answer the boundary turns into silence. A malformed song (a non-positive rate or length) throws, the reader's half of the gate/reader split; ",
+            text.link(song.of()),
+            " is the other half, so a write should never have produced it. The plan is a ",
+            text.code("predicate()"),
+            " clause reached by the boundary's ordinary dispatch, never a ",
+            text.code("ui.view.handle"),
+            " clause: music must survive navigation."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, sng, from, to, epoch]::
+        db.pull(sng, [
+            song.rate(rate)
+            song.frames(frames)
+            song.events(events)
+        ])
+        from >= 0
+        try int(rate), rate > 0 then ok() else throw(db.error.type_mismatch("positive int", "int")) end
+        try int(frames), frames > 0 then ok() else throw(db.error.type_mismatch("positive int", "int")) end
+        try from < to
+        then
+            k0 = @float.floor(from / frames)
+            k1 = @float.floor((to - 1) / frames)
+            song.plan.blocks(out, events, from, to, epoch, frames, k0, k1)
+        else out = []
+        end
+    end
+
+    test()::
+        uuid.now(sng)
+        uuid.now(snd)
+        uuid.now(snd2)
+        db.transact(_, [
+            [snd, db.schema(), sound()]
+            [snd, sound.frames(), 8]
+            [snd, sound.channels(), 1]
+            [snd, sound.sample_rate(), 8000]
+            [snd, sound.encoding(), sound.encoding.pcm8u()]
+            [snd, sound.data(), $80_80_80_80_80_80_80_80]
+            [snd2, db.schema(), sound()]
+            [snd2, sound.frames(), 4]
+            [snd2, sound.channels(), 1]
+            [snd2, sound.sample_rate(), 8000]
+            [snd2, sound.encoding(), sound.encoding.pcm8u()]
+            [snd2, sound.data(), $80_80_80_80]
+            [sng, db.schema(), song()]
+            [sng, song.rate(), 1000]
+            [sng, song.frames(), 100]
+            [sng, song.events(), [song.event(snd, 10, 1.0), song.event(snd2, 50, 0.5)]]
+        ])
+        // a window inside the song: both cues, absolute times from epoch 0
+        song.plan(inside, sng, 0, 60, 0)
+        test.eq([song.plan.play(snd, 10, 1.0), song.plan.play(snd2, 50, 0.5)], inside)
+        // a window spanning the loop wrap: the later cue first, then the
+        // wrapped cue at its raw absolute time (110 = 100 + 10)
+        song.plan(wrap, sng, 50, 120, 0)
+        test.eq([song.plan.play(snd2, 50, 0.5), song.plan.play(snd, 110, 1.0)], wrap)
+        // an empty window is the empty answer, not a failure
+        song.plan(empty, sng, 60, 60, 0)
+        test.eq([], empty)
+        // a seek offset and a nonzero epoch: absolute times shift together
+        song.plan(seek, sng, 40, 70, 3)
+        test.eq([song.plan.play(snd2, 53, 0.5)], seek)
+        // an edit mid-flight lands at the next plan (the boundary re-reads
+        // the store each request)
+        db.command.commit(_, db.command.commit(), [
+            [db.op.retract(), sng, song.events(), [song.event(snd, 10, 1.0), song.event(snd2, 50, 0.5)]]
+            [db.op.assert(), sng, song.events(), [song.event(snd, 20, 1.0)]]
+        ])
+        song.plan(edited, sng, 0, 60, 0)
+        test.eq([song.plan.play(snd, 20, 1.0)], edited)
+        // absence fails; a malformed song throws
+        uuid.now(nope)
+        test.fail(song.plan(none, nope, 0, 10, 0))
+        db.transact(_, [
+            [nope, song.rate(), 0]
+            [nope, song.frames(), 100]
+            [nope, song.events(), []]
+        ])
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "positive int"), test.eq(got1, "int") end,
+            [song.plan(bad, nope, 0, 10, 0)])
+    end
+)
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
+song.plan.blocks(
+    db.id("01a27219-b663-7081-b65d-e4a6d0aba5ce")
+    db.doc([
+        text.para([
+            "The per-repetition walk behind ",
+            text.link(song.plan()),
+            ": ",
+            text.code("song.plan.blocks(out, events, from, to, epoch, frames, k, k1)"),
+            " collects each repetition's ",
+            text.link(song.plan.block()),
+            " in k order and appends the tails, so the result is sorted by absolute time. ",
+            text.code("k0"),
+            " and ",
+            text.code("k1"),
+            " are the first and last raw repetition indices the window touches (",
+            text.code("floor(from / frames)"),
+            " and ",
+            text.code("floor((to - 1) / frames)"),
+            "); the boundary clamps a window to at most one song length, so there are at most two blocks."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, events, from, to, epoch, frames, k, k1]::
+        try k > k1
+        then out = []
+        else
+            base = k * frames
+            limit = base + frames
+            try from > base then lo = from - base else lo = 0 end
+            try to < limit then hi = to - base else hi = frames end
+            song.plan.block(head, events, lo, hi, epoch + base)
+            song.plan.blocks(tail, events, from, to, epoch, frames, k + 1, k1)
+            list.append(out, head, tail)
+        end
+    end
+)
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
+song.plan.block(
+    db.id("01a27219-b664-7c1b-8bca-b451d4c22f8e")
+    db.doc([
+        text.para([
+            "One repetition's slice of the plan: ",
+            text.code("song.plan.block(out, events, lo, hi, shift)"),
+            " keeps the cues whose offset lies in ",
+            text.code("[lo, hi)"),
+            " and binds each as ",
+            text.code("song.plan.play(snd, shift + at, gain)"),
+            " -- ",
+            text.code("shift"),
+            " is the repetition's owner-clock base (epoch + k × frames), and the offset addition is the only arithmetic between a cue and its absolute time."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, events, lo, hi, shift]::
+        out = [song.plan.play(snd, shift + at, gain) for list.member(song.event(snd, at, gain), events), lo <= at, at < hi]
+    end
+)
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
+song.add(
+    db.id("01a27219-b665-73aa-b757-1f74dcf7c241")
+    db.doc([
+        text.para([
+            "Insert a cue into a list, keeping the offset order: ",
+            text.code("song.add(out, events, ev)"),
+            " places ev before the first cue with a strictly greater offset, so equal-offset cues keep their existing order and the new cue lands after them. Pure list arithmetic (no clock, no store); a cue outside ",
+            text.code("[0, frames)"),
+            " is the gate's business when the written list is checked."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, events, ev]::
+        song.event(_, at, _) = ev
+        song.add.into(out, events, ev, at)
+    end
+
+    test()::
+        uuid.now(a)
+        uuid.now(b)
+        uuid.now(c)
+        song.add(one, [], song.event(a, 10, 1.0))
+        test.eq(one, [song.event(a, 10, 1.0)])
+        song.add(two, [song.event(a, 10, 1.0)], song.event(b, 5, 0.5))
+        test.eq(two, [song.event(b, 5, 0.5), song.event(a, 10, 1.0)])
+        song.add(three, [song.event(a, 10, 1.0), song.event(c, 20, 1.0)], song.event(b, 10, 0.5))
+        test.eq(three, [song.event(a, 10, 1.0), song.event(b, 10, 0.5), song.event(c, 20, 1.0)])
+    end
+)
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
+song.add.into(
+    db.id("01a27219-b666-73aa-8c30-c3eb72e6c502")
+    db.doc([
+        text.para([
+            "The insertion walk behind ",
+            text.link(song.add()),
+            ": ",
+            text.code("song.add.into(out, events, ev, at)"),
+            " recurses past every cue at or before the new offset and conses ev in front of the first strictly later one, or at the end when none is later."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, events, ev, at]::
+        try list.cons(events, head, tail)
+        then
+            song.event(_, hat, _) = head
+            try at < hat
+            then list.cons(out, ev, events)
+            else
+                song.add.into(rest, tail, ev, at)
+                list.cons(out, head, rest)
+            end
+        else out = [ev]
+        end
+    end
+)
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
+song.remove(
+    db.id("01a27219-b667-7b8d-ab29-0c0df87e1c71")
+    db.doc([
+        text.para([
+            "Remove the cue at an index: ",
+            text.code("song.remove(out, events, i)"),
+            " -- 0-based, out of range fails (the ",
+            text.code("list.at"),
+            " discipline). Indexed rather than offset-keyed because offsets repeat (a chord is several cues at one frame) and a row UI already knows which row the gesture hit; use ",
+            text.link(song.at()),
+            " to find rows by time."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, events, i]::
+        list.at(_, events, i)
+        song.remove.at(out, events, i, 0)
+    end
+
+    test()::
+        uuid.now(a)
+        uuid.now(b)
+        uuid.now(c)
+        song.remove(mid, [song.event(a, 10, 1.0), song.event(b, 20, 1.0), song.event(c, 30, 1.0)], 1)
+        test.eq(mid, [song.event(a, 10, 1.0), song.event(c, 30, 1.0)])
+        song.remove(first, [song.event(a, 10, 1.0)], 0)
+        test.eq(first, [])
+        test.fail(song.remove(_, [song.event(a, 10, 1.0)], 1))
+    end
+)
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
+song.remove.at(
+    db.id("01a27219-b668-79f3-97e9-577dad07d03b")
+    db.doc([
+        text.para([
+            "The removal walk behind ",
+            text.link(song.remove()),
+            ": ",
+            text.code("song.remove.at(out, events, i, n)"),
+            " walks to index i, drops that cue's cons, and rebuilds the list."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, events, i, n]::
+        try i = n
+        then list.rest(out, events)
+        else
+            list.cons(events, head, tail)
+            song.remove.at(rest, tail, i, n + 1)
+            list.cons(out, head, rest)
+        end
+    end
+)
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
+song.move(
+    db.id("01a27219-b669-700f-8865-15e83dd59e1e")
+    db.doc([
+        text.para([
+            "Retime a cue: ",
+            text.code("song.move(out, events, i, at)"),
+            " moves the cue at index i to offset at, re-inserting it in offset order (the cue's sound and gain are kept). The musical move -- a piano roll drag in stage 6 is this predicate -- and it preserves the list's non-decreasing order by construction, so a moved list is always gate-ready. Out of range fails."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, events, i, at]::
+        list.at(song.event(snd, _, gain), events, i)
+        song.remove(mid, events, i)
+        song.add(out, mid, song.event(snd, at, gain))
+    end
+
+    test()::
+        uuid.now(a)
+        uuid.now(b)
+        uuid.now(c)
+        song.move(early, [song.event(a, 10, 1.0), song.event(b, 20, 0.5), song.event(c, 30, 1.0)], 2, 5)
+        test.eq(early, [song.event(c, 5, 1.0), song.event(a, 10, 1.0), song.event(b, 20, 0.5)])
+        test.fail(song.move(_, [song.event(a, 10, 1.0)], 1, 5))
+    end
+)
+
+// Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
+song.at(
+    db.id("01a27219-b66a-700f-8865-15e83dd59e20")
+    db.doc([
+        text.para([
+            "The cues at a frame: ",
+            text.code("song.at(out, events, at)"),
+            " binds out to the list of cues whose offset is at -- the chord list, in list order, and ",
+            text.code("[]"),
+            " when the frame is silent. Total by design: silence at a frame is an answer, not an absence, and a reader asking 'what sounds here' should not have to branch on failure."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, events, at]::
+        out = [ev for list.member(ev, events), song.event(_, eat, _) = ev, eat = at]
+    end
+
+    test()::
+        uuid.now(a)
+        uuid.now(b)
+        uuid.now(c)
+        song.at(chord, [song.event(a, 10, 1.0), song.event(b, 10, 0.5), song.event(c, 20, 1.0)], 10)
+        test.eq(chord, [song.event(a, 10, 1.0), song.event(b, 10, 0.5)])
+        song.at(none, [song.event(a, 10, 1.0)], 11)
+        test.eq(none, [])
     end
 )
 
@@ -1873,6 +2818,470 @@ ui.screen.unmute(
         db.datom(db.command.batch(ui.screen.unmute(), clause))
         apply([batch, s], clause)
         test.eq([[db.op.retract(), s, ui.screen.muted(), ui.screen.muted()]], batch)
+    end
+)
+
+// ---- The transport (ADR-0185): stored intent on the screen tier, the ----
+// ---- six attrs, and the command set the views execute. The record holds -
+// ---- what to play, from where, whether it loops, at what gain, and a ----
+// ---- restart nonce; it holds no position: that is derived from the ----
+// ---- browser's audio clock and the owner's epoch (ADR-0183). ----
+
+// Refs: adr/0185-the-transport-and-the-seam.md (ADR-0185); adr/0183-the-playback-spine.md (ADR-0183)
+ui.screen.song(
+    db.id("01a2722f-776f-7766-8433-605d4d5cfd76")
+    db.doc([
+        text.para([
+            "The transport's song: the ",
+            text.link(song()),
+            " the screen is set to play, or absent when it is set to nothing. Screen-tier stored intent beside ",
+            text.link(ui.screen.volume()),
+            " -- a user preference that survives navigation, never a view's state. The song value itself carries no transport fields; everything about playing lives here."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(song())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0185-the-transport-and-the-seam.md (ADR-0185)
+ui.screen.song_start(
+    db.id("01a2722f-7770-7dc0-b399-7c9a30bf51e5")
+    db.doc([
+        text.para([
+            "The transport's start frame: the frame the phrase begins at, an int, absent = 0 -- the ",
+            text.link(ui.screen.origin()),
+            " absent-reads convention. ",
+            text.link(song.seek()),
+            " writes it. The record stores where to begin, never where playback currently is: the position is derived from the browser's audio clock and the owner's epoch (ADR-0183 decision 11)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0185-the-transport-and-the-seam.md (ADR-0185)
+ui.screen.song_playing(
+    db.id("01a2722f-7771-7142-ad92-eecc9851ad16")
+    db.doc([
+        text.para([
+            "The transport's play intent: present is playing, absent is stopped -- the ",
+            text.link(ui.screen.muted()),
+            " presence convention. Written by ",
+            text.link(song.play()),
+            " and retracted by ",
+            text.link(song.stop()),
+            ". The audio owner treats a basis change to absent as \"cancel every future voice and stop refilling\"; the machine has not played anything itself."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0185-the-transport-and-the-seam.md (ADR-0185)
+ui.screen.song_loop(
+    db.id("01a2722f-7772-705c-a5c1-8a47fe1d6f20")
+    db.doc([
+        text.para([
+            "The transport's loop rule: present repeats the timeline forever, absent plays it once -- the presence convention again, written by the ",
+            text.link(song.loop()),
+            "/",
+            text.link(song.unloop()),
+            " pair. The loop is a **player** property (repeat this timeline), never a song one; a sound's own loop points are an instrument facet for a later stage. A non-looping transport is a caller-clamped window, so the scheduler never needs this flag (ADR-0183 decision 8)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0185-the-transport-and-the-seam.md (ADR-0185)
+ui.screen.song_gain(
+    db.id("01a2722f-7773-73a6-96ce-f22e8278c5ab")
+    db.doc([
+        text.para([
+            "The transport's gain: a non-negative finite float, absent = 1.0, written by ",
+            text.link(song.set_gain()),
+            ". A player multiplier applied where the refill builds each scheduled play's gain (ADR-0183 decision 8), never part of the plan's exact output -- so a gain change affects the next window and leaves already-scheduled voices alone (each voice has its own node; the mixer's live track gains are a later stage)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(float())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0185-the-transport-and-the-seam.md (ADR-0185)
+ui.screen.song_run(
+    db.id("01a2722f-7774-72e2-a7c5-d10e41f2aec2")
+    db.doc([
+        text.para([
+            "The transport's restart nonce: an int, absent = 0, bumped by every ",
+            text.link(song.play()),
+            ". It exists because a play must be observable even when the intent it writes is unchanged -- pressing play again on a song already playing rewrites nothing else, and the owner needs a basis change to re-epoch and restart the phrase from the start frame. A nonce, not a time: the log stays replayable and no clock value is stored."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0185-the-transport-and-the-seam.md (ADR-0185)
+song.restart(
+    db.id("01a2722f-7775-7f7a-ac56-e0f26429eac6")
+    db.doc([
+        text.para([
+            "The restart nonce's expansion: ",
+            text.code("song.restart(batch, screen)"),
+            " bumps ",
+            text.link(ui.screen.song_run()),
+            " -- retract the old value and assert the next (absent asserts 1), the retract-carried discipline. Shared by both ",
+            text.link(song.play()),
+            " arities so the nonce moves exactly once per play."
+        ])
+    ])
+    db.schema(predicate())
+
+    [batch, scr]::
+        try db.datom(ui.screen.song_run(scr, n))
+        then batch = [
+            [db.op.retract(), scr, ui.screen.song_run(), n]
+            [db.op.assert(), scr, ui.screen.song_run(), n + 1]
+        ]
+        else batch = [[db.op.assert(), scr, ui.screen.song_run(), 1]]
+        end
+    end
+)
+
+// Refs: adr/0185-the-transport-and-the-seam.md (ADR-0185)
+song.play(
+    db.id("01a2722f-7776-7dc0-ab8b-45811820f57f")
+    db.doc([
+        text.para([
+            "Start the transport: ",
+            text.code("song.play(screen, song)"),
+            " points the transport at that song if it is not already the stored one, asserts the play intent, and bumps the restart nonce -- so pressing play again restarts the phrase from its stored start frame. That is the answer to \"what does play do when already playing\": restart, not no-op and not seek; a seek followed by play resumes from the sought frame. A "
+            ,
+            text.em(["different"]),
+            " song clears the start frame (play a newly chosen song from its top). The command is subject-open (short by the screen slot), so the standard button completes it with the presenting screen; a view handler completes it through ",
+            text.link(ui.screen.of()),
+            ". One stamped transaction: undo stops the music with everything else. No second arity: ",
+            text.code("db.command.batch"),
+            " is cardinality-one, so a command has one batch clause and one arity -- the subject-open spelling is the resume form."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), song()])
+
+    db.command.batch(batch, scr, sng)::
+        // the song change (and the start reset) only when the selection moved
+        try db.datom(ui.screen.song(scr, old)), old = sng
+        then set_song = [], clear_start = []
+        else
+            try db.datom(ui.screen.song(scr, old2))
+            then set_song = [
+                [db.op.retract(), scr, ui.screen.song(), old2]
+                [db.op.assert(), scr, ui.screen.song(), sng]
+            ]
+            else set_song = [[db.op.assert(), scr, ui.screen.song(), sng]]
+            end
+            try db.datom(ui.screen.song_start(scr, old_start))
+            then clear_start = [[db.op.retract(), scr, ui.screen.song_start(), old_start]]
+            else clear_start = []
+            end
+        end
+        try db.datom(ui.screen.song_playing(scr, _))
+        then play = []
+        else play = [[db.op.assert(), scr, ui.screen.song_playing(), ui.screen.song_playing()]]
+        end
+        song.restart(run, scr)
+        list.append(b1, set_song, clear_start)
+        list.append(b2, b1, play)
+        list.append(batch, b2, run)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(sng)
+        uuid.now(sng2)
+        uuid.now(snd)
+        db.transact(_, [
+            [sng, db.schema(), song()]
+            [sng, song.rate(), 1000]
+            [sng, song.frames(), 100]
+            [sng, song.events(), [song.event(snd, 10, 1.0)]]
+            [sng2, db.schema(), song()]
+            [sng2, song.rate(), 1000]
+            [sng2, song.frames(), 100]
+            [sng2, song.events(), [song.event(snd, 20, 1.0)]]
+        ])
+        // a fresh transport: set the song, assert playing, bump the run
+        db.datom(db.command.batch(song.play(), clause))
+        apply([pb, s, sng], clause)
+        test.eq(
+            [
+                [db.op.assert(), s, ui.screen.song(), sng]
+                [db.op.assert(), s, ui.screen.song_playing(), ui.screen.song_playing()]
+                [db.op.assert(), s, ui.screen.song_run(), 1]
+            ],
+            pb
+        )
+        db.command.execute(_, song.play(s, sng))
+        test.ok(db.datom(ui.screen.song(s, sng)))
+        test.ok(db.datom(ui.screen.song_playing(s, ui.screen.song_playing())))
+        db.datom(ui.screen.song_run(s, run1))
+        test.eq(1, run1)
+        // playing the same song again restarts through the nonce alone
+        db.command.execute(_, song.play(s, sng))
+        db.datom(ui.screen.song_run(s, run2))
+        test.eq(2, run2)
+        // a different song clears the stored start frame
+        db.command.execute(_, song.seek(s, 40))
+        test.ok(db.datom(ui.screen.song_start(s, 40)))
+        db.command.execute(_, song.play(s, sng2))
+        test.ok(db.datom(ui.screen.song(s, sng2)))
+        test.fail(db.datom(ui.screen.song_start(s, _)))
+        db.datom(db.command.batch(song.play(), clause))
+        apply([noop, s, sng2], clause)
+        test.eq(
+            [
+                [db.op.retract(), s, ui.screen.song_run(), 3]
+                [db.op.assert(), s, ui.screen.song_run(), 4]
+            ],
+            noop
+        )
+    end
+)
+
+// Refs: adr/0185-the-transport-and-the-seam.md (ADR-0185)
+song.stop(
+    db.id("01a2722f-7777-7892-9847-160894cfa832")
+    db.doc([
+        text.para([
+            "Stop the transport: ",
+            text.code("song.stop(screen)"),
+            " retracts the play intent -- one command, one transaction, a no-op when already stopped (no batch, no transaction). The audio owner cancels every future voice from the basis change alone: a cue scheduled into the future never sounds, which is the whole difference between stop and stop-after-the-next-cue (ADR-0183 decision 10)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen()])
+
+    db.command.batch(batch, scr)::
+        try db.datom(ui.screen.song_playing(scr, _))
+        then batch = [[db.op.retract(), scr, ui.screen.song_playing(), ui.screen.song_playing()]]
+        else batch = []
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(sng)
+        db.command.execute(_, song.play(s, sng))
+        db.command.execute(_, song.stop(s))
+        test.fail(db.datom(ui.screen.song_playing(s, _)))
+        // a second stop is a no-op: no batch, no transaction
+        db.datom(db.command.batch(song.stop(), clause))
+        apply([batch, s], clause)
+        test.eq([], batch)
+    end
+)
+
+// Refs: adr/0185-the-transport-and-the-seam.md (ADR-0185)
+song.seek(
+    db.id("01a2722f-7778-7ee2-aba0-9623ceeb200c")
+    db.doc([
+        text.para([
+            "Move the start frame: ",
+            text.code("song.seek(screen, at)"),
+            " -- an int in ",
+            text.code("[0, frames)"),
+            " of the stored song, validated against the song's length and thrown (",
+            text.code("db.error.type_mismatch"),
+            ") when out of range, never silently vetoed. The write is retract-carried and a no-op when the start already sits there; seeking to 0 retracts the attr (absent reads 0). A running transport re-epochs on the basis change, so the phrase restarts from the new frame: seek is a restart gesture, and already-scheduled voices are cancelled."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), int()])
+
+    db.command.batch(batch, scr, at)::
+        db.datom(ui.screen.song(scr, sng))
+        db.pull(sng, [song.frames(frames)])
+        try at >= 0, at < frames
+        then ok()
+        else throw(db.error.type_mismatch("song frame in [0, frames)", "int"))
+        end
+        try db.datom(ui.screen.song_start(scr, old))
+        then
+            try old = at
+            then batch = []
+            else
+                try at = 0
+                then batch = [[db.op.retract(), scr, ui.screen.song_start(), old]]
+                else batch = [
+                    [db.op.retract(), scr, ui.screen.song_start(), old]
+                    [db.op.assert(), scr, ui.screen.song_start(), at]
+                ]
+                end
+            end
+        else
+            try at = 0
+            then batch = []
+            else batch = [[db.op.assert(), scr, ui.screen.song_start(), at]]
+            end
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(sng)
+        uuid.now(snd)
+        db.transact(_, [
+            [sng, db.schema(), song()]
+            [sng, song.rate(), 1000]
+            [sng, song.frames(), 100]
+            [sng, song.events(), [song.event(snd, 10, 1.0)]]
+            [s, ui.screen.song(), sng]
+        ])
+        db.datom(db.command.batch(song.seek(), seek_clause))
+        apply([seek_batch, s, 40], seek_clause)
+        test.eq([[db.op.assert(), s, ui.screen.song_start(), 40]], seek_batch)
+        db.command.execute(_, song.seek(s, 40))
+        test.ok(db.datom(ui.screen.song_start(s, 40)))
+        // a repeated seek is a no-op; seeking to 0 retracts the attr
+        db.datom(db.command.batch(song.seek(), clause))
+        apply([batch1, s, 40], clause)
+        test.eq([], batch1)
+        db.command.execute(_, song.seek(s, 0))
+        test.fail(db.datom(ui.screen.song_start(s, _)))
+        // out of range throws, it does not veto
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "song frame in [0, frames)") end,
+            [db.command.execute(_, song.seek(s, 100))])
+    end
+)
+
+// Refs: adr/0185-the-transport-and-the-seam.md (ADR-0185)
+song.loop(
+    db.id("01a2722f-7779-7796-bc22-21d99b3feeee")
+    db.doc([
+        text.para([
+            "Repeat the timeline: ",
+            text.code("song.loop(screen)"),
+            " asserts ",
+            text.link(ui.screen.song_loop()),
+            " -- one command, one transaction, a no-op when already looping. The pair is two commands rather than a boolean write, the ",
+            text.code("ui.screen.mute"),
+            "/",
+            text.code("unmute"),
+            " shape: each gesture is one stamped, undoable transaction."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen()])
+
+    db.command.batch(batch, scr)::
+        try db.datom(ui.screen.song_loop(scr, _))
+        then batch = []
+        else batch = [[db.op.assert(), scr, ui.screen.song_loop(), ui.screen.song_loop()]]
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        db.command.execute(_, song.loop(s))
+        test.ok(db.datom(ui.screen.song_loop(s, _)))
+        db.datom(db.command.batch(song.loop(), clause))
+        apply([batch, s], clause)
+        test.eq([], batch)
+        db.command.execute(_, song.unloop(s))
+        test.fail(db.datom(ui.screen.song_loop(s, _)))
+    end
+)
+
+// Refs: adr/0185-the-transport-and-the-seam.md (ADR-0185)
+song.unloop(
+    db.id("01a2722f-777a-71fa-8b9d-78f2587f0352")
+    db.doc([
+        text.para([
+            "Play the timeline once: ",
+            text.code("song.unloop(screen)"),
+            " retracts ",
+            text.link(ui.screen.song_loop()),
+            " -- one command, one transaction, a no-op when already unlooped. The owner clamps the next window at the phrase's end (ADR-0183 decision 8); the scheduler never sees the rule."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen()])
+
+    db.command.batch(batch, scr)::
+        try db.datom(ui.screen.song_loop(scr, _))
+        then batch = [[db.op.retract(), scr, ui.screen.song_loop(), ui.screen.song_loop()]]
+        else batch = []
+        end
+    end
+)
+
+// Refs: adr/0185-the-transport-and-the-seam.md (ADR-0185)
+song.set_gain(
+    db.id("01a2722f-777b-7102-a63c-eb70d5933f84")
+    db.doc([
+        text.para([
+            "The transport's gain: ",
+            text.code("song.set_gain(screen, gain)"),
+            " -- a non-negative finite float, retract-carried, a no-op when the stored value already equals it, and setting 1.0 retracts the attr (absent reads 1.0). A negative, NaN, or infinite gain throws ",
+            text.code("db.error.type_mismatch"),
+            ". The gain multiplies each planned event's gain where the refill builds the scheduled play, so it takes effect at the next window."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), float()])
+
+    db.command.batch(batch, scr, g)::
+        try float(g)
+        then ok()
+        else throw(db.error.type_mismatch("float", "gain"))
+        end
+        try g >= 0.0
+        then ok()
+        else throw(db.error.type_mismatch("non-negative finite float", "gain"))
+        end
+        try g < inf
+        then ok()
+        else throw(db.error.type_mismatch("non-negative finite float", "gain"))
+        end
+        try db.datom(ui.screen.song_gain(scr, old))
+        then
+            try old = g
+            then batch = []
+            else
+                try g = 1.0
+                then batch = [[db.op.retract(), scr, ui.screen.song_gain(), old]]
+                else batch = [
+                    [db.op.retract(), scr, ui.screen.song_gain(), old]
+                    [db.op.assert(), scr, ui.screen.song_gain(), g]
+                ]
+                end
+            end
+        else
+            try g = 1.0
+            then batch = []
+            else batch = [[db.op.assert(), scr, ui.screen.song_gain(), g]]
+            end
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        db.command.execute(_, song.set_gain(s, 0.5))
+        test.ok(db.datom(ui.screen.song_gain(s, 0.5)))
+        // setting 1.0 retracts (absent reads 1.0); a repeat is a no-op
+        db.datom(db.command.batch(song.set_gain(), clause))
+        apply([noop, s, 0.5], clause)
+        test.eq([], noop)
+        db.command.execute(_, song.set_gain(s, 1.0))
+        test.fail(db.datom(ui.screen.song_gain(s, _)))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "non-negative finite float") end,
+            [db.command.execute(_, song.set_gain(s, -1.0))])
     end
 )
 
@@ -24107,6 +25516,46 @@ ui.section.slider(
     ])
     db.schema(db.attr())
     db.attr.type(range())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0183-the-playback-spine.md (ADR-0183); adr/0185-the-transport-and-the-seam.md (ADR-0185)
+ui.playhead(
+    db.id("01a2722f-777c-79c7-8f89-744e90abb714")
+    db.doc([
+        text.para([
+            "The playhead's mapping value: ",
+            text.code("ui.playhead(origin, frames)"),
+            " -- the song frame the static bar sits at (the transport's stored start) and the timeline's length. The ",
+            text.link(ui.section.playhead()),
+            " prop carries it. The value is the scene's half of the declared ephemeral phase: it declares the scale across the section's width and never the position, because the position is the browser's own clock and the phase can never be read back."
+        ])
+    ])
+    db.shape([int(), int()])
+
+    test()::
+        test.ok(type.check(ui.playhead(), ui.playhead(0, 100)))
+        test.fail(type.check(ui.playhead(), [0, 100]))
+        test.fail(type.check(ui.playhead(), ui.playhead(0)))
+    end
+)
+
+// Refs: adr/0183-the-playback-spine.md (ADR-0183); adr/0185-the-transport-and-the-seam.md (ADR-0185)
+ui.section.playhead(
+    db.id("01a2722f-777d-73b5-b46a-9f1c5f7f1c29")
+    db.doc([
+        text.para([
+            "The playhead annotation on a ",
+            text.link(ui.section()),
+            ": a ",
+            text.link(ui.playhead()),
+            " value. Presence marks the section the compositor paints a 1-logical-pixel foreground bar across -- at ",
+            text.code("phase / frames"),
+            " of its own width, the phase a browser paint parameter -- after its subtree, like the caret. It is the second member of the declared ephemeral-phase tier: time-valued, never read back, never hit-tested, and reset by the next render. A paused transport paints the bar at the scene's origin; the golden pins exactly that static position."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.playhead())
     db.constraint(db.constraint.one())
 )
 

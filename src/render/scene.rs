@@ -452,6 +452,24 @@ pub struct Section {
     /// the prop replay as all-unslider'd.
     #[serde(default)]
     pub slider: Option<Slider>,
+    /// The playhead's mapping (ADR-0183/0185): presence of the
+    /// `ui.section.playhead` prop — the frame the static bar sits at and the
+    /// timeline's length. The phase is a browser-local paint parameter (the
+    /// declared ephemeral-phase tier), so the scene declares the scale and
+    /// never the position. `serde(default)` so persisted logs from before
+    /// the prop replay as headless.
+    #[serde(default)]
+    pub playhead: Option<Playhead>,
+}
+
+/// A section's playhead mapping (ADR-0183/0185): the frame the static bar
+/// sits at (`origin`, the transport's stored start) and the timeline's length
+/// (`frames`). The browser paints the bar at `phase / frames` across the
+/// section's width; `phase` is its own audio clock, never part of the scene.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Playhead {
+    pub origin: i64,
+    pub frames: i64,
 }
 
 impl Section {

@@ -8722,6 +8722,75 @@ demo.morph.home.link.sound(
 )
 
 
+// The cue-form song and its gallery page: the transport's first stage. A
+// timeline of the demo sounds over one rate and length -- a repeat, a gap,
+// and a wrap-adjacent cue -- played by the standard song view's transport
+// row. Reached from the graphics board's cue list button.
+demo.song.cue(
+    db.id("01a27238-3491-7d57-a695-b2afdc62efe1")
+    db.doc([
+        text.para([
+            "The cue-form demo song: 16 000 frames at 8 000 Hz (two seconds) over four cues -- the blip at the top, the stereo pair a second in, the blip's quieter repeat, and a near-the-wrap cue at 15 000. The 800-frame blip leaves the gap the ear hears, and the owner's half-second lookahead (4 000 frames) crosses the loop point on every window. The cue list is ordinary data: editing it mid-play lands at the next refill."
+        ])
+    ])
+    db.schema(song())
+    song.rate(8000)
+    song.frames(16000)
+    song.events([
+        song.event(demo.sound.blip(), 0, 1.0)
+        song.event(demo.sound.stereo(), 9000, 0.6)
+        song.event(demo.sound.blip(), 12000, 0.4)
+        song.event(demo.sound.blip(), 15000, 0.8)
+    ])
+)
+
+demo.board.gallery.song(
+    db.id("01a27238-3492-73e4-b94f-64d358b7dbae")
+    db.schema(ui.board())
+    demo.board.label("songs")
+    test.screenshot("docs/screenshots/demo.board.gallery.song.png")
+)
+
+{
+    db.id("01a27238-3493-7389-9a59-312c33aadeb2")
+    db.schema(ui.morph())
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 232.0))
+    ui.morph.parent(demo.board.gallery.song())
+    ui.morph.value([
+        text.heading(["songs"])
+        text.para([
+            "A song is a timeline: one rate, one length, and an ordered list of ",
+            text.code("song.event(sound, at, gain)"),
+            " cues. The standard view draws the cue strip (one mark per offset), a readout, and a play/stop/loop transport row -- the declared playhead maps the browser's own audio clock onto the same strip. Playing is a ",
+            text.code("use"),
+            " effect at the host boundary: the owner asks for a frame window, the machine answers with planned plays and machine-minted voices, and the browser schedules them."
+        ])
+    ])
+}
+
+{
+    db.id("01a27238-3494-7c3d-83be-9abb29dd3069")
+    db.schema(ui.morph())
+    ui.morph.view(song())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(300.0, 96.0))
+    ui.morph.parent(demo.board.gallery.song())
+    ui.morph.value(demo.song.cue())
+}
+
+{
+    db.id("01a27238-3495-7ca8-929b-0e38654b7de3")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(640.0, 176.0))
+    ui.morph.size(size(96.0, 24.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.song(), {}))
+    db.command.label("cue list")
+}
+
 demo.board.gallery.pretty(
     db.id("01a243de-bed2-73ee-845e-564c943b25f3")
     db.schema(ui.board())

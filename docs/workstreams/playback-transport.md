@@ -62,4 +62,8 @@ Two things deliberately **do not** debut here: **instrument loop points** (a sou
 - `src/audio.rs` (the seam's native half), `src/interp/builtins.rs` (the tracked heads), `src/interp/machine.rs` (the voice mint and any queued-play shape), `src/web.rs` (the refill export), `src/wire.rs` (the scheduled-play and refill records), `web/worker.js`, `web/client.js`, `web/mentaculus-wasm.js`, `web/README.md`.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/playback-transport.md` itself is this charter.
 
-Status: seeded 2026-12-13, awaiting the workstream sandbox.
+Status: merged into main on 2026-12-13.
+
+Gates: `cargo fmt`; `cargo build` native and `--target wasm32-unknown-unknown`; `cargo test` (706 passed, 3 ignored); `npx prettier --check "**/*.md"` clean; the wasm rebuilt into `web/`; `node web/smoke-node.cjs` PASS; `npm run test:e2e` producing **exactly the parent commit's results** in this sandbox (five failing probes — the missing `field`/`input` section tags in the inspector/repl probes, the peer-window canvas-convergence timeout, and the repaint probe's `deltas never reached 2` — every other probe passing; verified by running the suite on `rsvsrnuw` with its own wasm built, same five, same messages). Goldens: one new board golden (`demo.board.gallery.song.png`); every pre-existing golden byte-identical (the playhead is browser-painted, so the golden pins the static head at the scene's origin).
+
+By-hand claims: stop kills cues scheduled into the future; seek restarts from the sought frame; a mid-play cue-list edit lands at the next window; a reload restarts the phrase at the stored start. Deferred with named reopen conditions: continuation across reloads, a per-player record, a completion event, and #72's stages (1) and (3)–(6).

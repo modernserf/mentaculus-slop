@@ -81,6 +81,23 @@ remain the staleness remedies.
   for the import (it runs no machine), and the seam's native half — which
   plays, and whether the mix alone warrants a batch — lives in
   `src/audio.rs` so it is testable on the host.
+- **The transport's refill** (ADR-0183/0185): the same owner pulls music
+  instead of the machine pushing it. While a transport plays, `client.js`
+  keeps a half-second horizon on a 100 ms timer and posts
+  `{type:'refill', from, to, epoch}`; the worker (owner only) calls
+  `ment_audio_refill`, which clamps the raw frame window, applies the
+  DB-resident `song.plan`, mints a voice per play, and drains the ordinary
+  audio batch — so the answer is the same targeted `{type:'audio'}` message,
+  now carrying `voice`/`at` on each scheduled play and the transport basis
+  (`{playing, rate, frames, start, looping, run}`) beside the mix. The owner
+  schedules at `at / rate` on its `AudioContext` clock, keys a node registry
+  by voice, and cancels future voices with `src.stop()` on a stop or seek
+  (`src.stop()` before a scheduled start means the cue never sounds).
+  `ment_audio_state` returns the same batch shape with no plays; the worker
+  posts it on owner election, so a reload or a handoff learns what to play.
+  The playhead is the browser's: the scene declares
+  `ui.section.playhead(ui.playhead(origin, frames))` and the client sets the
+  phase through `ment_compositor_playhead` before each paint.
 - **Conformance by construction**: each window instantiates the same Rust
   rasterizer the goldens pin (`src/render/`), so browser painting matches
   `render-demo`'s bytes by construction.
@@ -89,7 +106,7 @@ remain the staleness remedies.
   config raises the wasm stack to 32 MB. Load-bearing; do not remove.
 - **Vocabulary evolution (dev-phase posture)**: the glossary's freshness
   probe names the current vocabulary's newest requirement
-  (`ui.screen.origin` today), so a log recorded by an older core re-lands the
+  (`ui.playhead` today), so a log recorded by an older core re-lands the
   source on boot; `repair_screen` then defaults newly required
   screen attrs (a recorded frame — it runs once and replays
   deterministically). Repaired sessions keep their data but predate the

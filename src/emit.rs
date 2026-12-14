@@ -340,6 +340,29 @@ pub(crate) fn slider_of(m: &Machine, v: &Value, what: &str) -> Result<(i64, i64)
     Ok((int_of(&items[0], what)?, int_of(&items[1], what)?))
 }
 
+/// The playhead's mapping value (ADR-0183/0185): `ui.section.playhead`
+/// carries a `ui.playhead(origin, frames)` value — the frame the static bar
+/// sits at and the timeline's length. The phase is a browser-local paint
+/// parameter, so the scene declares the scale and never the position.
+pub(crate) fn playhead_of(
+    m: &Machine,
+    v: &Value,
+    what: &str,
+) -> Result<crate::render::scene::Playhead, String> {
+    let (id, items) = box_parts(v)?;
+    if id != ident_of(m, "ui.playhead")? || items.len() != 2 {
+        return Err(format!(
+            "{what}: expected a ui.playhead(origin, frames) value"
+        ));
+    }
+    let origin = int_of(&items[0], what)?;
+    let frames = int_of(&items[1], what)?;
+    if frames < 1 {
+        return Err(format!("{what}: frames must be positive"));
+    }
+    Ok(crate::render::scene::Playhead { origin, frames })
+}
+
 /// The pixel dims value — the punned `bitmap.size(w, h)` box (ADR-0131; the
 /// canonical spelling) or the legacy two-int list the bare-attr data may
 /// still hold — `bitmap.size`, `pattern.size`.
@@ -791,6 +814,7 @@ mod tests {
                 "docs/screenshots/demo.board.gallery.pretty.png",
                 "docs/screenshots/demo.board.gallery.query.png",
                 "docs/screenshots/demo.board.gallery.repl.png",
+                "docs/screenshots/demo.board.gallery.song.png",
                 "docs/screenshots/demo.board.gallery.sound.png",
                 "docs/screenshots/demo.board.gallery.source.png",
                 "docs/screenshots/demo.board.gallery.style.png",
@@ -822,6 +846,7 @@ mod tests {
             ("demo.board.gallery.pretty", Carrier::Board),
             ("demo.board.gallery.query", Carrier::Board),
             ("demo.board.gallery.repl", Carrier::Board),
+            ("demo.board.gallery.song", Carrier::Board),
             ("demo.board.gallery.sound", Carrier::Board),
             ("demo.board.gallery.source", Carrier::Board),
             ("demo.board.gallery.style", Carrier::Board),

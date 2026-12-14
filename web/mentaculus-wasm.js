@@ -172,6 +172,18 @@
         // frame's size, the client's pan arithmetic per embed. Shipped
         // alongside the rects like them.
         embeds: () => this.takeStagedStr(x.ment_embeds(sptr)),
+        // The audio owner's refill request (ADR-0183): plan the stored
+        // transport's window, mint voices, and drain the ordinary audio
+        // batch through env.ment_host_audio. Returns the status JSON.
+        refill: (req) => {
+          const [p, l] = this.writeStr(JSON.stringify(req || {}));
+          const n = x.ment_audio_refill(sptr, p, l);
+          x.ment_free(p, l);
+          return this.takeStagedStr(n);
+        },
+        // The owner-election state: the transport basis and the mix with no
+        // plays, the same AudioBatch shape ment_host_audio posts.
+        audioState: () => this.takeStagedStr(x.ment_audio_state(sptr)),
       };
     }
 
@@ -223,6 +235,10 @@
         scrollTarget: (x_, y_) => x.ment_compositor_scroll_target(c, x_, y_),
         paintPan: (id, ox, oy) => x.ment_compositor_paint_pan(c, id, ox, oy),
         paintOutline: (id, ox, oy) => x.ment_compositor_paint_outline(c, id, ox, oy),
+        // The playhead phase (ADR-0183/0185): the browser's computed
+        // song-frame position for the declared ephemeral phase. on = 0
+        // restores the scene's static origin.
+        playhead: (on, phase) => x.ment_compositor_playhead(c, on, phase),
         resizeFrame: (id) => x.ment_compositor_resize_frame(c, id),
         ringFrame: (id) => x.ment_compositor_ring_frame(c, id),
         setGestureRect: (id, rx, ry, rw, rh) => x.ment_compositor_set_gesture_rect(c, id, rx, ry, rw, rh),
