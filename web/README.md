@@ -71,10 +71,16 @@ remain the staleness remedies.
   silent. Exactly one window performs (the audio owner; the first port
   attached, handing off when a window says `{type:'bye'}` on `pagehide`),
   and `client.js` holds the bridge: base64 → `AudioBuffer` at the sound's
-  own rate, a decoded-buffer cache keyed by content, gain × the screen's
-  `ui.screen.volume`, `ui.screen.muted`, and a bounded hold until autoplay's
-  gesture gate opens. The window instantiation supplies a stub for the
-  import (it runs no machine).
+  own rate, a decoded-buffer cache keyed by content (the worker's
+  "this owner already has that content" memo is fed by the window's
+  `{type:'audio.have'}` acknowledgement after a decode, and healed by
+  `audio.forget`), one master `GainNode` under every voice carrying the
+  screen's `ui.screen.volume` and `ui.screen.muted` as **live** parameters
+  (so a mute silences what is already sounding), and a bounded hold until
+  autoplay's gesture gate opens. The window instantiation supplies a stub
+  for the import (it runs no machine), and the seam's native half — which
+  plays, and whether the mix alone warrants a batch — lives in
+  `src/audio.rs` so it is testable on the host.
 - **Conformance by construction**: each window instantiates the same Rust
   rasterizer the goldens pin (`src/render/`), so browser painting matches
   `render-demo`'s bytes by construction.

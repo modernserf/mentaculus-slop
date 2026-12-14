@@ -375,8 +375,12 @@ let audioOwner = null;
 // bfcache-restored page keeps its port and its delta stream — but they are
 // never elected audio owner; any message from one marks it live again.
 const gone = new Set();
-// Content keys whose payload the current owner already has — the decoded
-// buffer cache's worker-side memo. Cleared on every handoff.
+// Content keys the current owner has **confirmed decoding** — fed by the
+// window's `audio.have` acks, cleared on every handoff. An acknowledgement,
+// never a delivery guess: a play dropped anywhere between the post and the
+// decode (a muted or zero-volume mix, the autoplay hold's bound, an
+// unplayable payload) leaves its key out of the memo, so the next play for
+// that sound carries the bytes again instead of being silently stranded.
 const audioSent = new Set();
 
 function electAudioOwner() {
@@ -388,7 +392,9 @@ function electAudioOwner() {
 /// The machine's play queue, drained at each batch boundary into the
 /// out-of-band fan-out (ADR-0174). `ment_host_audio` calls this once per
 /// batch with a JSON AudioBatch: the plays, each with its payload unless the
-/// owner already has that content, plus the screen's resolved volume/mute.
+/// owner has acknowledged that content, plus the screen's resolved
+/// volume/mute (which may arrive alone when no play changed — the mix is a
+/// live bus, not a per-play multiplier).
 function postAudio(json) {
   if (!audioOwner) return; // no window attached: the play is dropped
   let batch;
@@ -398,12 +404,10 @@ function postAudio(json) {
     console.error('[mentaculus] audio batch is not JSON:', e);
     return;
   }
-  if (!batch || !batch.plays || !batch.plays.length) return;
-  const plays = batch.plays.map((p) => {
-    if (audioSent.has(p.key)) return { ...p, data: null };
-    audioSent.add(p.key);
-    return p;
-  });
+  if (!batch) return;
+  const plays = (batch.plays || []).map((p) =>
+    audioSent.has(p.key) ? { ...p, data: null } : p,
+  );
   try {
     audioOwner.postMessage({
       type: 'audio',
@@ -628,6 +632,11 @@ function handleInner(port, m) {
     // The same posture — the typed commands execute machinery-side, the
     // deltas fan out, every window's rings come and go together.
     broadcast(session.springSelect(m.on ? 1 : 0));
+  } else if (m.type === 'audio.have') {
+    // The owner decoded these content keys: memoize them, so later plays
+    // for them carry no payload. Fed by acknowledgement only (see
+    // audioSent) — the worker never assumes a delivery it did not see land.
+    for (const key of m.keys || []) audioSent.add(key);
   } else if (m.type === 'audio.forget') {
     // The owner evicted decoded buffers (its bounded memo): forget the
     // payload memo too, so the next play for those keys carries bytes

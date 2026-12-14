@@ -533,6 +533,35 @@ let audioMuted = false;
 const audioBuffers = new Map(); // content key → decoded AudioBuffer
 const audioHeld = []; // plays waiting for the context to run (bounded)
 const AUDIO_HELD_MAX = 8;
+let audioMaster = null; // the one bus every voice feeds (volume × mute)
+
+/// The master bus: one `GainNode` under every voice, so the screen's stored
+/// volume and mute are **live** parameters rather than a per-play
+/// multiplier — muting silences what is already sounding, a volume change
+/// applies at once, and unmuting restores a sustain or a loop mid-flight.
+/// It is also the root the mixer's track buses hang from.
+function masterBus(ctx) {
+  if (!audioMaster) {
+    audioMaster = ctx.createGain();
+    audioMaster.gain.value = audioMuted ? 0 : audioVolume;
+    audioMaster.connect(ctx.destination);
+  }
+  return audioMaster;
+}
+
+/// Push the stored mix onto the bus with a short ramp: a step on a live gain
+/// clicks, and the ramp is the machinery's one time constant (the mixer's
+/// track gains will use the same shape). No context yet means nothing is
+/// sounding — the values seed the bus when it is created.
+function applyMix() {
+  if (!audioCtx) return; // no context yet: masterBus seeds the bus when one exists
+  const g = masterBus(audioCtx).gain;
+  const t = audioCtx.currentTime;
+  const target = audioMuted ? 0 : audioVolume;
+  g.cancelScheduledValues(t);
+  g.setValueAtTime(g.value, t);
+  g.linearRampToValueAtTime(target, t + 0.02);
+}
 
 function ensureAudioContext() {
   if (audioCtx) return audioCtx;
@@ -541,6 +570,8 @@ function ensureAudioContext() {
   audioCtx = new Ctor();
   audioCtx.addEventListener('statechange', () => {
     if (audioCtx.state === 'running') {
+      masterBus(audioCtx);
+      applyMix();
       const held = audioHeld.splice(0);
       for (const play of held) performPlay(play);
     }
@@ -602,13 +633,17 @@ function decodePlay(p) {
   return buf;
 }
 
-/// The gain resolves at play time: the sound's own gain × the screen's
-/// stored volume, and mute silences outright. The stored preference is
-/// convergent (database state); the device volume stays per-window, the way
-/// the device's sample rate does.
+/// The gain resolves at the host boundary, in two places: the sound's own
+/// gain is the **voice's**, and the screen's stored volume/mute are the
+/// **master bus's** (live parameters, so a mute applies to what is already
+/// sounding). A muted play still decodes and still starts — silently — which
+/// is what keeps mute a parameter and not a filter.
+///
+/// The content-key memo is the owner's acknowledgement: the worker only
+/// memoizes a payload once it lands here decoded, so a play dropped anywhere
+/// before that point costs one sound, never the key.
 function performPlay(p) {
   if (!audioOwner) return;
-  if (audioMuted || audioVolume <= 0) return;
   const ctx = ensureAudioContext();
   if (!ctx) return;
   if (ctx.state !== 'running') {
@@ -618,7 +653,17 @@ function performPlay(p) {
   }
   let buf = audioBuffers.get(p.key);
   if (!buf) {
-    if (!p.data) return; // the worker believed we had it; drop this one
+    if (!p.data) {
+      // The worker's memo said we had this content and we do not (an evicted
+      // key, a lost ack): tell it to forget, so the next play carries the
+      // bytes again. The memo heals; the sound does not go silent for good.
+      try {
+        worker.port.postMessage({ type: 'audio.forget', keys: [p.key] });
+      } catch (e) {
+        // a dead port forgets everything on handoff anyway
+      }
+      return;
+    }
     buf = decodePlay(p);
     if (!buf) return;
     // Bounded decoded-buffer memo: evict oldest-first and tell the worker,
@@ -634,20 +679,35 @@ function performPlay(p) {
       }
     }
     audioBuffers.set(p.key, buf);
+    // The acknowledgement the worker memoizes on — after the decode, so a
+    // play this window never decoded cannot strand its content key.
+    try {
+      worker.port.postMessage({ type: 'audio.have', keys: [p.key] });
+    } catch (e) {
+      // a dead port forgets everything on handoff anyway
+    }
   }
   const src = ctx.createBufferSource();
   src.buffer = buf;
   const gain = ctx.createGain();
-  gain.gain.value = Math.min(4, Math.max(0, p.gain)) * audioVolume;
+  gain.gain.value = Math.min(4, Math.max(0, p.gain));
   src.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(masterBus(ctx));
   src.start();
 }
 
 function onAudio(batch) {
   if (!audioOwner) return;
-  if (typeof batch.volume === 'number') audioVolume = Math.min(1, Math.max(0, batch.volume));
-  audioMuted = batch.muted === true;
+  let changed = false;
+  if (typeof batch.volume === 'number') {
+    const v = Math.min(1, Math.max(0, batch.volume));
+    changed = changed || v !== audioVolume;
+    audioVolume = v;
+  }
+  const muted = batch.muted === true;
+  changed = changed || muted !== audioMuted;
+  audioMuted = muted;
+  if (changed) applyMix();
   for (const play of batch.plays || []) performPlay(play);
 }
 

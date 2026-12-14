@@ -5,6 +5,7 @@
 //! the other, compiled from this same lib via the `web` module.
 
 pub mod ast;
+pub mod audio; // the play seam's native half: queued plays + the screen's mix → the host batch (ADR-0174)
 pub mod db;
 #[cfg(test)]
 pub mod doc_tests;

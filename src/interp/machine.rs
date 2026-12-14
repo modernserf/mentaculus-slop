@@ -467,6 +467,12 @@ pub struct Machine {
     /// queue is not the message log, so a joining window replays nothing
     /// audible.
     pub(crate) audio_sends: Vec<AudioSend>,
+    /// The mix the host was last told about — `(volume, muted)` as drained
+    /// (ADR-0174 decisions 7-8). A volume/mute command changes no play, so
+    /// the batch boundary ships the pair on its own when it differs from this
+    /// value; a play always carries it regardless, which keeps a new audio
+    /// owner correct after a handoff without a second protocol.
+    pub(crate) audio_mix_sent: Option<(f64, bool)>,
     /// Dynamically-registered builtins — test-only in phase 1 (the static
     /// table dispatches by match; a generator builtin needs registration).
     #[cfg(test)]
@@ -749,6 +755,7 @@ impl Machine {
             armed_deadline: None,
             display_sends: Vec::new(),
             audio_sends: Vec::new(),
+            audio_mix_sent: None,
             rng: Rng::from_entropy(),
             #[cfg(test)]
             registered: std::collections::HashMap::new(),
