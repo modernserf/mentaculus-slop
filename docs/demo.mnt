@@ -1724,6 +1724,11 @@ demo.morph.new.value(
             " rule). The count is a pure read of the checkout."
         ])
         text.para([
+            "The writes are the standard ",
+            text.link(ui.morph.create()),
+            " batch, applied around the computed position ([ADR-0180](adr/0180-the-standard-create-writer.md)): the five required asserts, the size as a param, the selection, and the mode handoff are the writer's, so a change to the handoff reaches every constructor without touching them. This constructor supplies only the cascade and its size -- the family count is chrome knowledge and stays demo-level."
+        ])
+        text.para([
             "The registration: the command is a ",
             text.link(db.create()),
             " member -- the constructor IS the command's head entity, ",
@@ -1741,35 +1746,19 @@ demo.morph.new.value(
     db.shape([ui.screen(), ui.morph()])
 
     db.command.batch(batch, screen, new)::
+        // the cascade is this constructor's own: the family count (value and
+        // entity editors both count) is chrome knowledge, not vocabulary
         n1 = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, value.editor()))]
         n2 = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, db.entity.editor()))]
         n = @list.length(n1) + @list.length(n2)
         db.datom(ui.screen.origin(screen, point(ox, oy)))
         px = ox + 12.0 + 20.0 * n
         py = oy + 12.0 + 20.0 * n
-        datoms = [
-            [db.op.assert(), new, ui.morph.value(), []]
-            [db.op.assert(), new, ui.morph.view(), value.editor()]
-            [db.op.assert(), new, ui.morph.parent(), screen]
-            [db.op.assert(), new, ui.morph.position(), point(px, py)]
-            [db.op.assert(), new, ui.morph.size(), size(260.0, 22.0)]
-        ]
-        try db.datom(ui.screen.selected(screen, old))
-        then
-            list.append(
-                sel_moves,
-                datoms,
-                [
-                    [db.op.retract(), screen, ui.screen.selected(), old]
-                    [db.op.assert(), screen, ui.screen.selected(), new]
-                ]
-            )
-        else list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), new]])
-        end
-        try db.datom(ui.screen.mode(screen, old_mode))
-        then list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
-        else batch = sel_moves
-        end
+        params = [[ui.morph.size(), size(260.0, 22.0)]]
+        // the standard writer's batch, applied: the five asserts, the size
+        // param, the selection, and the mode handoff
+        db.datom(db.command.batch(ui.morph.create(), clause))
+        apply([batch, new, [], value.editor(), screen, point(px, py), params], clause)
     end
 
     test()::
@@ -1780,7 +1769,11 @@ demo.morph.new.value(
         test.screen(s, b, 280.0, 140.0)
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
         uuid.now(n)
-        db.command.execute(_, demo.morph.new.value(s, n))
+        db.command.execute(tx, demo.morph.new.value(s, n))
+        // one stamped transaction, naming the constructor; the batch inside
+        // is the standard ui.morph.create writer's
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(demo.morph.new.value(s, n), stamp)
         test.ok(db.datom(ui.morph.value(n, [])))
         test.ok(db.datom(ui.morph.view(n, value.editor())))
         test.ok(db.datom(ui.morph.parent(n, s)))
@@ -1820,7 +1813,11 @@ demo.morph.new.entity(
             text.code("db.entity.editor()"),
             " (the ",
             text.link(demo.morph.edit()),
-            " shape with the subject minted). The stored size is the empty derivation's own: the id band plus the bar, 44. Selection, the cascade, and the mode handoff ride as in the value skeleton."
+            " shape with the subject minted). The stored size is the empty derivation's own: the id band plus the bar, 44. Selection, the cascade, and the mode handoff ride as in the value skeleton: the standard ",
+            text.link(ui.morph.create()),
+            " batch applied around the computed position, the subject riding its value slot (",
+            text.link("adr/0180-the-standard-create-writer.md", ["ADR-0180"]),
+            ")."
         ])
         text.para([
             "The registration: a ",
@@ -1838,35 +1835,19 @@ demo.morph.new.entity(
     db.shape([ui.screen(), ui.morph(), ui.morph()])
 
     db.command.batch(batch, screen, subject, new)::
+        // the same family cascade as the value constructor: an entity editor
+        // is a value-family mount
         n1 = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, value.editor()))]
         n2 = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, db.entity.editor()))]
         n = @list.length(n1) + @list.length(n2)
         db.datom(ui.screen.origin(screen, point(ox, oy)))
         px = ox + 12.0 + 20.0 * n
         py = oy + 12.0 + 20.0 * n
-        datoms = [
-            [db.op.assert(), new, ui.morph.value(), subject]
-            [db.op.assert(), new, ui.morph.view(), db.entity.editor()]
-            [db.op.assert(), new, ui.morph.parent(), screen]
-            [db.op.assert(), new, ui.morph.position(), point(px, py)]
-            [db.op.assert(), new, ui.morph.size(), size(320.0, 44.0)]
-        ]
-        try db.datom(ui.screen.selected(screen, old))
-        then
-            list.append(
-                sel_moves,
-                datoms,
-                [
-                    [db.op.retract(), screen, ui.screen.selected(), old]
-                    [db.op.assert(), screen, ui.screen.selected(), new]
-                ]
-            )
-        else list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), new]])
-        end
-        try db.datom(ui.screen.mode(screen, old_mode))
-        then list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
-        else batch = sel_moves
-        end
+        params = [[ui.morph.size(), size(320.0, 44.0)]]
+        // the standard writer's batch, applied: the two-mint subject rides the
+        // value slot, everything else is the create skeleton
+        db.datom(db.command.batch(ui.morph.create(), clause))
+        apply([batch, new, subject, db.entity.editor(), screen, point(px, py), params], clause)
     end
 
     test()::
@@ -1877,7 +1858,11 @@ demo.morph.new.entity(
         test.screen(s, b, 280.0, 140.0)
         uuid.now(subject)
         uuid.now(n)
-        db.command.execute(_, demo.morph.new.entity(s, subject, n))
+        db.command.execute(tx, demo.morph.new.entity(s, subject, n))
+        // one stamped transaction, naming the constructor; the batch inside
+        // is the standard ui.morph.create writer's
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(demo.morph.new.entity(s, subject, n), stamp)
         // the editor edits the fresh subject -- a separate entity (ADR-0112):
         // a bare uuid, no datoms, existing through the editor's reference
         // until the first save
@@ -1929,7 +1914,11 @@ demo.morph.new.bitmap.open(
             text.link(demo.morph.new.open()),
             " shape). The fresh id is minted at the call site (",
             text.code("uuid.now"),
-            " is an effect and the batch clause is pure)."
+            " is an effect and the batch clause is pure). The writes are the standard ",
+            text.link(ui.morph.create()),
+            " batch applied around the computed position, the size travelling as a param (",
+            text.link("adr/0180-the-standard-create-writer.md", ["ADR-0180"]),
+            "); the form-family count stays here, chrome knowledge."
         ])
         text.para([
             "The registration: the flow the menu lists -- ",
@@ -1951,34 +1940,17 @@ demo.morph.new.bitmap.open(
     db.shape([ui.screen(), ui.morph()])
 
     db.command.batch(batch, screen, form)::
+        // the form family's own cascade: forms count forms
         nf = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, demo.form.bitmap()))]
         n = @list.length(nf)
         db.datom(ui.screen.origin(screen, point(ox, oy)))
         px = ox + 12.0 + 20.0 * n
         py = oy + 12.0 + 20.0 * n
-        datoms = [
-            [db.op.assert(), form, ui.morph.value(), []]
-            [db.op.assert(), form, ui.morph.view(), demo.form.bitmap()]
-            [db.op.assert(), form, ui.morph.parent(), screen]
-            [db.op.assert(), form, ui.morph.position(), point(px, py)]
-            [db.op.assert(), form, ui.morph.size(), size(260.0, 104.0)]
-        ]
-        try db.datom(ui.screen.selected(screen, old))
-        then
-            list.append(
-                sel_moves,
-                datoms,
-                [
-                    [db.op.retract(), screen, ui.screen.selected(), old]
-                    [db.op.assert(), screen, ui.screen.selected(), form]
-                ]
-            )
-        else list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), form]])
-        end
-        try db.datom(ui.screen.mode(screen, old_mode))
-        then list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
-        else batch = sel_moves
-        end
+        params = [[ui.morph.size(), size(260.0, 104.0)]]
+        // the standard writer's batch, applied: the size travels as a param,
+        // the selection and the mount handoff ride the screen branch
+        db.datom(db.command.batch(ui.morph.create(), clause))
+        apply([batch, form, [], demo.form.bitmap(), screen, point(px, py), params], clause)
     end
 
     test()::
@@ -1989,7 +1961,11 @@ demo.morph.new.bitmap.open(
         test.screen(s, b, 280.0, 140.0)
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
         uuid.now(f)
-        db.command.execute(_, demo.morph.new.bitmap.open(s, f))
+        db.command.execute(tx, demo.morph.new.bitmap.open(s, f))
+        // one stamped transaction, naming the constructor; the batch inside
+        // is the standard ui.morph.create writer's
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(demo.morph.new.bitmap.open(s, f), stamp)
         test.ok(db.datom(ui.morph.value(f, [])))
         test.ok(db.datom(ui.morph.view(f, demo.form.bitmap())))
         test.ok(db.datom(ui.morph.parent(f, s)))

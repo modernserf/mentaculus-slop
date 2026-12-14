@@ -62,4 +62,4 @@ The naming trap is worth recording because it is invisible until the validator c
 - `docs/WORKPLAN.md` — the landed row.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/morph-create.md` itself is this charter. The ADR-0080 and ADR-0138 touches are **appended amendments/pointers**, not edits to landed decision text, so rebases stay clean.
 
-Status: seeded 2026-12-13, awaiting the workstream sandbox.
+Status: in progress 2026-12-13 — the four slices landed (ADR-0180, ADR-0181; the writer, the deferral, the three migrated constructors, the docs); awaiting review and `bin/submit-workstream main`.
