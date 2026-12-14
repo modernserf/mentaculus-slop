@@ -4,9 +4,10 @@
 //!
 //! - doc examples must parse (`parses_language_doc_examples`,
 //!   `parses_db_notation_examples`);
-//! - the consolidated open-questions list must stay in sync with the owning
-//!   docs, and the ADR index must list every ADR file
-//!   (`open_questions_table_sync`, `design_open_questions_sync`);
+//! - the backlog index in DESIGN.md must match `docs/backlog/`, every item
+//!   file must parse, and legacy numbers must resolve
+//!   (`backlog_index_sync`);
+//! - the ADR index must list every ADR file (`backlog_index_sync`);
 //! - decided ADRs must be recorded and their terminology retired / required
 //!   (`doc_drift_terms`, `adr_0008_recorded`, `adr_0009_recorded`,
 //!   `adr_0012_recorded`, `adr_0013_recorded`, `adr_0014_recorded`,
@@ -28,96 +29,92 @@ fn read_doc(rel: &str) -> String {
     std::fs::read_to_string(repo_path(rel)).unwrap_or_else(|e| panic!("failed to read {rel}: {e}"))
 }
 
-/// Splits a numbered open-questions list item (`- **#N** — question text —
-/// _owning doc; decision path_`) into its number, question text, and owner
-/// segment. Returns None for lines in another shape.
-fn parse_open_question_item(line: &str) -> Option<(u32, &str, &str)> {
-    let rest = line.strip_prefix("- **#")?;
-    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-    let num = digits.parse::<u32>().ok()?;
-    let after = rest.strip_prefix(&format!("{digits}** — "))?;
-    let body = after.strip_suffix('_').unwrap_or(after);
-    let (question, owner) = body.rsplit_once(" — _")?;
-    Some((num, question.trim(), owner))
+/// Backlog item files under `docs/backlog/` as (hash, filename), sorted.
+fn backlog_item_files() -> Vec<(String, String)> {
+    let dir = repo_path("docs/backlog");
+    let mut items = Vec::new();
+    for entry in std::fs::read_dir(dir).expect("docs/backlog must exist") {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        if name == "LEGACY.md" || !name.ends_with(".md") {
+            continue;
+        }
+        let hash = name
+            .split('-')
+            .next()
+            .unwrap_or_else(|| panic!("backlog item {name} must start with a hash"));
+        assert!(
+            hash.len() == 12
+                && hash
+                    .chars()
+                    .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+            "backlog item {name} must start with a 12-character lowercase hex hash, got {hash:?}"
+        );
+        items.push((hash.to_string(), name));
+    }
+    items.sort_unstable();
+    items
 }
 
-/// Items of DESIGN.md's consolidated open-questions list as
-/// (number, text, resolved?) in order.
-fn design_open_question_rows(design: &str) -> Vec<(u32, String, bool)> {
-    let mut rows = Vec::new();
+/// Backlog links in DESIGN.md's `## Backlog Index` section, as
+/// (hash, path) in document order.
+fn design_backlog_links(design: &str) -> Vec<(String, String)> {
     let section = design
-        .split("## Open Questions")
+        .split("## Backlog Index")
         .nth(1)
         .and_then(|rest| rest.split("## Architecture Decision Summary").next())
-        .expect("DESIGN.md Open Questions section found");
+        .expect("DESIGN.md Backlog Index section found");
+    let mut links = Vec::new();
     for line in section.lines() {
-        let Some((num, text, _owner)) = parse_open_question_item(line) else {
+        let Some(rest) = line.trim_start().strip_prefix("- [#") else {
             continue;
         };
-        let text = text.to_string();
-        let resolved = text.contains("**Resolved**")
-            || text.contains("partially decided")
-            || text.contains("partially landed")
-            || text.contains("shaped by ADR")
-            || text.to_lowercase().contains("resolved");
-        rows.push((num, text, resolved));
+        let (hash, rest) = rest.split_once(" — ").expect("backlog link has a title");
+        let path = rest
+            .split("](")
+            .nth(1)
+            .and_then(|p| p.split(')').next())
+            .expect("backlog link has a path");
+        links.push((hash.to_string(), path.to_string()));
+    }
+    links
+}
+
+/// Rows of `docs/backlog/LEGACY.md`, as (number, target).
+fn legacy_rows() -> Vec<(u32, String)> {
+    let text = read_doc("docs/backlog/LEGACY.md");
+    let mut rows = Vec::new();
+    for line in text.lines() {
+        let Some(rest) = line.trim_start().strip_prefix("| #") else {
+            continue;
+        };
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let Ok(n) = digits.parse() else { continue };
+        let Some((_, target)) = rest.split_once(" | ") else {
+            continue;
+        };
+        let target = target.trim_end_matches(" |").trim().to_string();
+        rows.push((n, target));
     }
     rows
 }
 
-/// Open-question entries of a doc's "## Open Questions" section that cite a
-/// consolidated question number ("... as question N"), as
-/// (number, entry text, decided?) in document order.
-fn doc_open_question_refs(doc: &str) -> Vec<(u32, String, bool)> {
-    let section = doc
-        .split("## Open Questions")
-        .nth(1)
-        .expect("doc must have an Open Questions section");
-    let mut refs = Vec::new();
-    let mut entry = String::new();
-    for line in section.lines().skip(1) {
-        if line.starts_with("- ") {
-            if !entry.is_empty() {
-                push_ref(&mut refs, &entry);
-            }
-            entry = line.to_string();
-        } else if !entry.is_empty() {
-            entry.push(' ');
-            entry.push_str(line.trim());
+/// The item file name for a hash, if it exists.
+fn backlog_file_by_hash(hash: &str) -> Option<String> {
+    let dir = repo_path("docs/backlog");
+    for entry in std::fs::read_dir(dir).ok()? {
+        let name = entry.ok()?.file_name().into_string().ok()?;
+        if name.starts_with(&format!("{hash}-")) {
+            return Some(name);
         }
     }
-    if !entry.is_empty() {
-        push_ref(&mut refs, &entry);
-    }
-    refs
+    None
 }
 
-fn push_ref(refs: &mut Vec<(u32, String, bool)>, entry: &str) {
-    // find every "question N" citation; take the last (entries cite one
-    // number, sometimes alongside a related one)
-    let mut nums: Vec<u32> = Vec::new();
-    let mut search_from = 0;
-    while let Some(pos) = entry[search_from..].find("question") {
-        let rest = &entry[search_from + pos + "question".len()..];
-        let trimmed = rest.trim_start_matches([' ', '#']);
-        let digits: String = trimmed.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if !digits.is_empty() {
-            nums.push(digits.parse().unwrap());
-        }
-        search_from += pos + "question".len();
-    }
-    if let Some(&n) = nums.last() {
-        // "decided" here means the entry cites an ADR decision for (at least)
-        // a sub-question — not that the whole question is resolved. Entries
-        // routinely stay open for a remainder ("stays open for the
-        // unimplemented remainder") while a sub-question is ADR'd; the
-        // DESIGN.md item is expected to carry a matching marker ("partially
-        // decided", "shaped by ADR") so the two heuristics agree.
-        let decided = entry.contains("**Resolved**")
-            || entry.contains(": decided in [ADR-")
-            || entry.contains("minimally decided in [ADR-");
-        refs.push((n, entry.to_string(), decided));
-    }
+/// The item file name a legacy number resolves to, if it is still open.
+fn backlog_path_for_legacy(n: u32) -> Option<String> {
+    let target = legacy_rows().into_iter().find(|(num, _)| *num == n)?.1;
+    let hash = target.strip_prefix('#')?;
+    backlog_file_by_hash(hash)
 }
 
 /// language.md § Dynamic Scope's provide example — verbatim, shared by
@@ -706,41 +703,77 @@ fn parses_db_notation_examples() {
 }
 
 #[test]
-fn open_questions_table_sync() {
-    // DESIGN.md's consolidated open-questions table and language.md's Open
-    // Questions section must cite the same question numbers with agreeing
-    // resolved status, and the ADR Index must list every docs/adr file.
+fn backlog_index_sync() {
+    // DESIGN.md's Backlog Index and docs/backlog/ must agree: every open
+    // item is listed by its hash, every link resolves, each item file
+    // declares its kind and status, and legacy numbers resolve.
     let design = read_doc("docs/DESIGN.md");
-    let language = read_doc("docs/language.md");
+    let links = design_backlog_links(&design);
+    assert!(!links.is_empty(), "DESIGN.md Backlog Index has no items");
 
-    let rows = design_open_question_rows(&design);
-    assert!(
-        !rows.is_empty(),
-        "no open-question items found in DESIGN.md"
-    );
-    let mut numbers: Vec<u32> = rows.iter().map(|(n, _, _)| *n).collect();
-    numbers.sort_unstable();
-    numbers.dedup();
+    let mut hashes: Vec<String> = links.iter().map(|(h, _)| h.clone()).collect();
+    hashes.sort();
+    let mut deduped = hashes.clone();
+    deduped.dedup();
     assert_eq!(
-        numbers,
-        (1..=numbers.len() as u32).collect::<Vec<_>>(),
-        "DESIGN.md open-question numbering has gaps or duplicates"
+        hashes, deduped,
+        "DESIGN.md Backlog Index has duplicate hashes"
     );
 
-    // every "as question N" citation in language.md's Open Questions
-    // section must exist in the table with matching resolved status
-    for (n, entry, decided) in doc_open_question_refs(&language) {
-        let row = rows
-            .iter()
-            .find(|(num, _, _)| *num == n)
-            .unwrap_or_else(|| {
-                panic!("language.md cites question {n} but DESIGN.md has no item {n}: {entry}")
-            });
-        assert_eq!(
-            decided, row.2,
-            "resolved-status disagreement on question {n}: language.md says decided={decided}, DESIGN.md item says resolved={}: {entry}",
-            row.2
+    let files = backlog_item_files();
+    let file_hashes: Vec<String> = files.iter().map(|(h, _)| h.clone()).collect();
+    assert_eq!(
+        hashes, file_hashes,
+        "DESIGN.md Backlog Index does not match docs/backlog/ contents"
+    );
+
+    for (hash, name) in &files {
+        let text = read_doc(&format!("docs/backlog/{name}"));
+        let first = text.lines().next().unwrap_or("");
+        assert!(
+            first.starts_with(&format!("# #{hash} — ")),
+            "backlog item {name} must start with `# #{hash} — `, got {first:?}"
         );
+        assert!(
+            text.contains("- **Kind**: "),
+            "backlog item {name} is missing its Kind line"
+        );
+        assert!(
+            text.contains("- **Status**: "),
+            "backlog item {name} is missing its Status line"
+        );
+    }
+
+    for (_, path) in &links {
+        assert!(
+            repo_path(&format!("docs/{path}")).exists(),
+            "DESIGN.md Backlog Index links to missing docs/{path}"
+        );
+    }
+
+    let rows = legacy_rows();
+    let mut nums: Vec<u32> = rows.iter().map(|(n, _)| *n).collect();
+    nums.sort_unstable();
+    let mut deduped = nums.clone();
+    deduped.dedup();
+    assert_eq!(nums, deduped, "LEGACY.md has duplicate numbers");
+    assert_eq!(
+        nums,
+        (1..=72).collect::<Vec<_>>(),
+        "LEGACY.md must cover the original question numbers 1..=72 exactly once"
+    );
+    for (n, target) in &rows {
+        if let Some(hash) = target.strip_prefix('#') {
+            assert!(
+                backlog_file_by_hash(hash).is_some(),
+                "legacy #{n} points at missing backlog item #{hash}"
+            );
+        } else {
+            assert!(
+                target.starts_with("ADR-") || target.starts_with("resolved in place"),
+                "legacy #{n} has an unrecognized target {target:?}"
+            );
+        }
     }
 
     // the ADR Index must list every docs/adr/NNNN-*.md file
@@ -882,25 +915,17 @@ fn doc_drift_terms() {
         );
     }
 
-    // (d) required decision marker in DESIGN.md's open-questions list:
-    // item 35 (undo under branching) must reflect the ADR-0009 decision.
-    let design_open = design
-        .split("## Open Questions")
-        .nth(1)
-        .and_then(|rest| rest.split("## Architecture Decision Summary").next())
-        .expect("DESIGN.md Open Questions section found");
-    let item_35 = design_open
-        .lines()
-        .find(|l| l.starts_with("- **#35** "))
-        .expect("DESIGN.md open-questions item 35 present");
+    // (d) the undo-under-branching backlog item must reflect ADR-0009.
+    let item_35_path =
+        backlog_path_for_legacy(35).expect("legacy #35 must resolve to an open backlog item");
+    let item_35 = read_doc(&format!("docs/backlog/{item_35_path}"));
     assert!(
         item_35.contains("ADR-0009"),
-        "DESIGN.md open-questions item 35 does not reference ADR-0009"
+        "backlog item #35 does not reference ADR-0009"
     );
-    let item_35_question = parse_open_question_item(item_35).unwrap().1;
     assert!(
-        item_35_question.starts_with("Undo under branching:"),
-        "DESIGN.md open-questions item 35 must keep its title"
+        item_35.contains("Undo under branching"),
+        "backlog item #35 must keep its title"
     );
 
     // (e) required decision markers in docs/stdlib.md: the strings section
@@ -1116,20 +1141,15 @@ fn adr_0014_recorded() {
         design.contains("adr/0014-comprehension-desugaring.md"),
         "DESIGN.md's ADR index does not list ADR-0014"
     );
-    // pin the sync marker: row 20 was "partially decided (ADR-0014)" until
-    // ADR-0015 resolved the binding grammar; it now carries the resolved
-    // marker naming both ADRs (pinned in adr_0015_recorded too)
+    // question 20 is retired; the crosswalk must keep its ADR pair.
+    let retired = read_doc("docs/backlog/LEGACY.md");
     assert!(
-        design.contains("**Resolved** (ADR-0014, ADR-0015)"),
-        "DESIGN.md row 20 should be resolved via ADR-0014 + ADR-0015"
+        retired.contains("| #20 | ADR-0014, ADR-0015 |"),
+        "LEGACY.md should map question 20 to ADR-0014 + ADR-0015"
     );
     let language =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/language.md"))
             .expect("can read docs/language.md");
-    assert!(
-        language.contains("desugaring in [ADR-0014]"),
-        "language.md's #20 entry should still cite ADR-0014's desugaring (marker now [ADR-0015], pinned in adr_0015_recorded)"
-    );
     assert!(
         language.contains("@list.collect([x]::"),
         "language.md should carry the comprehension desugaring example (ADR-0014)"
@@ -1181,23 +1201,14 @@ fn adr_0015_recorded() {
         design.contains("adr/0015-comprehension-binding-slots.md"),
         "DESIGN.md's ADR index does not list ADR-0015"
     );
-    // pin the resolved-row marker deliberately (same lesson as ADR-0014's
-    // sync-marker pins)
+    let retired = read_doc("docs/backlog/LEGACY.md");
     assert!(
-        design.contains("**Resolved** (ADR-0014, ADR-0015)"),
-        "DESIGN.md row 20 should carry the resolved marker for ADR-0014 + ADR-0015"
-    );
-    assert!(
-        design.contains("binding slots are clause-head slots"),
-        "DESIGN.md row 20 should state the clause-head-slot rule"
+        retired.contains("| #20 | ADR-0014, ADR-0015 |"),
+        "LEGACY.md should map question 20 to ADR-0014 + ADR-0015"
     );
     let language =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/language.md"))
             .expect("can read docs/language.md");
-    assert!(
-        language.contains(": decided in [ADR-0015]"),
-        "language.md's #20 entry should carry the decided marker the sync heuristic matches"
-    );
     assert!(
         language.contains("[n * n for range.to(n, 1, 3)]"),
         "language.md should carry the expression-head comprehension example (ADR-0015; enumeration primitive per ADR-0017)"
@@ -1511,114 +1522,26 @@ fn glossary_prose_redistributed() {
         .nth(1)
         .expect("database.md Open Questions section found");
     assert!(
-        open.contains("rich text") || open.contains("rich-text"),
-        "database.md Open Questions should include the structured rich-text db.doc question"
+        open.contains("backlog"),
+        "database.md's Open Questions section should point at the backlog"
     );
+    let retired = read("docs/backlog/LEGACY.md");
     assert!(
-        open.contains("db.schema"),
-        "database.md Open Questions should include the validate-against-schemas question"
+        retired.contains("| #16 | ADR-0035 |"),
+        "LEGACY.md should map the structured-text question (#16) to ADR-0035"
+    );
+    let validator_path =
+        backlog_path_for_legacy(17).expect("legacy #17 must resolve to an open backlog item");
+    let validator = read(&format!("docs/backlog/{validator_path}"));
+    assert!(
+        validator.contains("schemas"),
+        "the validator-depth backlog item should keep the schema-validation task"
     );
     let agents = read("AGENTS.md");
     assert!(
         agents.contains("glossary.mnt"),
         "AGENTS.md should reference the glossary data file"
     );
-}
-
-/// AC.4 — DESIGN.md's consolidated open-questions list stays in sync with
-/// docs/database.md's Open Questions section, checked by key-phrase
-/// matching in both directions (database.md questions must appear in the
-/// list; list items owned by database.md must appear in database.md).
-#[test]
-fn design_open_questions_sync() {
-    let design = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/DESIGN.md"))
-        .expect("can read docs/DESIGN.md");
-    let design_open = design
-        .split("## Open Questions")
-        .nth(1)
-        .and_then(|rest| rest.split("## Architecture Decision Summary").next())
-        .expect("DESIGN.md Open Questions list found");
-
-    // First two words of a question, lowercased: the key phrase.
-    let key = |s: &str| -> String {
-        let words: Vec<&str> = s
-            .split(|c: char| !c.is_alphanumeric() && c != '/' && c != '-')
-            .filter(|w| !w.is_empty())
-            .collect();
-        words
-            .iter()
-            .take(2)
-            .map(|w| w.to_ascii_lowercase())
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-
-    // Each owning doc's Open Questions section must agree with the
-    // consolidated list in both directions: (a) every doc open question
-    // appears in the DESIGN.md list; (b) every non-resolved DESIGN.md item
-    // owned by the doc appears in the doc's Open Questions.
-    let owned = [
-        ("docs/database.md", "database.md"),
-        ("docs/testing.md", "testing.md"),
-    ];
-    for (doc_path, owner) in owned {
-        let doc = read_doc(doc_path);
-        let doc_open = doc
-            .split("## Open Questions")
-            .nth(1)
-            .unwrap_or_else(|| panic!("{doc_path} Open Questions section found"));
-
-        for line in doc_open.lines().filter(|l| l.starts_with("- **")) {
-            let title = line
-                .trim_start_matches("- **")
-                .split("**")
-                .next()
-                .expect("bold title found");
-            let k = key(title);
-            assert!(
-                design_open.to_lowercase().contains(&k),
-                "DESIGN.md open-questions list is missing {owner} question {title:?}"
-            );
-        }
-
-        for line in design_open.lines().filter(|l| l.starts_with("- **#")) {
-            let Some((_, question, owner_seg)) = parse_open_question_item(line) else {
-                continue;
-            };
-            if question.starts_with("**Resolved**") {
-                continue;
-            }
-            if owner_seg.split(';').next().unwrap_or("").trim() != owner {
-                continue;
-            }
-            let k = key(question);
-            assert!(
-                doc_open.to_lowercase().contains(&k),
-                "{owner} Open Questions is missing DESIGN.md item {question:?}"
-            );
-        }
-    }
-}
-
-/// Items of a doc's numbered open-questions list (`- **#N** — question —
-/// _owning doc; decision path_`) as (number, question, decision path) in
-/// order. Docs whose open-questions lists are unnumbered yield no items.
-fn table_open_question_rows(doc: &str) -> Vec<(u32, String, String)> {
-    doc.lines()
-        .filter_map(|l| {
-            parse_open_question_item(l).map(|(n, q, owner)| {
-                (
-                    n,
-                    q.to_string(),
-                    owner
-                        .split_once(';')
-                        .map_or(owner, |(_, p)| p)
-                        .trim()
-                        .to_string(),
-                )
-            })
-        })
-        .collect()
 }
 
 /// AC.1 — docs/stdlib.md exists with the four standard sections and
@@ -1669,87 +1592,6 @@ fn stdlib_doc_structure() {
             stdlib.contains(mentioned),
             "stdlib.md does not mention {mentioned:?}"
         );
-    }
-}
-
-/// AC.2 — DESIGN.md's consolidated open-questions list contains items #40–#49
-/// exactly matching stdlib.md's list (question text and decision path), with
-/// no collision with #1–#39.
-#[test]
-fn stdlib_design_sync() {
-    let stdlib = read_doc("docs/stdlib.md");
-    let design = read_doc("docs/DESIGN.md");
-    let stdlib_rows = table_open_question_rows(&stdlib);
-    assert!(
-        !stdlib_rows.is_empty(),
-        "stdlib.md open-questions list not found or unparsable"
-    );
-    let design_rows = table_open_question_rows(&design);
-    assert!(
-        !design_rows.is_empty(),
-        "DESIGN.md open-questions list not found or unparsable"
-    );
-    for (n, question, path) in &stdlib_rows {
-        let row = design_rows
-            .iter()
-            .find(|(num, _, _)| num == n)
-            .unwrap_or_else(|| panic!("DESIGN.md list is missing stdlib.md question {n}"));
-        assert_eq!(
-            &row.1, question,
-            "DESIGN.md question {n} text disagrees with stdlib.md"
-        );
-        let design_row = design
-            .lines()
-            .find(|l| {
-                l.strip_prefix("- **#")
-                    .map(|r| {
-                        r.chars()
-                            .take_while(|c| c.is_ascii_digit())
-                            .collect::<String>()
-                            .parse::<u32>()
-                            == Ok(*n)
-                    })
-                    .unwrap_or(false)
-            })
-            .unwrap_or_default();
-        let (_, _, owner) = parse_open_question_item(design_row)
-            .unwrap_or_else(|| panic!("DESIGN.md question {n} item unparsable"));
-        assert_eq!(
-            owner.split(';').next().unwrap_or("").trim(),
-            "stdlib.md",
-            "DESIGN.md question {n} must be owned by stdlib.md"
-        );
-        let design_path = owner.split_once(';').map(|(_, p)| p.trim()).unwrap_or("");
-        assert_eq!(
-            design_path, *path,
-            "DESIGN.md question {n} decision path disagrees with stdlib.md"
-        );
-    }
-}
-
-/// AC.2 — stdlib.md's questions occupy exactly #40–#49 plus #56 and #58
-/// (both resolved items, kept for numbering stability) with no gaps or
-/// duplicates, and no collision with DESIGN.md's #1–#39.
-#[test]
-fn stdlib_question_numbers() {
-    let stdlib = read_doc("docs/stdlib.md");
-    let stdlib_rows = table_open_question_rows(&stdlib);
-    let mut nums: Vec<u32> = stdlib_rows.iter().map(|(n, _, _)| *n).collect();
-    nums.sort_unstable();
-    assert_eq!(
-        nums,
-        (40..=49).chain([56, 58]).collect::<Vec<_>>(),
-        "stdlib.md owns open questions #40–#49, #56, and #58 (50–51 and 57 are language.md's, 52–55 database.md's); no gaps or duplicates within stdlib's set"
-    );
-    // no other doc (language.md, database.md, browser.md) may claim #40+
-    // (their open-questions lists are unnumbered, so they yield no items)
-    for doc in ["docs/language.md", "docs/database.md", "docs/browser.md"] {
-        for (n, _, _) in table_open_question_rows(&read_doc(doc)) {
-            assert!(
-                n < 40,
-                "{doc} claims question {n}, which belongs to the stdlib.md range"
-            );
-        }
     }
 }
 
@@ -1834,9 +1676,10 @@ fn adr_0017_recorded() {
         design.contains("adr/0017-range-values-and-goals.md"),
         "DESIGN.md's ADR index does not list ADR-0017"
     );
+    let retired = read_doc("docs/backlog/LEGACY.md");
     assert!(
-        design.contains("**Resolved** (ADR-0017)"),
-        "DESIGN.md row 51 should carry the resolved marker for ADR-0017"
+        retired.contains("| #51 | ADR-0017 |"),
+        "LEGACY.md should map question 51 to ADR-0017"
     );
 
     // AC.2 — retired spellings must not appear in the living docs

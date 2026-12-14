@@ -3412,9 +3412,8 @@ pub fn repair_palette(m: &mut Machine) -> Result<(), String> {
 /// presented board's derived extent minus the viewport (page semantics:
 /// `[0, max(0, extent − size)]` per axis), with the resize precedent's
 /// no-op suppression (unchanged geometry commits nothing — a same-EAV
-/// retract/assert pair would net to absence). The browser gesture machinery
-/// (WORKPLAN 7.15) will call this from the scroll commit; until it lands,
-/// pan is command-only.
+/// retract/assert pair would net to absence). The scroll gesture calls this
+/// from the scroll commit.
 pub fn pan_screen(m: &mut Machine, x: f64, y: f64) -> Result<(), String> {
     use crate::db::Op;
     let ids = Ids::resolve(m)?;

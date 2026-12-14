@@ -1,0 +1,13 @@
+# #a690af7f3e20 — Create-and-mount skeleton and the view constructor clause
+
+- **Kind**: decided, dormant
+- **Status**: reopen on a fourth constructor copy or a value-derived create default
+- **Origin**: `docs/browser.md`; ADR-0180, ADR-0181
+- **Depends on**: —
+- **Blocks**: —
+
+## Question
+
+The standard `ui.morph.create` writer (ADR-0180) absorbed the five required asserts, the selection, the mode handoff, and the param writes; the three constructors now apply its batch. The cascade arithmetic (`origin + 12 + 20·n`, the family count) stays demo-level by design, so a **fourth constructor copy** is the trigger for a demo-level shared predicate.
+
+The view's own constructor clause, `ui.view.create(out, morph, value, params)::`, stays deferred with its postures pinned (ADR-0181): `out` is an assert-only list of `attr(value)` items; it supplies only the undeclarable subset; the resolution ladder is caller params → clause → declared constant → absent; and every emitted attr must be declared via `ui.view.param` on that view. It reopens when a view needs a default **computed from the morph at creation** (its value, parent, or screen) — no view has one today, since every current default is a constant declaration or a render-time fallback. `ui.view.init` is not minted.

@@ -163,9 +163,9 @@ Findings (2026-11-19):
   page-side request returned `granted=false` (eviction protection not granted — deployment flag).
 - Headless-Firefox `persist()` parks on a permission prompt indefinitely — the harness races it
   with a timeout rather than stalling a run.
-- Safari proper remains unrun (macOS-only); the Playwright WebKit row is the engine proxy — deferred at acceptance (2026-11-19), tracked as WORKPLAN follow-up 7.11.
+- Safari proper remains unrun (macOS-only); the Playwright WebKit row is the engine proxy — deferred at acceptance (2026-11-19), tracked as backlog #9f6564b08c43.
 
 On a filled table: flip ADR-0051 to Accepted (with browsers that ran the IDB binding noted as
-riding decision 7's fallback), update the ADR-0001 pointer, DESIGN.md's ADR index and
-open-questions rows #11/#15, and WORKPLAN 7.1 — the bookkeeping checklist lives in the 7.1 item's
-status row.
+riding decision 7's fallback), update the ADR-0001 pointer, DESIGN.md's ADR index, and the
+backlog — #11/#15 are retired numbers (the crosswalk is in `docs/backlog/LEGACY.md`) and #9f6564b08c43 is
+the Safari row.

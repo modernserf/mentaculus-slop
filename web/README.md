@@ -3,7 +3,7 @@
 The ADR-0051 deployment: the machine runs in a SharedWorker (the WASM core),
 display windows are thin clients over protocol messages, and the frame log
 lives in origin storage. One board, its morphs, editable in place — the
-WORKPLAN T7 vertical slice.
+browser vertical slice.
 
 ## Run
 

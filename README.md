@@ -19,13 +19,14 @@ Cross-cutting principles:
 
 ## Status
 
-Early stage. The project is in a **documentation and design phase**: substantive subsystem work begins with the corresponding doc deep-dived and its open questions resolved or recorded as an ADR. A concrete-syntax front end (lexer and recursive-descent parser) exists and is exercised by tests, along with unit tests for the value model and in-memory database slice.
+Early stage. The project is in a **documentation and design phase**: substantive subsystem work begins with the corresponding doc deep-dived and its backlog questions resolved or recorded as an ADR. A concrete-syntax front end (lexer and recursive-descent parser) exists and is exercised by tests, along with unit tests for the value model and in-memory database slice.
 
-Start at [docs/DESIGN.md](docs/DESIGN.md) for the design overview, concept map, glossary, ADR index, and open-question agenda.
+Start at [docs/DESIGN.md](docs/DESIGN.md) for the design overview, concept map, glossary, ADR index, and backlog index.
 
 ## Documentation
 
-- [Design overview](docs/DESIGN.md) — hub: overview, concept map, glossary summary, open questions
+- [Design overview](docs/DESIGN.md) — hub: overview, concept map, glossary summary, ADR index, backlog index
+- [Backlog](docs/backlog/) — open decisions and decided-but-unbuilt work, one file per item
 - [Language](docs/language.md) — values, boxes, clauses, collections, control flow
 - [Database](docs/database.md) — EAVT log, commits and branches, idents, types, code-as-data
 - [Browser](docs/browser.md) — views, morphs, boards, screen, rendering and events
