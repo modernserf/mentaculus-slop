@@ -1,8 +1,10 @@
 # Reserved ADR ranges
 
-Ranges are allocated at workstream creation (in the primary workspace, which
-serializes allocation) and are burned even if unused. The ADR index lives in
-DESIGN.md; rows here only reserve numbers.
+Ranges are allocated at workstream creation, in the primary workspace: the
+reservation is part of the workstream's seed commit and main advances to it,
+so allocation is serialized by main's tip and a row is burned even if the
+workstream is dropped. The ADR index lives in DESIGN.md; rows here only
+reserve numbers.
 
 <!-- prettier-ignore -->
 | Range | Workstream | Date |

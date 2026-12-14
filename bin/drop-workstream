@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# Abandon a dead workstream: drop its commits beyond main, remove its index
-# row, and optionally remove the workspace.
+# Abandon a dead workstream: drop its work commits beyond main and optionally
+# remove the workspace.
 #
 # Usage: bin/drop-workstream NAME [--force] [--remove-workspace]
 #
 # Run from the primary workspace. The script:
-#   1. Refuses if another workstream descends from the chain (abandoning
-#      shared seed history would break it) unless --force.
-#   2. Abandons main..NAME@ — the workstream's commits beyond main.
+#   1. Refuses if the chain still contains commits from the primary's unlanded
+#      triage line (a workstream seeded before seeds lived on main — dropping
+#      it would erase shared charters/reservations), or if another workstream
+#      descends from the chain (abandoning shared work history would break
+#      it), unless --force.
+#   2. Abandons main..NAME@ — the workstream's work commits beyond main.
 #
-# RESERVED.md rows are never touched: ADR ranges are burned, not freed.
+# The triage seed (charter + ADR reservation) is already on main and is never
+# abandoned: RESERVED.md rows stay, because ranges are burned, not freed.
 #
 # The workstream's workspace directory lives outside the repo — the sibling
 # '<repo>-ws/NAME' (MENTACULUS_WS_BASE overrides the base), as created by
@@ -53,6 +57,22 @@ chain="main..$wsrev"
 if [[ -z $(jj log -r "$chain" --no-graph -T 'change_id' 2>/dev/null) ]]; then
   echo "nothing to drop: '$name' has no commits beyond main"
 else
+  # Seeds and triage live on main (bin/new-workstream advances main to each
+  # seed), so main..NAME@ is normally the workstream's own work. A workstream
+  # created before that flow still has its seed on the primary's unpublished
+  # triage line; dropping it would abandon shared commits (other workstreams'
+  # charters, RESERVED.md rows). Refuse until that line is published.
+  shared=$(jj log -r "($chain) & ::default@" --no-graph \
+    -T 'change_id.short(8) ++ " " ++ description.first_line() ++ "\n"')
+  if [[ $force == 0 && -n $shared ]]; then
+    echo "error: the '$name' chain includes commits from the primary workspace's" >&2
+    echo "unlanded triage line; abandoning them would drop shared charters/reservations:" >&2
+    echo "$shared" >&2
+    echo "Publish that line to main first (bin/new-workstream does this when it seeds" >&2
+    echo "the next workstream), then drop again — or pass --force." >&2
+    exit 1
+  fi
+
   strict_desc=$(jj log -r "($chain):: ~ ($chain)" --no-graph -T 'change_id.short(32)' 2>/dev/null || true)
   while IFS= read -r w; do
     [[ $w == default || $w == "$name" ]] && continue
@@ -69,9 +89,11 @@ else
 fi
 
 echo
-echo "workstream '$name' dropped. Its charter stays at docs/workstreams/$name.md —"
-echo "delete it by hand if the workstream never produced anything worth keeping."
-echo "ADR reservations in docs/adr/RESERVED.md stay (ranges are burned, not freed)."
+echo "workstream '$name' dropped. Its triage seed — the charter at"
+echo "docs/workstreams/$name.md and its RESERVED.md row — is already on main, so"
+echo "nothing shared was abandoned; mark the charter dropped or delete it by hand"
+echo "if the workstream never produced anything worth keeping."
+echo "ADR ranges are burned, not freed."
 
 if [[ $rm_ws == 1 ]]; then
   echo

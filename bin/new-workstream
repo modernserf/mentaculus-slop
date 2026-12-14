@@ -5,14 +5,21 @@
 #
 # Run from the primary workspace, AFTER triage content (notes, DESIGN.md
 # updates, doc stubs) is in the working copy (@). The script:
-#   1. Reserves the next ADR range in docs/adr/RESERVED.md (append-only).
-#   2. Describes @ as the workstream's triage/seed commit.
-#   3. Creates the workspace outside the repo, at WS_BASE/NAME (a sibling
-#      directory of the repo by default; override with MENTACULUS_WS_BASE).
-#   4. Prints the host-side sbx command to create the workstream's sandbox.
+#   1. Brings @ onto main (rebasing any unlanded triage commits onto it;
+#      conflicts stop the run before a range is burned).
+#   2. Reserves the next ADR range in docs/adr/RESERVED.md (append-only).
+#   3. Describes @ as the workstream's triage/seed commit and advances main
+#      to it, so the charter, design updates, and reservation are durable on
+#      main before the workstream starts.
+#   4. Parks the primary @ on a new empty commit on main and creates the
+#      workspace outside the repo, at WS_BASE/NAME (a sibling directory of
+#      the repo by default; override with MENTACULUS_WS_BASE), based on main.
+#   5. Prints the host-side sbx command to create the workstream's sandbox.
 #
-# All ADR allocation happens here, in the primary workspace, so it is
-# serialized by construction and can never conflict across workstreams.
+# All ADR allocation happens here, in the primary workspace, and main's tip is
+# the serialization point: every reservation lands on main as part of its seed
+# before the workstream exists, so the next creation allocates from that tip
+# and a dropped workstream can never free (or reallocate) a burned range.
 set -euo pipefail
 
 if [[ $# -lt 1 || $# -gt 2 ]]; then
@@ -34,6 +41,14 @@ if [[ -z $user_name || -z $user_email ]]; then
   echo "error: jj identity not configured on the host; set it first:" >&2
   echo "  jj config set --user user.name 'Some One'" >&2
   echo "  jj config set --user user.email 'someone@example.com'" >&2
+  exit 1
+fi
+
+# Only the primary workspace may create workstreams: the script describes the
+# primary's @ and advances main, so running it in a workstream workspace would
+# corrupt both (same guard as bin/submit-workstream and bin/drop-workstream).
+if [[ -z $(jj log -r '@ & default@' --no-graph -T 'change_id' 2>/dev/null) ]]; then
+  echo "error: run bin/new-workstream from the primary (default) workspace" >&2
   exit 1
 fi
 
@@ -72,6 +87,26 @@ else
   exit 1
 fi
 
+# The seed is published by advancing main to it, which must be a fast-forward:
+# bring the primary's @ onto main first. An @ left behind by a workstream that
+# landed since triage began is rebased; conflicts stop here, before a range is
+# burned and before main moves.
+if [[ -z $(jj log -r 'main::@' --no-graph -T 'change_id' 2>/dev/null) ]]; then
+  if [[ -n $(jj log -r '@::main' --no-graph -T 'change_id' 2>/dev/null) ]]; then
+    echo "primary @ is behind main — parking it on main"
+    jj new main >/dev/null
+  else
+    echo "bringing the primary workspace onto main"
+    jj rebase -d main -s "roots(main..@)" >/dev/null
+  fi
+  conflicted=$(jj log -r 'main..@' --no-graph -T 'if(conflict,"C",".")' | grep -c C || true)
+  if [[ ${conflicted:-0} != 0 ]]; then
+    echo "error: rebasing the primary @ onto main produced conflicts." >&2
+    echo "Resolve them in this workspace, then re-run; main has not moved and no range is reserved." >&2
+    exit 1
+  fi
+fi
+
 # Next free ADR number, considering both existing ADRs and prior reservations.
 last=$(
   {
@@ -79,7 +114,7 @@ last=$(
     if [[ -f docs/adr/RESERVED.md ]]; then
       cut -d'|' -f2 docs/adr/RESERVED.md
     fi
-  } | grep -Eo '[0-9]{4}' | sort -n | tail -1
+  } | grep -Eo '[0-9]{4}' | sort -n | tail -1 || true
 )
 next=$((10#${last:-0} + 1))
 end=$((next + adr_count - 1))
@@ -90,9 +125,11 @@ if [[ ! -f docs/adr/RESERVED.md ]]; then
   cat > docs/adr/RESERVED.md <<'EOF'
 # Reserved ADR ranges
 
-Ranges are allocated at workstream creation (in the primary workspace, which
-serializes allocation) and are burned even if unused. The ADR index lives in
-DESIGN.md; rows here only reserve numbers.
+Ranges are allocated at workstream creation, in the primary workspace: the
+reservation is part of the workstream's seed commit and main advances to it,
+so allocation is serialized by main's tip and a row is burned even if the
+workstream is dropped. The ADR index lives in DESIGN.md; rows here only
+reserve numbers.
 
 | Range   | Workstream | Date       |
 |---------|------------|------------|
@@ -102,14 +139,20 @@ printf '| %s | %s | %s |\n' "$range" "$name" "$(date +%F)" >> docs/adr/RESERVED.
 
 # Seed commit: everything currently in @ (triage content + reservation).
 jj describe -m "workstream $name: triage + reserve ADRs $range"
+
+# Publish the seed: main advances to it (a fast-forward, guaranteed by the
+# reconcile above), so the reservation and charter are durable on main and the
+# next workstream allocates from this tip. Everything in the workstream then
+# branches from main instead of chaining onto another workstream's seed.
+jj bookmark set main -r @
 jj new
 
-# Create the workspace seeded from the triage commit.
+# Create the workspace seeded from the new main.
 mkdir -p "$ws_base"
-jj workspace add "$ws_dir" -r @-
+jj workspace add "$ws_dir" -r main
 
 echo
-echo "workstream '$name' ready at $ws_dir (ADRs $range reserved)"
+echo "workstream '$name' ready at $ws_dir (ADRs $range reserved; main advanced to the seed)"
 echo
 echo "Next, on the host (repo root: $PWD):"
 echo "  sbx run --name $name \\"
