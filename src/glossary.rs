@@ -292,7 +292,10 @@ pub fn load_glossary_into(
 
     // The `db.id` ledger for this file: id → head, for the collision check
     // (two entries claiming one id is a fork the load refuses — ADR-0050
-    // decision 5's rules).
+    // decision 5's rules). The glossary and demo load into one machine but
+    // get one ledger per call here; the
+    // `sources_loaded_together_have_disjoint_db_ids` drift test closes that
+    // cross-file gap.
     let mut claimed: HashMap<uuid::Uuid, String> = HashMap::new();
     for (name, ident) in crate::idents::ALL {
         claimed.insert(ident, format!("core ident {name}"));
@@ -2859,6 +2862,55 @@ dbl(
         let err = mint_db_ids(&cpath).unwrap_err();
         assert!(err.contains("collides"), "{err}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// One `db.id` ledger over sources that load into one machine. The
+    /// loader's own ledger is per call, so this drift helper is what catches
+    /// a vocabulary entry and a demo entry claiming one pinned id.
+    fn cross_file_db_id_collisions(sources: &[(&str, &str)]) -> Result<(), String> {
+        let mut claims: HashMap<uuid::Uuid, String> = HashMap::new();
+        for (source, text) in sources {
+            let entries = crate::validator::parse_entries(text)
+                .unwrap_or_else(|errors| panic!("{source} failed to parse: {errors:?}"));
+            for entry in entries {
+                let Some((id, _span)) = extract_db_id(&entry.items)
+                    .unwrap_or_else(|e| panic!("{source} has an invalid db.id: {e:?}"))
+                else {
+                    continue;
+                };
+                let claim = format!("{source}:{}", crate::validator::entry_name(&entry));
+                if let Some(first) = claims.insert(id, claim.clone()) {
+                    return Err(format!("db.id {id} claimed by both {first} and {claim}"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn sources_loaded_together_have_disjoint_db_ids() {
+        let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).unwrap();
+        if let Err(e) =
+            cross_file_db_id_collisions(&[("glossary.mnt", &glossary), ("demo.mnt", &demo)])
+        {
+            panic!("the boot sources alias an entity: {e}");
+        }
+    }
+
+    #[test]
+    fn cross_file_db_id_check_catches_a_collision() {
+        let shared = "01a2400a-0000-7000-8000-0000000000f1";
+        let first = format!("first(db.id(\"{shared}\") db.doc(\"first\"))\n");
+        let second = format!("second(db.id(\"{shared}\") db.doc(\"second\"))\n");
+        let err = cross_file_db_id_collisions(&[("first.mnt", &first), ("second.mnt", &second)])
+            .expect_err("a shared pinned id must be refused");
+        assert!(err.contains("first.mnt:first"), "{err}");
+        assert!(err.contains("second.mnt:second"), "{err}");
+
+        let other = "second(db.id(\"01a2400a-0000-7000-8000-0000000000f2\") db.doc(\"second\"))\n";
+        cross_file_db_id_collisions(&[("first.mnt", &first), ("second.mnt", &other)])
+            .expect("distinct ids pass");
     }
 
     #[test]

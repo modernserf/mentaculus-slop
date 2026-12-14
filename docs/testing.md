@@ -58,6 +58,8 @@ The layers, ordered by what they can see — each asserts exactly what only it c
 
 16. **Demo content is not a test fixture.** Machinery tests build their world from the fixture machine (`glossary::fixture_machine()`, [ADR-0171](adr/0171-the-fixture-machine-seam.md)) and never resolve a `demo.*` entity; the drift test over the `driver_tests` module enforces it. Only the demo boot suite, the demo's own `.mnt` attrs, the screenshot goldens, and the recorded `render/mod.rs` route corpus may depend on demo content. Feature semantics belong to `.mnt` test attrs, not native walkthroughs.
 
+17. **Pinned ids are unique across sources loaded into one machine.** The loader's collision ledger is per file; the `sources_loaded_together_have_disjoint_db_ids` drift test rebuilds it over `docs/glossary.mnt` and `docs/demo.mnt` together, so a re-pin that aliases a vocabulary entry and a demo entry fails the build.
+
 ## Open Questions
 
 - **Display-state galleries** — the presentation-context override is decided ([ADR-0101](adr/0101-screenshot-setup.md)): a carrier's `test.setup(path, carrier)` clauses apply on the golden's fresh render session before it renders, keyed by golden path — database-state presentation context rides the ordinary command flow (the screen singleton's setup executes `ui.screen.set_theme` for the dark full-screen golden), and no setup leaks into another golden's session. What stays open is the _display-state_ half: focus, hover, and caret-visible variants are `SetFocus`-mechanic presentation, not database state, so a setup clause cannot spell them — depicting them needs either a database-state spelling or a machinery override, decided with real need; see [ADR-0065](adr/0065-gallery-boards.md)'s consequences.

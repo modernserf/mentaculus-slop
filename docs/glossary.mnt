@@ -21029,7 +21029,7 @@ ui.view.of(
 
 // Refs: adr/0070-interaction-modes.md (ADR-0070)
 ui.view.palette(
-    db.id("01a2400a-0000-7000-8000-0000000000e1")
+    db.id("01a2400a-0000-7000-8000-0000000000e4")
     db.doc([
         text.para([
             "The palette marker: a ",
