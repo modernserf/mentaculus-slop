@@ -30,3 +30,7 @@ The triage fixed the shape — appended below, not a slot in the middle — beca
 **Harder**: the demo's canvas grows for the first time since the viewport was pinned (480×280 appeared in driver-test arithmetic — the pan clamp's `extent − size` pins move), and the two screen goldens re-bless; the ungrown chrome morphs in old stored logs clip their extension at the old frame (the mount's `h` − 262 reads zero — defined, invisible, harmless).
 
 **Follow-up work**: the redesign slice owns the fixed-pane shrink, the resize machinery, and the mid-slot question it reopens; a section that outgrows EXT reopens the value, not the mechanism.
+
+## Amendment (2026-12-15, the surface-derived shadow)
+
+[ADR-0190](0190-surface-derived-chrome-shadows.md) amends decision 3's visible consequence: the inspector's fixed-height background rect carries the `ui.rect.surface() => ok()` marker, so the chrome shadow follows the painted `136×208` pane rather than the tall `136×336` morph frame. The unpainted extension band below the fixed pane therefore no longer shows ADR-0057's 50% dither ghost — it shows the screen's themed backdrop, and the band still reads as room for a selection whose view carries no `ui.view.inspector` clause. The fixed pane height (208), the extension origin (0, 208), EXT (128), the seed size, the viewport, and the extension-local coordinate contract are unchanged; only the shadow's geometry source and the two screen goldens' band pixels change.

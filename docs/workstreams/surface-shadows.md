@@ -56,3 +56,5 @@ The rendered tree already contains the answer: chrome views paint their own back
 - `src/runtime.rs` — `Ids`, the surface walk in `assemble_morph_frame`, `shadow_section`, and unit tests.
 - `docs/backlog/<hash>-surface-shadow-shapes.md` — the deferred multiple/clipped-surface task.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/surface-shadows.md` itself is this charter.
+
+Status: merged into main on 2026-12-15.

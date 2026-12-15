@@ -1765,6 +1765,13 @@ impl Compositor {
     }
 
     #[cfg(test)]
+    /// A resolved style resource by protocol id, for the runtime tests'
+    /// style assertions (ADR-0190's shadow radius composition).
+    pub fn style(&self, id: Id) -> Option<&Style> {
+        self.resources.style(id)
+    }
+
+    #[cfg(test)]
     /// The current theme (the global selection mechanism is DESIGN.md #28).
     pub fn theme(&self) -> Option<Theme> {
         self.theme

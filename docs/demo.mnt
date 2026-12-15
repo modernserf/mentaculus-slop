@@ -4993,9 +4993,11 @@ demo.inspector(
         text.para([
             "The pane morph is tall beyond its painted background: the seed grew it once to the fixed pane's height plus the fixed-and-generous extension (",
             text.code("size(136.0, 336.0)"),
-            " -- fixed 208, EXT 128; ADR-0145 grown once, ADR-0148's re-flow re-deriving the fixed height and the seed with it, the migration's one number exercised), the background rect staying at the fixed height so the unpainted band shows the chrome shadow's dither (ADR-0057 decision 4's allowance, its first customer) -- no selection, or a selection whose view carries no ",
+            " -- fixed 208, EXT 128; ADR-0145 grown once, ADR-0148's re-flow re-deriving the fixed height and the seed with it, the migration's one number exercised), the background rect staying at the fixed height and carrying the ",
+            text.code("ui.rect.surface"),
+            " marker so the chrome shadow follows the painted pane, not the tall frame (ADR-0190) -- the unpainted band below shows the screen's themed backdrop, no shadow dither -- no selection, or a selection whose view carries no ",
             text.code("ui.view.inspector"),
-            " clause, leaves the band as the dither ghost (",
+            " clause, leaves the band as plain backdrop (",
             text.code("demo.inspector.morph_half"),
             "'s extension slot binds fail(), no wrapper mounts, the generic tier stands). A view with a clause gets its one section -- the view's own card -- wrapped in the mount section at (0, 208) sized to whatever the seed granted below the fixed pane -- extension-local coordinates, the pane translating on append, the clause author never hard-coding the pane's height -- and the handle's extension-band presses focus the pane (the same constant), so the view's fields take keys while it is elected."
         ])
@@ -5039,6 +5041,9 @@ demo.inspector(
             ui.rect.position() => point(0.0, 0.0)
             ui.rect.size() => size(w, 208.0)
             ui.rect.style() => ui.style.panel()
+            // the painted pane is the chrome's visual surface (ADR-0190):
+            // the machinery shadow follows this rect, not the tall frame
+            ui.rect.surface() => ok()
         })
         rule_mid = ui.line({
             ui.line.style() => demo.style.rule()
@@ -5069,9 +5074,9 @@ demo.inspector(
         // the extension mount (ADR-0145): the view's card translates to
         // (0, 208) -- the fixed pane's bottom edge, ADR-0148's re-flowed
         // height -- inside one section spanning whatever the seed granted
-        // below it; nothing to mount, no section (the dither band shows
-        // through). The none-marker is failure itself: the clause's absence
-        // reads as the ordinary signal
+        // below it; nothing to mount, no section (the unpainted band shows
+        // the screen's backdrop). The none-marker is failure itself: the
+        // clause's absence reads as the ordinary signal
         try ext3 = fail()
         then mounted = all_secs
         else
@@ -5128,6 +5133,13 @@ demo.inspector(
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
         apply([tree, insp], rclause)
+        // the pane's painted background declares itself the visual surface
+        // (ADR-0190), so the chrome shadow follows the fixed pane height
+        ui.section(_, rootkids) = tree
+        list.first(bg_rect, rootkids)
+        ui.rect(bgprops) = bg_rect
+        map.get(ok(surface_mark), bgprops, ui.rect.surface())
+        test.eq(ok(), surface_mark)
         // the fixed roster (ADR-0159): the pane presents exactly these
         // tagged controls -- the shape claim as a set, re-layout-proof
         ui.tree.tags(roster, tree)

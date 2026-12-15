@@ -57,3 +57,7 @@ The pane review's three looks, decided in place:
 ## Amendment (2026-12-14, the split view row)
 
 [ADR-0186](0186-the-split-view-row.md) narrows just the view cell (x 12–96, 84 wide) and puts a 24-pixel `+` mini action at x 100–124 on the same y 160 band. Decision 1's view-cell width and the restyle amendment's child count change: the fixed tier renders **18** kids (19 with an extension) in section order pick, copy, close, value, view, plus, edit morph. The fixed pane stays 208, the extension origin (0, 208), the chrome seed 136×336, and the viewport 480×354 — this re-flow changes only one row's x-parts, so the one-number migration is **not** invoked. Both screen goldens re-bless; every board golden stays byte-identical.
+
+## Amendment (2026-12-15, surface-derived shadow)
+
+[ADR-0190](0190-surface-derived-chrome-shadows.md) marks the pane's fixed-height background rect (`ui.style.panel`) with `ui.rect.surface() => ok()`, so the chrome shadow follows the painted 208-pixel pane rather than the tall 336-pixel morph frame; the fixed pane height 208, extension origin (0, 208), EXT 128, seed size, viewport 480×354, and every tier row coordinate stay exactly as this record pinned them. Both screen goldens re-bless for the shadow/band pixels (the unpainted band now shows the screen backdrop rather than the shadow dither).

@@ -251,6 +251,7 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0187 — View as to add — one picker with a per-morph intent marker, a shared mount walk, `demo.morph.view.add` beside `demo.morph.view.as`, and `demo.view.as.add` composing the standard create writer for a fresh presentation at the menu's frame, value + view only](adr/0187-view-as-to-add.md)
 - [0188 — Browser boot feedback — shell-local phase status, a CSS-only indeterminate mark, a boot placeholder over the empty frame, failure text in the chrome, and unchanged first-paint readiness/build-stamp semantics](adr/0188-browser-boot-feedback.md)
 - [0189 — The `db.label` display label — universal optional attr, total display/ident helpers, opt-in qualified form, command-label migration, and ADR-0155's board-title closure](adr/0189-db-label-vocabulary.md)
+- [0190 — Surface-derived chrome shadows — the `ui.rect.surface` marker, the unique-surface walk, radius inheritance via inline shadow style, the morph-frame fallback, and the deferred multiple/clipped surfaces](adr/0190-surface-derived-chrome-shadows.md)
 
 ## Backlog
 
@@ -317,3 +318,4 @@ The backlog is the single home for work not yet done — both undecided question
 - [#66e633813164 — Ellipsis in clipped cells](backlog/66e633813164-cell-ellipsis.md)
 - [#b07adca05ae0 — Per-event `song` entities](backlog/b07adca05ae0-per-event-song-entities.md)
 - [#0121594caf87 — Collision-aware label display and generic label editing](backlog/0121594caf87-label-disambiguation-and-editing.md)
+- [#a2695c2ecee2 — Multiple and clipped surface shadows](backlog/a2695c2ecee2-surface-shadow-shapes.md)
