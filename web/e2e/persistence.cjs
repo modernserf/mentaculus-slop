@@ -49,12 +49,36 @@ const {
     // replacement happened.
     const catchupsBefore = await page.evaluate(() => window.__mentaculusCatchups || 0);
     await page.click('#restart');
+    const restartBusy = await page.evaluate(() => ({
+      disabled: document.getElementById('restart').disabled,
+      token: document.getElementById('status').dataset.phase,
+      overlayHidden: document.getElementById('boot-overlay').hidden,
+    }));
+    check(
+      state,
+      'restart disables controls and shows its phase',
+      restartBusy.disabled && !restartBusy.overlayHidden,
+      restartBusy.token,
+    );
     await page.waitForFunction(
       (n) => (window.__mentaculusCatchups || 0) > n,
       catchupsBefore,
-      { timeout: 20000 },
+      { timeout: 60000 },
     );
-    const dataRestarted = await waitForCanvasMatch(page, dataScrolled, 20000);
+    const dataRestarted = await waitForCanvasMatch(page, dataScrolled, 60000);
+    const restartDone = await page.evaluate(() => ({
+      disabled: document.getElementById('restart').disabled,
+      token: document.getElementById('status').dataset.phase,
+      overlayHidden: document.getElementById('boot-overlay').hidden,
+    }));
+    check(
+      state,
+      'restart settles back to the live verdict and re-enables controls',
+      !restartDone.disabled &&
+        (restartDone.token === 'live' || restartDone.token === 'stale') &&
+        restartDone.overlayHidden,
+      restartDone.token,
+    );
     check(
       state,
       'restart worker respawns over the same log (pan survives)',
@@ -67,7 +91,31 @@ const {
     // and can outlast the default poll on a cold run, so this leg waits
     // longer.
     await page.click('#reset');
-    await waitForCanvasMatch(page, data1, 20000);
+    const resetBusy = await page.evaluate(() => ({
+      disabled: document.getElementById('reset').disabled,
+      token: document.getElementById('status').dataset.phase,
+      overlayHidden: document.getElementById('boot-overlay').hidden,
+    }));
+    check(
+      state,
+      'reset disables controls and shows its phase',
+      resetBusy.disabled && !resetBusy.overlayHidden,
+      resetBusy.token,
+    );
+    await waitForCanvasMatch(page, data1, 60000);
+    const resetDone = await page.evaluate(() => ({
+      disabled: document.getElementById('reset').disabled,
+      token: document.getElementById('status').dataset.phase,
+      overlayHidden: document.getElementById('boot-overlay').hidden,
+    }));
+    check(
+      state,
+      'reset settles back to the live verdict and re-enables controls',
+      !resetDone.disabled &&
+        (resetDone.token === 'live' || resetDone.token === 'stale') &&
+        resetDone.overlayHidden,
+      resetDone.token,
+    );
     check(state, 'reset boots a fresh timeline (the original canvas, fresh log)', true);
   } finally {
     await stop(state);

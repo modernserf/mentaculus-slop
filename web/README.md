@@ -135,6 +135,25 @@ remain the staleness remedies.
   `serve.py` (or any static server mapping the two docs paths) is required
   at the boot moment. Load semantics are unchanged — the glossary's
   freshness probe, the demo's seed-once posture, dev mode's force re-land.
+
+- **Boot feedback (ADR-0188)**: the shell's boot status is browser-local
+  chrome, not Mentaculus state. The worker posts out-of-band
+  `{type:'status', phase, label}` messages at each boot/reset boundary —
+  `opening-log`, `loading-core`, `fetching-sources`, `replaying-log`,
+  `ready`, plus `resetting` on reset and `restarting` on restart — and keeps
+  the active one so a port joining mid-boot sees it immediately. The window
+  adds its own phases (`connecting`, `compiling-core`, `replaying-scene`,
+  `painting`), shows the status line's phase label (with a CSS-only
+  indeterminate mark that keeps moving while either realm blocks in WASM),
+  and shows a `#boot-overlay` placeholder over the empty `#frame` until the
+  first authoritative paint hides it and merges into the existing
+  `live · core …` / `stale worker …` verdict. Errors surface their message
+  in the status line (`boot failed: …` / `reset failed: …`), reset and
+  restart controls disable while a transition is in flight and guard
+  duplicate requests worker-side, and the status line is an
+  `aria-live="polite"` status region with static marks under
+  `prefers-reduced-motion`. Readiness (`window.__mentaculusReady`) still
+  fires only on the first paint.
 - **Frame captures** (an ADR-0054 decision-3 correction found by this
   shell): focus targets morph _frames_ (decision 6), and keys route through
   the focused section's capture set (ADR-0052) — so the driver gives each
@@ -163,10 +182,10 @@ helpers' `clickTag` failing loudly on zero or multiple matches (scope by
 owning morph when a screen genuinely carries collisions). A single probe's
 rows:
 
-- `boot-input.cjs`: boot + catch-up + paint · input loop: click → type → deltas → repaint · layer chord: chrome hides · layer chord: chrome returns · spring chord: hold arms select · spring chord: release restores browse
+- `boot-input.cjs`: boot phases surface in the shell chrome · status resolves to the build-stamp verdict · boot overlay clears on first paint · boot + catch-up + paint · input loop: click → type → deltas → repaint · layer chord: chrome hides · layer chord: chrome returns · spring chord: hold arms select · spring chord: release restores browse · error text surfaces in the status line
 - `inspector.cjs`: mode toggle arms select · select-mode press selects and rings · mode and selection converge by log replay · toggle back to browse; window 2 converges by replay · browse acts on the selection: close commits · the browse close converges by replay
 - `windows.cjs`: window 2 catches up by log replay · window 2 input; window 1 converges · wheel pan commits as database state; window 2 converges · drag-pan commits as database state; window 2 converges
-- `persistence.cjs`: wheel pans the board · reload replays the stored log — pan included · restart worker respawns over the same log (pan survives) · reset boots a fresh timeline (the original canvas, fresh log)
+- `persistence.cjs`: wheel pans the board · reload replays the stored log — pan included · restart disables controls and shows its phase · restart settles back to the live verdict and re-enables controls · restart worker respawns over the same log (pan survives) · reset disables controls and shows its phase · reset settles back to the live verdict and re-enables controls · reset boots a fresh timeline (the original canvas, fresh log)
 - `migration.cjs`: fresh v2 boot stores per-unit records (magic first) · v1 shape seeded (one whole-blob record) · migrated replay matches the fresh boot canvas · post-migration shape: v2 records, the logs store gone · probe threw
 - `repl.cjs`: repl: click → type → enter → the transcript commits · repl entries commit as database state; window 2 converges · repl: enter-again walks the parked stream to fail() · repl fail() converges across windows · repl: a definition buffer defines through the command flow · repl: the defined predicate dispatches and prints · repl define + call converge across windows
 - `repaint.cjs`: boot paints · gallery present: deliver + paint · drag commits land · probe threw

@@ -18,6 +18,19 @@ const PAINT_SCALE = 2;
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d');
 const statusEl = document.getElementById('status');
+const statusText = document.getElementById('status-text');
+const bootOverlay = document.getElementById('boot-overlay');
+const bootOverlayText = document.getElementById('boot-overlay-text');
+const controlButtons = [...document.querySelectorAll('#reset, #restart')];
+
+// The browser-local shell status state (ADR-0188): a closed phase token plus
+// its human label, an error that replaces the phase line, and whether the
+// canvas currently holds the live frame. It touches no Mentaculus state; it
+// only merges into the live/stale verdict once a catch-up has painted.
+let statusPhase = null; // { token, label }
+let statusError = null; // string shown in place of the phase / verdict
+let resetInFlight = false; // the current transition started from reset (error wording)
+let reconnectTimer = 0; // one reconnect hop at a time across restart greetings
 
 // The SharedWorker connection is replaceable: the worker can close itself
 // for a fresh module (the restart-worker affordance), and every window
@@ -57,6 +70,7 @@ let embeds = new Map();
 // same constant the `ui.board` chrome draws to.
 const EMBED_BORDER = 1;
 let painted = false;
+let frameCurrent = false; // the canvas holds the current catch-up's painted frame
 let deltaCount = 0;
 // The scratch ImageData behind the incremental blits (ADR-0097): full
 // framebuffer size, reallocated only when the canvas dimensions change —
@@ -398,10 +412,17 @@ function paint() {
     h: fbh,
     ghost: drag.active, // a pure-local gesture's per-rAF feedback paint
   });
-  if (!painted) {
+  // The frame is authoritative now: clear the boot phase/overlay and merge
+  // into the live/stale verdict. Readiness stays first-paint-gated (ADR-0188).
+  const newlyLive = !frameCurrent;
+  frameCurrent = true;
+  if (newlyLive) {
+    const firstPaint = !painted;
     painted = true;
-    updateStatus();
-    window.__mentaculusReady = true; // the harness's readiness probe
+    statusPhase = null;
+    statusError = null;
+    renderStatus();
+    if (firstPaint) window.__mentaculusReady = true; // the harness's readiness probe
   }
 }
 
@@ -414,6 +435,8 @@ function paint() {
 /// reset buys nothing.
 function dropClient() {
   comp = null;
+  frameCurrent = false;
+  sessionUp = false;
   transport = null;
   nextFrom = 0;
   stopTransportLoop();
@@ -437,11 +460,20 @@ function dropClient() {
     cancelAnimationFrame(drag.repaint);
     drag.repaint = 0;
   }
+  renderStatus();
 }
 
 async function onWorkerMessage(ev) {
   const m = ev.data;
   if (m.marks) window.__perf.wmarks.push(...m.marks);
+  if (m.type === 'status') {
+    // The worker's boot/reset phase report (ADR-0188): a closed token plus
+    // its human label. It can arrive while the worker is blocked in WASM —
+    // the post was queued before the synchronous call.
+    if (m.phase === 'resetting') resetInFlight = true;
+    showPhase(m.phase, m.label || m.phase);
+    return;
+  }
   if (m.type === 'audio.owner') {
     // This window is the machine's one audio performer (ADR-0174).
     audioOwner = true;
@@ -464,25 +496,43 @@ async function onWorkerMessage(ev) {
     // then strands the port — the dead-port race). A closing worker greets
     // every join with another `restarting` (worker.js's onconnect guard),
     // so the loop converges on the first worker that catches up silently.
+    resetInFlight = false;
+    showPhase('restarting', 'restarting worker');
     dropClient();
-    setTimeout(connect, 100);
+    if (!reconnectTimer) {
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = 0;
+        showPhase('connecting', 'connecting worker');
+        connect();
+      }, 100);
+    }
     return;
   }
   if (m.type === 'reset') {
     // The worker re-booted over a cleared substrate: this window's cache
     // is the old log's state — drop it and catch up on the fresh timeline.
+    resetInFlight = true;
+    statusError = null;
     dropClient();
   }
   if (m.type === 'catchup' || m.type === 'reset') {
     try {
       workerStamp = m.stamp || 0; // the connected worker's build — the stale-worker verdict's input
       window.__mentaculusCatchups = (window.__mentaculusCatchups || 0) + 1; // the probes' catch-up counter
+      statusError = null;
+      resetInFlight = false;
+      showPhase('compiling-core', 'compiling display core');
+      await yieldToPaint();
       await ensureCompositor();
       root = m.root; // u64 across the ABI — BigInt in, BigInt out
       plane = m.plane || 0n; // the board plane (0 = no board presented)
       embeds = new Map((JSON.parse(m.embeds || '[]')).map((e) => [e.plane, e]));
+      showPhase('replaying-scene', 'replaying scene');
+      await yieldToPaint();
       comp.applyLog(m.json);
       for (const w of JSON.parse(comp.warnings())) console.warn('[compositor]', w);
+      showPhase('painting', 'painting');
+      await yieldToPaint();
       paint();
       // The locator hook (testing.md): the morph frames' rects,
       // canvas-relative — the test driver clicks by ident, not geometry.
@@ -494,7 +544,7 @@ async function onWorkerMessage(ev) {
       updateStatus();
       reportViewport();
     } catch (err) {
-      statusEl.textContent = 'render failed';
+      showError('render failed', err);
       console.error(err);
     }
   } else if (m.type === 'deltas') {
@@ -510,7 +560,7 @@ async function onWorkerMessage(ev) {
       console.error(err);
     }
   } else if (m.type === 'error') {
-    statusEl.textContent = 'boot failed';
+    showError(resetInFlight ? 'reset failed' : 'boot failed', m.message);
     console.error('[mentaculus]', m.message);
   }
 }
@@ -957,21 +1007,80 @@ window.addEventListener('pagehide', () => {
   }
 });
 
-// ---- the status line: live vs stale ---------------------------------------
+// ---- the status line: phases, errors, live vs stale ------------------------
 
 const fmtStamp = (s) => new Date(s * 1000).toISOString().replace('.000Z', 'Z');
 
-/// The status line names the connected worker's build, and names staleness
-/// outright: a stale SharedWorker keeps its spawn-time module across page
-/// reloads while any window holds it, so a fresh page over an old worker
-/// reads `stale worker` here — a fact to act on with the restart-worker
-/// button, not a mystery to debug.
-function updateStatus() {
-  if (!painted) return;
-  statusEl.textContent =
-    workerStamp && coreStamp && workerStamp !== coreStamp
+/// A zero-delay task boundary: lets the browser paint the just-set phase
+/// label and CSS mark before the next synchronous WASM step blocks this
+/// realm. The animation itself is CSS-only, never driven from here.
+const yieldToPaint = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/// Enter a named phase (ADR-0188): a closed token plus its human label. A
+/// transition phase invalidates the currently painted frame until the next
+/// catch-up paints, so the overlay returns and no stale `live` verdict shows.
+function showPhase(token, label) {
+  statusError = null;
+  statusPhase = { token, label };
+  if (frameCurrent) frameCurrent = false;
+  renderStatus();
+}
+
+/// Surface a failure in the chrome's status area (replacing `boot failed`
+/// alone) and leave the overlay saying the boot did not land.
+function showError(prefix, err) {
+  const message = String(err && err.message ? err.message : err);
+  statusPhase = null;
+  statusError = `${prefix}: ${message}`;
+  frameCurrent = false;
+  renderStatus();
+}
+
+/// The single status renderer: error > active phase > (live vs stale once a
+/// frame is current) > initial booting. The controls disable while a
+/// transition is in flight and re-enable on the verdict or an error (so a
+/// failed fetch can be retried through reset).
+function renderStatus() {
+  const busy = !statusError && (!!statusPhase || !frameCurrent);
+  let text;
+  let token;
+  if (statusError) {
+    text = statusError;
+    token = 'error';
+  } else if (statusPhase) {
+    text = statusPhase.label;
+    token = statusPhase.token;
+  } else if (!frameCurrent) {
+    text = 'booting…';
+    token = 'boot';
+  } else {
+    const stale = workerStamp && coreStamp && workerStamp !== coreStamp;
+    text = stale
       ? `stale worker · core ${fmtStamp(workerStamp)} — restart worker`
       : `live · core ${fmtStamp(coreStamp)}`;
+    token = stale ? 'stale' : 'live';
+  }
+  statusText.textContent = text;
+  statusEl.dataset.phase = token;
+  statusEl.classList.toggle('busy', busy);
+  statusEl.classList.toggle('error', !!statusError);
+  statusEl.setAttribute('aria-busy', busy ? 'true' : 'false');
+  bootOverlay.hidden = !(statusError || statusPhase || !frameCurrent);
+  bootOverlayText.textContent = statusError
+    ? 'failed'
+    : statusPhase
+      ? statusPhase.label
+      : 'loading…';
+  for (const button of controlButtons) button.disabled = busy;
+}
+
+/// The status line names the connected worker's build once the frame is
+/// live, and names staleness outright: a stale SharedWorker keeps its
+/// spawn-time module across page reloads while any window holds it, so a
+/// fresh page over an old worker reads `stale worker` here — a fact to act
+/// on with the restart-worker button, not a mystery to debug.
+function updateStatus() {
+  renderStatus();
 }
 
 // ---- input: browser events → routed wire events ---------------------------
@@ -1287,10 +1396,20 @@ window.addEventListener('resize', reportViewport);
 // The shell's dev affordances: reset clears the substrate and re-boots the
 // session in place; restart closes the worker so a fresh one spawns over
 // the same log — the stale-worker remedy, exposed instead of the
-// close-and-reopen-the-window workaround.
+// close-and-reopen-the-window workaround. Both drive the same status states
+// as boot, disable while a transition is in flight, and enter their local
+// phase immediately so feedback does not wait for the worker reply (ADR-0188).
 document.getElementById('reset')?.addEventListener('click', () => {
+  if (statusPhase || (!frameCurrent && !statusError)) return; // in-flight guard (controls are disabled too)
+  resetInFlight = true;
+  statusError = null;
+  showPhase('resetting', 'resetting session');
   worker.port.postMessage({ type: 'reset' });
 });
 document.getElementById('restart')?.addEventListener('click', () => {
+  if (statusPhase || (!frameCurrent && !statusError)) return;
+  resetInFlight = false;
+  statusError = null;
+  showPhase('restarting', 'restarting worker');
   worker.port.postMessage({ type: 'restart' });
 });

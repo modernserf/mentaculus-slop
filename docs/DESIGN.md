@@ -248,6 +248,7 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0185 — The transport and the seam — the six screen-tier attrs and commands with the restart nonce, the tracked `sound.schedule`/`sound.stop` heads and the one voice mint, `voice`/`at` on the wire with the basis and stops, the out-of-band refill export and owner-election state, the owner's epoch/refill/registry loop, and the playhead's section prop with its paint-parameter phase](adr/0185-the-transport-and-the-seam.md)
 - [0186 — The split view row — the narrowed `view` cell (84 wide) and the `+` mini action in the same 112-pixel band, one dispatch clause per control, the 18/19 child count, both screen goldens re-blessed, and the pane height, extension origin, and viewport unmoved](adr/0186-the-split-view-row.md)
 - [0187 — View as to add — one picker with a per-morph intent marker, a shared mount walk, `demo.morph.view.add` beside `demo.morph.view.as`, and `demo.view.as.add` composing the standard create writer for a fresh presentation at the menu's frame, value + view only](adr/0187-view-as-to-add.md)
+- [0188 — Browser boot feedback — shell-local phase status, a CSS-only indeterminate mark, a boot placeholder over the empty frame, failure text in the chrome, and unchanged first-paint readiness/build-stamp semantics](adr/0188-browser-boot-feedback.md)
 
 ## Backlog
 

@@ -32,6 +32,7 @@
     }
 
     #frame {
+      position: relative;
       border: 1px solid #38334a;
       box-shadow: 0 0 0 1px #0a0910, 0 8px 32px #0008;
       line-height: 0;
@@ -45,9 +46,141 @@
       display: block;
     }
 
+    /* The boot placeholder: browser-local chrome over the empty frame until
+       the first authoritative paint replaces it. pointer-events stays off
+       (the canvas is inert before the first paint anyway) and the status
+       line carries the accessible announcement, so this surface is hidden
+       from assistive tech. The dots animate opacity on the compositor
+       thread, so they keep moving while either realm blocks in WASM. */
+    #boot-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: #0a0910;
+      color: #8f89a8;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      line-height: 1;
+      text-transform: uppercase;
+      pointer-events: none;
+    }
+
+    #boot-overlay[hidden] {
+      display: none;
+    }
+
+    .boot-dots {
+      display: inline-flex;
+      gap: 4px;
+    }
+
+    .boot-dots span {
+      width: 5px;
+      height: 5px;
+      background: currentColor;
+      animation: boot-dot 1.2s ease-in-out infinite;
+    }
+
+    .boot-dots span:nth-child(2) {
+      animation-delay: 0.15s;
+    }
+
+    .boot-dots span:nth-child(3) {
+      animation-delay: 0.3s;
+    }
+
+    @keyframes boot-dot {
+      0%,
+      100% {
+        opacity: 0.25;
+        transform: translateY(0);
+      }
+
+      50% {
+        opacity: 1;
+        transform: translateY(-2px);
+      }
+    }
+
     #status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 100%;
       font-size: 11px;
       color: #6f6a88;
+      overflow-wrap: anywhere;
+    }
+
+    #status.error {
+      color: #7a2e2e;
+    }
+
+    /* The status-line indeterminate mark: a CSS-only sliding bar using
+       transform/opacity (never a JS timer), so it stays alive while the
+       worker or window thread is blocked in synchronous WASM. */
+    .boot-mark {
+      display: none;
+      position: relative;
+      flex: none;
+      width: 44px;
+      height: 8px;
+      border: 1px solid #38334a;
+      background: #0a0910;
+      overflow: hidden;
+    }
+
+    #status.busy .boot-mark {
+      display: block;
+    }
+
+    .boot-mark::after {
+      content: "";
+      position: absolute;
+      top: 1px;
+      bottom: 1px;
+      left: 0;
+      width: 40%;
+      background: #8f89a8;
+      transform: translateX(-110%);
+      animation: boot-slide 1.2s ease-in-out infinite;
+    }
+
+    @keyframes boot-slide {
+      0% {
+        opacity: 0.35;
+        transform: translateX(-110%);
+      }
+
+      50% {
+        opacity: 1;
+      }
+
+      100% {
+        opacity: 0.35;
+        transform: translateX(260%);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .boot-dots span,
+      .boot-mark::after {
+        animation: none;
+      }
+
+      .boot-dots span {
+        opacity: 0.75;
+        transform: none;
+      }
+
+      .boot-mark::after {
+        width: 100%;
+        opacity: 0.65;
+        transform: none;
+      }
     }
 
     #reset,
@@ -61,19 +194,34 @@
       cursor: pointer;
     }
 
-    #reset:hover,
-    #restart:hover {
+    #reset:hover:not(:disabled),
+    #restart:hover:not(:disabled) {
       color: black;
+    }
+
+    #reset:disabled,
+    #restart:disabled {
+      opacity: 0.45;
+      cursor: default;
     }
   </style>
 </head>
 
 <body>
   <h1>mentaculus</h1>
-  <div id="frame"><canvas id="screen" width="280" height="140"></canvas></div>
-  <div id="status">booting…</div>
-  <button id="reset" type="button" title="Clear the stored session log and boot fresh">reset session</button>
-  <button id="restart" type="button" title="Close the SharedWorker so a fresh one spawns over the same log — fresh code without closing the window">restart worker</button>
+  <div id="frame">
+    <canvas id="screen" width="280" height="140"></canvas>
+    <div id="boot-overlay" aria-hidden="true">
+      <span class="boot-dots"><span></span><span></span><span></span></span>
+      <span id="boot-overlay-text">loading…</span>
+    </div>
+  </div>
+  <div id="status" role="status" aria-live="polite" aria-atomic="true" aria-busy="true" class="busy" data-phase="boot">
+    <span class="boot-mark" aria-hidden="true"></span>
+    <span id="status-text">booting…</span>
+  </div>
+  <button id="reset" type="button" disabled title="Clear the stored session log and boot fresh">reset session</button>
+  <button id="restart" type="button" disabled title="Close the SharedWorker so a fresh one spawns over the same log — fresh code without closing the window">restart worker</button>
   <script src="mentaculus-wasm.js"></script>
   <script src="client.js"></script>
 </body>

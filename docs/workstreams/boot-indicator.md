@@ -45,3 +45,5 @@ The time is spread across real phases in two realms. In the SharedWorker: open t
 - `web/index.html`, `web/client.js`, `web/worker.js` — the indicator markup/styles, phase reports, and client state machine.
 - `web/e2e/` — only the thin probe assertions the ADR names.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/boot-indicator.md` itself is this charter.
+
+Status: merged into main on 2026-12-15.

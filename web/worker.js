@@ -358,10 +358,32 @@ let store = null;
 let wasmMod = null;
 let coreStamp = 0; // this module's build (unix seconds; build.rs) — shipped in every catch-up so a window can name a stale worker
 let closing = false; // a restart was requested: this worker is draining toward close()
+let booting = true; // the initial boot has not yet finished (success or error)
+let resetting = false; // a reset is in flight: ignore duplicate reset/restart requests
+let currentPhase = null; // the active boot/reset phase report for joining ports (null when no work is in flight)
 let catchupJson = '[]';
 let rootId = 0;
 let bootError = null;
 const ports = new Set();
+
+/// A zero-delay turn: lets a queued status post reach the windows (and lets
+/// their text update paint) before a synchronous WASM call blocks this realm.
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/// Report a boot/reset phase to every attached window. The worker keeps the
+/// message so a port joining mid-boot receives the current phase instead of
+/// a stale one; a phase report is browser-local shell bookkeeping, never a
+/// message-log entry (ADR-0188).
+function reportPhase(phase, label) {
+  currentPhase = { type: 'status', phase, label };
+  for (const port of ports) port.postMessage(currentPhase);
+}
+
+/// End the active phase (the session is up or the work failed): joining
+/// ports get catch-up or the error, never a stale phase label.
+function clearPhase() {
+  currentPhase = null;
+}
 
 // The audio seam's exactly-once owner (ADR-0174): one window performs the
 // sounds, because two windows playing the same clip is doubled audio (the
@@ -462,13 +484,21 @@ async function fetchBootSources() {
 }
 
 async function resetSession() {
+  if (resetting || closing || booting) return;
+  resetting = true;
   try {
+    reportPhase('resetting', 'resetting session');
+    await tick(); // let the label paint before the work starts
+    reportPhase('fetching-sources', 'fetching sources');
     const sources = await fetchBootSources();
     await store.clear();
+    reportPhase('replaying-log', 'loading glossary/demo and replaying log');
+    await tick(); // the synchronous session call can block this realm for seconds
     session = wasmMod.session(new Uint8Array(0), sources.glossary, sources.demo, /* dev */ false);
     catchupJson = session.messages();
     rootId = session.root();
     console.log(`[mentaculus] session reset (${store.kind})`);
+    reportPhase('ready', 'ready');
     for (const port of ports) {
       port.postMessage({
         type: 'reset',
@@ -481,7 +511,11 @@ async function resetSession() {
         embeds: session.embeds(),
       });
     }
+    clearPhase();
+    resetting = false;
   } catch (e) {
+    resetting = false;
+    clearPhase();
     console.error('[mentaculus] reset failed:', e);
     const message = String(e && e.message ? e.message : e);
     for (const port of ports) port.postMessage({ type: 'error', message });
@@ -489,7 +523,9 @@ async function resetSession() {
 }
 
 async function boot() {
+  reportPhase('opening-log', 'opening log');
   store = await openStore(MACHINE_NAME);
+  reportPhase('loading-core', 'loading core');
   const mod = await MentaculusWasm.load('mentaculus_core.wasm', {
     // The substrate imports (src/web.rs's HostSink): synchronous where the
     // substrate is synchronous (OPFS), transactional-issued otherwise.
@@ -531,7 +567,10 @@ async function boot() {
   console.log(
     `[mentaculus] core built ${new Date(coreStamp * 1000).toISOString()}`,
   );
+  reportPhase('fetching-sources', 'fetching sources');
   const sources = await fetchBootSources();
+  reportPhase('replaying-log', 'loading glossary/demo and replaying log');
+  await tick(); // the synchronous session call can block this realm for seconds
   const logBytes = store.load();
   session = mod.session(logBytes, sources.glossary, sources.demo, /* dev */ false);
   catchupJson = session.messages();
@@ -540,10 +579,15 @@ async function boot() {
     `[mentaculus] machine "${MACHINE_NAME}" up over ${store.kind} ` +
       `(${logBytes.length} log bytes, root section ${rootId})`,
   );
+  booting = false;
+  if (closing) return;
+  reportPhase('ready', 'ready');
+  clearPhase();
   ready();
 }
 
 function ready() {
+  if (closing) return;
   for (const port of ports) sendCatchup(port);
 }
 
@@ -606,10 +650,14 @@ onconnect = (e) => {
     }
   };
   port.onmessageerror = (err) => console.error('[mentaculus] message error:', err);
-  if (session) {
+  if (session && !resetting) {
     sendCatchup(port);
   } else if (bootError) {
     port.postMessage({ type: 'error', message: bootError + ' || ' + dbgLines.join(' ;; ') }); // TEMP DEBUG
+  } else if (currentPhase) {
+    // Still booting or resetting: teach the late joiner the current phase
+    // immediately instead of leaving it on its initial label (ADR-0188).
+    port.postMessage(currentPhase);
   } // else: still booting; ready() catches this port when the log is up
 };
 
@@ -672,6 +720,10 @@ function handleInner(port, m) {
     gone.add(port);
     if (audioOwner === port) electAudioOwner();
   } else if (m.type === 'reset') {
+    // Duplicate resets in flight are ignored (controls also disable in the
+    // shell), and a reset before the first boot lands is not a session to
+    // clear yet.
+    if (booting || resetting || closing || !store || !wasmMod) return;
     resetSession();
   } else if (m.type === 'restart') {
     // The restart-worker affordance (the stale-worker remedy): the worker
@@ -684,8 +736,11 @@ function handleInner(port, m) {
     // queue; where a browser does not honor close(), the outcome is the
     // same a beat later — every client has dropped its port by then, and
     // the machine dies with the last port (decision 6).
+    if (closing || resetting) return; // one close at a time; let a reset land first
     console.log('[mentaculus] restart requested — closing for a fresh spawn');
     closing = true;
+    clearPhase();
+    for (const port of ports) port.postMessage({ type: 'status', phase: 'restarting', label: 'restarting worker' });
     for (const port of ports) port.postMessage({ type: 'restarting', stamp: coreStamp });
     setTimeout(() => close(), 100);
   } else {
@@ -694,7 +749,10 @@ function handleInner(port, m) {
 }
 
 boot().catch((e) => {
+  booting = false;
+  clearPhase();
   bootError = String(e && e.message ? e.message : e) + ' || ' + dbgLines.join(' ;; '); // TEMP DEBUG
   console.error('[mentaculus] boot failed:', e);
+  if (closing) return;
   for (const port of ports) port.postMessage({ type: 'error', message: bootError });
 });

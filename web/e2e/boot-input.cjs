@@ -26,10 +26,56 @@ const {
   const { page } = state;
   page.on('pageerror', (e) => console.log('  [pageerror]', e.message));
   try {
+    // Record the chrome's phase transitions from the moment the shell
+    // boots (ADR-0188): the closed token rides #status[data-phase], so the
+    // probe never couples to CSS or exact animation frames.
+    await page.addInitScript(() => {
+      window.__statusPhases = [];
+      const attach = () => {
+        const el = document.getElementById('status');
+        if (!el) return;
+        const record = () => {
+          const phase = el.dataset.phase || '';
+          const seen = window.__statusPhases;
+          if (phase && seen[seen.length - 1] !== phase) seen.push(phase);
+        };
+        record();
+        new MutationObserver(record).observe(el, {
+          attributes: true,
+          childList: true,
+          characterData: true,
+          subtree: true,
+        });
+      };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach);
+      else attach();
+    });
     await page.goto(state.url);
     await waitForReady(page);
     await waitForSettled(page);
     await waitForDeltasGE(page, 1); // the viewport batch: resized + repainted
+    const chrome = await page.evaluate(() => ({
+      phases: window.__statusPhases || [],
+      text: document.getElementById('status-text').textContent,
+      token: document.getElementById('status').dataset.phase,
+      overlayHidden: document.getElementById('boot-overlay').hidden,
+    }));
+    check(
+      state,
+      'boot phases surface in the shell chrome',
+      chrome.phases.includes('replaying-scene') &&
+        chrome.phases.includes('compiling-core') &&
+        chrome.phases.includes('painting'),
+      chrome.phases.join(' → '),
+    );
+    check(
+      state,
+      'status resolves to the build-stamp verdict',
+      /^(live|stale worker) · core /.test(chrome.text) &&
+        (chrome.token === 'live' || chrome.token === 'stale'),
+      chrome.text,
+    );
+    check(state, 'boot overlay clears on first paint', chrome.overlayHidden === true);
     const data1 = await canvasData(page);
     check(state, 'boot + catch-up + paint', data1.length > 2000, `${data1.length} bytes of PNG`);
 
@@ -107,6 +153,28 @@ const {
     await waitForDeltasGE(page, beforeSpring + 2);
     await waitForCanvasChange(page, dataSpring);
     check(state, 'spring chord: release restores browse', true, 'rings drop');
+
+    // The error path surfaces the message in the chrome rather than only a
+    // bare `boot failed` (ADR-0188): drive the same worker→client message
+    // handler with a synthetic error so the probe needs no network fault.
+    await page.evaluate(() =>
+      window.onWorkerMessage({ data: { type: 'error', message: 'probe boot failure' } }),
+    );
+    const failed = await page.evaluate(() => ({
+      text: document.getElementById('status-text').textContent,
+      token: document.getElementById('status').dataset.phase,
+      overlayHidden: document.getElementById('boot-overlay').hidden,
+      overlayText: document.getElementById('boot-overlay-text').textContent,
+    }));
+    check(
+      state,
+      'error text surfaces in the status line',
+      failed.text.includes('probe boot failure') &&
+        failed.token === 'error' &&
+        !failed.overlayHidden &&
+        failed.overlayText === 'failed',
+      failed.text,
+    );
   } finally {
     await stop(state);
   }
