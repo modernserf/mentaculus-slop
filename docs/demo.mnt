@@ -578,22 +578,23 @@ demo.editor.view(
         test.eq("hello", s)
     end
 )
+
+// Refs: adr/0189-db-label-vocabulary.md (ADR-0189)
 demo.board.label(
     db.id("01a20a17-7f8c-7667-8b7c-b57f9d9dc809")
     db.doc([
         text.para([
-            "The board's display name: the string the inspector's render shows for the presented board. Extra data on the board entity -- the button label's precedent (",
-            text.code("db.command.label"),
-            "), the board-title convention for labels synthesized from the board itself still waiting for the vocabulary decision. Absent label: the inspector renders ",
-            text.code("\"?\""),
-            "."
+            "The former board display label, retired from board entities into ",
+            text.link(db.label()),
+            " by ADR-0189. Retained solely as the third attribute on ",
+            text.code("demo.editors.specimen"),
+            " so the entity-editor gallery's rendered row spelling stays byte-identical to its golden."
         ])
     ])
     db.schema(db.attr())
     db.attr.type(string())
     db.constraint(db.constraint.one())
 )
-
 
 demo.inspector.home(
     db.id("01a20a17-7f8c-7667-8b7c-b5826805bcbc")
@@ -929,7 +930,7 @@ demo.inspector.nav_half(
             "The board tier's content: ",
             text.code("demo.inspector.nav_half(secs, morph, s, board_label, back_on, fwd_on)"),
             " -- the presented board's ",
-            text.code("demo.board.label"),
+            text.code("db.label"),
             " name as the board cell's content at y 46 (the ",
             text.code("\"?\""),
             " fallback the caller's walk spells; the cell's fixed tag ",
@@ -4432,7 +4433,7 @@ demo.history.picker(
             " datom (ADR-0068's model -- the state the three navigation commands write incrementally, not a log walk) and lays the whole stack: one 14-pixel row per entry, the current board's row (index p) carrying the ",
             text.code("demo.style.mark"),
             " swatch, the row labels the ",
-            text.code("demo.board.label"),
+            text.code("db.label"),
             " names with the ",
             text.code("\"?\""),
             " fallback. One card-spanning ",
@@ -4507,7 +4508,7 @@ demo.history.picker(
         db.transact(_, [
             [s, ui.screen.board(), a]
             [s, ui.screen.history(), [[b, a], 1]]
-            [a, demo.board.label(), "away"]
+            [a, db.label(), "away"]
             [m, ui.morph.value(), s]
             [m, ui.morph.view(), demo.history.picker()]
             [m, ui.morph.size(), size(200.0, 36.0)]
@@ -4580,7 +4581,7 @@ demo.history.rows(
             "The history menu's row walk: ",
             text.code("demo.history.rows(secs, H, p, w, y, i)"),
             " -- one 14-pixel band section per stack entry at the running y, the label the ",
-            text.code("demo.board.label"),
+            text.code("db.label"),
             " name at the body band's x 10 (past the marker gutter, the ",
             text.code("demo.view.picker.row_sections"),
             " convention), the index-p row (the presented board) carrying the 4x10 ",
@@ -4608,7 +4609,7 @@ demo.history.rows(
                 ]
             else kids = []
             end
-            try db.datom(demo.board.label(board, name))
+            try db.datom(db.label(board, name))
             then ok()
             else name = "?"
             end
@@ -4935,7 +4936,7 @@ demo.inspector(
             " (browse marked when ",
             text.code("ui.screen.mode"),
             " is absent or browse, select when select); below it the board tier -- the presented board's ",
-            text.code("demo.board.label"),
+            text.code("db.label"),
             " name as the board cell's content and the home/back/forward controls on one row in the toolbar order, back first, home between (home the ",
             text.code("demo.inspector.home"),
             " target, back/forward the history heads riding the ",
@@ -5005,7 +5006,7 @@ demo.inspector(
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.parent(s)])
         db.datom(ui.screen.board(s, b))
-        try db.datom(demo.board.label(b, name))
+        try db.datom(db.label(b, name))
         then ok()
         else name = "?"
         end
@@ -5757,13 +5758,13 @@ demo.inspector(
         test.ok(db.datom(db.command.edit_buffer(btn, ["Xui.screen.navigate", 1, 1])))
         // enter expands the submit: the label lands, the session ends
         test.deliver(insp, ui.event.key("enter", {}))
-        test.ok(db.datom(db.command.label(btn, "Xui.screen.navigate")))
+        test.ok(db.datom(db.label(btn, "Xui.screen.navigate")))
         test.fail(db.datom(db.command.edit_buffer(btn, _)))
         // the stamp recorded the command: undo re-reads and re-sends the
         // mirror -- the label back to the ident fallback
         db.datom(db.tx.command(tx, db.command.submit(btn, "Xui.screen.navigate")))
-        db.retract(_, [[btn, db.command.label(), "Xui.screen.navigate"]])
-        test.fail(db.datom(db.command.label(btn, _)))
+        db.retract(_, [[btn, db.label(), "Xui.screen.navigate"]])
+        test.fail(db.datom(db.label(btn, _)))
         // the stale race through the delivery path: select the shape, and
         // the pane's keys answer for the new target -- the walk declines
         // (the shape's view carries no clause) into the catch-all no-op,
@@ -5803,8 +5804,8 @@ demo.test.inspector.world(
             [screen, ui.screen.board(), elsewhere]
             [screen, ui.screen.origin(), point(12.0, 34.0)]
             [screen, ui.screen.history(), [[home], 0]]
-            [elsewhere, demo.board.label(), "away"]
-            [home, demo.board.label(), "home"]
+            [elsewhere, db.label(), "away"]
+            [home, db.label(), "home"]
             [insp, ui.morph.view(), demo.inspector()]
             [insp, ui.morph.position(), point(336.0, 8.0)]
             [insp, ui.morph.size(), size(136.0, 336.0)]
@@ -5942,19 +5943,19 @@ ui.screen.root.dark(
 demo.board(
     db.id("01a22e1e-620a-71c2-9aed-134bd913c5d2")
     db.schema(ui.board())
-    demo.board.label("home")
+    db.label("home")
 )
 
 demo.board.text(
     db.id("01a22e1e-620a-71c2-9aed-134c419dbb07")
     db.schema(ui.board())
-    demo.board.label("text")
+    db.label("text")
 )
 
 demo.board.graphics(
     db.id("01a22e1e-620a-71c2-9aed-134de5f44f62")
     db.schema(ui.board())
-    demo.board.label("graphics")
+    db.label("graphics")
 )
 
 demo.morph.home.doc(
@@ -5983,7 +5984,7 @@ demo.morph.home.link.text(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.text(), {}))
-    db.command.label("text")
+    db.label("text")
 )
 
 demo.morph.home.link.graphics(
@@ -5994,7 +5995,7 @@ demo.morph.home.link.graphics(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.graphics(), {}))
-    db.command.label("graphics")
+    db.label("graphics")
 )
 
 demo.morph.home.link.buttons(
@@ -6005,7 +6006,7 @@ demo.morph.home.link.buttons(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
-    db.command.label("buttons")
+    db.label("buttons")
 )
 
 demo.morph.home.link.docs(
@@ -6016,7 +6017,7 @@ demo.morph.home.link.docs(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.doc(), {}))
-    db.command.label("docs")
+    db.label("docs")
 )
 
 demo.morph.home.link.queries(
@@ -6027,7 +6028,7 @@ demo.morph.home.link.queries(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.query(), {}))
-    db.command.label("queries")
+    db.label("queries")
 )
 
 demo.morph.home.link.sources(
@@ -6038,7 +6039,7 @@ demo.morph.home.link.sources(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.source(), {}))
-    db.command.label("sources")
+    db.label("sources")
 )
 
 demo.morph.home.link.repl(
@@ -6049,7 +6050,7 @@ demo.morph.home.link.repl(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.repl(), {}))
-    db.command.label("repl")
+    db.label("repl")
 )
 
 demo.morph.home.link.views(
@@ -6060,7 +6061,7 @@ demo.morph.home.link.views(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.views(), {}))
-    db.command.label("views")
+    db.label("views")
 )
 
 demo.morph.home.link.tests(
@@ -6071,7 +6072,7 @@ demo.morph.home.link.tests(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.test(), {}))
-    db.command.label("tests")
+    db.label("tests")
 )
 
 demo.morph.home.link.editors(
@@ -6082,7 +6083,7 @@ demo.morph.home.link.editors(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.editors(), {}))
-    db.command.label("editors")
+    db.label("editors")
 )
 
 
@@ -6094,7 +6095,7 @@ demo.morph.home.link.values(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.value(), {}))
-    db.command.label("values")
+    db.label("values")
 )
 
 demo.morph.home.link.bitmaps(
@@ -6105,7 +6106,7 @@ demo.morph.home.link.bitmaps(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.bitmap(), {}))
-    db.command.label("bitmaps")
+    db.label("bitmaps")
 )
 
 demo.morph.home.link.pretty(
@@ -6116,7 +6117,7 @@ demo.morph.home.link.pretty(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.pretty(), {}))
-    db.command.label("pretty")
+    db.label("pretty")
 )
 
 demo.morph.home.link.fonts(
@@ -6127,7 +6128,7 @@ demo.morph.home.link.fonts(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.font(), {}))
-    db.command.label("fonts")
+    db.label("fonts")
 )
 
 
@@ -6139,7 +6140,7 @@ demo.morph.home.link.boards(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.embeds(), {}))
-    db.command.label("boards")
+    db.label("boards")
 )
 
 demo.morph.text.showcase(
@@ -6976,7 +6977,7 @@ demo.source.specimen(
             db.entity()
         )
     )
-    db.command.label("toggle")
+    db.label("toggle")
 }
 
 demo.morph.chrome(
@@ -7301,7 +7302,7 @@ demo.gallery.input.state(
 demo.board.gallery.button(
     db.id("01a2378e-0000-7000-8000-0000000000a1")
     db.schema(ui.board())
-    demo.board.label("buttons")
+    db.label("buttons")
     test.screenshot("docs/screenshots/demo.board.gallery.button.png")
 )
 
@@ -7347,7 +7348,7 @@ demo.board.gallery.button(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.button())
     ui.morph.value(ui.screen.navigate(demo.board.text(), {}))
-    db.command.label("text")
+    db.label("text")
 }
 
 {
@@ -7368,7 +7369,7 @@ demo.board.gallery.button(
     ui.morph.size(size(208.0, 40.0))
     ui.morph.parent(demo.board.gallery.button())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
-    db.command.label("a wider button")
+    db.label("a wider button")
 }
 
 {
@@ -7379,7 +7380,7 @@ demo.board.gallery.button(
     ui.morph.size(size(80.0, 40.0))
     ui.morph.parent(demo.board.gallery.button())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
-    db.command.label("tiny button")
+    db.label("tiny button")
     db.command.button_style(ui.button.mini())
 }
 
@@ -7473,7 +7474,7 @@ demo.board.gallery.button(
 demo.board.gallery.doc(
     db.id("01a2378f-0000-7000-8000-0000000000a1")
     db.schema(ui.board())
-    demo.board.label("docs")
+    db.label("docs")
     test.screenshot("docs/screenshots/demo.board.gallery.doc.png")
 )
 
@@ -7561,7 +7562,7 @@ demo.board.gallery.doc(
 demo.board.gallery.query(
     db.id("01a2378f-0000-7000-8000-0000000000a2")
     db.schema(ui.board())
-    demo.board.label("queries")
+    db.label("queries")
     test.screenshot("docs/screenshots/demo.board.gallery.query.png")
 )
 
@@ -7642,7 +7643,7 @@ demo.board.gallery.query(
 demo.board.gallery.source(
     db.id("01a2378f-0000-7000-8000-0000000000a3")
     db.schema(ui.board())
-    demo.board.label("sources")
+    db.label("sources")
     test.screenshot("docs/screenshots/demo.board.gallery.source.png")
 )
 
@@ -7684,7 +7685,7 @@ demo.board.gallery.source(
 demo.board.gallery.repl(
     db.id("01a2378f-0000-7000-8000-0000000000a4")
     db.schema(ui.board())
-    demo.board.label("repl")
+    db.label("repl")
     test.screenshot("docs/screenshots/demo.board.gallery.repl.png")
 )
 
@@ -7716,7 +7717,7 @@ demo.board.gallery.repl(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.text())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.doc(), {}))
-    db.command.label("docs")
+    db.label("docs")
 }
 
 {
@@ -7727,7 +7728,7 @@ demo.board.gallery.repl(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.query(), {}))
-    db.command.label("queries")
+    db.label("queries")
 }
 
 {
@@ -7738,7 +7739,7 @@ demo.board.gallery.repl(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.source(), {}))
-    db.command.label("sources")
+    db.label("sources")
 }
 
 // The repl gallery's in-progress session: a second session entity whose
@@ -7855,7 +7856,7 @@ demo.morph.gallery.repl.live(
 demo.board.gallery.views(
     db.id("01a23791-0000-7000-8000-0000000000a1")
     db.schema(ui.board())
-    demo.board.label("views")
+    db.label("views")
     test.screenshot("docs/screenshots/demo.board.gallery.views.png")
 )
 
@@ -7958,7 +7959,7 @@ demo.board.gallery.views(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.views(), {}))
-    db.command.label("views")
+    db.label("views")
 }
 
 // ---- The test gallery (ADR-0071): the standard test view's catalog page --
@@ -7998,7 +7999,7 @@ demo.test.specimen(
 demo.board.gallery.test(
     db.id("01a23f14-56ac-7537-adc3-d4b05886afbc")
     db.schema(ui.board())
-    demo.board.label("tests")
+    db.label("tests")
     test.screenshot("docs/screenshots/demo.board.gallery.test.png")
 )
 
@@ -8040,7 +8041,7 @@ demo.board.gallery.test(
 demo.board.gallery.editors(
     db.id("01a2400a-0000-7000-8000-0000000000f0")
     db.schema(ui.board())
-    demo.board.label("editors")
+    db.label("editors")
     test.screenshot("docs/screenshots/demo.board.gallery.editors.png")
 )
 
@@ -8166,7 +8167,7 @@ demo.morph.gallery.editors.value(
 demo.board.gallery.value(
     db.id("01a2416c-8708-76d5-9224-13985cdaffbb")
     db.schema(ui.board())
-    demo.board.label("values")
+    db.label("values")
     test.screenshot("docs/screenshots/demo.board.gallery.value.png")
 )
 
@@ -8239,7 +8240,7 @@ demo.morph.gallery.value.select.value(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.gallery.value())
     ui.morph.value(demo.view.set(demo.morph.gallery.value.specimen(), value()))
-    db.command.label("value")
+    db.label("value")
 )
 
 demo.morph.gallery.value.select.entity(
@@ -8253,7 +8254,7 @@ demo.morph.gallery.value.select.entity(
     ui.morph.value(
         demo.view.set(demo.morph.gallery.value.specimen(), db.entity())
     )
-    db.command.label("entity")
+    db.label("entity")
 )
 
 {
@@ -8267,7 +8268,7 @@ demo.morph.gallery.value.select.entity(
     ui.morph.value(
         demo.view.set(demo.morph.gallery.value.specimen(), db.query())
     )
-    db.command.label("query")
+    db.label("query")
 }
 
 demo.morph.graphics.gallery.values(
@@ -8278,7 +8279,7 @@ demo.morph.graphics.gallery.values(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.value(), {}))
-    db.command.label("values")
+    db.label("values")
 )
 
 // -- The bitmap editor (ADR-0075): the demo's drawing surface. -------------
@@ -8797,7 +8798,7 @@ demo.morph.graphics.bitmap.editor(
     ui.morph.size(size(96.0, 24.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(demo.bitmap.editor.toggle(demo.morph.graphics.bitmap.editor()))
-    db.command.label("tool")
+    db.label("tool")
 }
 
 demo.morph.graphics.bitmap(
@@ -8819,14 +8820,14 @@ demo.morph.graphics.bitmap(
 demo.board.gallery.embeds(
     db.id("01a257a1-0000-7000-8000-0000000000e1")
     db.schema(ui.board())
-    demo.board.label("embeds")
+    db.label("embeds")
     test.screenshot("docs/screenshots/demo.board.gallery.embeds.png")
 )
 
 demo.board.gallery.embeds.pan(
     db.id("01a257a1-0000-7000-8000-0000000000e2")
     db.schema(ui.board())
-    demo.board.label("embeds pan")
+    db.label("embeds pan")
     test.screenshot("docs/screenshots/demo.board.gallery.embeds.pan.png")
 )
 
@@ -8892,7 +8893,7 @@ demo.board.gallery.embeds.pan(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.embeds(), {}))
-    db.command.label("embeds")
+    db.label("embeds")
 }
 
 // The bitmap gallery: the bitmap views' catalog page -- the specimen through
@@ -8903,7 +8904,7 @@ demo.board.gallery.embeds.pan(
 demo.board.gallery.bitmap(
     db.id("01a242d3-9644-7151-9726-f0996a147e82")
     db.schema(ui.board())
-    demo.board.label("bitmaps")
+    db.label("bitmaps")
     test.screenshot("docs/screenshots/demo.board.gallery.bitmap.png")
 )
 
@@ -8978,7 +8979,7 @@ demo.board.gallery.bitmap(
     ui.morph.size(size(96.0, 24.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.bitmap(), {}))
-    db.command.label("bitmaps")
+    db.label("bitmaps")
 }
 
 demo.sound.blip(
@@ -9035,7 +9036,7 @@ demo.sound.silence(
 demo.board.gallery.sound(
     db.id("01a27130-3e7f-719f-96ad-4d97fd49436d")
     db.schema(ui.board())
-    demo.board.label("sound")
+    db.label("sound")
     test.screenshot("docs/screenshots/demo.board.gallery.sound.png")
 )
 
@@ -9096,7 +9097,7 @@ demo.board.gallery.sound(
     ui.morph.size(size(96.0, 24.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.sound(), {}))
-    db.command.label("sounds")
+    db.label("sounds")
 }
 
 // The third launch column: a new column rather than column 2's next slot,
@@ -9110,7 +9111,7 @@ demo.morph.home.link.sound(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.sound(), {}))
-    db.command.label("sound")
+    db.label("sound")
 )
 
 
@@ -9139,7 +9140,7 @@ demo.song.cue(
 demo.board.gallery.song(
     db.id("01a27238-3492-73e4-b94f-64d358b7dbae")
     db.schema(ui.board())
-    demo.board.label("songs")
+    db.label("songs")
     test.screenshot("docs/screenshots/demo.board.gallery.song.png")
 )
 
@@ -9180,13 +9181,13 @@ demo.board.gallery.song(
     ui.morph.size(size(96.0, 24.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.song(), {}))
-    db.command.label("cue list")
+    db.label("cue list")
 }
 
 demo.board.gallery.pretty(
     db.id("01a243de-bed2-73ee-845e-564c943b25f3")
     db.schema(ui.board())
-    demo.board.label("pretty")
+    db.label("pretty")
     test.screenshot("docs/screenshots/demo.board.gallery.pretty.png")
 )
 
@@ -9294,7 +9295,7 @@ demo.board.gallery.pretty(
 demo.board.gallery.font(
     db.id("01a24661-5df6-72dd-8e0f-90322b7a3c89")
     db.schema(ui.board())
-    demo.board.label("fonts")
+    db.label("fonts")
     test.screenshot("docs/screenshots/demo.board.gallery.font.png")
 )
 
@@ -10520,7 +10521,7 @@ demo.db.entity.table(
 demo.board.gallery.drops(
     db.id("01a27214-0000-7000-8000-000000000012")
     db.schema(ui.board())
-    demo.board.label("drops")
+    db.label("drops")
     test.screenshot("docs/screenshots/demo.board.gallery.drops.png")
 )
 
@@ -10575,7 +10576,7 @@ demo.morph.home.link.drops(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.drops(), {}))
-    db.command.label("drops")
+    db.label("drops")
 )
 // -- The slideshow deck: an ordered sequence of boards and a cursor. ------
 //
@@ -10734,31 +10735,32 @@ demo.slideshow.on_deck(
     end
 )
 
-// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
+// Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157); adr/0189-db-label-vocabulary.md (ADR-0189)
 demo.slideshow.board.name(
     db.id("01a28000-0000-7000-8000-000000000006")
     db.doc([
         text.para([
             "A slide's row label: ",
             text.code("demo.slideshow.board.name(name, b)"),
-            " reads ",
-            text.code("demo.board.label"),
-            ", else renders the board through ",
+            " delegates to ",
+            text.link(db.label_of()),
+            " -- the board's ",
+            text.link(db.label()),
+            " when present, else its ",
+            text.link(db.ident()),
+            " name, else the board rendered through ",
             text.code("string.render"),
-            " -- the uuid, not the inspector's ",
+            " (the uuid, not the inspector's ",
             text.code("\"?\""),
-            ", because a list must distinguish its rows. A standard board-title attr is a later decision (",
+            ", because a list must distinguish its rows). The standard display-label attr (ADR-0189) resolves the board-title deferral of ",
             text.link("adr/0055-board-plane-viewport-pan.md", ["ADR-0055"]),
-            " deferred it)."
+            "."
         ])
     ])
     db.schema(predicate())
 
     [name, b]::
-        try db.datom(demo.board.label(b, l))
-        then name = l
-        else string.render(name, b)
-        end
+        db.label_of(name, b)
     end
 
     test()::
@@ -10767,7 +10769,7 @@ demo.slideshow.board.name(
         // the fallback renders a value, never fails
         demo.slideshow.board.name(rendered, b)
         test.ok(type.check(string(), rendered))
-        db.transact(_, [[b, demo.board.label(), "one"]])
+        db.transact(_, [[b, db.label(), "one"]])
         test.eq("one", @demo.slideshow.board.name(b))
     end
 )
@@ -10809,7 +10811,7 @@ demo.slideshow.available(
             " enumerates the boards carrying ",
             text.code("db.schema(ui.board())"),
             " whose ",
-            text.code("demo.board.label"),
+            text.code("db.label"),
             " reads, minus the slides already in the deck. EAVT order, deterministic."
         ])
     ])
@@ -10823,7 +10825,7 @@ demo.slideshow.available(
         cands = [
             b
             for db.datom(b, db.schema(), ui.board())
-            , db.datom(demo.board.label(b, _))
+            , db.datom(db.label(b, _))
             , demo.slideshow.unused(b, slides)
         ]
     end
@@ -10837,9 +10839,9 @@ demo.slideshow.available(
             [show, db.schema(), demo.slideshow()]
             [show, demo.slideshow.slides(), [decked]]
             [decked, db.schema(), ui.board()]
-            [decked, demo.board.label(), "decked"]
+            [decked, db.label(), "decked"]
             [free, db.schema(), ui.board()]
-            [free, demo.board.label(), "free"]
+            [free, db.label(), "free"]
         ])
         demo.slideshow.available(cands, show)
         test.ok(list.index(_, free, cands))
@@ -11729,7 +11731,7 @@ demo.slideshow.new.board(
             " -- one stamped transaction asserting the board's ",
             text.code("db.schema(ui.board())"),
             " and a provisional ",
-            text.code("demo.board.label"),
+            text.code("db.label"),
             " (editable later) plus ",
             text.link(demo.slideshow.put_slide()),
             "'s list and cursor write. The fresh board is minted at the gesture (the batch clause stays pure). One stamp for the gesture."
@@ -11750,7 +11752,7 @@ demo.slideshow.new.board(
             batch,
             [
                 [db.op.assert(), board, db.schema(), ui.board()]
-                [db.op.assert(), board, demo.board.label(), "new board"]
+                [db.op.assert(), board, db.label(), "new board"]
             ],
             ins
         )
@@ -11771,7 +11773,7 @@ demo.slideshow.new.board(
         test.ok(db.datom(demo.slideshow.slides(show, [a, fresh, b2])))
         test.ok(db.datom(demo.slideshow.cursor(show, 0)))
         test.ok(db.datom(fresh, db.schema(), ui.board()))
-        test.ok(db.datom(fresh, demo.board.label(), "new board"))
+        test.ok(db.datom(fresh, db.label(), "new board"))
         db.datom(db.tx.command(tx, demo.slideshow.new.board(show, fresh)))
     end
 )
@@ -12018,9 +12020,9 @@ demo.slideshow.editor(
             [show, demo.slideshow.slides(), [one, two]]
             [show, demo.slideshow.cursor(), 1]
             [one, db.schema(), ui.board()]
-            [one, demo.board.label(), "one"]
+            [one, db.label(), "one"]
             [two, db.schema(), ui.board()]
-            [two, demo.board.label(), "two"]
+            [two, db.label(), "two"]
         ])
         uuid.now(m)
         db.transact(_, [
@@ -12111,9 +12113,9 @@ demo.slideshow.picker.rows(
         uuid.now(b2)
         db.transact(_, [
             [a, db.schema(), ui.board()]
-            [a, demo.board.label(), "one"]
+            [a, db.label(), "one"]
             [b2, db.schema(), ui.board()]
-            [b2, demo.board.label(), "two"]
+            [b2, db.label(), "two"]
         ])
         demo.slideshow.picker.rows(rows, [a, b2], 220.0, 4.0)
         list.length(2, rows)
@@ -12195,8 +12197,8 @@ demo.slideshow.picker(
             [show, db.schema(), demo.slideshow()]
             [show, demo.slideshow.slides(), [decked]]
             [decked, db.schema(), ui.board()]
-            [decked, demo.board.label(), "decked"]
-            [b, demo.board.label(), "home slot"]
+            [decked, db.label(), "decked"]
+            [b, db.label(), "home slot"]
         ])
         demo.slideshow.available(cands, show)
         test.fail(list.index(_, decked, cands))
@@ -12591,7 +12593,7 @@ demo.slideshow.deck(
 demo.board.slideshow(
     db.id("01a28000-0000-7000-8000-000000000023")
     db.schema(ui.board())
-    demo.board.label("slideshow")
+    db.label("slideshow")
     test.screenshot("docs/screenshots/demo.board.slideshow.png")
 )
 
@@ -12620,7 +12622,7 @@ demo.morph.home.link.slideshow(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.slideshow(), {}))
-    db.command.label("slideshow")
+    db.label("slideshow")
 )
 
 // Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
@@ -12819,7 +12821,7 @@ demo.gallery.style.radii(
 demo.board.gallery.style(
     db.id("01a26de4-93df-725b-80d9-807fab884696")
     db.schema(ui.board())
-    demo.board.label("styles")
+    db.label("styles")
     test.screenshot("docs/screenshots/demo.board.gallery.style.png")
 )
 
@@ -13042,7 +13044,7 @@ demo.morph.gallery.style.radii(
     ui.morph.size(size(96.0, 24.0))
     ui.morph.parent(demo.board.gallery.style())
     ui.morph.value(ui.screen.navigate(demo.board.graphics(), {}))
-    db.command.label("graphics")
+    db.label("graphics")
 }
 
 {
@@ -13053,7 +13055,7 @@ demo.morph.gallery.style.radii(
     ui.morph.size(size(96.0, 24.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.style(), {}))
-    db.command.label("styles")
+    db.label("styles")
 }
 
 demo.morph.home.link.styles(
@@ -13064,7 +13066,7 @@ demo.morph.home.link.styles(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.style(), {}))
-    db.command.label("styles")
+    db.label("styles")
 )
 
 // -- The theme gallery board: five authored palettes under one view. -----
@@ -13072,7 +13074,7 @@ demo.morph.home.link.styles(
 demo.board.gallery.theme(
     db.id("9976d01a-a1f5-47e8-9b83-04d8317cfb6d")
     db.schema(ui.board())
-    demo.board.label("themes")
+    db.label("themes")
     test.screenshot("docs/screenshots/demo.board.gallery.theme.png")
 )
 
@@ -13166,7 +13168,7 @@ demo.morph.gallery.theme.hot.dog.stand(
     ui.morph.size(size(96.0, 24.0))
     ui.morph.parent(demo.board.gallery.theme())
     ui.morph.value(ui.screen.navigate(demo.board.graphics(), {}))
-    db.command.label("graphics")
+    db.label("graphics")
 }
 
 {
@@ -13177,7 +13179,7 @@ demo.morph.gallery.theme.hot.dog.stand(
     ui.morph.size(size(96.0, 24.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.theme(), {}))
-    db.command.label("themes")
+    db.label("themes")
 }
 
 demo.morph.home.link.themes(
@@ -13188,7 +13190,7 @@ demo.morph.home.link.themes(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.theme(), {}))
-    db.command.label("themes")
+    db.label("themes")
 )
 
 // The color editor's gallery (ADR-0179): two editors over a swatch row and a
@@ -13197,7 +13199,7 @@ demo.morph.home.link.themes(
 demo.board.gallery.color(
     db.id("6323e08c-5260-4318-a1b0-9a1ca2852d27")
     db.schema(ui.board())
-    demo.board.label("colors")
+    db.label("colors")
     test.screenshot("docs/screenshots/demo.board.gallery.color.png")
 )
 
@@ -13313,7 +13315,7 @@ demo.morph.gallery.color.swatch.slot(
     ui.morph.size(size(96.0, 24.0))
     ui.morph.parent(demo.board.gallery.color())
     ui.morph.value(ui.screen.navigate(demo.board.graphics(), {}))
-    db.command.label("graphics")
+    db.label("graphics")
 }
 
 {
@@ -13324,7 +13326,7 @@ demo.morph.gallery.color.swatch.slot(
     ui.morph.size(size(96.0, 24.0))
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.color(), {}))
-    db.command.label("colors")
+    db.label("colors")
 }
 
 demo.morph.home.link.colors(
@@ -13335,5 +13337,5 @@ demo.morph.home.link.colors(
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.gallery.color(), {}))
-    db.command.label("colors")
+    db.label("colors")
 )

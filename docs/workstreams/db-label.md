@@ -52,3 +52,5 @@ A display label is **not** an identifier in the resolution sense. Labels may col
 - `src/test_fixtures.mnt`, `src/runtime.rs` — fixture label attr and tests.
 - `docs/adr/0155-the-slideshow-record.md` — optional pointer/annotation if the workstream's ADR records the deferred follow-up's resolution (append-only amendment pattern; do not rewrite decision text).
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/db-label.md` itself is this charter.
+
+Status: merged into main on 2026-12-15.

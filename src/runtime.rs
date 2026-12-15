@@ -169,6 +169,10 @@ pub fn load_glossary_text(m: &mut Machine, text: &str, force: bool) -> Result<bo
         // re-lands so the scheduler and the playhead prop resolve.
         && id(m, "song.plan").is_ok()
         && id(m, "ui.playhead").is_ok()
+        // ADR-0189's universal display label: a log predating db.label (and
+        // still carrying the retired demo.board.label/db.command.label attrs)
+        // re-lands so the display helpers resolve.
+        && id(m, "db.label").is_ok()
     {
         return Ok(false);
     }
@@ -284,7 +288,23 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
     // five exhibits forever). Any read failure counts stale — the load
     // path re-lands, which is also the honest answer for a log the probe
     // cannot understand.
-    id(m, "demo.gallery.pressed").is_ok()
+    if id(m, "demo.gallery.pressed").is_err() {
+        return false;
+    }
+    // ADR-0189's label migration: the stored demo boards must carry db.label
+    // — a log seeded before the migration carries the retired
+    // demo.board.label verbatim and re-lands the demo definitions once.
+    let Ok(label_attr) = id(m, "db.label") else {
+        return false;
+    };
+    let Ok(board) = id(m, "demo.board") else {
+        return false;
+    };
+    m.checkout
+        .attr_values(board, label_attr)
+        .into_iter()
+        .next()
+        .is_some()
 }
 
 pub fn load_demo_text(m: &mut Machine, text: &str, force: bool) -> Result<bool, String> {
@@ -2879,7 +2899,7 @@ fn subtree_captures(
 /// address by name (`ui.screen.root`, `demo.board*`, the `demo.morph.*`
 /// entries, `demo.editor`). The demo.mnt load put the idents in place —
 /// The home board's launch buttons, in the boards' definition order in
-/// demo.mnt (the labels are the boards' `demo.board.label`s): the showcase
+/// demo.mnt (the labels are the boards' `db.label`s): the showcase
 /// boards first, the gallery boards after.
 const HOME_LINKS: [&str; 20] = [
     "demo.morph.home.link.text",
@@ -5690,7 +5710,7 @@ mod driver_tests {
     fn embed_rig(d: &mut Driver) -> (uuid::Uuid, uuid::Uuid, uuid::Uuid) {
         let ids = Ids::resolve(&d.machine).expect("ids");
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let label = id(&d.machine, "fixture.board.label").expect("ident");
+        let label = id(&d.machine, "db.label").expect("ident");
         let view = id(&d.machine, "ui.morph.view").expect("ident");
         let value = id(&d.machine, "ui.morph.value").expect("ident");
         let pos = id(&d.machine, "ui.morph.position").expect("ident");
@@ -6143,7 +6163,7 @@ mod driver_tests {
         let mut d = driver();
         let ids = Ids::resolve(&d.machine).expect("ids");
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let label = id(&d.machine, "fixture.board.label").expect("ident");
+        let label = id(&d.machine, "db.label").expect("ident");
         let view = id(&d.machine, "ui.morph.view").expect("ident");
         let value = id(&d.machine, "ui.morph.value").expect("ident");
         let pos = id(&d.machine, "ui.morph.position").expect("ident");

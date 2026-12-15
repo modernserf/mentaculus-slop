@@ -4746,8 +4746,10 @@ db.command(
         text.para([
             "The declared param interface",
             ": ",
-            text.link(db.command.label()),
-            " in the no-default form -- absence is meaningful, the ident fallback staying render code (computed from the command head, no initializer can stamp it) -- and ",
+            text.link(db.label()),
+            " (the universal display attr) in the no-default form -- absence is meaningful, the display fallback staying render code (computed from the command head through ",
+            text.link(db.label_of()),
+            ", no initializer can stamp it) -- and ",
             text.link(db.command.button_style()),
             " in the constant-default form, default ",
             text.link(ui.button.large()),
@@ -4774,7 +4776,7 @@ db.command(
 
     db.schema(ui.view())
     ui.view.of(db.command())
-    ui.view.param(ui.view.param(db.command.label()))
+    ui.view.param(ui.view.param(db.label()))
     ui.view.param(ui.view.param(db.command.button_style(), ui.button.large()))
 
     ui.view.render(tree, morph)::
@@ -4935,7 +4937,7 @@ db.command(
             [morph, ui.morph.size(), size(96.0, 40.0)]
             [morph, ui.morph.parent(), board]
             [morph, ui.morph.value(), ui.screen.navigate(target, {})]
-            [morph, db.command.label(), "go"]
+            [morph, db.label(), "go"]
         ])
         db.datom(ui.view.render(db.command(), rclause))
         apply([tree, morph], rclause)
@@ -4984,7 +4986,7 @@ db.command(
         apply([cmd2, morph, ui.event.key("enter", {})], hclause)
         test.eq(db.command.submit(morph, "go"), cmd2)
         db.command.execute(_, cmd2)
-        test.ok(db.datom(db.command.label(morph, "go")))
+        test.ok(db.datom(db.label(morph, "go")))
         test.fail(db.datom(db.command.edit_buffer(morph, _)))
         // the style pick: the row's tag (the preset's ident name) expands
         // the declaration-guarded set
@@ -5152,24 +5154,6 @@ db.command.execute(
     end
 )
 
-// Refs: adr/0054-view-runtime-morph-presentation.md (ADR-0054)
-db.command.label(
-    db.id("01a23309-f93a-76ee-898c-3c679fe5b70d")
-    db.doc([
-        text.para([
-            "The button's label: the string ",
-            text.link(db.command()),
-            " renders. Extra data on the morph -- the view's own vocabulary riding the morph entity (the editor cell's precedent;",
-            "). Absent: the label synthesizes from the command head's ",
-            text.link(db.ident()),
-            " name, so a bare button reads as its intent."
-        ])
-    ])
-    db.schema(db.attr())
-    db.attr.type(string())
-    db.constraint(db.constraint.one())
-)
-
 // Refs: adr/0102-button-presets.md (ADR-0102); adr/0086-view-registry-view-as.md (ADR-0086)
 db.command.button_style(
     db.id("01a252c4-5a71-75cf-84a8-9b871c6d53dc")
@@ -5180,7 +5164,7 @@ db.command.button_style(
             " member ",
             text.link(db.command()),
             " renders through. Extra data on the morph -- the view's own vocabulary riding the morph entity (",
-            text.link(db.command.label()),
+            text.link(db.command.edit_buffer()),
             "'s precedent). Absent: the default ",
             text.link(ui.button.large()),
             ". The type is the schema ref -- a value assigned here declares itself a preset member, the validator's schema-ref check resolving the reference (the attr-type conformity walker lands behind the ",
@@ -5200,25 +5184,30 @@ db.command.label_of(
         text.para([
             "The effective label: ",
             text.code("db.command.label_of(s, morph)"),
-            " binds s to the button's display text -- the stored ",
-            text.link(db.command.label()),
+            " binds s to the button's display text -- the morph's stored ",
+            text.link(db.label()),
             " when present, else the command head's ",
+            text.link(db.label_of()),
+            " (the head's own ",
+            text.link(db.label()),
+            " or its ",
             text.link(db.ident()),
-            " name (a bare button reads as its intent). The render's fallback walk factored out (",
+            " name, else rendered; a bare button reads as its intent). The render's fallback walk factored out (",
             text.link(db.query.label_of()),
-            "'s extraction precedent): one display walk, three readers -- the render, the inspector clause's field, and the staged-session start all read it, no second spelling of the fallback."
+            "'s extraction precedent): one display walk, three readers -- the render, the inspector clause's field, and the staged-session start all read it, no second spelling of the fallback. A non-box morph value is out of this view's contract and fails (the generic ",
+            text.link(db.label_of()),
+            " stays total)."
         ])
     ])
     db.schema(predicate())
 
     [s, morph]::
-        try db.datom(db.command.label(morph, s))
+        try db.datom(db.label(morph, s))
         then ok()
         else
             db.datom(ui.morph.value(morph, cmd))
             box(cmd, head, _)
-            db.datom(head, db.ident(), name)
-            s = name
+            db.label_of(s, head)
         end
     end
 
@@ -5228,13 +5217,21 @@ db.command.label_of(
         db.transact(_, [
             [head, db.ident(), "navigate"]
             [m, ui.morph.value(), ui.screen.navigate({})]
-            [m, db.command.label(), "go"]
+            [m, db.label(), "go"]
         ])
         db.command.label_of(s, m)
         test.eq("go", s)
-        db.retract(_, [[m, db.command.label(), "go"]])
+        db.retract(_, [[m, db.label(), "go"]])
         db.command.label_of(s2, m)
         test.eq("ui.screen.navigate", s2)
+        // the head's own db.label wins over its ident name (the generic
+        // db.label_of walk), then the attr rollback restores the fallback
+        db.transact(_, [[ui.screen.navigate(), db.label(), "Navigate"]])
+        db.command.label_of(s3, m)
+        test.eq("Navigate", s3)
+        db.retract(_, [[ui.screen.navigate(), db.label(), "Navigate"]])
+        db.command.label_of(s4, m)
+        test.eq("ui.screen.navigate", s4)
         // a non-box value is out of the fallback's contract: ordinary
         // failure (the source view's degrade posture is the view's, not
         // the walk's)
@@ -5324,7 +5321,7 @@ db.command.submit(
             "The label field's commit: ",
             text.code("db.command.submit(morph, buffer)"),
             " asserts the buffer into ",
-            text.link(db.command.label()),
+            text.link(db.label()),
             " (retract-carried, the no-op suppression free) and retracts the staged ",
             text.link(db.command.edit_buffer()),
             " -- the session ends on commit. The headline guard is the staged-buffer read: nothing staged, zero solutions, no transaction -- enter with nothing staged is a clean no-op (the write-gate posture: the guard's failure the silent decline)."
@@ -5335,15 +5332,15 @@ db.command.submit(
 
     db.command.batch(batch, morph, buf)::
         db.datom(db.command.edit_buffer(morph, triple))
-        try db.datom(db.command.label(morph, old))
+        try db.datom(db.label(morph, old))
         then try old = buf
              then label_moves = []
              else label_moves = [
-                [db.op.retract(), morph, db.command.label(), old]
-                [db.op.assert(), morph, db.command.label(), buf]
+                [db.op.retract(), morph, db.label(), old]
+                [db.op.assert(), morph, db.label(), buf]
              ]
              end
-        else label_moves = [[db.op.assert(), morph, db.command.label(), buf]]
+        else label_moves = [[db.op.assert(), morph, db.label(), buf]]
         end
         list.append(batch, label_moves, [[db.op.retract(), morph, db.command.edit_buffer(), triple]])
     end
@@ -5357,19 +5354,19 @@ db.command.submit(
         ])
         // nothing staged: the veto
         test.fail(db.command.execute(_, db.command.submit(m, "x")))
-        test.fail(db.datom(db.command.label(m, _)))
+        test.fail(db.datom(db.label(m, _)))
         // staged: the label lands and the session ends
         db.command.execute(_, db.command.edit(m, "nav", 3, 3))
         db.command.execute(tx, db.command.submit(m, "nav"))
-        test.ok(db.datom(db.command.label(m, "nav")))
+        test.ok(db.datom(db.label(m, "nav")))
         test.fail(db.datom(db.command.edit_buffer(m, _)))
         db.datom(db.tx.command(tx, db.command.submit(m, "nav")))
         // the undo story: the mirror restores the absence -- the label
         // back to the ident fallback, the buffer staged again. The mirror
         // rides the generic writes (a retraction batch, then the assert)
-        db.retract(tx2, [[m, db.command.label(), "nav"]])
+        db.retract(tx2, [[m, db.label(), "nav"]])
         db.transact(_, [[m, db.command.edit_buffer(), ["nav", 3, 3]]])
-        test.fail(db.datom(db.command.label(m, _)))
+        test.fail(db.datom(db.label(m, _)))
         test.ok(db.datom(db.command.edit_buffer(m, ["nav", 3, 3])))
         db.command.label_of(s, m)
         test.eq("ui.screen.navigate", s)
@@ -5765,7 +5762,10 @@ db.doc(
             text.code("union(string(), list.of(text.block()))"),
             " -- a bare string is a one-paragraph document, structured blocks opt-in per entry; ",
             text.link(text.of()),
-            " normalizes so consumers never branch on the union",
+            " normalizes so consumers never branch on the union. Prose documentation, distinct from the code-facing ",
+            text.link(db.ident()),
+            " and the display ",
+            text.link(db.label()),
             "."
         ])
     ])
@@ -6421,7 +6421,7 @@ db.entity.editor.named(
     end
 
     test()::
-        spec = [ui.morph.value([]), ui.morph.view(), db.command.label("Home")]
+        spec = [ui.morph.value([]), ui.morph.view(), db.label("Home")]
         test.ok(db.entity.editor.named(ui.morph.value(), spec))
         test.ok(db.entity.editor.named(ui.morph.view(), spec))
         test.fail(db.entity.editor.named(ui.morph.size(), spec))
@@ -6875,11 +6875,11 @@ db.entity.editor.submit(
         // (value, position, size, parent) untouched
         db.command.execute(_, db.entity.editor.edit(editor, [
             ["ui.morph.view(db.command())", 0, 0]
-            ["db.command.label(\"Home\")", 0, 0]
+            ["db.label(\"Home\")", 0, 0]
         ], 1))
         db.command.execute(_, db.entity.editor.submit(editor))
         test.ok(db.datom(ui.morph.view(subject, db.command())))
-        test.ok(db.datom(db.command.label(subject, "Home")))
+        test.ok(db.datom(db.label(subject, "Home")))
         test.ok(db.datom(ui.morph.value(subject, "alpha")))
         test.ok(db.datom(ui.morph.position(subject, point(12.0, 34.0))))
     end
@@ -6888,7 +6888,7 @@ db.entity.editor.submit(
         db.entity.editor.fixture(subject, editor)
         db.command.execute(_, db.entity.editor.edit(editor, [
             ["ui.morph.view(db.command())", 0, 0]
-            ["db.command.label(\"Home\")", 0, 0]
+            ["db.label(\"Home\")", 0, 0]
         ], 1))
         db.command.execute(_, db.entity.editor.submit(editor))
         // ui.screen.hidden (one datom per hidden layer, card-many, no
@@ -6908,7 +6908,7 @@ db.entity.editor.submit(
         test.ok(db.datom(ui.screen.hidden(subject, ui.screen.layer.chrome())))
         test.fail(db.datom(ui.screen.hidden(subject, ui.screen.layer.board())))
         // the untouched rule: the first save's label and view survive
-        test.ok(db.datom(db.command.label(subject, "Home")))
+        test.ok(db.datom(db.label(subject, "Home")))
         test.ok(db.datom(ui.morph.view(subject, db.command())))
     end
 
@@ -6916,7 +6916,7 @@ db.entity.editor.submit(
         db.entity.editor.fixture(subject, editor)
         db.command.execute(_, db.entity.editor.edit(editor, [
             ["ui.morph.view(db.command())", 0, 0]
-            ["db.command.label(\"Home\")", 0, 0]
+            ["db.label(\"Home\")", 0, 0]
         ], 1))
         db.command.execute(_, db.entity.editor.submit(editor))
         db.command.execute(_, db.entity.editor.edit(editor, [
@@ -6952,7 +6952,7 @@ db.entity.editor.submit(
         db.entity.editor.fixture(subject, editor)
         db.command.execute(_, db.entity.editor.edit(editor, [
             ["ui.morph.view(db.command())", 0, 0]
-            ["db.command.label(\"Home\")", 0, 0]
+            ["db.label(\"Home\")", 0, 0]
         ], 1))
         db.command.execute(_, db.entity.editor.submit(editor))
         db.command.execute(_, db.entity.editor.edit(editor, [
@@ -6981,7 +6981,7 @@ db.entity.editor.submit(
         db.entity.editor.fixture(subject, editor)
         db.command.execute(_, db.entity.editor.edit(editor, [
             ["ui.morph.view(db.command())", 0, 0]
-            ["db.command.label(\"Home\")", 0, 0]
+            ["db.label(\"Home\")", 0, 0]
         ], 1))
         db.command.execute(_, db.entity.editor.submit(editor))
         db.command.execute(_, db.entity.editor.edit(editor, [
@@ -7905,11 +7905,231 @@ db.error.wrapped(
 db.ident(
     db.doc([
         text.para([
-            "Attribute mapping human-readable names to database ids; code refers to names, storage holds ids."
+            "Attribute mapping human-readable code-facing names to database ids; code refers to names, storage holds ids. The resolution symbol: display names are ",
+            text.link(db.label()),
+            " and prose documentation is ",
+            text.link(db.doc()),
+            "."
         ])
     ])
     db.schema(db.attr())
     db.attr.type(string())
+)
+
+// Refs: adr/0189-db-label-vocabulary.md (ADR-0189)
+db.ident_of(
+    db.id("2f6a68d0-e9db-4ce1-85ef-ddae0c9b0503")
+    db.doc([
+        text.para([
+            "The code-facing name: ",
+            text.code("db.ident_of(s, e)"),
+            " binds s to e's recorded ",
+            text.link(db.ident()),
+            " name, else renders e through ",
+            text.link(string.render()),
+            " -- total over any value, so an unrecorded entity or a non-entity input yields its canonical form. The ident-only sibling of ",
+            text.link(db.label_of()),
+            ": never consults ",
+            text.link(db.label()),
+            ", so references stay on the symbol even when a display label exists."
+        ])
+    ])
+    db.schema(predicate())
+
+    [s, e]::
+        try db.datom(e, db.ident(), s)
+        then ok()
+        else string.render(s, e)
+        end
+    end
+
+    test()::
+        uuid.now(labeled)
+        db.transact(_, [
+            [labeled, db.ident(), "doc.target"]
+            [labeled, db.label(), "Display Name"]
+        ])
+        db.ident_of(name, labeled)
+        test.eq("doc.target", name)
+        uuid.now(bare)
+        db.ident_of(fallback, bare)
+        string.render(rendered, bare)
+        test.eq(rendered, fallback)
+        db.ident_of(non_entity, "plain")
+        string.render(rendered2, "plain")
+        test.eq(rendered2, non_entity)
+    end
+)
+
+// Refs: adr/0189-db-label-vocabulary.md (ADR-0189)
+db.label(
+    db.id("0a616ca1-0bdf-49e3-9779-29bc20649f4c")
+    db.doc([
+        text.para([
+            "An entity's optional display label: the universal human-facing name -- a string, card-one, carried by any entity that wants one. Not identity: ",
+            text.link(db.ident()),
+            " stays the code-facing resolution symbol and ",
+            text.link(db.doc()),
+            " stays prose. Labels may collide, are never resolved by name, and carry no uniqueness constraint, requiredness, namespace semantics, or AVET index. The board, command, and fixture display attrs (demo.board.label, db.command.label, fixture.board.label) migrated onto this one."
+        ])
+        text.para([
+            "Display surfaces read the effective name through ",
+            text.link(db.label_of()),
+            " (stored label, else ident, else rendered value); the code-facing name through ",
+            text.link(db.ident_of()),
+            "; the disjoint qualifier through ",
+            text.link(db.qualified_label()),
+            ". Label-less ",
+            text.code("text.link"),
+            " document mentions stay code-facing and keep synthesizing from ",
+            text.link(db.ident()),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(string())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0189-db-label-vocabulary.md (ADR-0189)
+db.label_of(
+    db.id("7434b06d-561e-48ae-bbcc-ecf45e82572e")
+    db.doc([
+        text.para([
+            "The effective display name: ",
+            text.code("db.label_of(s, e)"),
+            " binds s to e's stored ",
+            text.link(db.label()),
+            " when present, else its recorded ",
+            text.link(db.ident()),
+            " name, else ",
+            text.link(string.render()),
+            " of e -- total over any value. Labels may collide and nothing resolves by label; a surface that wants disambiguation reads ",
+            text.link(db.qualified_label()),
+            " (never baked in here)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [s, e]::
+        try db.datom(e, db.label(), s)
+        then ok()
+        else
+            try db.datom(e, db.ident(), s)
+            then ok()
+            else string.render(s, e)
+            end
+        end
+    end
+
+    test()::
+        uuid.now(both)
+        uuid.now(ident_only)
+        uuid.now(label_only)
+        uuid.now(bare)
+        uuid.now(collide_a)
+        uuid.now(collide_b)
+        db.transact(_, [
+            [both, db.label(), "Home Page"]
+            [both, db.ident(), "demo.home"]
+            [ident_only, db.ident(), "demo.ident.only"]
+            [label_only, db.label(), "Labeled"]
+            [collide_a, db.label(), "Shared"]
+            [collide_b, db.label(), "Shared"]
+        ])
+        test.eq("Home Page", @db.label_of(both))
+        test.eq("demo.ident.only", @db.label_of(ident_only))
+        test.eq("Labeled", @db.label_of(label_only))
+        string.render(rb, bare)
+        test.eq(rb, @db.label_of(bare))
+        // labels may collide: both entities resolve to the same display text
+        test.eq("Shared", @db.label_of(collide_a))
+        test.eq("Shared", @db.label_of(collide_b))
+        // non-entity input is the rendered fallback, never a failure
+        string.render(rp, "plain")
+        test.eq(rp, @db.label_of("plain"))
+    end
+)
+
+// Refs: adr/0189-db-label-vocabulary.md (ADR-0189)
+db.qualified_label(
+    db.id("1f3a5a27-15f1-4cd6-8824-57b979e9453d")
+    db.doc([
+        text.para([
+            "The disambiguating display form: ",
+            text.code("db.qualified_label(s, e)"),
+            " binds s to ",
+            text.code("\"<label> - <ident>\""),
+            " when e carries both a non-empty ",
+            text.link(db.label()),
+            " and a recorded ",
+            text.link(db.ident()),
+            " that differ, else falls back to ",
+            text.link(db.label_of()),
+            " -- a label equal to the ident reads once, an empty label reads as the ident, and a missing label or ident as the ordinary display walk. Total over any value. The separator is ",
+            text.code("\" - \""),
+            "; the qualifier is opt-in, never baked into db.label_of."
+        ])
+    ])
+    db.schema(predicate())
+
+    [s, e]::
+        try db.datom(e, db.label(), l)
+        then
+            try db.datom(e, db.ident(), i)
+            then
+                try l = i
+                then s = l
+                else
+                    try l = ""
+                    then s = i
+                    else
+                        string.concat(t, " - ", i)
+                        string.concat(s, l, t)
+                    end
+                end
+            else s = l
+            end
+        else db.label_of(s, e)
+        end
+    end
+
+    test()::
+        uuid.now(both)
+        uuid.now(same)
+        uuid.now(label_only)
+        uuid.now(ident_only)
+        uuid.now(empty_label)
+        uuid.now(bare)
+        uuid.now(collide_a)
+        uuid.now(collide_b)
+        db.transact(_, [
+            [both, db.label(), "Home Page"]
+            [both, db.ident(), "demo.home"]
+            [same, db.label(), "same.name"]
+            [same, db.ident(), "same.name"]
+            [label_only, db.label(), "Labeled"]
+            [ident_only, db.ident(), "demo.ident.only"]
+            [empty_label, db.label(), ""]
+            [empty_label, db.ident(), "demo.empty"]
+            [collide_a, db.label(), "Shared"]
+            [collide_a, db.ident(), "demo.a"]
+            [collide_b, db.label(), "Shared"]
+            [collide_b, db.ident(), "demo.b"]
+        ])
+        test.eq("Home Page - demo.home", @db.qualified_label(both))
+        test.eq("same.name", @db.qualified_label(same))
+        test.eq("Labeled", @db.qualified_label(label_only))
+        test.eq("demo.ident.only", @db.qualified_label(ident_only))
+        test.eq("demo.empty", @db.qualified_label(empty_label))
+        // colliding labels disambiguate by ident
+        test.eq("Shared - demo.a", @db.qualified_label(collide_a))
+        test.eq("Shared - demo.b", @db.qualified_label(collide_b))
+        string.render(rb, bare)
+        test.eq(rb, @db.qualified_label(bare))
+        string.render(rp, "plain")
+        test.eq(rp, @db.qualified_label("plain"))
+    end
 )
 
 // Refs: database.md § Index membership policy
@@ -8384,9 +8604,7 @@ db.query.filter(
             " morph applies to its query's rows: a one-parameter predicate clause ",
             text.code("[row]::"),
             " -- the row is kept iff the clause succeeds for it. Cardinality-many; the filters apply conjunctively, after the query runs (no pushdown -- narrowing is the presentation's decision",
-            "). Extra data on the morph (the ",
-            text.code("db.command.label"),
-            " model): the query value names what to ask; the morph decides how this presentation narrows it."
+            "). Extra data on the morph: the query value names what to ask; the morph decides how this presentation narrows it."
         ])
     ])
     db.schema(db.attr())
@@ -13576,7 +13794,7 @@ test.deliver(
             [morph, ui.morph.size(), size(96.0, 40.0)]
             [morph, ui.morph.parent(), b]
             [morph, ui.morph.value(), ui.screen.navigate(target, {})]
-            [morph, db.command.label(), "go"]
+            [morph, db.label(), "go"]
         ])
         test.deliver(morph, ui.event.click(point(10.0, 10.0)))
         test.ok(db.datom(ui.screen.board(s, target)))

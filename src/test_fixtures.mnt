@@ -26,23 +26,16 @@ fixture.theme.alt(
     color.foreground(color.rgba(240, 240, 240, 1.0))
 )
 
-fixture.board.label(
-    db.id("c346cda4-fe89-45a8-b2d6-3bc82c547fa2")
-    db.schema(db.attr())
-    db.attr.type(string())
-    db.constraint(db.constraint.one())
-)
-
 fixture.board(
     db.id("5a443c2b-59b3-485c-9332-7a063560a293")
     db.schema(ui.board())
-    fixture.board.label("fixture")
+    db.label("fixture")
 )
 
 fixture.board.alt(
     db.id("9316563d-43aa-4238-a981-badc2f2e53c8")
     db.schema(ui.board())
-    fixture.board.label("fixture alt")
+    db.label("fixture alt")
 )
 
 // The screen singleton (the demo's own, fixture-named): the driver's scene

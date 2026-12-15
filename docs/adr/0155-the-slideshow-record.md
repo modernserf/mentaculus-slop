@@ -35,3 +35,5 @@ demo.slideshow.cursor   db.attr.type(int())                 db.constraint(db.con
 **Harder**: insertion and reorder rewrite the whole list, so undo is coarse and concurrent edits conflict at the list; a long deck's rows overflow a fixed-size editor frame (the view clips, the standard views' posture), and a real scrollable row list is follow-up work; the `demo.slideshow()` schema carries no formal constraint tying `cursor` to the list length, so the reads carry the tolerance.
 
 **Follow-up work**: the slide-entity migration on its named trigger; a standard board-title attribute (ADR-0055 deferred it) once a list must name boards the deck did not label; and the storage/GC pass that makes dangling refs impossible.
+
+**Amendment (2026-12-15, [ADR-0189](0189-db-label-vocabulary.md)):** the deferred standard board-title follow-up is resolved by the universal display attr `db.label`. `demo.slideshow.board.name` now delegates to `db.label_of`, and the former `demo.board.label` attr migrated onto `db.label`; the decision above is unchanged.
