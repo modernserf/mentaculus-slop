@@ -44,3 +44,4 @@ reserve numbers.
 | 0180-0182 | morph-create | 2026-12-13 |
 | 0183-0185 | playback-transport | 2026-12-13 |
 | 0186-0187 | view-cell-plus | 2026-12-14 |
+| 0188-0188 | boot-indicator | 2026-12-14 |
