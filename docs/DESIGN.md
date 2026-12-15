@@ -254,6 +254,7 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0190 — Surface-derived chrome shadows — the `ui.rect.surface` marker, the unique-surface walk, radius inheritance via inline shadow style, the morph-frame fallback, and the deferred multiple/clipped surfaces](adr/0190-surface-derived-chrome-shadows.md)
 - [0192 — Shared immutable task read views — `Arc<Checkout>` with copy-on-write on the task's own write, rollback isolation, and the deferred scheduler clone costs](adr/0192-shared-task-read-view.md)
 - [0193 — The loader's one basis-ident scan, the single-load golden seam, and the test-performance measurement record](adr/0193-loader-basis-scan-and-golden-seam.md)
+- [0194 — Test-performance work meters and ignored timing probes — deterministic budget assertions on work counts, timing only through `#[ignore]` probes](adr/0194-test-perf-work-meters.md)
 
 ## Backlog
 

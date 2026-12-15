@@ -5305,11 +5305,10 @@ mod route_publication {
         .expect("ui.route.hit carries a clause")
     }
 
-    /// The stress trees: one per rule facet, over synthetic geometry.
-    #[test]
-    fn synthetic_trees_conform() {
-        let mut m = template_machine();
-        let clause = route_clause(&m);
+    /// The synthetic route corpus: one tree per rule facet, over synthetic
+    /// geometry. Shared by the conformance test and the perf probe (ADR-0194).
+    fn synthetic_route_corpus(m: &Machine) -> Vec<(&'static str, Value)> {
+        let mut corpus = Vec::new();
 
         // the rule facets in one tree: a capturing root over a transparent
         // middle, a capturing button, a poking child (the ancestor clip),
@@ -5340,7 +5339,7 @@ mod route_publication {
                 section(&m, (30.0, 20.0), (0.0, 0.0), &["ui.event.click"], vec![]),
             ],
         );
-        sweep(&mut m, &clause, &rules, "rules");
+        corpus.push(("rules", rules));
 
         // deep nesting: the candidate is six levels down, every ancestor
         // containing the point
@@ -5361,7 +5360,7 @@ mod route_publication {
             &["ui.event.pointer.down"],
             vec![std::mem::replace(&mut nested, Value::list(Vec::new()))],
         );
-        sweep(&mut m, &clause, &nested, "nested");
+        corpus.push(("nested", nested));
 
         // overlapping siblings: the later one paints on top and wins
         let overlapping = section(
@@ -5374,7 +5373,7 @@ mod route_publication {
                 section(&m, (30.0, 30.0), (50.0, 50.0), &["ui.event.click"], vec![]),
             ],
         );
-        sweep(&mut m, &clause, &overlapping, "overlapping");
+        corpus.push(("overlapping", overlapping));
 
         // the assembly shape: a capturing plane, a frame on it, a view
         // section inside the frame, chrome beside it, the root capturing
@@ -5413,7 +5412,7 @@ mod route_publication {
                 ),
             ],
         );
-        sweep(&mut m, &clause, &assembled, "assembled");
+        corpus.push(("assembled", assembled));
 
         // tagged: a capturing frame over tagged, untagged, and captureless
         // buttons — the click retargets within the grabber's subtree
@@ -5454,7 +5453,67 @@ mod route_publication {
                 ],
             )],
         );
-        sweep(&mut m, &clause, &tagged, "tagged");
+        corpus.push(("tagged", tagged));
+        corpus
+    }
+
+    /// The stress trees: one per rule facet, over synthetic geometry.
+    #[test]
+    fn synthetic_trees_conform() {
+        let mut m = template_machine();
+        let clause = route_clause(&m);
+        let corpus = synthetic_route_corpus(&m);
+        let (_, counts) = crate::perf::count::record(|| {
+            for (label, tree) in &corpus {
+                sweep(&mut m, &clause, tree, label);
+            }
+        });
+        // ADR-0194's deterministic work budget: read-side solving shares the
+        // task view (one deep clone per query entry, none per fork or
+        // checkpoint), never replays the log, and stays within the measured
+        // step envelope. Wall time is measured only by `bench_route_sweep`.
+        assert!(counts.asks > 0, "the sweep must solve: {counts:?}");
+        assert!(counts.forks > 0, "the route clauses must fork: {counts:?}");
+        assert!(
+            counts.view_clones >= counts.forks,
+            "every fork must share a view handle: {counts:?}"
+        );
+        assert_eq!(
+            counts.db_checkouts, 0,
+            "read-side solving replayed the DB log: {counts:?}"
+        );
+        assert_eq!(
+            counts.disk_loads, 0,
+            "the conformance sweep re-loaded the disk machine: {counts:?}"
+        );
+        assert!(
+            counts.checkout_clones <= counts.asks + counts.writes + counts.snapshots + 64,
+            "read-side forks/checkpoints deep-cloned the checkout (expected at most one per query entry, own write, or snapshot, with small headroom): {counts:?}"
+        );
+        assert!(
+            counts.solver_steps <= 200_000,
+            "the synthetic route sweep exceeded its step budget: {counts:?}"
+        );
+    }
+
+    /// Perf probe (ADR-0194): the synthetic route sweep per tree with work
+    /// counts. Timing is reported here, never asserted.
+    #[test]
+    #[ignore = "perf probe, not an assertion; run with --ignored"]
+    fn bench_route_sweep() {
+        let mut m = template_machine();
+        let clause = route_clause(&m);
+        let corpus = synthetic_route_corpus(&m);
+        let t_all = std::time::Instant::now();
+        let (_, counts) = crate::perf::count::record(|| {
+            for (label, tree) in &corpus {
+                let t = std::time::Instant::now();
+                sweep(&mut m, &clause, tree, label);
+                println!("route sweep {label}: {:?}", t.elapsed());
+            }
+        });
+        println!("route sweep total: {:?}", t_all.elapsed());
+        println!("route sweep work: {counts:?}");
     }
 
     /// Real view-produced trees: the demo's morphs rendered in isolation,

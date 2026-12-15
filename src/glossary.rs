@@ -2092,6 +2092,7 @@ pub(crate) fn load_machine_with(texts: &[&str]) -> crate::interp::machine::Machi
 /// keep the bundled copies honest by construction (they ARE the files).
 /// Panics on a load failure (same contract as [`load_machine_with`]).
 pub(crate) fn load_disk_machine() -> crate::interp::machine::Machine {
+    crate::perf::count::disk_load();
     let glossary =
         std::fs::read_to_string(crate::validator::GLOSSARY_PATH).expect("glossary readable");
     let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).expect("demo data readable");
@@ -3510,7 +3511,36 @@ splat.param(
         // instead of the pass assertion.
         let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
         let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).unwrap();
-        let outcomes = super::test_runner::run_test_attrs(&[&text, &demo]);
+        let (outcomes, counts) =
+            crate::perf::count::record(|| super::test_runner::run_test_attrs(&[&text, &demo]));
+        // ADR-0194's deterministic work budget: the runner's solver work
+        // stays in the measured envelope, forks share view handles, read-only
+        // solving never replays the log, and deep checkout clones come only
+        // from the deliberate snapshot/own-write paths (never per fork).
+        assert_eq!(
+            counts.db_checkouts, 1,
+            "the test runner's boot materializes the basis once: {counts:?}"
+        );
+        assert_eq!(
+            counts.disk_loads, 0,
+            "no disk load in run_test_attrs: {counts:?}"
+        );
+        assert!(
+            counts.forks > 0,
+            "the glossary tests must exercise forking: {counts:?}"
+        );
+        assert!(
+            counts.view_clones >= counts.forks,
+            "every fork must share a view handle: {counts:?}"
+        );
+        assert!(
+            counts.checkout_clones <= counts.snapshots + counts.writes + 64,
+            "fork/checkpoint paths deep-cloned the checkout (expected only snapshots, own writes, and load setup, with small headroom): {counts:?}"
+        );
+        assert!(
+            counts.solver_steps <= 100_000,
+            "the glossary test attrs exceeded their step budget: {counts:?}"
+        );
         assert!(!outcomes.is_empty(), "the glossary carries no test attrs");
         // The one deliberate exception (ADR-0071, amended): the test
         // gallery's specimen carries a failing test attr on purpose — the
@@ -4033,6 +4063,82 @@ splat.param(
         assert_eq!(
             db.entities_by_value(crate::idents::DB_IDENT, &Value::string("shadowed".into())),
             vec![first, second]
+        );
+    }
+
+    /// ADR-0194's loader work budget: compiling into a populated basis does
+    /// one checkout materialization at the public wrapper's entry and never
+    /// replays the log per identifier lookup or deep-clones the caller's
+    /// checkout (the ADR-0193 root cause 1 regression).
+    #[test]
+    fn loader_compiles_without_checkout_replay() {
+        let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).unwrap();
+        let mut db = Db::new();
+        load_glossary(&mut db, &glossary).expect("glossary load");
+        let (summary, counts) =
+            crate::perf::count::record(|| load_glossary(&mut db, &demo).expect("demo load"));
+        assert!(
+            summary.datoms_inserted > 0,
+            "the demo compile must reach the transaction, not short-circuit"
+        );
+        assert_eq!(
+            counts.db_checkouts, 1,
+            "the loader must materialize the basis once at entry, not per lookup: {counts:?}"
+        );
+        assert_eq!(
+            counts.checkout_clones, 0,
+            "the loader compiles against the caller's checkout without cloning it: {counts:?}"
+        );
+        assert_eq!(
+            counts.disk_loads, 0,
+            "no disk load in a text load: {counts:?}"
+        );
+    }
+
+    /// Perf probe (ADR-0194): fresh disk-template load time and work counts.
+    /// Timing is reported here, never asserted.
+    #[test]
+    #[ignore = "perf probe, not an assertion; run with --ignored"]
+    fn bench_template_load() {
+        let n: u32 = 3;
+        let mut datoms = 0;
+        let (_, counts) = crate::perf::count::record(|| {
+            let t0 = std::time::Instant::now();
+            for _ in 0..n {
+                let m = load_disk_machine();
+                datoms = m.checkout.datoms(None, None, None).count();
+            }
+            println!(
+                "template load: {:?}/load ({datoms} datoms)",
+                t0.elapsed() / n
+            );
+        });
+        println!("template load work: {counts:?}");
+    }
+
+    /// Perf probe (ADR-0194): the glossary test-attr runner (load + every
+    /// test clause) average wall and work counts.
+    #[test]
+    #[ignore = "perf probe, not an assertion; run with --ignored"]
+    fn bench_glossary_test_attrs() {
+        let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).unwrap();
+        let n: u32 = 3;
+        let (outcomes, counts) = crate::perf::count::record(|| {
+            let t0 = std::time::Instant::now();
+            let mut outcomes = 0;
+            for _ in 0..n {
+                outcomes = super::test_runner::run_test_attrs(&[&text, &demo]).len();
+            }
+            println!(
+                "glossary test attrs: {:?}/run ({outcomes} outcomes)",
+                t0.elapsed() / n
+            );
+            outcomes
+        });
+        println!(
+            "glossary test attrs work (total, {n} runs): {counts:?} ({outcomes} outcomes/run)"
         );
     }
 }

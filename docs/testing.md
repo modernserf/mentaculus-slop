@@ -29,6 +29,7 @@ The layers, ordered by what they can see — each asserts exactly what only it c
   - **`web/smoke-node.cjs`** — the wasm build's first gate: boot, deliver, replay in node, no browser.
   - **`opfs-smoke/`** — the [ADR-0050](adr/0050-storage-engine.md)/[ADR-0051](adr/0051-deployment-browser-hosted-core.md) crash-durability gate, cross-engine, a JS byte-mirror of the Rust frame codec.
   - **Doc-drift tests** (`src/doc_tests.rs`) — docs as executable spec: doc examples must parse, open-question tables stay in sync, the ADR index lists every file, retired terminology fails the build, the glossary lints.
+  - **Test-performance meters** (`src/perf.rs` `perf::count`, [ADR-0194](adr/0194-test-perf-work-meters.md)) — test-only thread-local work counters (log replays, deep checkout clones, disk loads, asks, steps, forks, writes, snapshots) wrapped by budget tests around the loader, the glossary test runner, the synthetic route sweep, and the golden check. The assertions are on work, never wall time; timings are reported only by explicit `#[ignore]` `bench_*` probes (`cargo test <probe> -- --ignored --nocapture`), whose numbers live in the ADR.
 
 ### Cross-layer principles
 
@@ -59,6 +60,8 @@ The layers, ordered by what they can see — each asserts exactly what only it c
 16. **Demo content is not a test fixture.** Machinery tests build their world from the fixture machine (`glossary::fixture_machine()`, [ADR-0171](adr/0171-the-fixture-machine-seam.md)) and never resolve a `demo.*` entity; the drift test over the `driver_tests` module enforces it. Only the demo boot suite, the demo's own `.mnt` attrs, the screenshot goldens, and the recorded `render/mod.rs` route corpus may depend on demo content. Feature semantics belong to `.mnt` test attrs, not native walkthroughs.
 
 17. **Pinned ids are unique across sources loaded into one machine.** The loader's collision ledger is per file; the `sources_loaded_together_have_disjoint_db_ids` drift test rebuilds it over `docs/glossary.mnt` and `docs/demo.mnt` together, so a re-pin that aliases a vocabulary entry and a demo entry fails the build.
+
+18. **Test-performance guards assert work, never wall time.** Deterministic work counters ([ADR-0194](adr/0194-test-perf-work-meters.md)) pin the algorithmic invariants — no per-lookup log replay in the loader, no duplicate golden disk load, no deep checkout clone on fork/checkpoint paths beyond query entry, own writes, and rollback snapshots — with generous step budgets measured on the current corpora. Wall-clock timings are collected only by explicit `#[ignore]` `bench_*` probes and recorded in the ADRs; an ordinary `cargo test` run contains no timing threshold, because parallel scheduling inflates measurements ([ADR-0087](adr/0087-shared-template-test-machine.md)) and machines vary.
 
 ## Open Questions
 

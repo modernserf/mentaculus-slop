@@ -908,6 +908,7 @@ impl Machine {
         // submitted batch instead. Both stamp, so the record is universal.
         let result = self.db.transact(&mut self.checkout, Some(command), datoms);
         if result.is_ok() {
+            crate::perf::count::write();
             for (id, name) in assert_idents {
                 self.idents.register_entity(id, &name);
             }
@@ -1107,6 +1108,7 @@ impl Machine {
         named: Vec<(String, VarId)>,
         seeds: Vec<(VarId, Value)>,
     ) -> u64 {
+        crate::perf::count::ask();
         self.subst = Subst::default();
         self.predicates = VecDeque::from([predicate]);
         self.choicepoints.clear();
@@ -1196,6 +1198,13 @@ impl Machine {
 
     // ---- task table mechanics (T1.4, ADR-0045 decision 1) ----
 
+    /// Share the running task's immutable read view (ADR-0192), counting the
+    /// O(1) handle clone for the work-budget tests (ADR-0194).
+    fn shared_view(&self) -> std::sync::Arc<Checkout> {
+        crate::perf::count::view_clone();
+        self.view.clone()
+    }
+
     /// Capture the running task's full state into a [`ParkedTask`], keeping
     /// its identity, branch, sink, and snapshot. The flat fields ARE the
     /// running task's state, so this is a pure snapshot of them.
@@ -1212,7 +1221,7 @@ impl Machine {
             receivers: self.receivers.clone(),
             servicing: self.servicing.clone(),
             cancel: self.cancel,
-            snapshot: self.view.clone(),
+            snapshot: self.shared_view(),
             sink: self.task_sink,
         }
     }
@@ -1513,6 +1522,7 @@ impl Machine {
         before: Subst,
         predicates: VecDeque<Predicate>,
     ) {
+        crate::perf::count::fork();
         let child_branch = {
             let mut parent = self.task_branch.clone();
             if self.task_virgin && !parent.is_empty() {
@@ -1575,7 +1585,7 @@ impl Machine {
             receivers: self.receivers.clone(),
             servicing: self.servicing.clone(),
             cancel: false,
-            snapshot: self.view.clone(),
+            snapshot: self.shared_view(),
             sink,
         });
     }
@@ -2522,6 +2532,7 @@ impl Machine {
     /// interception (append/carry/stop/cancel), which `for_each_solution`'s
     /// exhaustive callback cannot express.
     pub(crate) fn step(&mut self) -> Step {
+        crate::perf::count::solver_step();
         if self.resuming {
             match self.backtrack() {
                 Backtrack::Exhausted => return Step::Fail,
@@ -3177,7 +3188,7 @@ impl Machine {
         let saved_branch = self.task_branch.clone();
         let saved_virgin = self.task_virgin;
         let saved_sink = self.task_sink;
-        let saved_view = self.view.clone();
+        let saved_view = self.shared_view();
         self.resuming = false;
         let sink = self.next_sink;
         self.next_sink += 1;
@@ -3671,6 +3682,7 @@ impl Iterator for Solutions<'_> {
 /// mechanism; the guard test keeps both honest.
 impl Machine {
     pub(crate) fn snapshot(&self) -> Machine {
+        crate::perf::count::snapshot();
         self.clone()
     }
 

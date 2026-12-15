@@ -300,12 +300,26 @@ enum DatomPlan {
 /// transaction. The checkout is self-describing: its own metadata attrs'
 /// datoms decide AVET membership and constraint applicability, read from
 /// these very indexes (no separate cache until a measured need).
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Checkout {
     eavt: BTreeSet<EavtEntry>,
     aevt: BTreeSet<AevtEntry>,
     avet: BTreeSet<AvetEntry>,
     vaet: BTreeSet<VaetEntry>,
+}
+
+impl Clone for Checkout {
+    fn clone(&self) -> Self {
+        // ADR-0194: counted so the work-budget tests can tell a shared read
+        // snapshot from a deep index copy.
+        crate::perf::count::checkout_clone();
+        Self {
+            eavt: self.eavt.clone(),
+            aevt: self.aevt.clone(),
+            avet: self.avet.clone(),
+            vaet: self.vaet.clone(),
+        }
+    }
 }
 
 impl Checkout {
@@ -1028,6 +1042,7 @@ impl Db {
     /// commit ordering per ADR-0007/0008 — likely a `Vec` of per-tx batches
     /// preserving commit sequence.
     pub fn checkout(&self) -> Checkout {
+        crate::perf::count::db_checkout();
         let mut co = Checkout::default();
         let mut batch: Vec<Datom> = Vec::new();
         let mut cur_tx: Option<uuid::Uuid> = None;

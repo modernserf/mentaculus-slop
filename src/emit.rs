@@ -1118,8 +1118,38 @@ mod tests {
     /// bytes (written to target/screenshots/), then re-bless deliberately.
     #[test]
     fn screenshot_goldens_match() {
-        let report = check_goldens(false).expect("goldens match");
+        // Warm the run-shared template first so the recorded load count is
+        // order-independent (ADR-0194).
+        let _ = crate::glossary::template_machine();
+        let (result, counts) = crate::perf::count::record(|| check_goldens(false));
+        let report = result.expect("goldens match");
         assert!(!report.is_empty());
+        assert_eq!(
+            counts.disk_loads, 0,
+            "check_goldens must clone the shared template, never reload the disk machine: {counts:?}"
+        );
+    }
+
+    /// Perf probe (ADR-0194): the full golden check (every scene's render,
+    /// emit, and paint) average wall and work counts.
+    #[test]
+    #[ignore = "perf probe, not an assertion; run with --ignored"]
+    fn bench_check_goldens() {
+        let _ = crate::glossary::template_machine();
+        let n: u32 = 2;
+        let (report_len, counts) = crate::perf::count::record(|| {
+            let t0 = std::time::Instant::now();
+            let mut report_len = 0;
+            for _ in 0..n {
+                report_len = check_goldens(false).expect("goldens match").len();
+            }
+            println!(
+                "check_goldens: {:?}/run ({report_len} goldens)",
+                t0.elapsed() / n
+            );
+            report_len
+        });
+        println!("check_goldens work (total, {n} runs): {counts:?} ({report_len} goldens/run)");
     }
 
     #[test]
