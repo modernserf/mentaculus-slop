@@ -2380,7 +2380,7 @@ mod tests {
             crate::value::Value::string("redraw a glyph".into()),
         )
         .expect("the edit commits");
-        m.view = m.checkout.clone();
+        m.view = std::sync::Arc::new(m.checkout.clone());
 
         let delta = rec.reconcile(&m, &tree_v).expect("delta");
         let shape: Vec<(&str, u64)> = delta
@@ -2423,7 +2423,7 @@ mod tests {
             crate::value::Value::string("retune the face".into()),
         )
         .expect("the edit commits");
-        m.view = m.checkout.clone();
+        m.view = std::sync::Arc::new(m.checkout.clone());
         let delta = rec.reconcile(&m, &tree_v).expect("delta");
         let kinds: Vec<&str> = delta
             .iter()

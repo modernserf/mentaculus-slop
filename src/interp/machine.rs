@@ -252,8 +252,9 @@ pub(crate) struct ParkedTask {
     /// spawning task's view taken at fork. The task reads the database
     /// through it for its whole life, so a write committed by another task
     /// while this one is parked never becomes visible to it — the
-    /// call-time-snapshot semantics made structural.
-    snapshot: Checkout,
+    /// call-time-snapshot semantics made structural. Shared by `Arc` (ADR-0192):
+    /// forks and captures clone the handle, never the checkout indexes.
+    snapshot: std::sync::Arc<Checkout>,
     /// The drive whose enumeration consumes this task's solutions (forks
     /// inherit the innermost active drive at fork time).
     sink: u64,
@@ -341,10 +342,12 @@ pub struct Machine {
     task_virgin: bool,
     /// The running task's read snapshot (ADR-0045 decision 6): every
     /// database READ dispatches through this checkout, never the session
-    /// writer. Cloned from the spawning task at fork; advanced to the fresh
-    /// session basis after the task's OWN write (a task sees the log as of
-    /// its spawn plus its own writes — other tasks' writes stay invisible).
-    pub(crate) view: Checkout,
+    /// writer. Shared by `Arc` (ADR-0192): forks/captures share the
+    /// immutable snapshot handle; advanced (copy-on-write) to a fresh
+    /// `Arc<Checkout>` of the session basis after the task's OWN write (a
+    /// task sees the log as of its spawn plus its own writes — other tasks'
+    /// writes stay invisible).
+    pub(crate) view: std::sync::Arc<Checkout>,
     /// The running task's sink: the drive that consumes its solutions.
     task_sink: u64,
     /// The scheduler's table of parked tasks (T1.4). LIFO is the base
@@ -751,7 +754,7 @@ impl Machine {
         for (name, _) in crate::idents::ALL {
             idents.register(name);
         }
-        let view = checkout.clone();
+        let view = std::sync::Arc::new(checkout.clone());
         let mut machine = Self {
             subst: Subst::default(),
             idents,
@@ -917,7 +920,7 @@ impl Machine {
             // (the call-time-snapshot behavior), while tasks parked before
             // the write keep their spawn snapshot and never see it. Forks
             // made after the write inherit the advanced view.
-            self.view = self.checkout.clone();
+            self.view = std::sync::Arc::new(self.checkout.clone());
         }
         result
     }
@@ -1141,7 +1144,7 @@ impl Machine {
         self.task_id = 0;
         self.task_branch = Vec::new();
         self.task_virgin = true;
-        self.view = self.checkout.clone();
+        self.view = std::sync::Arc::new(self.checkout.clone());
         self.task_sink = sink;
         self.cancel = false;
         // The seeds (ADR-0062 decision 3): unified before the root task is
@@ -3551,7 +3554,7 @@ pub struct ParkedQuery {
     task_id: u64,
     task_branch: Vec<u32>,
     task_virgin: bool,
-    view: Checkout,
+    view: std::sync::Arc<Checkout>,
     task_sink: u64,
     cancel: bool,
     /// The stream's root sink (fixed at ask time — see [`Solutions`]).
@@ -3905,6 +3908,82 @@ mod tests {
         // one — same goal, same solutions, same order.
         let goal = "list.collect(xs, [x]:: range.to(x, 1, 3) end)";
         assert_eq!(solve_on(&mut m, goal), solve_on(&mut Machine::new(), goal));
+    }
+
+    /// ADR-0192: the task read view is an immutable `Arc<Checkout>` snapshot.
+    /// A task's OWN write advances its view copy-on-write (subsequent reads
+    /// see it), while a sibling fork's view keeps the spawn snapshot; the
+    /// `for_each_solution` checkpoint restores the caller's `Arc` handle; and
+    /// `snapshot`/`restore` still isolate db/checkout/view because restoring
+    /// installs the snapshotted handle without aliasing live mutations.
+    #[test]
+    fn task_view_snapshots_share_the_handle_and_isolate_on_write() {
+        // Own write visible in the same task: the transacted datom matches the
+        // following read because `transact` replaced the task view handle.
+        let steps = run(concat!(
+            "db.transact(_, [[thing.one(), attr.v(), 7]]), ",
+            "db.datom(thing.one(), attr.v(), 7)"
+        ));
+        assert_eq!(steps.len(), 1, "own write is visible to the writing task");
+
+        // Sibling isolation is the existing detour test
+        // (`a_parked_branch_never_sees_another_tasks_write`); here pin the
+        // handle-level restoration around an embedded enumeration: a write in
+        // the collect body is visible inside the producer (captured l = [7]),
+        // but the caller's view handle is restored, so its following read in
+        // the same ask still uses the older snapshot and fails.
+        let steps = run(concat!(
+            "l = [v for db.transact(_, [[thing.two(), attr.v(), 8]]), ",
+            "db.datom(thing.two(), attr.v(), v)], ",
+            "db.datom(thing.two(), attr.v(), 8)"
+        ));
+        assert!(
+            steps.is_empty(),
+            "for_each_solution restored the caller view snapshot"
+        );
+        let steps = run(concat!(
+            "l = [v for db.transact(_, [[thing.three(), attr.v(), 9]]), ",
+            "db.datom(thing.three(), attr.v(), v)]"
+        ));
+        assert_eq!(
+            list_binding(steps[0].as_ref().unwrap(), "l"),
+            vec![Value::int(9)],
+            "the producer task sees its own write"
+        );
+
+        let mut m = Machine::new();
+        let pre_view = m.view.clone();
+        let pre_count = m.view.datoms(None, None, None).count();
+        let snap = m.snapshot();
+        let steps = run_entry(
+            &mut m,
+            "db.transact(_, [[thing.one(), attr.v(), 11]]), db.datom(thing.one(), attr.v(), 11)",
+        );
+        assert_eq!(steps.len(), 1);
+        assert!(
+            m.view.datoms(None, None, None).count() > pre_count,
+            "own write advanced the view"
+        );
+        assert!(
+            !std::sync::Arc::ptr_eq(&m.view, &pre_view),
+            "the write copy-on-wrote a fresh view handle"
+        );
+        // A live clone shares the post-write handle but stays isolated if it
+        // writes later (copy-on-write, never in-place index mutation).
+        let mut clone = m.clone();
+        let clone_before = clone.view.clone();
+        let orig_count = m.view.datoms(None, None, None).count();
+        run_entry(
+            &mut clone,
+            "db.transact(_, [[thing.two(), attr.v(), 12]]), db.datom(thing.two(), attr.v(), 12)",
+        );
+        assert_eq!(m.view.datoms(None, None, None).count(), orig_count);
+        assert!(std::sync::Arc::ptr_eq(&clone.view, &clone_before) == false);
+        assert!(std::sync::Arc::ptr_eq(&m.view, &pre_view) == false);
+
+        m.restore(snap);
+        assert!(std::sync::Arc::ptr_eq(&m.view, &pre_view));
+        assert_eq!(m.view.datoms(None, None, None).count(), pre_count);
     }
 
     /// Lower + run a source snippet, collecting (bindings | throw) per step.

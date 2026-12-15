@@ -35,3 +35,7 @@ The runner snapshots the machine before each test clause and restores it after:
 - Delete the manual restoration lines in `docs/demo.mnt`; rewrite the runner's effects paragraph.
 - Land the interaction-test helper vocabulary (a screen-fixture helper and a deliver-event helper packaging the provide/use idiom) as glossary entries when the first batch of interaction tests lands — see [testing.md](../testing.md), and [ADR-0065](0065-gallery-boards.md) for the gallery side.
 - Migrate the language-visible behavior tests from `src/interp/builtins.rs` onto their documented glossary entries (the migration rule in [testing.md](../testing.md)).
+
+## Amendments
+
+- **ADR-0192**: the view's clone is now cheap through a shared immutable `Arc<Checkout>` with copy-on-write on the task's own write, not through persistent collections; the snapshot/restore field contract and rollback isolation are unchanged.

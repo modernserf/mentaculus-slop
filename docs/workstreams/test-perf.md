@@ -87,3 +87,5 @@ Temporary instrumentation over the route-publication sweeps showed:
 - `docs/adr/0064-test-runner-rollback.md` / `docs/adr/0087-shared-template-test-machine.md` — append-only amendment pointers only, if the ADR decides they are needed.
 - Backlog items minted for deferred measured remainder (if any), and their `docs/DESIGN.md` index rows.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/test-perf.md` itself is this charter.
+
+Status: merged into main on 2026-12-15.

@@ -284,7 +284,32 @@ pub fn load_glossary_into(
 ) -> Result<LoadSummary, LoadError> {
     let entries = crate::validator::parse_entries(text).map_err(LoadError::Parse)?;
 
+    // The basis's existing `db.ident` records, scanned ONCE per load (the
+    // compile path resolves names through `id_existing`; without this seed
+    // every miss fell back to `Db::entities_by_value`, whose `Db::checkout()`
+    // replays the whole log — the 10-37s demo compile that motivated this
+    // workstream). The scan order is AEVT (attribute, entity ascending), the
+    // same order `entities_by_value().first()` answered in, so a shadowed
+    // name keeps its first-entity resolution. Reserved vocabulary and core
+    // idents keep their higher-precedence rules (`is_reserved` / `idents::ALL`)
+    // and are NOT seeded into `pending`, preserving `id_existing`'s exact
+    // precedence: reserved → pending → core idents → basis.
+    let mut basis_ident_entities: HashMap<String, Vec<uuid::Uuid>> = HashMap::new();
+    for d in checkout.datoms(None, Some(crate::idents::DB_IDENT), None) {
+        if let Ok(name) = d.value.resolve_string() {
+            basis_ident_entities
+                .entry(name.to_string())
+                .or_default()
+                .push(d.entity);
+        }
+    }
     let mut pending: HashMap<String, uuid::Uuid> = HashMap::new();
+    for (name, entities) in &basis_ident_entities {
+        let core = crate::idents::ALL.iter().any(|(n, _)| n == name);
+        if !core && !crate::interp::builtins::is_reserved(name) {
+            pending.insert(name.clone(), entities[0]);
+        }
+    }
     let mut minted = 0;
     let mut registered = 0;
     let mut anonymous = 0;
@@ -357,9 +382,9 @@ pub fn load_glossary_into(
             // earlier). The ADR-0048 stage-3 seeding of `predicate` is what
             // surfaced this — the first reserved head whose ident datom the
             // reload fixtures re-load against.
-            let already = db
-                .entities_by_value(crate::idents::DB_IDENT, &Value::string(head.clone()))
-                .contains(&id);
+            let already = basis_ident_entities
+                .get(head)
+                .is_some_and(|entities| entities.contains(&id));
             if !already {
                 datoms.push(Datom {
                     entity: id,
@@ -601,8 +626,9 @@ pub fn load_glossary_into(
 }
 
 /// Resolve without minting: reserved vocabulary → pending map → core
-/// idents → existing `db.ident` datoms. Returns `None` if the name has no
-/// entity yet.
+/// idents → basis `db.ident` records (pre-seeded into `pending` by
+/// [`load_glossary_into`] from its one checkout scan). Returns `None` if the
+/// name has no entity yet.
 ///
 /// The reserved vocabulary (ADR-0023(c), `builtins::is_reserved`) resolves
 /// FIRST and always to its pinned UUIDv5 derivation: the engine constructs
@@ -616,7 +642,7 @@ pub fn load_glossary_into(
 /// engine-constructed one would fail on the head id. Non-reserved names
 /// keep the existing chain — entity ids for glossary entries mint fresh
 /// and resolution goes through the db.
-fn id_existing(db: &Db, pending: &HashMap<String, uuid::Uuid>, name: &str) -> Option<uuid::Uuid> {
+fn id_existing(_db: &Db, pending: &HashMap<String, uuid::Uuid>, name: &str) -> Option<uuid::Uuid> {
     if crate::interp::builtins::is_reserved(name) {
         return Some(crate::idents::id(name));
     }
@@ -626,9 +652,10 @@ fn id_existing(db: &Db, pending: &HashMap<String, uuid::Uuid>, name: &str) -> Op
     if let Some((_, id)) = crate::idents::ALL.iter().find(|(n, _)| *n == name) {
         return Some(*id);
     }
-    db.entities_by_value(crate::idents::DB_IDENT, &Value::string(name.to_string()))
-        .first()
-        .copied()
+    // Everything the basis recorded was seeded into `pending` before pass 1
+    // (reserved/core names excluded — they resolved above); a miss here is a
+    // name with no entity yet. No per-lookup checkout replay.
+    None
 }
 
 /// The `db.id(...)` pseudo-attr, consumed by the reader (ADR-0050 decision
@@ -2043,7 +2070,7 @@ pub(crate) fn load_machine_with(texts: &[&str]) -> crate::interp::machine::Machi
     // write path, ADR-0049 decision 5), so the running
     // task's read snapshot must be advanced by hand (ADR-0045 decision
     // 6's own-write rule — the loader IS this machine's writer).
-    m.view = m.checkout.clone();
+    m.view = std::sync::Arc::new(m.checkout.clone());
     // the `:load` walk: sync every db.ident datom into the session
     // ident table so stored clause values' v7 head ids resolve by name
     for d in m
@@ -3918,6 +3945,95 @@ splat.param(
                 o.detail
             );
         }
+    }
+
+    /// Existing `db.ident` records resolve from the loader's one basis scan
+    /// (ADR-0193): a later load referencing a prior file's entity resolves to
+    /// that entity id in both value and attr position, emits no duplicate
+    /// ident, and remains idempotent.
+    #[test]
+    fn existing_ident_resolves_across_loads_from_the_basis_scan() {
+        let helper_id = "a1400000-0000-4000-8000-000000000201";
+        let attr_id = "a1400000-0000-4000-8000-000000000202";
+        let consumer_id = "a1400000-0000-4000-8000-000000000203";
+        let first = format!(
+            "db.doc(db.id(\"3d70f5bc-445a-5fd7-8051-a72dbccbc9f3\") db.doc(\"the doc attr\"))\n\
+             helper(db.id(\"{helper_id}\") db.doc(\"helper\"))\n\
+             my.attr(db.id(\"{attr_id}\") db.doc(\"attr\"))\n"
+        );
+        let second = format!(
+            "consumer(db.id(\"{consumer_id}\") db.doc(\"consumer\") db.schema(helper()) my.attr(\"v\"))\n"
+        );
+        let mut db = Db::new();
+        load(&mut db, &first);
+        let helper = id_of(&db, "helper");
+        let my_attr = id_of(&db, "my.attr");
+        let before = db.datoms().count();
+        let second_summary = load(&mut db, &second);
+        // Only the consumer's ident + its two attrs land: the helper reference
+        // emitted no new ident and the existing attr head resolved in place.
+        assert_eq!(second_summary.entities_minted, 1);
+        assert_eq!(
+            db.entities_by_value(crate::idents::DB_IDENT, &Value::string("helper".into())),
+            vec![helper]
+        );
+        let consumer = id_of(&db, "consumer");
+        assert_eq!(
+            db.attr_values(consumer, my_attr),
+            vec![Value::string("v".into())]
+        );
+        assert_eq!(
+            db.attr_values(consumer, crate::idents::DB_SCHEMA),
+            vec![Value::box_(helper, Vec::new())]
+        );
+        let third_summary = load(&mut db, &format!("{first}{second}"));
+        assert_eq!(third_summary.datoms_inserted, 0);
+        assert!(db.datoms().count() >= before);
+    }
+
+    /// A source `db.id` disagreeing with the first existing `db.ident` record
+    /// is the same fork refusal as before (ADR-0050 decision 5), and the
+    /// shadow rule stays first-entity in AEVT order — matching
+    /// `entities_by_value().first()`.
+    #[test]
+    fn shadowed_ident_mismatch_forks_and_first_entity_wins() {
+        let first = uuid::Uuid::parse_str("a1400000-0000-4000-8000-000000000211").unwrap();
+        let second = uuid::Uuid::parse_str("a1400000-0000-4000-8000-000000000212").unwrap();
+        assert!(first < second);
+        let mut db = Db::new();
+        let mut checkout = db.checkout();
+        let ident_datoms: Vec<Datom> = [first, second]
+            .into_iter()
+            .map(|entity| Datom {
+                entity,
+                attribute: crate::idents::DB_IDENT,
+                op: Op::Assert,
+                value: Value::string("shadowed".into()),
+                tx: uuid::Uuid::nil(),
+            })
+            .collect();
+        db.transact(&mut checkout, None, ident_datoms)
+            .expect("duplicate ident names are not constraint-checked");
+
+        let mismatch = format!("shadowed(db.id(\"{second}\"))\n");
+        let err = load_glossary(&mut db, &mismatch).unwrap_err();
+        match err {
+            LoadError::DbIdMismatch {
+                recorded, source, ..
+            } => {
+                assert_eq!(recorded, first);
+                assert_eq!(source, second);
+            }
+            other => panic!("expected DbIdMismatch, got {other:?}"),
+        }
+
+        let agrees = format!("shadowed(db.id(\"{first}\"))\n");
+        let summary = load(&mut db, &agrees);
+        assert_eq!(summary.entities_minted, 0);
+        assert_eq!(
+            db.entities_by_value(crate::idents::DB_IDENT, &Value::string("shadowed".into())),
+            vec![first, second]
+        );
     }
 }
 

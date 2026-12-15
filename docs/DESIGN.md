@@ -252,6 +252,8 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0188 — Browser boot feedback — shell-local phase status, a CSS-only indeterminate mark, a boot placeholder over the empty frame, failure text in the chrome, and unchanged first-paint readiness/build-stamp semantics](adr/0188-browser-boot-feedback.md)
 - [0189 — The `db.label` display label — universal optional attr, total display/ident helpers, opt-in qualified form, command-label migration, and ADR-0155's board-title closure](adr/0189-db-label-vocabulary.md)
 - [0190 — Surface-derived chrome shadows — the `ui.rect.surface` marker, the unique-surface walk, radius inheritance via inline shadow style, the morph-frame fallback, and the deferred multiple/clipped surfaces](adr/0190-surface-derived-chrome-shadows.md)
+- [0192 — Shared immutable task read views — `Arc<Checkout>` with copy-on-write on the task's own write, rollback isolation, and the deferred scheduler clone costs](adr/0192-shared-task-read-view.md)
+- [0193 — The loader's one basis-ident scan, the single-load golden seam, and the test-performance measurement record](adr/0193-loader-basis-scan-and-golden-seam.md)
 
 ## Backlog
 
@@ -319,3 +321,4 @@ The backlog is the single home for work not yet done — both undecided question
 - [#b07adca05ae0 — Per-event `song` entities](backlog/b07adca05ae0-per-event-song-entities.md)
 - [#0121594caf87 — Collision-aware label display and generic label editing](backlog/0121594caf87-label-disambiguation-and-editing.md)
 - [#a2695c2ecee2 — Multiple and clipped surface shadows](backlog/a2695c2ecee2-surface-shadow-shapes.md)
+- [#e6748924f773 — Scheduler clone costs beyond the shared task view](backlog/e6748924f773-scheduler-clone-costs.md)

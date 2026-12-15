@@ -56,13 +56,13 @@ uuid = { version = "1.23.3", default-features = false, features = [
 # and the LSP is an editor binding; the two never share a build.
 lsp-server = "0.10"
 
-# Tests run hot interp/raster loops (load_disk_machine per test, golden
-# paints at scale 2) that are pathological in the default opt-level=0
-# debug profile (~170s wall). Optimizing the test profile brings the suite
-# to ~18s with unchanged semantics: debug-assertions and overflow-checks
-# stay ON (they are dev defaults), so this only buys speed, never
-# different behavior — unlike `cargo test --release`, which silently
-# disables both.
+# Tests run hot interp/raster loops (template loads, golden paints at
+# scale 2) that are pathological in the default opt-level=0 debug profile.
+# Optimizing the test profile brings the suite to the measured steady state
+# (~9s parallel wall, ~20s serial on 10 logical CPUs; ADR-0193) with
+# unchanged semantics: debug-assertions and overflow-checks stay ON (they
+# are dev defaults), so this only buys speed, never different behavior —
+# unlike `cargo test --release`, which silently disables both.
 [profile.test]
 opt-level = 3
 debug-assertions = true

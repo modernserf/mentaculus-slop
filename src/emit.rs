@@ -563,19 +563,22 @@ fn run_setups(m: &mut Machine, g: &Golden) -> Result<(), String> {
     Ok(())
 }
 
-/// Renders one manifest golden on a **fresh session**: a template-machine
-/// clone (the same disk content the manifest scan read), the carrier's
-/// setups for this golden applied first, then the render — a setup can
-/// never leak into another golden's session (ADR-0101). Morph carriers go
-/// through [`emit_scene`] (canvas section: the isolated root); board
-/// carriers through [`crate::runtime::render_board`] (canvas section: the
-/// board plane, whose size is the board's derived extent); screen carriers
-/// through [`crate::runtime::render_screen`] (canvas section: the screen
-/// root, at the stored viewport). Returns the message log, the protocol id
-/// of the section whose size is the canvas, and the render's diagnostics
-/// (empty for the morph path).
-fn golden_scene(g: &Golden) -> Result<(Vec<Message>, u64, Vec<String>), String> {
-    let mut session = crate::glossary::template_machine();
+/// Renders one manifest golden on the **caller-supplied fresh session**
+/// (ADR-0193): callers clone the template machine once per golden, so setup
+/// mutations can never leak into another golden's session (ADR-0101) and no
+/// golden path pays a second disk load. The carrier's setups for this golden
+/// apply first, then the render. Morph carriers go through [`emit_scene`]
+/// (canvas section: the isolated root); board carriers through
+/// [`crate::runtime::render_board`] (canvas section: the board plane, whose
+/// size is the board's derived extent); screen carriers through
+/// [`crate::runtime::render_screen`] (canvas section: the screen root, at the
+/// stored viewport). Returns the message log, the protocol id of the section
+/// whose size is the canvas, and the render's diagnostics (empty for the
+/// morph path).
+fn golden_scene(
+    g: &Golden,
+    mut session: Machine,
+) -> Result<(Vec<Message>, u64, Vec<String>), String> {
     run_setups(&mut session, g)?;
     match g.carrier {
         Carrier::Morph => {
@@ -594,11 +597,11 @@ fn golden_scene(g: &Golden) -> Result<(Vec<Message>, u64, Vec<String>), String> 
 /// `bless` from a test — blessing is a human decision made through the
 /// `render-demo --bless` subcommand.
 pub fn check_goldens(bless: bool) -> Result<Vec<String>, String> {
-    let mut m = crate::glossary::load_disk_machine();
+    let mut m = crate::glossary::template_machine();
     let goldens = manifest(&mut m)?;
     let mut report = Vec::new();
     for g in &goldens {
-        let (msgs, canvas_section, diagnostics) = golden_scene(g)?;
+        let (msgs, canvas_section, diagnostics) = golden_scene(g, m.clone())?;
         for line in diagnostics {
             report.push(format!("{}: view runtime: {}", g.path, line.trim_end()));
         }
@@ -669,7 +672,7 @@ pub fn render_eyeball(path: &str) -> Result<(), String> {
         .into_iter()
         .next()
         .ok_or("the manifest is empty")?;
-    let (msgs, canvas_section, diagnostics) = golden_scene(&golden)?;
+    let (msgs, canvas_section, diagnostics) = golden_scene(&golden, m.clone())?;
     let mut comp = Compositor::new();
     comp.apply_log(&msgs);
     for w in comp.take_warnings() {
@@ -882,7 +885,8 @@ mod tests {
             .into_iter()
             .find(|g| g.carrier == Carrier::Board)
             .expect("the manifest carries the gallery board");
-        let (msgs, plane, diagnostics) = golden_scene(&golden).expect("board renders");
+        let (msgs, plane, diagnostics) =
+            golden_scene(&golden, demo_machine()).expect("board renders");
         assert!(
             diagnostics.is_empty(),
             "board render diagnostics: {diagnostics:?}"
@@ -937,7 +941,7 @@ mod tests {
             assert_eq!(golden.carrier, Carrier::Screen);
             assert_eq!(golden.path, format!("docs/screenshots/{name}.png"));
             let (msgs, root_section, diagnostics) =
-                golden_scene(&golden).expect("the screen renders");
+                golden_scene(&golden, demo_machine()).expect("the screen renders");
             assert!(
                 diagnostics.is_empty(),
                 "screen render diagnostics: {diagnostics:?}"
@@ -1120,13 +1124,13 @@ mod tests {
 
     #[test]
     fn tmp_render_font_gallery() {
-        let mut m = crate::glossary::load_disk_machine();
+        let mut m = crate::glossary::template_machine();
         let g = manifest(&mut m)
             .expect("manifest")
             .into_iter()
             .find(|g| g.path == "docs/screenshots/demo.board.gallery.font.png")
             .expect("font golden in manifest");
-        let (msgs, canvas_section, diagnostics) = golden_scene(&g).expect("scene");
+        let (msgs, canvas_section, diagnostics) = golden_scene(&g, m.clone()).expect("scene");
         let mut comp = Compositor::new();
         comp.apply_log(&msgs);
         for w in comp.take_warnings() {

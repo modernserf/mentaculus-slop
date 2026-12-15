@@ -64,3 +64,7 @@ The alternative rejected: `thread_local!` templates (one load per test thread, ~
 - The 2.16s load cost itself is now paid once per run and no longer worth optimizing for the suite's sake; if the boot path ever needs to be faster (REPL startup, wasm boot), that is a separate, non-structural matter with its own measurement.
 - Measurement hygiene for the follow-up chunks: compare suites **serially** (`--test-threads=1`) or via wall-clock of the parallel run; per-test `--report-time` under parallelism inflates ~2× under contention and overstates per-test costs.
 - **Measured outcome (chunk 4)**: serial 253.4s → 71.0s, parallel wall 64.9s → 40.0s (642 tests, 0 failed; re-bless byte-identical). The serial saving matches the projection; the parallel-wall projection (15–18s) did not — the largest remaining test (`demo_view_trees_conform`, 25.3s serial) is a single-test tail that bounds the parallel wall at ~25s regardless of thread count. See WORKSTREAM.md chunk 4 for the full breakdown.
+
+## Amendments
+
+- **ADR-0193**: `golden_scene` now takes the caller's fresh template clone instead of calling `template_machine()` internally; `check_goldens` scans the manifest from one template clone and passes a fresh clone per golden, dropping its duplicate `load_disk_machine()`.
