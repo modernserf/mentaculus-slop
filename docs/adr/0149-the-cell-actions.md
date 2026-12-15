@@ -40,3 +40,7 @@ The two editors the slash names have different subject conventions, and the diff
 ## Amendment (2026-12-13): the view cell's pick re-points
 
 [ADR-0172](0172-view-as-repoints-the-target.md) changes what the view cell's picker does on a row click: `demo.view.as.apply(picker, chosen)` re-points the selected morph's view in place, closes the menu, and returns the selection to the target, replacing the spawn-a-presentation semantics of [ADR-0137](0137-view-as-matches-the-menu-morphs.md) this record rode. The cell's click, its tag, the mount (`demo.morph.view.as`), and the dispatch clause are unchanged.
+
+## Amendment (2026-12-14, the split view row)
+
+[ADR-0186](0186-the-split-view-row.md) narrows the view cell and adds a `+` mini action at its right. Decision 8's roster gains a `+` clause between `view` and `edit morph`, executing `demo.morph.view.add(sel, n)`; the `view` clause and the cell's replace pick are unchanged. [ADR-0187](0187-view-as-to-add.md) decides the new command's intent marker, its picker branch, and the add product: the picker's current-view row adds a duplicate under the plus and stays a no-op under the cell.

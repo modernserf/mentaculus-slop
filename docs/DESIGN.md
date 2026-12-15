@@ -79,7 +79,6 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - **inspector** — The pane showing the presented board, the selection ladder, and the selected view's own editor section.
 - **mode** — The screen's interaction mode: browse (views take input) or select (machinery selects, moves, and resizes morphs); views never read it.
 
-
 ## ADR Index
 
 - [0000 — ADR Template](adr/0000-adr-template.md)
@@ -247,6 +246,8 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0183 — The playback spine — the song's integer frame clock and the owner-clock epoch, `song.plan` as a pure DB-resident clause the boundary invokes, machine-minted never-reused voices, the out-of-band refill request and the transport basis, the owner's lookahead and the machine's clamp, the node registry's cancel-the-future rule, the attach-restarts-the-phrase rule, and the playhead as a declared ephemeral phase](adr/0183-the-playback-spine.md)
 - [0184 — The `song` value — the three-attribute cue form and the `song.event` box, `song.of`'s reject-not-sort gate, the pure `song.plan` over the raw timeline with the wrap needing no report, the four order-keeping list helpers, and the frozen noun](adr/0184-the-song-value.md)
 - [0185 — The transport and the seam — the six screen-tier attrs and commands with the restart nonce, the tracked `sound.schedule`/`sound.stop` heads and the one voice mint, `voice`/`at` on the wire with the basis and stops, the out-of-band refill export and owner-election state, the owner's epoch/refill/registry loop, and the playhead's section prop with its paint-parameter phase](adr/0185-the-transport-and-the-seam.md)
+- [0186 — The split view row — the narrowed `view` cell (84 wide) and the `+` mini action in the same 112-pixel band, one dispatch clause per control, the 18/19 child count, both screen goldens re-blessed, and the pane height, extension origin, and viewport unmoved](adr/0186-the-split-view-row.md)
+- [0187 — View as to add — one picker with a per-morph intent marker, a shared mount walk, `demo.morph.view.add` beside `demo.morph.view.as`, and `demo.view.as.add` composing the standard create writer for a fresh presentation at the menu's frame, value + view only](adr/0187-view-as-to-add.md)
 
 ## Backlog
 

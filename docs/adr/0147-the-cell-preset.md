@@ -38,3 +38,7 @@ The forces:
 ## Amendment (2026-12-12, the content face)
 
 The body-face follow-up's consumer arrived (the pane review): the cell's content reads as prose the border windows onto, not display chrome, and the roster's shared label style made it read as a button. The preset owns its content style now — **`ui.button.cell.label.style()`** (the body face at 1×, `font.body.regular`, 14px, foreground) and, for the pressed recipe's inversion at the cell's own face, **`ui.button.cell.label.style.pressed()`** (the background slot) — the enabled branch stamps `ui.press` over `ui.button.cell.style.pressed()` and the content's pressed style, so the grab never jumps the type. Decision 2's "with the family's `ui.button.label.style.pressed`" is amended accordingly; the roster's action labels stay on the family style. Restyling the content is editing the cell's own entity, the record's whole point.
+
+## Amendment (2026-12-14, the split view row)
+
+[ADR-0186](0186-the-split-view-row.md) narrows the inspector's **view** cell from 112 to **84** pixels (x 12–96 at y 160) to make room for a `+` mini action on the same band. The preset, its square-cornered chrome, its clipping policy, its fixed `view` tag, and its content contract are unchanged — only this call site's width moves. The board and value cells stay 112 wide.

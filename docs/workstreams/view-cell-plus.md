@@ -45,4 +45,4 @@ That is the right gesture for editing the morph the inspector names, but it leav
 - `docs/screenshots/ui.screen.root.png` and `docs/screenshots/ui.screen.root.dark.png` — re-blessed; no other golden touched.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/view-cell-plus.md` itself is this charter.
 
-Status: triage-seeded; execution belongs to a fresh session in this workstream's own sandbox.
+Status: merged into main on 2026-12-14.

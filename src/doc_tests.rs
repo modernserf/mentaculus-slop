@@ -55,14 +55,13 @@ fn backlog_item_files() -> Vec<(String, String)> {
     items
 }
 
-/// Backlog links in DESIGN.md's `## Backlog Index` section, as
+/// Backlog links in DESIGN.md's `## Backlog` section, as
 /// (hash, path) in document order.
 fn design_backlog_links(design: &str) -> Vec<(String, String)> {
     let section = design
-        .split("## Backlog Index")
+        .split("## Backlog")
         .nth(1)
-        .and_then(|rest| rest.split("## Architecture Decision Summary").next())
-        .expect("DESIGN.md Backlog Index section found");
+        .expect("DESIGN.md Backlog section found");
     let mut links = Vec::new();
     for line in section.lines() {
         let Some(rest) = line.trim_start().strip_prefix("- [#") else {

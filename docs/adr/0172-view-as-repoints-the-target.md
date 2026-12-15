@@ -28,3 +28,7 @@ Since [ADR-0149](0149-the-cell-actions.md) the view cell has absorbed view as, m
 **Harder**: view-as no longer offers "show this value another way while keeping the original" through the cell; that gesture, if wanted, is a copy followed by view-as on the copy (or a future explicit spawn action). The target's old-view params persist as dormant data, so a new view declaring the same attr inherits the old value rather than its default — accepted as the re-pointing semantics; a param-clearing pass belongs with the in-palette field work if it earns a consumer.
 
 **Follow-up work**: none required by this reversal. The re-pointing fields ([ADR-0086](0086-view-registry-view-as.md)'s remaining slice) and `ui.view.init`'s deferred trigger keep their recorded conditions; the view cell's pick is now the in-place re-point that slice anticipated.
+
+## Amendment (2026-12-14, the plus affordance)
+
+[ADR-0187](0187-view-as-to-add.md) answers the "harder" note: the inspector's explicit `+` action adds a fresh presentation of the same value under the chosen view while the cell keeps this record's re-point semantics. This record's batch, mount, fits guard, selection return, and dormant-params stance are unchanged; the picker carries a per-morph intent marker so the two picks share one row walk.

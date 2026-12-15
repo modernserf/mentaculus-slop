@@ -39,3 +39,7 @@ The transform gesture this record decided — the row click turning the picker i
 ## Amendment (2026-12-13): the pick re-points the target
 
 Once the view cell absorbed the picker ([ADR-0149](0149-the-cell-actions.md)), [ADR-0172](0172-view-as-repoints-the-target.md) reversed the spawn gesture for view as: the row click is `demo.view.as.apply(picker, chosen)`, one fits-guarded stamped transaction re-pointing the target's `ui.morph.view` at the chosen view, closing the picker, and returning the selection to the target. `demo.view.as.spawn` is retired; the registry, the picker view, its mount, the fits-guard, and the row enumeration stand. This record's never-re-pointing stance and the windows reading remain the posture for creates and other spawn flows, not for the view cell's pick.
+
+## Amendment (2026-12-14, the plus affordance)
+
+[ADR-0187](0187-view-as-to-add.md) restores the spawn-and-close product alongside the cell's replace pick, under the inspector's explicit `+` action. The picker view, its registry enumeration, its row walk, its card spanning capture, its current-row mark, and its fits-guard are untouched: a per-morph intent marker selects between `demo.view.as.apply` (replace, the cell) and `demo.view.as.add` (fresh presentation, the plus). The never-re-pointing stance now applies to the plus's product only; the cell's pick re-points as ADR-0172 decided.

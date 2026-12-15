@@ -621,7 +621,7 @@ demo.inspector.dispatch(
             text.link(demo.inspector.button()),
             "; the cells stamp fixed tags beside their dynamic content, ADR-0147), and the handler's ",
             text.code("ui.event.click(_, tag)"),
-            " pattern hands the tag here, unification picking the clause. The region ladder this entry replaces stated every button's geometry twice -- once in the preset call sites, once in frame-local pixel bands -- and emulated the disabled convention by a guard read failing inside the selected band; the tag table states the geometry once (the presets') and the guard reads stay as each clause's headline read, so a disabled control's region no-ops because no click ever carries its tag (captureless -- the retarget finds nothing), and the stale-control race (render showed enabled, history moved on) no-ops the same clause one read deep. Dispatch order is the clause order, the painted order top to bottom: browse, select, history (the board cell's menu mount, ADR-0150), back, home, fwd, new, pick, put, copy, close, value, view, edit morph -- the new clause mounts a constructor menu morph per click (demo.morph.new.open, ADR-0136); the menu's own row clicks are the menu morph's business, never the pane's; find paints no dispatch clause (the seat is captureless-disabled, ADR-0149 -- no click ever carries its tag, the routing enforcement making the clause free); the value clause mounts the value's editor through demo.value.edit (the entity/value branch, ADR-0149); the view clause mounts demo.morph.view.as unchanged (view as retired as a button, absorbed by the view cell); edit morph is the edit button's grown label, the tag with it (ADR-0126). The last clause is the extension fallback (ADR-0144): a tag no pane clause claimed is the selected morph's view's ",
+            " pattern hands the tag here, unification picking the clause. The region ladder this entry replaces stated every button's geometry twice -- once in the preset call sites, once in frame-local pixel bands -- and emulated the disabled convention by a guard read failing inside the selected band; the tag table states the geometry once (the presets') and the guard reads stay as each clause's headline read, so a disabled control's region no-ops because no click ever carries its tag (captureless -- the retarget finds nothing), and the stale-control race (render showed enabled, history moved on) no-ops the same clause one read deep. Dispatch order is the clause order, the painted order top to bottom: browse, select, history (the board cell's menu mount, ADR-0150), back, home, fwd, new, pick, put, copy, close, value, view, +, edit morph -- the new clause mounts a constructor menu morph per click (demo.morph.new.open, ADR-0136); the menu's own row clicks are the menu morph's business, never the pane's; find paints no dispatch clause (the seat is captureless-disabled, ADR-0149 -- no click ever carries its tag, the routing enforcement making the clause free); the value clause mounts the value's editor through demo.value.edit (the entity/value branch, ADR-0149); the view clause mounts demo.morph.view.as unchanged (view as retired as a button, absorbed by the view cell); the + clause mounts demo.morph.view.add over the same selection (ADR-0186, ADR-0187: the picker carries the add intent); edit morph is the edit button's grown label, the tag with it (ADR-0126). The last clause is the extension fallback (ADR-0144): a tag no pane clause claimed is the selected morph's view's ",
             text.code("ui.view.inspector_handle"),
             " business -- the whole event riding through ",
             text.link(demo.inspector.extension()),
@@ -700,6 +700,15 @@ demo.inspector.dispatch(
         db.datom(ui.screen.selected(s, sel))
         uuid.now(n)
         db.command.execute(_, demo.morph.view.as(sel, n))
+    end
+
+    // the plus: the view row's second control -- the same picker, but its
+    // morph carries the add intent (ADR-0186, ADR-0187); the tag is the
+    // painted label (ADR-0126)
+    [_, s, "+", _]::
+        db.datom(ui.screen.selected(s, sel))
+        uuid.now(n)
+        db.command.execute(_, demo.morph.view.add(sel, n))
     end
 
     // edit morph: the edit button's grown label, the tag with it (ADR-0126)
@@ -1413,7 +1422,7 @@ demo.inspector.morph_half(
         text.para([
             "The morph tier's content: ",
             text.code("demo.inspector.morph_half(secs, ext, s)"),
-            " -- the selected morph's who-lines as cells and the actions regrouped around them, mode-independent (the stale selection stays visible in browse: disarmed, not hidden -- the palette the only browse-mode selection indicator, no ring in browse), live with the selection in either mode (the pane reads selection, never the mode, so it acts on exactly the selection it displays). The re-flowed tier (ADR-0148): pick/copy/close at y 116 (pick x 12-44, copy x 46-82, close x 84-124 -- pick's label reads the parent, put from the screen, pick from the board), then the value cell at y 138 and the view cell at y 160 -- ",
+            " -- the selected morph's who-lines as cells and the actions regrouped around them, mode-independent (the stale selection stays visible in browse: disarmed, not hidden -- the palette the only browse-mode selection indicator, no ring in browse), live with the selection in either mode (the pane reads selection, never the mode, so it acts on exactly the selection it displays). The re-flowed tier (ADR-0148): pick/copy/close at y 116 (pick x 12-44, copy x 46-82, close x 84-124 -- pick's label reads the parent, put from the screen, pick from the board), then the value cell at y 138 and the view cell at y 160 (x 12-96, 84 wide) with the + action at x 100-124 on the same band -- ",
             text.code("demo.inspector.cell"),
             " cards whose content is the canonical rendering the old text lines carried: the value in ",
             text.code("string.render"),
@@ -1421,7 +1430,7 @@ demo.inspector.morph_half(
             text.code("db.ident"),
             " name, both ",
             text.code("\"?\""),
-            " when the attr is missing (the per-line fallback; a damaged selection keeps the cells enabled, the stale-control posture) and the cells captureless-disabled with no selection -- then edit morph at y 182 (x 12-124, the grown label the grown tag, ADR-0126). The params and geometry lines retired with the re-flow: the extra data's display lives in the view's own section (ADR-0144) or the editors, the geometry in the select-mode rings and the editors (ADR-0148 records the loss). The cells' fixed tags -- value, view -- name the dispatch clauses (ADR-0147); their clicks open the value's editor (demo.value.edit, the entity/value branch, ADR-0149) and the view-as picker (demo.morph.view.as, unchanged at the mount). Each action captureless-disabled without a selection, enabled with one."
+            " when the attr is missing (the per-line fallback; a damaged selection keeps the cells enabled, the stale-control posture) and the cells captureless-disabled with no selection -- then edit morph at y 182 (x 12-124, the grown label the grown tag, ADR-0126). The params and geometry lines retired with the re-flow: the extra data's display lives in the view's own section (ADR-0144) or the editors, the geometry in the select-mode rings and the editors (ADR-0148 records the loss). The cells' fixed tags -- value, view -- name the dispatch clauses (ADR-0147); their clicks open the value's editor (demo.value.edit, the entity/value branch, ADR-0149) and the view-as picker (demo.morph.view.as, unchanged at the mount). The + mini stamps its painted label as its tag (ADR-0126) and opens the same picker with the add intent (demo.morph.view.add, ADR-0187); the cell still replaces (ADR-0172). Each action captureless-disabled without a selection, enabled with one, in either mode (ADR-0085)."
         ])
         text.para([
             "The extension slot (ADR-0144): ext binds the selected morph's view's inspector clause's section -- ONE section, the view's own card, extension-local coordinates, the pane's render translating it on append -- or fail() when there is nothing to mount: no selection, a view with no clause, a clause whose reads prune (failure degrades to the generic tier; a throw propagates to the pane's render containment). Presence is the guard, absence the ordinary signal, the clause read in a try -- the fixed tier's failure never rides on the extension's."
@@ -1455,9 +1464,10 @@ demo.inspector.morph_half(
             demo.inspector.button(copy_sec, "copy", 46.0, 116.0, 36.0, ok())
             demo.inspector.button(close_sec, "close", 84.0, 116.0, 40.0, ok())
             demo.inspector.cell(value_sec, "value", 12.0, 138.0, 112.0, vtext, ok())
-            demo.inspector.cell(view_sec, "view", 12.0, 160.0, 112.0, vname, ok())
+            demo.inspector.cell(view_sec, "view", 12.0, 160.0, 84.0, vname, ok())
+            demo.inspector.button(plus_sec, "+", 100.0, 160.0, 24.0, ok())
             demo.inspector.button(edit_sec, "edit morph", 12.0, 182.0, 112.0, ok())
-            secs = [pick_sec, copy_sec, close_sec, value_sec, view_sec, edit_sec]
+            secs = [pick_sec, copy_sec, close_sec, value_sec, view_sec, plus_sec, edit_sec]
             // the extension (ADR-0144): the selected view's own editor
             // card, extension-local, or nothing -- presence is the guard,
             // absence the ordinary signal (fail(): no mount, the generic
@@ -1476,9 +1486,10 @@ demo.inspector.morph_half(
             demo.inspector.button(copy_sec, "copy", 46.0, 116.0, 36.0, fail())
             demo.inspector.button(close_sec, "close", 84.0, 116.0, 40.0, fail())
             demo.inspector.cell(value_sec, "value", 12.0, 138.0, 112.0, "?", fail())
-            demo.inspector.cell(view_sec, "view", 12.0, 160.0, 112.0, "?", fail())
+            demo.inspector.cell(view_sec, "view", 12.0, 160.0, 84.0, "?", fail())
+            demo.inspector.button(plus_sec, "+", 100.0, 160.0, 24.0, fail())
             demo.inspector.button(edit_sec, "edit morph", 12.0, 182.0, 112.0, fail())
-            secs = [pick_sec, copy_sec, close_sec, value_sec, view_sec, edit_sec]
+            secs = [pick_sec, copy_sec, close_sec, value_sec, view_sec, plus_sec, edit_sec]
             ext = fail()
         end
     end
@@ -1487,7 +1498,7 @@ demo.inspector.morph_half(
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
         db.command.execute(_, ui.screen.select(screen, shape))
         demo.inspector.morph_half(secs, ext, screen)
-        secs = [pick_sec, copy_sec, close_sec, value_sec, view_sec, edit_sec]
+        secs = [pick_sec, copy_sec, close_sec, value_sec, view_sec, plus_sec, edit_sec]
         ui.section(vprops, vkids) = value_sec
         map.get(ok(vtag), vprops, ui.section.tag())
         test.eq("value", vtag)
@@ -1503,6 +1514,15 @@ demo.inspector.morph_half(
         list.rest(wtexts, wkids)
         list.first(wtext, wtexts)
         ui.text(_, "demo.shape") = wtext
+        // the plus: label-as-tag, click-capturing, 24 wide at x 100 (ADR-0186)
+        ui.section(plus_props, _) = plus_sec
+        map.get(ok(plus_tag), plus_props, ui.section.tag())
+        test.eq("+", plus_tag)
+        map.get(ok(plus_cap), plus_props, ui.section.capture())
+        ui.capture(plus_kinds) = plus_cap
+        test.eq({ui.event.click()}, plus_kinds)
+        map.get(ok(plus_size), plus_props, ui.section.size())
+        test.eq(size(24.0, 18.0), plus_size)
         // pick's label reads the parent: the board-parented shape paints pick
         ui.section(pprops, pkids) = pick_sec
         list.rest(ptexts, pkids)
@@ -1516,7 +1536,7 @@ demo.inspector.morph_half(
         // "?" content -- the empty state is the cells themselves
         test.screen(other_screen, other_board, 200.0, 200.0)
         demo.inspector.morph_half(secs0, ext0, other_screen)
-        secs0 = [pick0, copy0, close0, value0, view0, edit0]
+        secs0 = [pick0, copy0, close0, value0, view0, plus0, edit0]
         test.fail(ext0 = ok())
         ui.section(v0props, v0kids) = value0
         map.get(ok(_), v0props, ui.section.tag())
@@ -1524,6 +1544,11 @@ demo.inspector.morph_half(
         list.rest(v0texts, v0kids)
         list.first(v0text, v0texts)
         ui.text(_, "?") = v0text
+        // the plus is captureless-disabled too, label still its tag
+        ui.section(p0plus, _) = plus0
+        map.get(ok(p0tag), p0plus, ui.section.tag())
+        test.eq("+", p0tag)
+        test.fail(map.get(ok(_), p0plus, ui.section.capture()))
         ui.section(p0props, _) = pick0
         test.fail(map.get(ok(_), p0props, ui.section.capture()))
     end
@@ -3900,37 +3925,35 @@ demo.morph.pickup(
     end
 )
 
-// The view-as mount: the inspector's morph-tier action -- mounts a fresh
-// picker morph for the selection (the demo.morph.edit shape: the presenting
-// screen, a cascading position, the picker selected, the mode handoff
-// riding so the picker's rows receive clicks -- select mode masks
-// view-bound events, and the create gesture is the enter-editing gesture).
+// The view-picker mount walk: the one place that computes the picker's
+// frame, cascade, selection move, and mode handoff. Both opening commands
+// call it with their own intent, so the cell's replace and the plus's add
+// share one picker and one row table (ADR-0186, ADR-0187).
 // Refs: adr/0086-view-registry-view-as.md (ADR-0086)
 //   adr/0082-basic-editors.md (ADR-0082)
-//   adr/0172-view-as-repoints-the-target.md (ADR-0172)
-demo.morph.view.as(
-    db.id("01a24c2a-b6b4-7c2b-8638-a70b2542a15e")
+//   adr/0187-view-as-to-add.md (ADR-0187)
+demo.morph.view.mount(
+    db.id("01a277ce-d5a3-7b36-3174-f02f72d24c56")
     db.doc([
         text.para([
-            "View as the selection: ",
-            text.code("demo.morph.view.as(target, picker)"),
-            " mounts a ",
-            text.code("demo.view.picker()"),
-            " morph for the target -- the editor mount's shape (",
-            text.code("demo.morph.edit"),
-            "): the morph's value the target, view ",
+            "The shared mount walk for the view-as picker: ",
+            text.code("demo.morph.view.mount(batch, target, picker, intent)"),
+            " -- the pure batch every view-picker opening command applies: the morph's value the target, view ",
             text.code("demo.view.picker()"),
             ", parent the screen found through ",
             text.code("ui.screen.of"),
-            " (the presenting screen -- the button acts where it is), a cascading position sized to the registry's fitting-row count, and the picker selected with the mode handoff riding. Enabled whenever a selection exists -- it shops whatever is selected, morph or not. The picker closes on a row click (",
-            text.code("demo.view.as.apply"),
-            "): the pick re-points the target's view at the chosen one, closes the menu, and selects the target again -- the selected morph changes its view in place (ADR-0172)."
+            ", a cascading position sized to the registry's fitting-row count, the ",
+            text.code("demo.view.picker.intent()"),
+            " marker, and the picker selected with the mode handoff riding (the editor mount's shape, ",
+            text.code("demo.morph.edit"),
+            "). ",
+            text.link("adr/0187-view-as-to-add.md", ["ADR-0187"]),
+            " decides the two intents; this walk is their one statement."
         ])
     ])
-    db.schema(db.command())
-    db.shape([ui.morph(), ui.morph()])
+    db.schema(predicate())
 
-    db.command.batch(batch, target, picker)::
+    [batch, target, picker, intent]::
         ui.screen.of(screen, target)
         db.datom(ui.morph.value(target, v))
         cands = [view for db.datom(db.schema(view, ui.view())), db.datom(ui.view.of(view, _)), ui.view.fits(view, v)]
@@ -3946,6 +3969,7 @@ demo.morph.view.as(
             [db.op.assert(), picker, ui.morph.parent(), screen]
             [db.op.assert(), picker, ui.morph.position(), point(px, py)]
             [db.op.assert(), picker, ui.morph.size(), size(200.0, h)]
+            [db.op.assert(), picker, demo.view.picker.intent(), intent]
         ]
         try db.datom(ui.screen.selected(screen, old))
         then
@@ -3964,6 +3988,48 @@ demo.morph.view.as(
         else batch = sel_moves
         end
     end
+)
+
+// The view-as mount: the inspector's morph-tier action -- mounts a fresh
+// picker morph for the selection (the demo.morph.edit shape: the presenting
+// screen, a cascading position, the picker selected, the mode handoff
+// riding so the picker's rows receive clicks -- select mode masks
+// view-bound events, and the create gesture is the enter-editing gesture).
+// Refs: adr/0086-view-registry-view-as.md (ADR-0086)
+//   adr/0082-basic-editors.md (ADR-0082)
+//   adr/0172-view-as-repoints-the-target.md (ADR-0172)
+//   adr/0187-view-as-to-add.md (ADR-0187)
+demo.morph.view.as(
+    db.id("01a24c2a-b6b4-7c2b-8638-a70b2542a15e")
+    db.doc([
+        text.para([
+            "View as the selection: ",
+            text.code("demo.morph.view.as(target, picker)"),
+            " mounts a ",
+            text.code("demo.view.picker()"),
+            " morph for the target -- the editor mount's shape (",
+            text.code("demo.morph.edit"),
+            "): the morph's value the target, view ",
+            text.code("demo.view.picker()"),
+            ", parent the screen found through ",
+            text.code("ui.screen.of"),
+            " (the presenting screen -- the button acts where it is), a cascading position sized to the registry's fitting-row count, and the picker selected with the mode handoff riding. Enabled whenever a selection exists -- it shops whatever is selected, morph or not. The picker closes on a row click (",
+            text.code("demo.view.as.apply"),
+            "): the pick re-points the target's view at the chosen one, closes the menu, and selects the target again -- the selected morph changes its view in place (ADR-0172). The picker's ",
+            text.code("demo.view.picker.intent()"),
+            " marker reads ",
+            text.code("demo.view.picker.replace()"),
+            " (the cell; the plus has its own sibling command, ",
+            text.code("demo.morph.view.add"),
+            ", ADR-0187)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), ui.morph()])
+
+    db.command.batch(batch, target, picker)::
+        demo.morph.view.mount(batch, target, picker, demo.view.picker.replace())
+    end
 
     test()::
         test.screen(s, b, 280.0, 140.0)
@@ -3979,6 +4045,7 @@ demo.morph.view.as(
         test.ok(db.datom(ui.morph.value(pk, target)))
         test.ok(db.datom(ui.morph.view(pk, demo.view.picker())))
         test.ok(db.datom(ui.morph.parent(pk, s)))
+        test.ok(db.datom(demo.view.picker.intent(pk, demo.view.picker.replace())))
         test.ok(db.datom(ui.screen.selected(s, pk)))
         test.fail(db.datom(ui.screen.mode(s, _)))
         // the size fits the registry: the card's 8-pixel pad over one
@@ -3986,6 +4053,54 @@ demo.morph.view.as(
         db.datom(ui.morph.size(pk, size(w, h)))
         cands = [view for db.datom(db.schema(view, ui.view())), db.datom(ui.view.of(view, _)), ui.view.fits(view, "hi")]
         h = 8.0 + 14.0 * @list.length(cands)
+    end
+)
+
+// The plus's picker mount: the cell's sibling command, sharing the one
+// mount walk but stamping the add intent on the picker morph so its row
+// click adds a fresh presentation instead of re-pointing the target
+// (ADR-0186, ADR-0187).
+// Refs: adr/0086-view-registry-view-as.md (ADR-0086)
+//   adr/0187-view-as-to-add.md (ADR-0187)
+demo.morph.view.add(
+    db.id("01a277ce-d5a3-715e-29c7-220916d02e3e")
+    db.doc([
+        text.para([
+            "View as the selection, adding a presentation: ",
+            text.code("demo.morph.view.add(target, picker)"),
+            " mounts a ",
+            text.code("demo.view.picker()"),
+            " morph for the target through the shared mount walk (",
+            text.code("demo.morph.view.mount"),
+            ") with the ",
+            text.code("demo.view.picker.add()"),
+            " marker. Everything else -- the presenting screen, the cascade, the current-view mark, the selection and mode handoff -- is the cell's mount verbatim; only the pick differs (",
+            text.code("demo.view.as.add"),
+            ", ADR-0187)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), ui.morph()])
+
+    db.command.batch(batch, target, picker)::
+        demo.morph.view.mount(batch, target, picker, demo.view.picker.add())
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(target)
+        uuid.now(pk)
+        db.transact(_, [
+            [target, ui.morph.value(), "hi"]
+            [target, ui.morph.view(), value()]
+            [target, ui.morph.parent(), s]
+        ])
+        db.command.execute(_, demo.morph.view.add(target, pk))
+        test.ok(db.datom(ui.morph.value(pk, target)))
+        test.ok(db.datom(ui.morph.view(pk, demo.view.picker())))
+        test.ok(db.datom(ui.morph.parent(pk, s)))
+        test.ok(db.datom(demo.view.picker.intent(pk, demo.view.picker.add())))
+        test.ok(db.datom(ui.screen.selected(s, pk)))
     end
 )
 
@@ -4682,7 +4797,7 @@ demo.inspector.button(
             text.code("demo.inspector.button(sec, label, x, y, w, on)"),
             " -- an 18-pixel ",
             text.link(ui.button.mini()),
-            " card at (x, y) carrying the label, the widths following the labels (nav row: back 36, home 40, fwd 32; create row: new 32, find 78; actions row: pick 32, copy 36, close 40; edit morph 112 on its own row), enabled or not. Enabled: ",
+            " card at (x, y) carrying the label, the widths following the labels (nav row: back 36, home 40, fwd 32; create row: new 32, find 78; actions row: pick 32, copy 36, close 40; edit morph 112 on its own row; the view row's + 24 at x 100 beside the narrowed 84-wide cell, ADR-0186), enabled or not. Enabled: ",
             text.link(ui.button.events()),
             " carries ",
             text.code("ui.capture({ui.event.click()})"),
@@ -4711,6 +4826,28 @@ demo.inspector.button(
                 ui.button.tag() => label
             }, label)
         end
+    end
+
+    test("the plus is a labelled 24-wide mini, click-capturing when enabled")::
+        demo.inspector.button(sec, "+", 100.0, 160.0, 24.0, ok())
+        ui.section(props, kids) = sec
+        map.get(ok(tag), props, ui.section.tag())
+        test.eq("+", tag)
+        map.get(ok(cap), props, ui.section.capture())
+        ui.capture(kinds) = cap
+        test.eq({ui.event.click()}, kinds)
+        map.get(ok(sz), props, ui.section.size())
+        map.get(ok(pos), props, ui.section.position())
+        test.eq(size(24.0, 18.0), sz)
+        test.eq(point(100.0, 160.0), pos)
+        list.rest(texts, kids)
+        list.first(text_el, texts)
+        ui.text(_, "+") = text_el
+        demo.inspector.button(off, "+", 100.0, 160.0, 24.0, fail())
+        ui.section(off_props, _) = off
+        map.get(ok(off_tag), off_props, ui.section.tag())
+        test.eq("+", off_tag)
+        test.fail(map.get(ok(_), off_props, ui.section.capture()))
     end
 )
 
@@ -4763,7 +4900,12 @@ demo.inspector.cell(
         list.rest(texts, kids)
         list.first(text_el, texts)
         ui.text(_, "\"alpha\"") = text_el
-        demo.inspector.cell(off, "view", 12.0, 160.0, 112.0, "?", fail())
+        // the view cell's narrowed band (ADR-0186), still its fixed tag
+        demo.inspector.cell(view_sec, "view", 12.0, 160.0, 84.0, "demo.shape", ok())
+        ui.section(vprops, _) = view_sec
+        map.get(ok(vsz), vprops, ui.section.size())
+        test.eq(size(84.0, 18.0), vsz)
+        demo.inspector.cell(off, "view", 12.0, 160.0, 84.0, "?", fail())
         ui.section(off_props, _) = off
         map.get(ok(off_tag), off_props, ui.section.tag())
         test.eq("view", off_tag)
@@ -4804,11 +4946,11 @@ demo.inspector(
             text.code("demo.inspector.create_row"),
             " / ",
             text.code("demo.morph.new.open"),
-            " / ADR-0136, beside find's reserved seat -- captureless-disabled until the omnibox work lands, ADR-0149), both mode-independent. The morph tier (the re-flow, ADR-0148): the actions pick/copy/close above, the value and view cells -- the who-lines as ",
+            " / ADR-0136, beside find's reserved seat -- captureless-disabled until the omnibox work lands, ADR-0149), both mode-independent. The morph tier (the re-flow, ADR-0148): the actions pick/copy/close above, the value and view cells -- the view row split into a narrowed cell and a + action (ADR-0186) -- the who-lines as ",
             text.link(ui.button.cell()),
             " cards, the value in ",
             text.code("string.render"),
-            " canonical form, the view by name, each cell's click opening the surface it names (the value's editor through demo.value.edit, the view-as picker through demo.morph.view.as; ADR-0149) -- then edit morph; the params and geometry lines retired, the extra data's display living in the view's own section or the editors, the geometry in the rings and the editors. The actions ",
+            " canonical form, the view by name, each cell's click opening the surface it names (the value's editor through demo.value.edit, the view-as picker through demo.morph.view.as and the cell's replace pick, the + mini opening the same picker with the add intent through demo.morph.view.add; ADR-0149, ADR-0187) -- then edit morph; the params and geometry lines retired, the extra data's display living in the view's own section or the editors, the geometry in the rings and the editors. The actions ",
             text.code("demo.morph.edit"),
             " / ",
             text.code("demo.morph.pickup"),
@@ -4841,7 +4983,7 @@ demo.inspector(
             text.code("ui.morph.position"),
             " (the pan gesture's shape). A press-release on the band moves nothing and navigates nowhere -- a title-bar click. The buttons capture only the click, the frame's subtree union carrying the press, so the click commits to the frame -- and retargets (ADR-0127) to the deepest click-capturing section under it containing the release point: the pressed button, its tag riding (ADR-0126). The dispatch (",
             text.link(demo.inspector.dispatch()),
-            ") is unification, not geometry: one clause per painted tag, top to bottom -- browse, select, history, back, home, fwd, new, pick, put, copy, close, value, view, edit morph -- the presets' labels and the cells' fixed tags the single statement of each control's extent (pick and put the one pickup action's two painted tags; new mounting the constructor menu morph per click, ADR-0136; find paints no clause -- captureless, no click ever carries its tag); a disabled button's region no-ops because its card is captureless and the retarget finds nothing, a stale control's clause no-ops on its headline read. The last clause is the extension fallback (ADR-0144): a tag no pane clause claimed -- and, through the handle's catch-all, every untagged click, key, and pointer move the pane does not consume -- routes to ",
+            ") is unification, not geometry: one clause per painted tag, top to bottom -- browse, select, history, back, home, fwd, new, pick, put, copy, close, value, view, +, edit morph -- the presets' labels and the cells' fixed tags the single statement of each control's extent (pick and put the one pickup action's two painted tags; new mounting the constructor menu morph per click, ADR-0136; find paints no clause -- captureless, no click ever carries its tag); a disabled button's region no-ops because its card is captureless and the retarget finds nothing, a stale control's clause no-ops on its headline read. The last clause is the extension fallback (ADR-0144): a tag no pane clause claimed -- and, through the handle's catch-all, every untagged click, key, and pointer move the pane does not consume -- routes to ",
             text.link(demo.inspector.extension()),
             ", which commits the selected view's ",
             text.code("ui.view.inspector_handle"),
@@ -5004,6 +5146,7 @@ demo.inspector(
                 "close"
                 "value"
                 "view"
+                "+"
                 "edit morph"
             },
             roster
@@ -5125,6 +5268,7 @@ demo.inspector(
         ui.tree.tagged(pick2, tree3, "pick")
         ui.tree.tagged(value_cell3, tree3, "value")
         ui.tree.tagged(view_cell3, tree3, "view")
+        ui.tree.tagged(plus3, tree3, "+")
         ui.tree.tagged(edit3, tree3, "edit morph")
         // the cells are the who-lines: the value in string.render form,
         // the view by name, the fixed tags beside them (ADR-0147)
@@ -5141,12 +5285,69 @@ demo.inspector(
         list.rest(w3texts, w3kids)
         list.first(w3text, w3texts)
         ui.text(_, "demo.shape") = w3text
+        ui.section(plus3props, _) = plus3
+        map.get(ok(plus3tag), plus3props, ui.section.tag())
+        test.eq("+", plus3tag)
+        test.ok(map.get(ok(_), plus3props, ui.section.capture()))
         ui.section(eprops3, _) = edit3
         map.get(ok(e3tag), eprops3, ui.section.tag())
         test.eq("edit morph", e3tag)
         ui.section(_, pick_kids) = pick2
         pick_kids = [_, ptext]
         ui.text(_, "pick") = ptext
+    end
+
+    test("the view cell replaces; the plus adds a presentation")::
+        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        db.command.execute(_, ui.screen.select(screen, shape))
+        // the cell's tag opens a replace picker over the selection's value;
+        // the picker's row walk is the one the render painted
+        test.deliver(insp, ui.event.click(point(0.0, 0.0), "view"))
+        db.datom(ui.screen.selected(screen, pk1))
+        test.ok(db.datom(demo.view.picker.intent(pk1, demo.view.picker.replace())))
+        test.ok(db.datom(ui.morph.value(pk1, shape)))
+        // the db.entity row (a value()-declared view) fits "alpha" and is
+        // not the shape's current view, so the replace is a real write
+        cands = [view for db.datom(db.schema(view, ui.view())), db.datom(ui.view.of(view, _)), ui.view.fits(view, "alpha")]
+        before = [1 for list.member(view, cands), ord.cmp(o, view, db.entity()), o = ord.lt()]
+        list.length(nbefore, before)
+        yrow = 4.0 + 14.0 * nbefore + 7.0
+        test.deliver(pk1, ui.event.click(point(60.0, yrow)))
+        db.query.row_at(chosen, cands, yrow - 4.0)
+        test.eq(db.entity(), chosen)
+        test.ok(db.datom(ui.morph.view(shape, db.entity())))
+        test.ok(db.datom(ui.morph.value(shape, "alpha")))
+        test.fail(db.datom(ui.morph.value(pk1, _)))
+        test.ok(db.datom(ui.screen.selected(screen, shape)))
+        // the plus opens the same picker with the add intent. Clicking the
+        // current view's row adds a duplicate here, never a no-op
+        test.deliver(insp, ui.event.click(point(0.0, 0.0), "+"))
+        db.datom(ui.screen.selected(screen, pk2))
+        test.ok(db.datom(demo.view.picker.intent(pk2, demo.view.picker.add())))
+        db.datom(ui.morph.view(shape, current))
+        test.eq(current, db.entity())
+        // the picker's frame is captured before the pick closes its menu
+        db.datom(ui.morph.position(pk2, pk_at))
+        db.datom(ui.morph.size(pk2, pk_sz))
+        test.deliver(pk2, ui.event.click(point(60.0, yrow)))
+        db.datom(ui.screen.selected(screen, added))
+        test.fail(added = shape)
+        test.fail(added = pk2)
+        test.ok(db.datom(ui.morph.value(added, "alpha")))
+        test.ok(db.datom(ui.morph.view(added, db.entity())))
+        test.ok(db.datom(ui.morph.parent(added, screen)))
+        db.datom(ui.morph.position(added, add_at))
+        test.eq(add_at, pk_at)
+        db.datom(ui.morph.size(added, add_sz))
+        test.eq(add_sz, pk_sz)
+        // the source and the menu: source untouched, picker closed
+        test.ok(db.datom(ui.morph.view(shape, db.entity())))
+        test.ok(db.datom(ui.morph.value(shape, "alpha")))
+        test.fail(db.datom(ui.morph.value(pk2, _)))
+        test.fail(db.datom(demo.view.picker.intent(pk2, _)))
+        // one transaction, stamped for the pick rather than the writer
+        stamps = [st for db.datom(tx, db.tx.command(), st)]
+        test.ok(list.member(demo.view.as.add(pk2, db.entity(), added), stamps))
     end
 
     test("pick and put re-parent across the origin")::
@@ -5231,6 +5432,7 @@ demo.inspector(
             _
             value_cell5
             view_cell5
+            plus5
             _
         ]
         // the damaged attrs read "?" (the per-attr fallback), the cells
@@ -5246,6 +5448,10 @@ demo.inspector(
         list.rest(w5texts, w5kids)
         list.first(w5text, w5texts)
         ui.text(_, "?") = w5text
+        // the plus stays enabled on a damaged selection -- its click
+        // no-ops one read deep, never a paint-time guard
+        ui.section(w5plus, _) = plus5
+        test.ok(map.get(ok(_), w5plus, ui.section.capture()))
     end
 
     test("browse displays the stale selection and keeps the actions live")::
@@ -5386,6 +5592,7 @@ demo.inspector(
                 "close"
                 "value"
                 "view"
+                "+"
                 "edit morph"
                 "extension mount"
                 "ui.button.large"
@@ -5447,6 +5654,7 @@ demo.inspector(
                 "close"
                 "value"
                 "view"
+                "+"
                 "edit morph"
             },
             roster2
@@ -6026,6 +6234,56 @@ demo.query.labeled(
     end
 )
 
+// The picker's pick intent: per-morph state, not a global or a second view.
+// The two inspector controls mount the same picker with different markers;
+// the row walk reads its own morph's marker on every click (ADR-0187).
+// Refs: adr/0187-view-as-to-add.md (ADR-0187)
+demo.view.picker.intent(
+    db.id("01a277ce-d5a2-7403-0aa5-5da8ad7bf9f9")
+    db.doc([
+        text.para([
+            "The view-as picker's pick intent: the marker asserted on the picker morph by its opening command -- ",
+            text.code("demo.view.picker.replace()"),
+            " for the inspector's view cell (re-point the target, ADR-0172) or ",
+            text.code("demo.view.picker.add()"),
+            " for its plus action (add a fresh presentation, ADR-0187). Absence reads as replace, the cell's standing semantics. The render never reads it: the two intents share one registry walk, one row table, one mark, and one hit test; the handler reads its own morph's marker one read deep at pick time, so several pickers with different intents can stand open at once."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0187-view-as-to-add.md (ADR-0187)
+demo.view.picker.replace(
+    db.id("01a277ce-d5a2-7b16-0353-d2882d34b217")
+    db.doc([
+        text.para([
+            "The replace intent (",
+            text.link(demo.view.picker.intent()),
+            ", ADR-0187): the view cell's picker. Its row click executes ",
+            text.code("demo.view.as.apply(picker, chosen)"),
+            " -- the selected morph's view is re-pointed in place, the menu closes, and the inspector returns to the target (ADR-0172). Clicking the current view's row is the empty retract/assert no-op."
+        ])
+    ])
+    db.schema(value())
+)
+
+// Refs: adr/0187-view-as-to-add.md (ADR-0187)
+demo.view.picker.add(
+    db.id("01a277ce-d5a3-732e-2fad-5cf8e13cd8b0")
+    db.doc([
+        text.para([
+            "The add intent (",
+            text.link(demo.view.picker.intent()),
+            ", ADR-0187): the plus action's picker. Its row click executes ",
+            text.code("demo.view.as.add(picker, chosen, fresh)"),
+            " -- a fresh morph carrying the target's value under the chosen view is added at the picker's frame, the menu closes, and the inspector names the addition. The source is untouched; clicking the current view's row adds a duplicate."
+        ])
+    ])
+    db.schema(value())
+)
+
 // The view registry and view-as (ADR-0086): the picker -- a purpose-built
 // view of a morph (the target; the demo.morph.edit convention) whose render
 // enumerates the fitting views from the ui.view.of registry and whose row
@@ -6035,6 +6293,7 @@ demo.query.labeled(
 // through its registry, each stop a stamped, undoable transaction.
 // Refs: adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 //   adr/0172-view-as-repoints-the-target.md (ADR-0172)
+//   adr/0187-view-as-to-add.md (ADR-0187)
 demo.view.picker(
     db.id("01a24c2a-b6b4-7424-a5e3-95e32635b2cc")
     db.doc([
@@ -6061,7 +6320,11 @@ demo.view.picker(
             text.code("db.query"),
             " authoring pattern wholesale (delivery is frame-local; the handler re-runs the read pipeline, pure and repeatable). A row click executes ",
             text.code("demo.view.as.apply(picker, chosen)"),
-            ": the pick -- one fits-guarded transaction re-points the target's view at the chosen one (empty when it is the current view), closes the menu, and returns the selection to the target (ADR-0172)."
+            ": the pick -- one fits-guarded transaction re-points the target's view at the chosen one (empty when it is the current view), closes the menu, and returns the selection to the target (ADR-0172). A picker carrying ",
+            text.code("demo.view.picker.add()"),
+            " instead reads the same rows and adds a fresh presentation on the pick (",
+            text.code("demo.view.as.add"),
+            ", ADR-0187): the current view's row adds a duplicate, it is never a no-op. The intent is ordinary per-morph state, so two menus with different intents can stand open at once."
         ])
     ])
     db.schema(ui.view())
@@ -6108,7 +6371,12 @@ demo.view.picker(
             then ok()
             else
                 db.query.row_at(chosen, cands, y - 4.0)
-                db.command.execute(_, demo.view.as.apply(morph, chosen))
+                try db.datom(demo.view.picker.intent(morph, demo.view.picker.add()))
+                then
+                    uuid.now(fresh)
+                    db.command.execute(_, demo.view.as.add(morph, chosen, fresh))
+                else db.command.execute(_, demo.view.as.apply(morph, chosen))
+                end
             end
         else ok()
         end
@@ -6266,7 +6534,9 @@ demo.view.as.apply(
             text.code("demo.view.as.apply(picker, chosen)"),
             " -- one transaction re-pointing the target's ",
             text.link(ui.morph.view()),
-            " at the chosen view (retract/assert, suppressed when it is the current view), retracting the picker's five morph attrs -- the menu closes -- and returning the selection to the target. ",
+            " at the chosen view (retract/assert, suppressed when it is the current view), retracting the picker's six morph attrs (the five plus its ",
+            text.code("demo.view.picker.intent()"),
+            " marker) -- the menu closes -- and returning the selection to the target. ",
             text.code("ui.view.fits(chosen, v)"),
             " guards the batch (failure the silent decline -- the invariant checkable at edit time; the declined pick leaves the menu standing untouched). The target keeps its value, geometry, and any params (dormant extra data the new view reads only where it declares them); the view re-displays in place. One stamped transaction, undo restoring both the old view and the menu."
         ])
@@ -6282,6 +6552,7 @@ demo.view.as.apply(
         db.datom(ui.morph.view(target, current))
         db.datom(ui.morph.position(picker, at))
         db.datom(ui.morph.size(picker, size(w, h)))
+        db.datom(demo.view.picker.intent(picker, intent))
         try current = chosen
         then view_writes = []
         else view_writes = [
@@ -6295,6 +6566,7 @@ demo.view.as.apply(
             [db.op.retract(), picker, ui.morph.position(), at]
             [db.op.retract(), picker, ui.morph.size(), size(w, h)]
             [db.op.retract(), picker, ui.morph.parent(), screen]
+            [db.op.retract(), picker, demo.view.picker.intent(), intent]
         ]
         list.append(closed, view_writes, close_writes)
         try db.datom(ui.screen.selected(screen, old))
@@ -6328,6 +6600,7 @@ demo.view.as.apply(
             [picker, ui.morph.position(), point(30.0, 40.0)]
             [picker, ui.morph.size(), size(200.0, 78.0)]
             [picker, ui.morph.parent(), s]
+            [picker, demo.view.picker.intent(), demo.view.picker.replace()]
             [s, ui.screen.selected(), picker]
         ])
         // the fits guard: an unfitting chosen declines, everything standing
@@ -6343,7 +6616,126 @@ demo.view.as.apply(
         test.ok(db.datom(ui.morph.parent(target, s)))
         test.fail(db.datom(ui.morph.value(picker, _)))
         test.fail(db.datom(ui.morph.view(picker, _)))
+        test.fail(db.datom(demo.view.picker.intent(picker, _)))
         test.ok(db.datom(ui.screen.selected(s, target)))
+    end
+)
+
+// The plus's pick: the spawn-and-close product of ADR-0137, back under an
+// explicit affordance. One fits-guarded stamped transaction composes the
+// standard create writer at the picker's frame and retracts the picker --
+// the source keeps its view and params (ADR-0186, ADR-0187).
+// Refs: adr/0137-view-as-matches-the-menu-morphs.md (ADR-0137)
+//   adr/0180-the-standard-create-writer.md (ADR-0180)
+//   adr/0187-view-as-to-add.md (ADR-0187)
+demo.view.as.add(
+    db.id("01a277ce-d5a4-7ce7-0e38-5caf67a6d04d")
+    db.doc([
+        text.para([
+            "The view-as add: ",
+            text.code("demo.view.as.add(picker, chosen, fresh)"),
+            " -- one transaction that asserts a fresh morph carrying the target's value under the chosen view at the picker's parent, position, and size, then retracts the picker's six morph attrs. The product is written by applying the standard ",
+            text.code("ui.morph.create"),
+            " batch (ADR-0180): the screen branch selects the new morph and retracts the standing mode; the picker is usually that standing selection, so undo returns to it. No target params are carried -- value and view only, with the picker's frame -- and the source's dormant params stay on the source. ",
+            text.code("ui.view.fits(chosen, v)"),
+            " guards before any write, so an unfitting row or a stale target declines silently and leaves the menu standing. Stamped with this command, not with the writer's, so audit and undo read the user's pick as one act (ADR-0187)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), ui.view(), ui.morph()])
+
+    db.command.batch(batch, picker, chosen, fresh)::
+        db.datom(ui.morph.value(picker, target))
+        db.datom(ui.morph.value(target, v))
+        ui.view.fits(chosen, v)
+        db.datom(ui.morph.position(picker, at))
+        db.datom(ui.morph.size(picker, size(w, h)))
+        db.datom(ui.morph.parent(picker, parent))
+        db.datom(ui.morph.view(picker, demo.view.picker()))
+        db.datom(demo.view.picker.intent(picker, demo.view.picker.add()))
+        db.datom(db.command.batch(ui.morph.create(), clause))
+        apply([created, fresh, v, chosen, parent, at, [[ui.morph.size(), size(w, h)]]], clause)
+        close_writes = [
+            [db.op.retract(), picker, ui.morph.value(), target]
+            [db.op.retract(), picker, ui.morph.view(), demo.view.picker()]
+            [db.op.retract(), picker, ui.morph.parent(), parent]
+            [db.op.retract(), picker, ui.morph.position(), at]
+            [db.op.retract(), picker, ui.morph.size(), size(w, h)]
+            [db.op.retract(), picker, demo.view.picker.intent(), demo.view.picker.add()]
+        ]
+        list.append(batch, created, close_writes)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(target)
+        uuid.now(picker)
+        uuid.now(fresh)
+        db.transact(_, [
+            [target, ui.morph.value(), "hello"]
+            [target, ui.morph.view(), value()]
+            [target, ui.morph.parent(), s]
+            [target, bitmap.scale(), 5]
+            [picker, ui.morph.value(), target]
+            [picker, ui.morph.view(), demo.view.picker()]
+            [picker, ui.morph.position(), point(30.0, 40.0)]
+            [picker, ui.morph.size(), size(200.0, 78.0)]
+            [picker, ui.morph.parent(), s]
+            [picker, demo.view.picker.intent(), demo.view.picker.add()]
+            [s, ui.screen.selected(), picker]
+        ])
+        // the fits guard declines, everything standing
+        test.fail(db.command.execute(_, demo.view.as.add(picker, db.command(), fresh)))
+        test.ok(db.datom(ui.morph.view(target, value())))
+        test.ok(db.datom(ui.morph.value(picker, target)))
+        test.ok(db.datom(ui.screen.selected(s, picker)))
+        db.command.execute(tx, demo.view.as.add(picker, db.entity(), fresh))
+        // the fresh morph: the picker's frame, the target's value, the
+        // chosen view, no copy of the source's dormant params
+        test.ok(db.datom(ui.morph.value(fresh, "hello")))
+        test.ok(db.datom(ui.morph.view(fresh, db.entity())))
+        test.ok(db.datom(ui.morph.parent(fresh, s)))
+        test.ok(db.datom(ui.morph.position(fresh, point(30.0, 40.0))))
+        test.ok(db.datom(ui.morph.size(fresh, size(200.0, 78.0))))
+        test.fail(db.datom(bitmap.scale(fresh, _)))
+        // the source is untouched, its param still dormant on it
+        test.ok(db.datom(ui.morph.view(target, value())))
+        test.ok(db.datom(ui.morph.value(target, "hello")))
+        test.ok(db.datom(ui.morph.parent(target, s)))
+        test.ok(db.datom(bitmap.scale(target, 5)))
+        // the menu closes (all six attrs), the addition is selected
+        test.fail(db.datom(ui.morph.value(picker, _)))
+        test.fail(db.datom(ui.morph.view(picker, _)))
+        test.fail(db.datom(ui.morph.parent(picker, _)))
+        test.fail(db.datom(ui.morph.position(picker, _)))
+        test.fail(db.datom(ui.morph.size(picker, _)))
+        test.fail(db.datom(demo.view.picker.intent(picker, _)))
+        test.ok(db.datom(ui.screen.selected(s, fresh)))
+        // one stamped transaction, named for the pick -- undo of that
+        // transaction is its mirror: the fresh morph retracts, the picker's
+        // six attrs and the old selection return
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(demo.view.as.add(picker, db.entity(), fresh), stamp)
+        db.retract(_, [
+            [fresh, ui.morph.value(), "hello"]
+            [fresh, ui.morph.view(), db.entity()]
+            [fresh, ui.morph.parent(), s]
+            [fresh, ui.morph.position(), point(30.0, 40.0)]
+            [fresh, ui.morph.size(), size(200.0, 78.0)]
+            [s, ui.screen.selected(), fresh]
+        ])
+        db.transact(_, [
+            [picker, ui.morph.value(), target]
+            [picker, ui.morph.view(), demo.view.picker()]
+            [picker, ui.morph.parent(), s]
+            [picker, ui.morph.position(), point(30.0, 40.0)]
+            [picker, ui.morph.size(), size(200.0, 78.0)]
+            [picker, demo.view.picker.intent(), demo.view.picker.add()]
+            [s, ui.screen.selected(), picker]
+        ])
+        test.fail(db.datom(ui.morph.value(fresh, _)))
+        test.ok(db.datom(ui.morph.value(picker, target)))
+        test.ok(db.datom(ui.screen.selected(s, picker)))
     end
 )
 

@@ -28,3 +28,7 @@ The phase-1 review verdict ([ADR-0136](0136-the-create-menu-mounts-as-a-morph.md
 ## Amendment (2026-12-13): the pick re-points the target
 
 [ADR-0172](0172-view-as-repoints-the-target.md) reverses this record's spawn-and-close for view as: once the view cell absorbed the picker ([ADR-0149](0149-the-cell-actions.md)), the inspector's view-editing surface should change the selected morph, not duplicate it. The row click is now `demo.view.as.apply(picker, chosen)` — one fits-guarded stamped transaction retract-carrying the target's `ui.morph.view` to the chosen view (empty when already current), closing the picker in the same transaction, and returning the selection to the target. `demo.view.as.spawn` retires and the picker handler no longer mints a fresh id; the mount, registry, fits-guard, row enumeration, and current-row mark are untouched. The target's value, geometry, and stored params survive; the windows reading stands for creates and other spawn flows, not for view as.
+
+## Amendment (2026-12-14, the plus affordance)
+
+[ADR-0187](0187-view-as-to-add.md) brings this record's spawn-and-close product back under the inspector's explicit `+` action, as `demo.view.as.add(picker, chosen, fresh)` composed over the standard `ui.morph.create` writer: the picker's frame and parent, value + view only, menu closed and fresh morph selected in one stamped transaction. The cell's replace pick is unchanged; this record stays the source of the frame and no-params rules.
