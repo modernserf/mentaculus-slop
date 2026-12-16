@@ -5774,6 +5774,463 @@ db.doc(
     db.attr.type(union(string(), list.of(text.block())))
 )
 
+// Refs: adr-0200-doc-views-and-doc-browsing.md (ADR-0200)
+//   adr-0201-doc-links-and-browse-interaction.md (ADR-0201)
+db.doc.view(
+    db.id("04c1ad4b-a95d-4b5a-988e-2dc8739d3ac9")
+    db.doc([
+        text.para([
+            "The entity-doc browser: the standard view of an entity's ",
+            text.link(db.doc()),
+            " prose. The morph's ",
+            text.code("ui.morph.value"),
+            " names the subject entity -- a 0-item box is the entity itself; a completed box its head entity, ",
+            text.link(db.entity()),
+            "'s subject rule; a non-box value is out of contract. A rendered document is headed by the subject's ",
+            text.link(db.label_of()),
+            " display name in ",
+            text.link(ui.doc.style.heading()),
+            " (the headline family's large cut, 32px line height) at the wrapper's top-left, then the body below (a 40-logical-pixel band: 32px header line plus an 8px gap). The render reads the subject's first ",
+            text.code("db.doc"),
+            " datom in ",
+            text.code("db.datom"),
+            "'s value order (the attr is not constraint-one, so this is the deterministic first-doc read), normalizes through ",
+            text.link(text.of()),
+            " (a bare string lifts to a one-paragraph document), lays it out through ",
+            text.link(ui.doc.view()),
+            ", and wraps it in the standard card with an 8-logical-pixel inset (the doc layout's width is ",
+            text.code("ui.morph.size.width - 16.0"),
+            "). An entity with no ",
+            text.code("db.doc"),
+            ", a non-entity value, or an out-of-contract doc degrades to the empty card -- the standard-view posture, never a render throw. The morph's value stays the entity reference while the displayed document changes."
+        ])
+        text.para([
+            "Only the entity browser makes entity links live: ",
+            text.link(ui.doc.links()),
+            " supplies each link fragment's target and rect, and every fragment whose target is a 0-item entity box gains two sibling overlay sections at that rect -- a browse click section stamping ",
+            text.code("ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})"),
+            " and a link-index tag (",
+            text.code("string.render"),
+            " of the occurrence index), and a captureless drag-only section stamping ",
+            text.code("ui.section.drag() => ui.drag(target, value())"),
+            " (placed after the click section so select mode's assembly arms it topmost while browse leaves it event-transparent). String-target and other non-entity links stay visually underlined and captureless (inert in v1). In browse mode a tagged click opens a new morph on the presenting screen through ",
+            text.link(ui.morph.presenting()),
+            " and the standard ",
+            text.link(ui.morph.create()),
+            " writer: a fresh entity (minted at the gesture by ",
+            text.code("uuid.now"),
+            ") mounted on the presenting screen at the source's root-converted position plus (12.0, 12.0) -- the cascade placement -- with the same size as the source, value the link's target entity, view ",
+            text.code("db.doc.view()"),
+            ", and selected by the create writer; the source morph, its value, geometry, and displayed document stay untouched. One stamped transaction, so undo removes the new morph. An unpresented source declines (no-op); the handle recomputes links from the current doc and size before resolving the tag index, so a stale tag no-ops or resolves against what the morph would show now; a click on a missing-doc target still opens a morph carrying that target (it renders the empty card). In select mode the overlay's drag stamp arms the existing tear-off machinery: the link's target entity tears off under ",
+            text.code("value()"),
+            ", spawning a copied value morph at the ghost's size on the resolved board; a zero-delta select click commits nothing. No morph params; the view is listed through ",
+            text.code("ui.view.of(value())"),
+            " (the entity-view declarative posture) so the registry picker offers it."
+        ])
+    ])
+    db.schema(ui.view())
+    ui.view.of(value())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
+        try
+            box(val, entity, _)
+            docs = [d for db.datom(entity, db.doc(), d)]
+            list.first(raw, docs)
+            text.of(doc, raw)
+        then
+            db.label_of(label, entity)
+            header = ui.text(
+                {
+                    ui.text.position() => point(0.0, 0.0)
+                    ui.text.style() => ui.doc.style.heading()
+                },
+                label
+            )
+            dw = w - 16.0
+            ui.doc.view(rendered, doc, dw)
+            ui.doc.links(links, doc, dw)
+            live_clicks = [
+                ui.section(
+                    {
+                        ui.section.position() => pt
+                        ui.section.size() => sz
+                        ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                        ui.section.tag() => tag
+                    },
+                    []
+                )
+                for list.member(region, links),
+                    ui.doc.link(target, idx, pt, sz) = region,
+                    box(target, _, []),
+                    string.render(tag, idx)
+            ]
+            live_drags = [
+                ui.section(
+                    {
+                        ui.section.position() => pt
+                        ui.section.size() => sz
+                        ui.section.drag() => ui.drag(target, value())
+                    },
+                    []
+                )
+                for list.member(region, links),
+                    ui.doc.link(target, idx, pt, sz) = region,
+                    box(target, _, []),
+                    ignore = idx
+            ]
+            ui.section(rprops, rkids) = rendered
+            list.append(with_clicks, rkids, live_clicks)
+            list.append(doc_kids, with_clicks, live_drags)
+            map.put(shifted_props, rprops, ui.section.position(), point(0.0, 40.0))
+            doc_tree = ui.section(shifted_props, doc_kids)
+            wrapper = ui.section(
+                {
+                    ui.section.position() => point(8.0, 8.0)
+                    ui.section.size() => size(w - 16.0, h - 16.0)
+                },
+                [header, doc_tree]
+            )
+            card = ui.rect(
+                {
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => ui.style.card()
+                }
+            )
+            tree = ui.section(
+                {
+                    ui.section.position() => point(0.0, 0.0)
+                    ui.section.size() => size(w, h)
+                },
+                [card, wrapper]
+            )
+        else
+            tree = ui.section(
+                {
+                    ui.section.position() => point(0.0, 0.0)
+                    ui.section.size() => size(w, h)
+                },
+                [
+                    ui.rect(
+                        {
+                            ui.rect.position() => point(0.0, 0.0)
+                            ui.rect.size() => size(w, h)
+                            ui.rect.style() => ui.style.card()
+                        }
+                    )
+                ]
+            )
+        end
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(_, tag)
+        then
+            db.pull(morph, [
+                ui.morph.value(val),
+                ui.morph.size(size(w, h)),
+                ui.morph.position(point(px, py))
+            ])
+            box(val, entity, _)
+            docs = [d for db.datom(entity, db.doc(), d)]
+            list.first(raw, docs)
+            text.of(doc, raw)
+            ui.doc.links(links, doc, w - 16.0)
+            string.parse.value(parsed, tag)
+            ok(idx) = parsed
+            targets = [
+                t
+                for list.member(region, links),
+                    ui.doc.link(t, ridx, _, _) = region,
+                    ridx = idx,
+                    box(t, _, [])
+            ]
+            list.first(target, targets)
+            list.first([s, off], [[s, off] for ui.morph.presenting(s, off, morph, [])])
+            point(dx, dy) = off
+            uuid.now(fresh)
+            db.command.execute(
+                _,
+                ui.morph.create(
+                    fresh,
+                    target,
+                    db.doc.view(),
+                    s,
+                    point(px + dx + 12.0, py + dy + 12.0),
+                    [[ui.morph.size(), size(w, h)]]
+                )
+            )
+        else fail()
+        end
+    end
+
+    test("render: subject resolution, entity-link overlays, empty-card degradation")::
+        test.screen(screen, board, 280.0, 140.0)
+        uuid.now(m)
+        uuid.now(subject)
+        uuid.now(target)
+        uuid.now(holder)
+        uuid.now(blank)
+        uuid.now(m2)
+        uuid.now(plain)
+        uuid.now(m3)
+        uuid.now(m4)
+        uuid.now(m5)
+        uuid.now(multi)
+        uuid.now(m6)
+        db.transact(_, [
+            [subject, db.label(), "Subject Label"]
+            [target, db.label(), "Target Label"]
+            [subject, db.doc(), [text.para([
+                "Read ",
+                text.link(target, ["the target"]),
+                " and ",
+                text.link("doc.md", ["a doc"]),
+                "."
+            ])]]
+            [target, db.doc(), "target body"]
+            [holder, ui.morph.value(), target]
+            [m, ui.morph.view(), db.doc.view()]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+            [m, ui.morph.size(), size(200.0, 100.0)]
+            [m, ui.morph.parent(), board]
+            [m, ui.morph.value(), subject]
+        ])
+        db.datom(ui.view.render(db.doc.view(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(size(200.0, 100.0)), props, ui.section.size())
+        kids = [card, wrapper]
+        card = ui.rect(cp)
+        map.get(ok(ui.style.card()), cp, ui.rect.style())
+        ui.section(wprops, wkids) = wrapper
+        map.get(ok(point(8.0, 8.0)), wprops, ui.section.position())
+        map.get(ok(size(184.0, 84.0)), wprops, ui.section.size())
+        wkids = [header, doc_tree]
+        ui.text(hprops, "Subject Label") = header
+        map.get(ok(point(0.0, 0.0)), hprops, ui.text.position())
+        map.get(ok(ui.doc.style.heading()), hprops, ui.text.style())
+        ui.section(dpos, dkids) = doc_tree
+        map.get(ok(point(0.0, 40.0)), dpos, ui.section.position())
+        test.eq(3, @list.length(dkids))
+        list.at(overlay, dkids, 1)
+        ui.section(oprops, _) = overlay
+        map.get(
+            ok(ui.capture({ui.event.pointer.down(), ui.event.click()})),
+            oprops,
+            ui.section.capture()
+        )
+        map.get(ok("0"), oprops, ui.section.tag())
+        list.at(dragover, dkids, 2)
+        ui.section(dprops, _) = dragover
+        map.get(ok(ui.drag(target, value())), dprops, ui.section.drag())
+        test.fail(map.get(ok(_), dprops, ui.section.capture()))
+        // a bare-string db.doc renders through text.of, no overlay (no links)
+        db.transact(_, [
+            [plain, db.doc(), "plain doc"]
+            [m2, ui.morph.view(), db.doc.view()]
+            [m2, ui.morph.position(), point(10.0, 120.0)]
+            [m2, ui.morph.size(), size(100.0, 40.0)]
+            [m2, ui.morph.parent(), board]
+            [m2, ui.morph.value(), plain]
+        ])
+        apply([tree2, m2], rclause)
+        ui.section(_, kids2) = tree2
+        kids2 = [_, wrapper2]
+        ui.section(_, wkids2) = wrapper2
+        wkids2 = [_, doc_tree2]
+        ui.section(_, dkids2) = doc_tree2
+        test.eq(1, @list.length(dkids2))
+        // no db.doc -> empty card
+        db.transact(_, [
+            [m3, ui.morph.view(), db.doc.view()]
+            [m3, ui.morph.position(), point(10.0, 160.0)]
+            [m3, ui.morph.size(), size(100.0, 40.0)]
+            [m3, ui.morph.parent(), board]
+            [m3, ui.morph.value(), blank]
+        ])
+        apply([tree3, m3], rclause)
+        ui.section(_, kids3) = tree3
+        kids3 = [card3]
+        card3 = ui.rect(_)
+        // non-box value -> empty card
+        db.transact(_, [
+            [m4, ui.morph.view(), db.doc.view()]
+            [m4, ui.morph.position(), point(10.0, 200.0)]
+            [m4, ui.morph.size(), size(100.0, 40.0)]
+            [m4, ui.morph.parent(), board]
+            [m4, ui.morph.value(), "not an entity"]
+        ])
+        apply([tree4, m4], rclause)
+        ui.section(_, kids4) = tree4
+        kids4 = [card4]
+        card4 = ui.rect(_)
+        // multiple db.doc datoms: the first in value order wins, single-solution
+        db.transact(_, [
+            [multi, db.doc(), "b doc"]
+            [multi, db.doc(), "a doc"]
+            [m5, ui.morph.view(), db.doc.view()]
+            [m5, ui.morph.position(), point(10.0, 240.0)]
+            [m5, ui.morph.size(), size(100.0, 40.0)]
+            [m5, ui.morph.parent(), board]
+            [m5, ui.morph.value(), multi]
+        ])
+        list.collect(msols, [t]:: apply([t, m5], rclause) end)
+        test.eq(1, @list.length(msols))
+        u = @list.first(msols)
+        ui.section(_, k5) = u
+        k5 = [_, wrapper5]
+        ui.section(_, wk5) = wrapper5
+        wk5 = [_, doc5]
+        ui.section(_, dk5) = doc5
+        list.first(block5, dk5)
+        ui.section(_, bkids5) = block5
+        list.first(frag5, bkids5)
+        ui.text(_, "a doc") = frag5
+        // completed box subject: its head entity's doc
+        db.datom(ui.morph.value(holder, target_box))
+        box(completed, target_box, [1])
+        db.transact(_, [
+            [m6, ui.morph.view(), db.doc.view()]
+            [m6, ui.morph.position(), point(10.0, 280.0)]
+            [m6, ui.morph.size(), size(100.0, 40.0)]
+            [m6, ui.morph.parent(), board]
+            [m6, ui.morph.value(), completed]
+        ])
+        apply([tree6, m6], rclause)
+        ui.section(_, k6) = tree6
+        k6 = [_, wrapper6]
+        ui.section(_, wk6) = wrapper6
+        wk6 = [header6, doc6]
+        ui.text(_, "Target Label") = header6
+        ui.section(_, dk6) = doc6
+        list.first(block6, dk6)
+        ui.section(_, bkids6) = block6
+        list.first(frag6, bkids6)
+        ui.text(_, "target body") = frag6
+    end
+
+    test("browse click: opens a screen-level morph, source untouched, inert and stale targets")::
+        test.screen(screen, board, 280.0, 140.0)
+        uuid.now(m)
+        uuid.now(a)
+        uuid.now(b)
+        uuid.now(missing)
+        uuid.now(dead)
+        uuid.now(c)
+        uuid.now(quiet)
+        uuid.now(lonely)
+        uuid.now(mq)
+        uuid.now(md)
+        uuid.now(mc)
+        uuid.now(orphan_m)
+        db.transact(_, [
+            [a, db.doc(), [text.para([
+                "to ",
+                text.link(b, ["B"]),
+                " and ",
+                text.link("doc.md", ["doc"]),
+                " and ",
+                text.link(missing, ["missing"])
+            ])]]
+            [b, db.doc(), "B doc"]
+            [c, db.doc(), [text.para(["self ", text.link(c, ["self"])])]]
+            [quiet, db.doc(), "no links now"]
+            [dead, db.doc(), [text.para([text.link(missing, ["to missing"])])]]
+            [m, ui.morph.view(), db.doc.view()]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+            [m, ui.morph.size(), size(200.0, 100.0)]
+            [m, ui.morph.parent(), board]
+            [m, ui.morph.value(), a]
+            [mq, ui.morph.view(), db.doc.view()]
+            [mq, ui.morph.position(), point(10.0, 120.0)]
+            [mq, ui.morph.size(), size(120.0, 40.0)]
+            [mq, ui.morph.parent(), board]
+            [mq, ui.morph.value(), quiet]
+            [md, ui.morph.view(), db.doc.view()]
+            [md, ui.morph.position(), point(150.0, 120.0)]
+            [md, ui.morph.size(), size(120.0, 40.0)]
+            [md, ui.morph.parent(), board]
+            [md, ui.morph.value(), dead]
+            [mc, ui.morph.view(), db.doc.view()]
+            [mc, ui.morph.position(), point(140.0, 10.0)]
+            [mc, ui.morph.size(), size(120.0, 40.0)]
+            [mc, ui.morph.parent(), board]
+            [mc, ui.morph.value(), c]
+            [orphan_m, ui.morph.view(), db.doc.view()]
+            [orphan_m, ui.morph.position(), point(10.0, 10.0)]
+            [orphan_m, ui.morph.size(), size(120.0, 40.0)]
+            [orphan_m, ui.morph.parent(), lonely]
+            [orphan_m, ui.morph.value(), a]
+        ])
+        // entity link index 0 opens a new doc-browser morph on the screen;
+        // the source morph stays untouched (value, view, geometry, parent)
+        test.deliver(m, ui.event.click(point(1.0, 1.0), "0"))
+        test.ok(db.datom(ui.morph.value(m, a)))
+        test.fail(db.datom(ui.morph.value(m, b)))
+        test.ok(db.datom(ui.morph.view(m, db.doc.view())))
+        test.ok(db.datom(ui.morph.position(m, point(10.0, 10.0))))
+        test.ok(db.datom(ui.morph.size(m, size(200.0, 100.0))))
+        test.ok(db.datom(ui.morph.parent(m, board)))
+        // the new morph: selected, on the screen, same size, source + 12
+        db.datom(ui.screen.selected(screen, opened))
+        test.fail(db.datom(ui.morph.value(opened, a)))
+        test.ok(db.datom(ui.morph.value(opened, b)))
+        test.ok(db.datom(ui.morph.view(opened, db.doc.view())))
+        test.ok(db.datom(ui.morph.parent(opened, screen)))
+        test.ok(db.datom(ui.morph.position(opened, point(22.0, 22.0))))
+        test.ok(db.datom(ui.morph.size(opened, size(200.0, 100.0))))
+        test.ok(db.datom(
+            _,
+            db.tx.command(),
+            ui.morph.create(
+                opened,
+                b,
+                db.doc.view(),
+                screen,
+                point(22.0, 22.0),
+                [[ui.morph.size(), size(200.0, 100.0)]]
+            )
+        ))
+        // a non-click event is dropped
+        test.fail(test.deliver(m, ui.event.pointer.down(point(1.0, 1.0))))
+        // string-target link (index 1) is inert
+        test.fail(test.deliver(m, ui.event.click(point(1.0, 1.0), "1")))
+        test.ok(db.datom(ui.morph.value(m, a)))
+        // missing-doc target (index 2) still opens a morph; the render degrades empty
+        test.deliver(m, ui.event.click(point(1.0, 1.0), "2"))
+        db.datom(ui.screen.selected(screen, opened_missing))
+        test.ok(db.datom(ui.morph.value(opened_missing, missing)))
+        test.ok(db.datom(ui.morph.parent(opened_missing, screen)))
+        db.datom(ui.view.render(db.doc.view(), rclause))
+        apply([mtree, opened_missing], rclause)
+        ui.section(_, mkids) = mtree
+        mkids = [mcard]
+        mcard = ui.rect(_)
+        // a self-link on c opens another c morph too (no same-target suppression)
+        test.deliver(mc, ui.event.click(point(1.0, 1.0), "0"))
+        db.datom(ui.screen.selected(screen, opened_self))
+        test.ok(db.datom(ui.morph.value(opened_self, c)))
+        test.ok(db.datom(ui.morph.parent(opened_self, screen)))
+        test.ok(db.datom(ui.morph.value(mc, c)))
+        // bad tag / out-of-range index -> no-op (delivery fails)
+        test.fail(test.deliver(m, ui.event.click(point(1.0, 1.0), "nope")))
+        test.fail(test.deliver(m, ui.event.click(point(1.0, 1.0), "9")))
+        test.ok(db.datom(ui.morph.value(m, a)))
+        // stale doc (no links now) -> no-op
+        test.fail(test.deliver(mq, ui.event.click(point(1.0, 1.0), "0")))
+        test.ok(db.datom(ui.morph.value(mq, quiet)))
+        // a link to the missing-doc target still works
+        test.deliver(md, ui.event.click(point(1.0, 1.0), "0"))
+        db.datom(ui.screen.selected(screen, opened_dead))
+        test.ok(db.datom(ui.morph.value(opened_dead, missing)))
+        // an unpresented source declines (no presenting screen -> no-op)
+        test.fail(test.deliver(orphan_m, ui.event.click(point(1.0, 1.0), "0")))
+        test.ok(db.datom(ui.morph.value(orphan_m, a)))
+    end
+)
+
 // Refs: adr/0077-pretty-printing.md (ADR-0077)
 //   adr/0052-capture-set-event-vocabulary.md (ADR-0052); adr/0010-ui-protocol.md (ADR-0010)
 //   adr/0079-view-local-layout.md (ADR-0079); adr/0081-source-view-measured-columns.md (ADR-0081)
@@ -14862,7 +15319,11 @@ text.link(
             ", ",
             text.code("adr/0027-bytes-literal.md"),
             ") or an external locator. Slot 1 is the label's inline content; omitted -- the label-less one-slot form -- the run is the entity mention and the view synthesizes the label from the target's db.ident",
-            ". No target vocabulary is engine-enforced: a view resolves the targets it knows and renders unknown ones inert."
+            ". No target vocabulary is engine-enforced: a view resolves the targets it knows and renders unknown ones inert. The standard entity-doc browser ",
+            text.link(db.doc.view()),
+            " is the first live resolver: 0-item-box entity targets navigate in place on browse click and tear off on select drag, while string targets stay visually underlined and captureless/inert (",
+            text.link("adr-0201-doc-links-and-browse-interaction.md", ["ADR-0201"]),
+            ")."
         ])
     ])
     db.schema(text.inline())
@@ -16559,6 +17020,124 @@ ui.doc.style.underline(
     ui.style.stroke_width(1.0)
 )
 
+// Refs: adr-0201-doc-links-and-browse-interaction.md (ADR-0201)
+ui.doc.link(
+    db.id("0cacc859-027c-4c65-b518-18394633c58e")
+    db.doc([
+        text.para([
+            "A link-fragment region record returned by ",
+            text.link(ui.doc.links()),
+            ": ",
+            text.code("ui.doc.link(target, index, position, size)"),
+            ". ",
+            text.code("target"),
+            " is the fragment's original ",
+            text.link(text.link()),
+            " target value preserved verbatim (a 0-item entity box or a string); ",
+            text.code("index"),
+            " identifies the link occurrence in document order (all fragments of one wrapped link share it); ",
+            text.code("position"),
+            " and ",
+            text.code("size"),
+            " are the fragment's rect in the doc layout's coordinate frame (the ",
+            text.code("ui.doc.view"),
+            " output section's origin). Layout data, not protocol state."
+        ])
+    ])
+    db.schema(db.schema())
+    db.shape([value(), int(), point(), size()])
+
+    test()::
+        r = ui.doc.link("doc.md", 2, point(3.0, 4.0), size(10.0, 14.0))
+        ui.doc.link(t, i, p, s) = r
+        test.eq("doc.md", t)
+        test.eq(2, i)
+        test.eq(point(3.0, 4.0), p)
+        test.eq(size(10.0, 14.0), s)
+    end
+)
+
+// Refs: adr-0201-doc-links-and-browse-interaction.md (ADR-0201)
+ui.doc.links(
+    db.doc([
+        text.para([
+            "The doc layout's link-region reader, overloaded by arity like ",
+            text.link(ui.doc.view()),
+            ": ",
+            text.code("ui.doc.links(out, doc, width)"),
+            " and ",
+            text.code("ui.doc.links(out, doc, width, body_style)"),
+            " bind ",
+            text.code("out"),
+            " to the list of ",
+            text.link(ui.doc.link()),
+            " records for every link fragment the same layout would paint, in document/line order. The contract is ",
+            text.code("ui.doc.view"),
+            "'s exactly: normalized block list (normalize with ",
+            text.link(text.of()),
+            "), non-negative float width, optional strict body style; the same wrap metrics produce the same geometry. One index per ",
+            text.link(text.link()),
+            " occurrence, shared by fragments a wrapped link splits across lines; targets are preserved as values, never stringified. Passive ",
+            text.code("ui.doc.view"),
+            " output is unchanged -- this is the observation half of the one layout core, not a second layout."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        // normalized block list: one record per link, target preserved
+        ui.doc.links(one, [text.para(["see ", text.link("doc.md § A", ["the doc"]), "."])], 200.0)
+        test.eq(1, @list.length(one))
+        ui.doc.link(t0, i0, p0, s0) = @list.first(one)
+        test.eq("doc.md § A", t0)
+        test.eq(0, i0)
+        // arbitrary target values travel verbatim, entity boxes included
+        ui.doc.links(entity_link, [text.para([text.link(db.doc(), ["db.doc"])])], 200.0)
+        ui.doc.link(et, ei, _, _) = @list.first(entity_link)
+        test.eq(db.doc(), et)
+        test.eq(0, ei)
+        // multiple links, same target allowed: occurrence indices in document order
+        ui.doc.links(two, [
+            text.para([
+                text.link("same", ["first"]),
+                " and ",
+                text.link("same", ["second"])
+            ])
+        ], 400.0)
+        test.eq(2, @list.length(two))
+        list.collect(idxs, [i]:: list.member(r, two), ui.doc.link(_, i, _, _) = r end)
+        test.eq([0, 1], idxs)
+        // a wrapped link run splits into fragments sharing index and target
+        ui.doc.links(wrapped, [text.para([text.link("long-target-doc", ["wrap this link across lines"])])], 40.0)
+        test.ok(@list.length(wrapped) > 1)
+        list.collect(widxs, [i]:: list.member(wr, wrapped), ui.doc.link(_, i, _, _) = wr end)
+        list.collect(wtgts, [t]:: list.member(wr, wrapped), ui.doc.link(t, _, _, _) = wr end)
+        test.eq(@list.length(wrapped), @list.length([i for list.member(i, widxs), i = 0]))
+        test.eq(@list.length(wrapped), @list.length([z for list.member(t, wtgts), t = "long-target-doc"]))
+        list.collect(ys, [y]:: list.member(wr, wrapped), ui.doc.link(_, _, point(_, y), _) = wr end)
+        test.ok(@list.length([y for list.member(y, ys), y = @list.first(ys)]) < @list.length(ys))
+        // body-style overload: the parameter's metrics drive the geometry
+        doc = [text.para([text.link("t", ["measure me"]), " tail"])]
+        ui.doc.links(l3, doc, 200.0)
+        ui.doc.links(l4, doc, 200.0, ui.button.label.style())
+        ui.doc.link(_, _, _, size(w3, h3)) = @list.first(l3)
+        ui.doc.link(_, _, _, size(w4, h4)) = @list.first(l4)
+        test.ok(w3 != w4)
+        test.ok(h3 != h4)
+        // bare strings sit at the normalization boundary: text.of lifts them
+        text.of(norm, "plain string")
+        ui.doc.links(none, norm, 200.0)
+        test.eq([], none)
+        catch(
+            db.error.type_mismatch(exp1, _)::
+                test.eq("document block list", exp1)
+            end,
+            [ui.doc.links(_, "plain string", 200.0)]
+        )
+    end
+)
+
+// Refs: adr-0201-doc-links-and-browse-interaction.md (ADR-0201)
 // Refs: adr/0010-ui-protocol.md (ADR-0010); adr/0091-doc-view-body-style.md (ADR-0091)
 //   adr/0056-proportional-bitmap-faces.md (ADR-0056)
 //   adr/0065-gallery-boards.md (ADR-0065)
@@ -16584,7 +17163,9 @@ ui.doc.view(
         text.para([
             "The role-to-style table is glossary data (",
             text.code("ui.doc.style.*"),
-            "): body/em/strong foreground (identity styling -- the compiled face has no bold/italic), code and links tone, links underlined with a drawn 1px line. ",
+            "): body/em/strong foreground (identity styling -- the compiled face has no bold/italic), code and links tone, links underlined with a drawn 1px line. The layout's link-region observer is ",
+            text.link(ui.doc.links()),
+            ": the same walk returning per-fragment targets and rects without changing this view's passive output. ",
             text.code("text.link"),
             "'s entity targets synthesize their labels from ",
             text.code("db.ident"),
@@ -18877,7 +19458,6 @@ ui.morph.create(
     end
 )
 
-// Refs: adr/0070-interaction-modes.md (ADR-0070); adr/0061-pure-local-move-gesture.md (ADR-0061)
 ui.morph.place(
     db.id("01a2400a-0000-7000-8000-0000000000b1")
     db.doc([
@@ -21801,6 +22381,154 @@ ui.screen.presenting(
         // uuid.now mints v7s, so the first-minted screen sorts first
         ui.screen.of(first, m)
         test.eq(first, screen)
+    end
+)
+
+// Refs: adr-0133-inspector-actions-across-embeds.md (ADR-0133); adr-0104-the-embed.md (ADR-0104 decisions 2, 3, 6)
+//   adr-0059-typed-commands.md (ADR-0059); adr-0202-doc-link-opening-and-value-drag.md (ADR-0202)
+ui.morph.presenting(
+    db.id("01a25cda-0000-7000-8000-0000000000a1")
+    db.doc([
+        text.para([
+            "The outward screen walk: ",
+            text.code("ui.morph.presenting(screen, offset, entity, seen)"),
+            " binds screen to the screen presenting entity's plane and offset to the chain offset converting the entity's parent's coordinates to root coordinates -- ",
+            text.link(ui.screen.of()),
+            "'s structural climb extended, when the chain ends on an unpresented board, through presentation: to an embed morph presenting that board (",
+            text.link(ui.board()),
+            "'s pun: view ui.board, value the board ref), then outward from the embed. The offset is the move commit's chain arithmetic (ADR-0104 decision 4, ADR-0133): a presented board converts at -",
+            text.link(ui.screen.origin()),
+            ", a screen at zero, an embed-presented board at the container's offset plus the frame position plus the 1-logical-pixel border inset minus the ",
+            text.link(ui.board.viewport()),
+            " (read through ",
+            text.link(ui.view.param.of()),
+            ", the declared default the assembly itself resolves). The border inset is machinery's constant, mirrored here as the window chrome mirrors it -- one truth in the engine, every consumer spelled to match."
+        ])
+        text.para([
+            "Cycles decline: seen carries the boards the walk has entered through, and a board already on it fails -- absence, never a throw, the assembly's own ancestor walk (ADR-0104 decision 6). Multi-embed boards resolve first-found: the walk yields one solution per embed whose own outward resolution succeeds, in datom order (entity ascending -- the painter's sort at every level the walk shares with the assembly), and callers collect the solutions and bind the first. Promoted from demo.morph.presenting to standard vocabulary when the entity-doc browser's link click became the second consumer (ADR-0202, the ADR-0133 promotion trigger); the palette's copy and pickup still call it. Callers pass the empty list as seen."
+        ])
+    ])
+    db.schema(predicate())
+
+    [screen, offset, entity, seen]::
+        try db.datom(ui.screen.board(screen, entity))
+        then
+            db.datom(ui.screen.origin(screen, point(ox, oy)))
+            offset = point(-ox, -oy)
+        else try db.datom(ui.screen.board(entity, _))
+             then
+                 screen = entity
+                 offset = point(0.0, 0.0)
+             else try list.member(entity, seen)
+                  then fail()
+                  else try db.datom(ui.morph.parent(entity, parent))
+                       then ui.morph.presenting(screen, offset, parent, seen)
+                       else
+                           list.cons(seen2, entity, seen)
+                           db.datom(e, ui.morph.view(), ui.board())
+                           db.datom(e, ui.morph.value(), entity)
+                           db.datom(ui.morph.parent(e, container))
+                           db.datom(ui.morph.position(e, point(ex, ey)))
+                           ui.view.param.of(point(vx, vy), e, ui.board.viewport())
+                           ui.morph.presenting(screen, point(cx, cy), container, seen2)
+                           offset = point(cx + ex + 1.0 - vx, cy + ey + 1.0 - vy)
+                       end
+                  end
+             end
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        db.retract(_, [[s, ui.screen.origin(), point(0.0, 0.0)]])
+        uuid.now(m)
+        uuid.now(sub)
+        uuid.now(inner)
+        uuid.now(embed)
+        db.transact(_, [
+            [s, ui.screen.origin(), point(10.0, 20.0)]
+            [m, ui.morph.view(), value()]
+            [m, ui.morph.position(), point(12.0, 34.0)]
+            [m, ui.morph.size(), size(96.0, 40.0)]
+            [m, ui.morph.parent(), s]
+            [m, ui.morph.value(), "screen"]
+            [inner, ui.morph.view(), value()]
+            [inner, ui.morph.position(), point(150.0, 100.0)]
+            [inner, ui.morph.size(), size(40.0, 30.0)]
+            [inner, ui.morph.parent(), sub]
+            [inner, ui.morph.value(), "nested"]
+            [embed, ui.morph.view(), ui.board()]
+            [embed, ui.morph.position(), point(40.0, 50.0)]
+            [embed, ui.morph.size(), size(200.0, 160.0)]
+            [embed, ui.morph.parent(), b]
+            [embed, ui.morph.value(), sub]
+        ])
+        // the screen-parented morph: the screen at zero offset
+        ui.morph.presenting(pres, off1, m, [])
+        test.eq(pres, s)
+        test.eq(off1, point(0.0, 0.0))
+        // the screen itself: also zero
+        ui.morph.presenting(pres2, off2, s, [])
+        test.eq(pres2, s)
+        test.eq(off2, point(0.0, 0.0))
+        // the base board: -origin
+        ui.morph.presenting(pres3, off3, b, [])
+        test.eq(pres3, s)
+        test.eq(off3, point(-10.0, -20.0))
+        // the sub-board: through the embed chain -- container offset plus
+        // frame position plus the border inset, the viewport absent so the
+        // declared default rides
+        ui.morph.presenting(pres4, off4, sub, [])
+        test.eq(pres4, s)
+        test.eq(off4, point(31.0, 31.0))
+        // the viewport rides the conversion: panning the embed moves the
+        // sub-board's coordinates one level out
+        db.transact(_, [[embed, ui.board.viewport(), point(5.0, 7.0)]])
+        ui.morph.presenting(pres5, off5, sub, [])
+        test.eq(off5, point(26.0, 24.0))
+        // an unpresented board fails: absence, never a throw
+        uuid.now(lonely)
+        test.fail(ui.morph.presenting(_, _, lonely, []))
+        // a cyclic pair fails: the seen guard stops the walk where the
+        // assembly's ancestor walk degrades the presentation
+        uuid.now(ca)
+        uuid.now(cb)
+        uuid.now(ea)
+        uuid.now(eb)
+        db.transact(_, [
+            [ea, ui.morph.view(), ui.board()]
+            [ea, ui.morph.position(), point(0.0, 0.0)]
+            [ea, ui.morph.size(), size(40.0, 40.0)]
+            [ea, ui.morph.parent(), ca]
+            [ea, ui.morph.value(), cb]
+            [eb, ui.morph.view(), ui.board()]
+            [eb, ui.morph.position(), point(0.0, 0.0)]
+            [eb, ui.morph.size(), size(40.0, 40.0)]
+            [eb, ui.morph.parent(), cb]
+            [eb, ui.morph.value(), ca]
+        ])
+        test.fail(ui.morph.presenting(_, _, ca, []))
+        test.fail(ui.morph.presenting(_, _, cb, []))
+        // multi-embed: two windows presenting the same sub-board -- the
+        // walk yields one solution per embed whose chain resolves, and the
+        // caller's first binding takes the datom-order first (the embed
+        // minted first); here the second embed's chain would name a
+        // different offset, so the pin is the choice itself
+        uuid.now(embed2)
+        db.transact(_, [
+            [embed2, ui.morph.view(), ui.board()]
+            [embed2, ui.morph.position(), point(400.0, 300.0)]
+            [embed2, ui.morph.size(), size(200.0, 160.0)]
+            [embed2, ui.morph.parent(), b]
+            [embed2, ui.morph.value(), sub]
+            [embed2, ui.board.viewport(), point(5.0, 7.0)]
+        ])
+        lifts = [[sc, of] for ui.morph.presenting(sc, of, sub, [])]
+        list.length(nlifts, lifts)
+        test.eq(2, nlifts)
+        list.first([pf, poff], lifts)
+        test.eq(s, pf)
+        test.eq(poff, point(26.0, 24.0))
     end
 )
 

@@ -259,6 +259,9 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0196 — The board export walk — `ui.board.export`, board-first entity-id order, and the morph descendant closure](adr/0196-board-export-walk.md)
 - [0197 — Derived-vocabulary enablers — ground/type introspection, predicate arity, byte-exact string find/slice, and bytes construction with bitwise ops](adr/0197-derived-vocab-enablers.md)
 - [0198 — The quick derived-vocabulary roster and the updated builtin tier boundary — twenty predicates to glossary clauses, parity, and the must-native boundary](adr/0198-quick-roster-tier-boundary.md)
+- [0200 — Doc views and doc browsing — `db.doc.view`, the passive value view, and the entity subject rule](adr/0200-doc-views-and-doc-browsing.md)
+- [0201 — Doc link regions, live link wrapping, and the in-place browse re-point](adr/0201-doc-links-and-browse-interaction.md)
+- [0202 — Doc link clicks open a screen-level morph; drags tear off under `value()`](adr/0202-doc-link-opening-and-value-drag.md)
 
 ## Backlog
 
@@ -312,6 +315,8 @@ The backlog is the single home for work not yet done — both undecided question
 - [#9b0f26e54fbf — `demo.morph.close` selection decline for sub-board parents](backlog/9b0f26e54fbf-sub-board-close-selection.md)
 - [#15d60e2faf4a — Board export delivery: file write, export command, clipboard, download](backlog/15d60e2faf4a-board-export-delivery.md)
 - [#9f6fa1549e6c — Glossary relocation to stdlib/ with family-per-file split](backlog/9f6fa1549e6c-glossary-relocation.md)
+- [#0fa024f55ef2 — Doc link resolver and affordance cues: external targets, hover, cursor, and accept feedback](backlog/0fa024f55ef2-doc-link-affordances.md)
+- [#e7bcceeafbdd — Tear-off refinements: source-sized ghost and spawn, screen-layer tear-off landing](backlog/e7bcceeafbdd-tear-off-source-and-screen.md)
 
 ### Dormant — reopen on trigger
 

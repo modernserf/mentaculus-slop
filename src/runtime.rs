@@ -4159,6 +4159,30 @@ mod driver_tests {
         }
     }
 
+    /// Finds a tagged section in the compositor tree, returning its id and
+    /// absolute (canvas-plane) bounds — the test-side half of the tag
+    /// locator over the real emitted log.
+    fn tagged_bounds(
+        comp: &Compositor,
+        id: render::Id,
+        tag: &str,
+        origin_x: f64,
+        origin_y: f64,
+    ) -> Option<(render::Id, f64, f64, f64, f64)> {
+        let sec = comp.section(id)?;
+        let x = origin_x + sec.position.x;
+        let y = origin_y + sec.position.y;
+        if sec.tag.as_deref() == Some(tag) {
+            return Some((id, x, y, sec.size.w, sec.size.h));
+        }
+        for child in &sec.children {
+            if let Some(found) = tagged_bounds(comp, *child, tag, x, y) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
     fn run(m: &mut Machine, src: &str) -> Vec<Result<Solution, Value>> {
         let items = crate::parser::parse_top(&src).expect("source parses");
         let (p, named) = crate::interp::lower::lower(&items, &mut m.idents).expect("source lowers");
@@ -6749,6 +6773,414 @@ mod driver_tests {
         // deepest containing frame is the embed: mount inward, converted.
         assert_eq!(parent_of(&d, inner), sub, "dropped onto the embed");
         assert_eq!(pos_of(&d, inner), (79.0, 79.0), "converted down the chain");
+    }
+
+    #[test]
+    fn doc_view_link_click_and_tear_off_end_to_end() {
+        // ADR-0201/ADR-0202: the entity-doc browser's link fragment is a
+        // real live section -- browse click opens a fresh screen-level morph
+        // at source + (12, 12), select drag tears the target entity off as a
+        // copied value() morph, and a zero-delta select press commits
+        // nothing.
+        let mut d = driver();
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let doc_attr = id(&d.machine, "db.doc").unwrap();
+        let doc_view = id(&d.machine, "db.doc.view").unwrap();
+        let value_view = id(&d.machine, "value").unwrap();
+        let para = id(&d.machine, "text.para").unwrap();
+        let link = id(&d.machine, "text.link").unwrap();
+        let subject = uuid::Uuid::now_v7();
+        let target = uuid::Uuid::now_v7();
+        let morph = uuid::Uuid::now_v7();
+        let doc = Value::box_(
+            crate::idents::LIST,
+            vec![Value::box_(
+                para,
+                vec![Value::list(vec![
+                    Value::string("go ".into()),
+                    Value::box_(
+                        link,
+                        vec![
+                            Value::box_(target, Vec::new()),
+                            Value::list(vec![Value::string("there".into())]),
+                        ],
+                    ),
+                ])],
+            )],
+        );
+        d.machine
+            .transact(
+                vec![
+                    (crate::db::Op::Assert, subject, doc_attr, doc),
+                    (
+                        crate::db::Op::Assert,
+                        target,
+                        doc_attr,
+                        Value::string("target doc".into()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        morph,
+                        ids.morph_view,
+                        Value::box_(doc_view, Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        morph,
+                        ids.morph_position,
+                        geometry(ids.point, 20.0, 20.0),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        morph,
+                        ids.morph_size,
+                        geometry(ids.size, 200.0, 100.0),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        morph,
+                        ids.morph_parent,
+                        Value::box_(seed.board, Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        morph,
+                        ids.morph_value,
+                        Value::box_(subject, Vec::new()),
+                    ),
+                ],
+                Value::string("test: doc rig".into()),
+            )
+            .expect("the doc rig commits");
+        d.render().expect("render");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let root = d.root_id().expect("root");
+        let (link_sec, lx, ly, lw, lh) =
+            tagged_bounds(&comp, root, "0", 0.0, 0.0).expect("the entity link overlay is tagged 0");
+        assert!(comp.captures(link_sec, "ui.event.click"));
+        assert!(comp.captures(link_sec, "ui.event.pointer.down"));
+        assert!(!comp.section(link_sec).expect("link section").drag);
+        let center = render::Point::new(lx + lw / 2.0, ly + lh / 2.0);
+
+        // Browse click: pointer_down/up on the link -> released click with
+        // tag 0 -> handler opens a fresh morph on the screen. The drag-only
+        // sibling captures nothing in browse, so the click section wins.
+        assert_eq!(comp.pointer_down(center), Some(link_sec));
+        comp.pointer_up(center);
+        let click = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
+            .expect("the link click commits");
+        d.deliver(&click)
+            .expect("the click delivers")
+            .delivered_or_panic();
+        let value_of = |d: &Driver, m: uuid::Uuid| -> Value {
+            d.machine
+                .checkout
+                .attr_values(m, ids.morph_value)
+                .into_iter()
+                .next()
+                .expect("morph value")
+        };
+        let view_of = |d: &Driver, m: uuid::Uuid| -> uuid::Uuid {
+            ref_of(
+                &d.machine
+                    .checkout
+                    .attr_values(m, ids.morph_view)
+                    .into_iter()
+                    .next()
+                    .expect("view"),
+            )
+        };
+        assert_eq!(
+            ref_of(&value_of(&d, morph)),
+            subject,
+            "the source morph keeps its subject value"
+        );
+        let opened = d
+            .machine
+            .checkout
+            .attr_values(seed.screen, ids.screen_selected)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("the click selects the opened morph");
+        assert_ne!(opened, morph, "the click opens a fresh morph");
+        assert_eq!(
+            ref_of(&value_of(&d, opened)),
+            target,
+            "the opened morph carries the link's target entity"
+        );
+        assert_eq!(
+            view_of(&d, opened),
+            doc_view,
+            "the opened morph presents the doc browser"
+        );
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(opened, ids.morph_parent)
+                .into_iter()
+                .next(),
+            Some(Value::box_(seed.screen, Vec::new())),
+            "the opened morph is mounted on the screen level"
+        );
+        let (ox, oy) = expect::morph_geometry(&d.machine, opened, "ui.morph.position");
+        assert_eq!((ox, oy), (32.0, 32.0), "source position plus (12, 12)");
+        let (ow, oh) = expect::morph_geometry(&d.machine, opened, "ui.morph.size");
+        assert_eq!((ow, oh), (200.0, 100.0), "same size as the source");
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(morph, ids.morph_position)
+                .into_iter()
+                .next(),
+            Some(geometry(ids.point, 20.0, 20.0)),
+            "the source position stays"
+        );
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(morph, ids.morph_parent)
+                .into_iter()
+                .next(),
+            Some(Value::box_(seed.board, Vec::new())),
+            "the source parent stays"
+        );
+        let stamp = Value::box_(
+            id(&d.machine, "ui.morph.create").unwrap(),
+            vec![
+                Value::box_(opened, Vec::new()),
+                Value::box_(target, Vec::new()),
+                Value::box_(doc_view, Vec::new()),
+                Value::box_(seed.screen, Vec::new()),
+                geometry(ids.point, 32.0, 32.0),
+                Value::list(vec![Value::list(vec![
+                    Value::box_(ids.morph_size, Vec::new()),
+                    geometry(ids.size, 200.0, 100.0),
+                ])]),
+            ],
+        );
+        assert!(
+            d.machine
+                .checkout
+                .datoms(None, Some(crate::idents::DB_TX_COMMAND), None)
+                .any(|dm| dm.value == stamp),
+            "the click transaction stamps ui.morph.create"
+        );
+
+        // Remove the opened morph (it overlaps the source), arm select mode,
+        // and re-render for the drag.
+        d.machine
+            .transact(
+                vec![
+                    (
+                        crate::db::Op::Retract,
+                        seed.screen,
+                        ids.screen_selected,
+                        Value::box_(opened, Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Retract,
+                        opened,
+                        ids.morph_value,
+                        Value::box_(target, Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Retract,
+                        opened,
+                        ids.morph_view,
+                        Value::box_(doc_view, Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Retract,
+                        opened,
+                        ids.morph_parent,
+                        Value::box_(seed.screen, Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Retract,
+                        opened,
+                        ids.morph_position,
+                        geometry(ids.point, 32.0, 32.0),
+                    ),
+                    (
+                        crate::db::Op::Retract,
+                        opened,
+                        ids.morph_size,
+                        geometry(ids.size, 200.0, 100.0),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        seed.screen,
+                        ids.screen_mode,
+                        Value::box_(ids.mode_select, Vec::new()),
+                    ),
+                ],
+                Value::string("test: close the opened morph and arm select".into()),
+            )
+            .expect("reset and arm select");
+        d.render().expect("render");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let board_views = |d: &Driver, view: uuid::Uuid| -> usize {
+            d.machine
+                .checkout
+                .entities_with(ids.morph_parent)
+                .into_iter()
+                .filter(|m| {
+                    d.machine
+                        .checkout
+                        .attr_values(*m, ids.morph_parent)
+                        .iter()
+                        .any(|p| ref_of(p) == seed.board)
+                        && d.machine
+                            .checkout
+                            .attr_values(*m, ids.morph_view)
+                            .iter()
+                            .any(|v| ref_of(v) == view)
+                })
+                .count()
+        };
+        let root = d.root_id().expect("root");
+        let (_link_sec, lx, ly, lw, lh) =
+            tagged_bounds(&comp, root, "0", 0.0, 0.0).expect("the link overlay survives select");
+        let center = render::Point::new(lx + lw / 2.0, ly + lh / 2.0);
+        // The drag sibling (same bounds, no tag, armed by the assembly) wins
+        // the select-mode press; the click section stays beneath it.
+        fn find_drag(
+            comp: &Compositor,
+            id: render::Id,
+            bounds: (f64, f64, f64, f64),
+            ox: f64,
+            oy: f64,
+        ) -> Option<render::Id> {
+            let sec = comp.section(id)?;
+            let x = ox + sec.position.x;
+            let y = oy + sec.position.y;
+            if sec.drag
+                && x == bounds.0
+                && y == bounds.1
+                && sec.size.w == bounds.2
+                && sec.size.h == bounds.3
+            {
+                return Some(id);
+            }
+            for child in &sec.children {
+                if let Some(found) = find_drag(comp, *child, bounds, x, y) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        let drag_sec = find_drag(&comp, root, (lx, ly, lw, lh), 0.0, 0.0)
+            .expect("the drag sibling exists in select mode");
+        assert!(comp.captures(drag_sec, "ui.event.pointer.down"));
+        assert!(comp.section(drag_sec).expect("drag section").tag.is_none());
+        assert_eq!(board_views(&d, doc_view), 1, "one doc view before the tear");
+        let before = board_views(&d, value_view);
+        assert_eq!(before, 0, "no value morph before the tear");
+
+        // Zero-delta select press/release: no torn commit, no spawn.
+        assert_eq!(comp.pointer_down(center), Some(drag_sec));
+        d.deliver(&comp.take_events().remove(0))
+            .expect("the select press delivers")
+            .delivered_or_panic();
+        comp.pointer_up(center);
+        assert!(
+            !comp
+                .take_events()
+                .iter()
+                .any(|e| matches!(e.kind, EventKind::Torn { .. })),
+            "a zero-delta select click commits nothing"
+        );
+        assert_eq!(
+            board_views(&d, value_view),
+            before,
+            "no morph spawned on a zero-delta release"
+        );
+
+        // Drag: press the link, release over the empty board -> torn commit
+        // -> existing machinery spawns a copy of the target under value().
+        assert_eq!(comp.pointer_down(center), Some(drag_sec));
+        d.deliver(&comp.take_events().remove(0))
+            .expect("the select drag press delivers")
+            .delivered_or_panic();
+        let dest = render::Point::new(300.0, 220.0);
+        comp.pointer_move(dest);
+        comp.pointer_up(dest);
+        let torn = comp
+            .take_events()
+            .into_iter()
+            .find(|e| matches!(e.kind, EventKind::Torn { .. }))
+            .expect("the drag commits a torn event");
+        d.deliver(&torn)
+            .expect("the torn commit delivers")
+            .delivered_or_panic();
+        assert_eq!(
+            board_views(&d, value_view),
+            before + 1,
+            "the tear-off spawns a copied value() morph"
+        );
+        let spawned = d
+            .machine
+            .checkout
+            .entities_with(ids.morph_parent)
+            .into_iter()
+            .find(|m| {
+                *m != morph
+                    && d.machine
+                        .checkout
+                        .attr_values(*m, ids.morph_parent)
+                        .iter()
+                        .any(|p| ref_of(p) == seed.board)
+                    && d.machine
+                        .checkout
+                        .attr_values(*m, ids.morph_view)
+                        .iter()
+                        .any(|v| ref_of(v) == value_view)
+            })
+            .expect("the spawned morph exists");
+        assert_eq!(
+            view_of(&d, spawned),
+            value_view,
+            "the spawned morph renders under value()"
+        );
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(spawned, ids.morph_value)
+                .into_iter()
+                .next()
+                .map(|v| ref_of(&v)),
+            Some(target),
+            "the spawned morph carries the link's target entity"
+        );
+        let (sx, sy) = expect::morph_geometry(&d.machine, spawned, "ui.morph.position");
+        assert_eq!(
+            (sx, sy),
+            (
+                (lx + (dest.x - center.x)).round(),
+                (ly + (dest.y - center.y)).round()
+            ),
+            "the spawn lands at the ghost's rounded corner"
+        );
+        let (sw, sh) = expect::morph_geometry(&d.machine, spawned, "ui.morph.size");
+        assert_eq!((sw, sh), (lw, lh), "the spawn takes the stamped link size");
+        // The source morph's displayed document and geometry are untouched.
+        assert_eq!(ref_of(&value_of(&d, morph)), subject);
+        assert_eq!(view_of(&d, morph), doc_view);
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(morph, ids.morph_position)
+                .into_iter()
+                .next(),
+            Some(geometry(ids.point, 20.0, 20.0)),
+        );
     }
 
     // -- The drop-targets workstream's gestures (ADR-0141/0142): the stamp

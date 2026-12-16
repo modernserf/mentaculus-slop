@@ -500,6 +500,11 @@ pub const HEAD_NAMES: &[&str] = &[
     // styles it references are glossary data (ui.doc.style.*), so the head
     // is reserved exactly like ord.cmp's.
     "ui.doc.view",
+    // The doc layout's link-region reader (ADR-0201): the same wrap/layout
+    // walk as ui.doc.view, returning its per-link fragment geometry and
+    // targets as ui.doc.link records. Reserved for the same reason — it is
+    // the same hot run-aware layout, just observed rather than painted.
+    "ui.doc.links",
     // The test runner's in-language surface (ADR-0071): `test.run` runs one
     // test under ADR-0064's per-run machine rollback — snapshot, enumerate
     // the wrapped predicate, restore — and binds the ok()/fail(detail)
@@ -7568,6 +7573,9 @@ enum DocRole {
 struct DocGlyph {
     g: String,
     role: DocRole,
+    /// The link occurrence (index into the document's link-target table)
+    /// for Link-role glyphs; `None` for non-link runs.
+    link: Option<usize>,
 }
 
 enum DocBlock {
@@ -7614,15 +7622,16 @@ struct DocVocab {
     style_link: uuid::Uuid,
     style_underline: uuid::Uuid,
     style_marker: uuid::Uuid,
+    doc_link: uuid::Uuid,
 }
 
-fn doc_vocab(m: &Machine, arity: usize) -> Result<DocVocab, Flow> {
-    let get = |name: &str| -> Result<uuid::Uuid, Flow> {
+fn doc_vocab(m: &Machine, name: &str, arity: usize) -> Result<DocVocab, Flow> {
+    let get = |key: &str| -> Result<uuid::Uuid, Flow> {
         m.checkout
-            .entities_by_value(crate::idents::DB_IDENT, &Value::string(name.to_string()))
+            .entities_by_value(crate::idents::DB_IDENT, &Value::string(key.to_string()))
             .first()
             .copied()
-            .ok_or_else(|| Flow::Throw(does_not_exist("ui.doc.view", arity)))
+            .ok_or_else(|| Flow::Throw(does_not_exist(name, arity)))
     };
     Ok(DocVocab {
         section: get("ui.section")?,
@@ -7652,6 +7661,7 @@ fn doc_vocab(m: &Machine, arity: usize) -> Result<DocVocab, Flow> {
         style_link: get("ui.doc.style.link")?,
         style_underline: get("ui.doc.style.underline")?,
         style_marker: get("ui.doc.style.marker")?,
+        doc_link: get("ui.doc.link")?,
     })
 }
 
@@ -7697,6 +7707,30 @@ fn doc_line_el(vocab: &DocVocab, x0: f64, y: f64, x1: f64, style: uuid::Uuid) ->
     )
 }
 
+/// One link fragment region: `ui.doc.link(target, index, position, size)`
+/// (ADR-0201). Position and size are in the doc layout's coordinate frame
+/// (the `ui.doc.view` output section's origin); fragments of one link share
+/// its occurrence index and target.
+fn doc_link_el(
+    vocab: &DocVocab,
+    target: &Value,
+    index: usize,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+) -> Value {
+    Value::box_(
+        vocab.doc_link,
+        vec![
+            target.clone(),
+            Value::int(index as i64),
+            doc_pos(vocab, x, y),
+            Value::box_(vocab.size, vec![Value::float(w), Value::float(h)]),
+        ],
+    )
+}
+
 /// A block section at `(0, y)` sized `(width, h)` over `children`.
 fn doc_block_el(vocab: &DocVocab, y: f64, width: f64, h: f64, children: Vec<Value>) -> Value {
     Value::box_(
@@ -7714,24 +7748,37 @@ fn doc_block_el(vocab: &DocVocab, y: f64, width: f64, h: f64, children: Vec<Valu
     )
 }
 
+/// Pushes one glyph, carrying the link occurrence only for Link-role runs
+/// (a code run inside a link label is not underlined, so it is not a link
+/// region either).
+fn doc_push_glyph(out: &mut Vec<DocGlyph>, g: &str, role: DocRole, link: Option<usize>) {
+    out.push(DocGlyph {
+        g: g.to_string(),
+        role,
+        link: if role == DocRole::Link { link } else { None },
+    });
+}
+
 /// Flattens one inline-content value into (grapheme, role) glyphs. `role`
 /// is the enclosing role: em/strong are identity (inherit), code forces
-/// Code (verbatim), link forces Link for its label runs.
+/// Code (verbatim), link forces Link for its label runs. Each `text.link`
+/// occurrence is assigned the next link index and its target recorded in
+/// `links`, so layout can expose the per-link regions without changing the
+/// passive glyph/fragment output.
 fn doc_flatten_inline(
     m: &mut Machine,
     v: &Value,
     role: DocRole,
+    link: Option<usize>,
     vocab: &DocVocab,
+    links: &mut Vec<Value>,
     out: &mut Vec<DocGlyph>,
 ) -> Result<(), Flow> {
     match &*v.0 {
         // the plain run — the common case
         ValueData::String(s) => {
             for g in s.graphemes(true) {
-                out.push(DocGlyph {
-                    g: g.to_string(),
-                    role,
-                });
+                doc_push_glyph(out, g, role, link);
             }
             Ok(())
         }
@@ -7748,26 +7795,25 @@ fn doc_flatten_inline(
                     .resolve_string()
                     .map_err(|_| Flow::Throw(type_mismatch("string", slot.type_name())))?;
                 for g in s.graphemes(true) {
-                    out.push(DocGlyph {
-                        g: g.to_string(),
-                        role: DocRole::Code,
-                    });
+                    doc_push_glyph(out, g, DocRole::Code, None);
                 }
                 return Ok(());
             }
             if *id == vocab.link {
+                let idx = links.len();
                 return match owned.len() {
                     1 => {
                         let label = doc_link_target_label(m, &owned[0])?;
+                        links.push(owned[0].clone());
                         for g in label.graphemes(true) {
-                            out.push(DocGlyph {
-                                g: g.to_string(),
-                                role: DocRole::Link,
-                            });
+                            doc_push_glyph(out, g, DocRole::Link, Some(idx));
                         }
                         Ok(())
                     }
-                    2 => doc_flatten_list(m, &owned[1], DocRole::Link, vocab, out),
+                    2 => {
+                        links.push(owned[0].clone());
+                        doc_flatten_list(m, &owned[1], DocRole::Link, Some(idx), vocab, links, out)
+                    }
                     n => Err(Flow::Throw(type_mismatch(
                         "text.link with 1 or 2 items",
                         &n.to_string(),
@@ -7779,7 +7825,7 @@ fn doc_flatten_inline(
                 let Some(slot) = owned.first() else {
                     return Err(Flow::Throw(type_mismatch("inline content", "0 items")));
                 };
-                return doc_flatten_list(m, slot, role, vocab, out);
+                return doc_flatten_list(m, slot, role, link, vocab, links, out);
             }
             Err(Flow::Throw(type_mismatch("inline content", v.type_name())))
         }
@@ -7809,7 +7855,9 @@ fn doc_flatten_list(
     m: &mut Machine,
     v: &Value,
     role: DocRole,
+    link: Option<usize>,
     vocab: &DocVocab,
+    links: &mut Vec<Value>,
     out: &mut Vec<DocGlyph>,
 ) -> Result<(), Flow> {
     let (id, items) = v
@@ -7822,13 +7870,18 @@ fn doc_flatten_list(
         )));
     }
     for it in items {
-        doc_flatten_inline(m, &it, role, vocab, out)?;
+        doc_flatten_inline(m, &it, role, link, vocab, links, out)?;
     }
     Ok(())
 }
 
-/// Parses the normalized document (block list) into typed blocks.
-fn doc_blocks(m: &mut Machine, doc: &Value, vocab: &DocVocab) -> Result<Vec<DocBlock>, Flow> {
+/// Parses the normalized document (block list) into typed blocks and
+/// collects the document's link-target table in occurrence order.
+fn doc_blocks(
+    m: &mut Machine,
+    doc: &Value,
+    vocab: &DocVocab,
+) -> Result<(Vec<DocBlock>, Vec<Value>), Flow> {
     let (head, items) = doc
         .resolve_box()
         .map_err(|_| Flow::Throw(type_mismatch("document block list", doc.type_name())))?;
@@ -7839,6 +7892,7 @@ fn doc_blocks(m: &mut Machine, doc: &Value, vocab: &DocVocab) -> Result<Vec<DocB
         )));
     }
     let mut blocks = Vec::new();
+    let mut links = Vec::new();
     for b in items {
         let (bh, bitems) = b
             .resolve_box()
@@ -7849,7 +7903,7 @@ fn doc_blocks(m: &mut Machine, doc: &Value, vocab: &DocVocab) -> Result<Vec<DocB
                 return Err(Flow::Throw(type_mismatch("document block", "0 items")));
             };
             let mut glyphs = Vec::new();
-            doc_flatten_list(m, slot, DocRole::Body, vocab, &mut glyphs)?;
+            doc_flatten_list(m, slot, DocRole::Body, None, vocab, &mut links, &mut glyphs)?;
             blocks.push(if bh == vocab.para {
                 DocBlock::Para(glyphs)
             } else {
@@ -7868,7 +7922,15 @@ fn doc_blocks(m: &mut Machine, doc: &Value, vocab: &DocVocab) -> Result<Vec<DocB
             let mut parsed = Vec::new();
             for item in iitems {
                 let mut glyphs = Vec::new();
-                doc_flatten_list(m, &item, DocRole::Body, vocab, &mut glyphs)?;
+                doc_flatten_list(
+                    m,
+                    &item,
+                    DocRole::Body,
+                    None,
+                    vocab,
+                    &mut links,
+                    &mut glyphs,
+                )?;
                 parsed.push(glyphs);
             }
             blocks.push(DocBlock::Items(parsed));
@@ -7876,7 +7938,7 @@ fn doc_blocks(m: &mut Machine, doc: &Value, vocab: &DocVocab) -> Result<Vec<DocB
             return Err(Flow::Throw(type_mismatch("document block", b.type_name())));
         }
     }
-    Ok(blocks)
+    Ok((blocks, links))
 }
 
 /// The wrap rule extended to runs (the reference `wrap`'s greedy contract,
@@ -7915,10 +7977,13 @@ fn doc_wrap(
             cur = w;
             cur_width = w_width;
         } else if cur_width + space + w_width <= width {
-            let role = cur.last().unwrap().role;
+            let prev = cur.last().unwrap();
+            let role = prev.role;
+            let link = prev.link;
             cur.push(DocGlyph {
                 g: " ".to_string(),
                 role,
+                link,
             });
             cur.extend(w);
             cur_width += space + w_width;
@@ -7970,14 +8035,81 @@ fn doc_line_elements(
     els
 }
 
+/// The link-region reader over one laid-out line: walks the same role
+/// fragments in the same order as [`doc_line_elements`] (so x positions
+/// agree with paint), then subdivides each Link-role fragment by its link
+/// occurrence. Coordinates are in the document's layout frame: `x0` and
+/// `abs_y` already include the block/item origin, `line_height` is the
+/// role's line height.
+#[allow(clippy::too_many_arguments)]
+fn doc_line_link_regions(
+    m: &crate::render::font::FontMetrics,
+    line: &[DocGlyph],
+    x0: f64,
+    abs_y: f64,
+    line_height: f64,
+    vocab: &DocVocab,
+    links_table: &[Value],
+    out: &mut Vec<Value>,
+) {
+    let mut x = x0;
+    let mut i = 0;
+    while i < line.len() {
+        let role = line[i].role;
+        let mut j = i;
+        let mut frag = String::new();
+        while j < line.len() && line[j].role == role {
+            frag.push_str(&line[j].g);
+            j += 1;
+        }
+        let w = crate::render::font::measure(&frag, m);
+        if role == DocRole::Link {
+            let mut p = i;
+            let mut prefix_len = 0usize;
+            while p < j {
+                if let Some(idx) = line[p].link {
+                    let start = prefix_len;
+                    let mut run = String::new();
+                    while p < j && line[p].link == Some(idx) {
+                        run.push_str(&line[p].g);
+                        prefix_len += line[p].g.len();
+                        p += 1;
+                    }
+                    if let Some(target) = links_table.get(idx) {
+                        let off = crate::render::font::measure(&frag[..start], m);
+                        let rw = crate::render::font::measure(&run, m);
+                        out.push(doc_link_el(
+                            vocab,
+                            target,
+                            idx,
+                            x + off,
+                            abs_y,
+                            rw,
+                            line_height,
+                        ));
+                    }
+                } else {
+                    prefix_len += line[p].g.len();
+                    p += 1;
+                }
+            }
+        }
+        x += w;
+        i = j;
+    }
+}
+
 /// Lays one block out as a section at `(0, y)`; returns the element and the
-/// block's height.
+/// block's height. Link regions collected into `out_links` are in the doc
+/// root's frame already (`y` is the block's global y).
 fn doc_layout_block(
     vocab: &DocVocab,
     layout: &DocLayout,
     block: &DocBlock,
     y: f64,
     width: f64,
+    links_table: &[Value],
+    out_links: &mut Vec<Value>,
 ) -> (Value, f64) {
     match block {
         DocBlock::Para(glyphs) => {
@@ -7985,14 +8117,25 @@ fn doc_layout_block(
             let h = lines.len() as f64 * layout.body.line_height;
             let mut els = Vec::new();
             for (i, line) in lines.iter().enumerate() {
+                let ly = i as f64 * layout.body.line_height;
                 els.extend(doc_line_elements(
                     &layout.body,
                     line,
                     0.0,
-                    i as f64 * layout.body.line_height,
+                    ly,
                     layout.body_style,
                     vocab,
                 ));
+                doc_line_link_regions(
+                    &layout.body,
+                    line,
+                    0.0,
+                    y + ly,
+                    layout.body.line_height,
+                    vocab,
+                    links_table,
+                    out_links,
+                );
             }
             (doc_block_el(vocab, y, width, h, els), h)
         }
@@ -8001,14 +8144,25 @@ fn doc_layout_block(
             let h = lines.len() as f64 * layout.heading.line_height;
             let mut els = Vec::new();
             for (i, line) in lines.iter().enumerate() {
+                let ly = i as f64 * layout.heading.line_height;
                 els.extend(doc_line_elements(
                     &layout.heading,
                     line,
                     0.0,
-                    i as f64 * layout.heading.line_height,
+                    ly,
                     vocab.style_heading,
                     vocab,
                 ));
+                doc_line_link_regions(
+                    &layout.heading,
+                    line,
+                    0.0,
+                    y + ly,
+                    layout.heading.line_height,
+                    vocab,
+                    links_table,
+                    out_links,
+                );
             }
             (doc_block_el(vocab, y, width, h, els), h)
         }
@@ -8026,20 +8180,95 @@ fn doc_layout_block(
                 ));
                 let lines = doc_wrap(item, &layout.body, width - layout.indent);
                 for (i, line) in lines.iter().enumerate() {
+                    let ly = iy + i as f64 * layout.body.line_height;
                     els.extend(doc_line_elements(
                         &layout.body,
                         line,
                         layout.indent,
-                        iy + i as f64 * layout.body.line_height,
+                        ly,
                         layout.body_style,
                         vocab,
                     ));
+                    doc_line_link_regions(
+                        &layout.body,
+                        line,
+                        layout.indent,
+                        y + ly,
+                        layout.body.line_height,
+                        vocab,
+                        links_table,
+                        out_links,
+                    );
                 }
                 iy += lines.len() as f64 * layout.body.line_height;
             }
             (doc_block_el(vocab, y, width, iy, els), iy)
         }
     }
+}
+
+/// The shared doc layout core for `ui.doc.view` and `ui.doc.links`: lays
+/// the normalized document out once and returns the element tree and the
+/// per-link fragment records (`ui.doc.link(target, index, position, size)`)
+/// produced by the same wrap/layout walk.
+fn doc_layout_render(m: &mut Machine, args: &[Term], name: &str) -> Result<(Value, Value), Flow> {
+    let Some(doc) = materialize(&m.subst, &args[1]) else {
+        return Err(Flow::Fail);
+    };
+    let doc = deref_value(&m.subst, &doc);
+    let Some(wv) = materialize(&m.subst, &args[2]) else {
+        return Err(Flow::Fail);
+    };
+    let wv = deref_value(&m.subst, &wv);
+    let ValueData::Float(width) = &*wv.0 else {
+        return Err(Flow::Throw(type_mismatch("float", wv.type_name())));
+    };
+    if !width.is_finite() || *width < 0.0 {
+        return Err(Flow::Throw(type_mismatch(
+            "non-negative float width",
+            "out of range",
+        )));
+    }
+    let width = *width;
+    let vocab = doc_vocab(m, name, args.len())?;
+    // The body role: the 3-arg form lays out with the table style's bundled
+    // metrics (the entities are the restyling surface, these the measuring
+    // surface — the two stay in sync by convention); the 4-arg form resolves
+    // the parameter strictly and rides its metrics and entity together.
+    let (body_style, body) = if args.len() == 4 {
+        style_entity_metrics(m, &args[3])?
+    } else {
+        (
+            vocab.style_body,
+            crate::render::font::bundled_metrics("body", DOC_BODY_SIZE),
+        )
+    };
+    let (blocks, links_table) = doc_blocks(m, &doc, &vocab)?;
+    let mut children = Vec::new();
+    let mut link_regions = Vec::new();
+    let mut y = 0.0;
+    let layout = doc_layout(body, body_style);
+    for (i, block) in blocks.iter().enumerate() {
+        if i > 0 {
+            y += layout.gap;
+            if matches!(block, DocBlock::Heading(_)) {
+                y += layout.heading_extra;
+            }
+        }
+        let (el, h) = doc_layout_block(
+            &vocab,
+            &layout,
+            block,
+            y,
+            width,
+            &links_table,
+            &mut link_regions,
+        );
+        children.push(el);
+        y += h;
+    }
+    let root = doc_block_el(&vocab, 0.0, width, y, children);
+    Ok((root, Value::list(link_regions)))
 }
 
 /// `ui.doc.view` — `ui.doc.view(out, doc, width)` (the 3-arg form) and
@@ -8059,63 +8288,37 @@ fn doc_layout_block(
 /// formulas. Code and links keep the role table's styles; the underline and
 /// marker styles are unchanged; em/strong stay identity.
 pub fn ui_doc_view(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let Some(doc) = materialize(&m.subst, &args[1]) else {
-        return Flow::Fail;
-    };
-    let doc = deref_value(&m.subst, &doc);
-    let Some(wv) = materialize(&m.subst, &args[2]) else {
-        return Flow::Fail;
-    };
-    let wv = deref_value(&m.subst, &wv);
-    let ValueData::Float(width) = &*wv.0 else {
-        return Flow::Throw(type_mismatch("float", wv.type_name()));
-    };
-    if !width.is_finite() || *width < 0.0 {
-        return Flow::Throw(type_mismatch("non-negative float width", "out of range"));
-    }
-    let width = *width;
-    let vocab = match doc_vocab(m, args.len()) {
+    let (root, _links) = match doc_layout_render(m, args, "ui.doc.view") {
         Ok(v) => v,
         Err(f) => return f,
     };
-    // The body role: the 3-arg form lays out with the table style's bundled
-    // metrics (the entities are the restyling surface, these the measuring
-    // surface — the two stay in sync by convention); the 4-arg form resolves
-    // the parameter strictly and rides its metrics and entity together.
-    let (body_style, body) = if args.len() == 4 {
-        match style_entity_metrics(m, &args[3]) {
-            Ok((entity, metrics)) => (entity, metrics),
-            Err(f) => return f,
-        }
-    } else {
-        (
-            vocab.style_body,
-            crate::render::font::bundled_metrics("body", DOC_BODY_SIZE),
-        )
-    };
-    let blocks = match doc_blocks(m, &doc, &vocab) {
-        Ok(b) => b,
-        Err(f) => return f,
-    };
-    let mut children = Vec::new();
-    let mut y = 0.0;
-    let layout = doc_layout(body, body_style);
-    for (i, block) in blocks.iter().enumerate() {
-        if i > 0 {
-            y += layout.gap;
-            if matches!(block, DocBlock::Heading(_)) {
-                y += layout.heading_extra;
-            }
-        }
-        let (el, h) = doc_layout_block(&vocab, &layout, block, y, width);
-        children.push(el);
-        y += h;
-    }
-    let root = doc_block_el(&vocab, 0.0, width, y, children);
     let Some(out) = materialize(&m.subst, &args[0]) else {
         return Flow::Fail;
     };
     if unify_values(&mut m.subst, &out, &root) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
+}
+
+/// `ui.doc.links` — `ui.doc.links(out, doc, width)` and the 4-arg
+/// `ui.doc.links(out, doc, width, body_style)` overload, the link-region
+/// observation half of the doc layout seam (ADR-0201): the same normalized
+/// document, width, and optional body-style contract as `ui.doc.view`,
+/// binding `out` to the list of `ui.doc.link(target, index, position,
+/// size)` records for every live-role link fragment in layout order. One
+/// index per `text.link` occurrence (shared by all fragments a wrapped link
+/// produces); positions/sizes are in the doc root's coordinate frame.
+pub fn ui_doc_links(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let (_root, links) = match doc_layout_render(m, args, "ui.doc.links") {
+        Ok(v) => v,
+        Err(f) => return f,
+    };
+    let Some(out) = materialize(&m.subst, &args[0]) else {
+        return Flow::Fail;
+    };
+    if unify_values(&mut m.subst, &out, &links) {
         Flow::Proceed
     } else {
         Flow::Fail

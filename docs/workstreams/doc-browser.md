@@ -60,3 +60,5 @@ The workstream closes the gap: a passive doc-value view and an interactive entit
 - `src/interp/builtins.rs` (and dispatch/registry files if a new builtin is minted), `src/doc_tests.rs`/drift fixtures — layout seam and unit coverage; `web` wasm artifact rebuilt when native code changes.
 - Backlog items minted for deferred refinements (e.g. source-sized tear-off and external-string link handling) and their index rows, if not completed.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/doc-browser.md` itself is this charter.
+
+Status: merged into main on 2026-12-16.
