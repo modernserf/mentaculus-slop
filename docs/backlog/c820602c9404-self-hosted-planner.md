@@ -3,7 +3,7 @@
 - **Kind**: undecided
 - **Status**: open
 - **Origin**: `docs/database.md`; ADR-0021
-- **Depends on**: #fa727d658503 (planner as code in the DB)
+- **Depends on**: — (the code-in-DB dispatch it awaited landed: ADR-0025, ADR-0048)
 - **Blocks**: #db8d120f0a4d (engine-visible stored queries)
 
 ## Question

@@ -279,6 +279,11 @@ The backlog is the single home for work not yet done — both undecided question
 - [#db8d120f0a4d — Engine-visible stored queries](backlog/db8d120f0a4d-engine-visible-stored-queries.md)
 - [#f36b34a6b9c6 — The chord-select mode escape](backlog/f36b34a6b9c6-chord-select-escape.md)
 - [#c88d6bfabee2 — Source-level id references for pinned entries](backlog/c88d6bfabee2-source-id-references.md)
+- [#b01d8d281334 — Bytes hex and base64 codecs as glossary clauses](backlog/b01d8d281334-bytes-codecs-clauses.md)
+- [#109207044a13 — Parser combinators as glossary clauses](backlog/109207044a13-parser-combinators-clauses.md)
+- [#bedd1266cb7c — Bitmap and sound media predicates as glossary clauses](backlog/bedd1266cb7c-media-predicates-clauses.md)
+- [#aece28bbfde4 — List sort and map mutation as glossary clauses](backlog/aece28bbfde4-list-sort-map-mutation-clauses.md)
+- [#c9bc270d6192 — String trim family as glossary clauses](backlog/c9bc270d6192-string-trim-clauses.md)
 
 ### Decided, not built
 
@@ -289,7 +294,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#17407c76748d — Sequenced sound playback: mixing, multitrack, tuned samples, arrangement](backlog/17407c76748d-sequenced-sound.md)
 - [#6baaa294f0e3 — Filter-pattern `db_query` extension](backlog/6baaa294f0e3-filter-pattern-query.md)
 - [#85dab90987ce — AVET backfill and purge seam in `Checkout::apply`](backlog/85dab90987ce-avet-backfill-purge.md)
-- [#fa727d658503 — Stdlib derived-vocabulary migration into glossary clauses](backlog/fa727d658503-stdlib-derived-vocab.md)
 - [#451b93c51f44 — Namespace migration: glossary backfill, `db.namespace` attrs, enforcement](backlog/451b93c51f44-namespace-migration.md)
 - [#8b169fa73ac7 — Vocabulary placement sweep](backlog/8b169fa73ac7-vocabulary-placement-sweep.md)
 - [#2c60792efa1b — Branch and commit language surface](backlog/2c60792efa1b-branch-commit-surface.md)
@@ -305,6 +309,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#9a46bfeacfcd — Enforce declared `db.attr.type` on writes](backlog/9a46bfeacfcd-db-attr-type-enforcement.md)
 - [#9b0f26e54fbf — `demo.morph.close` selection decline for sub-board parents](backlog/9b0f26e54fbf-sub-board-close-selection.md)
 - [#15d60e2faf4a — Board export delivery: file write, export command, clipboard, download](backlog/15d60e2faf4a-board-export-delivery.md)
+- [#9f6fa1549e6c — Glossary relocation to stdlib/ with family-per-file split](backlog/9f6fa1549e6c-glossary-relocation.md)
 
 ### Dormant — reopen on trigger
 
