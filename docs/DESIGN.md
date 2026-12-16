@@ -289,6 +289,9 @@ The backlog is the single home for work not yet done — both undecided question
 - [#bedd1266cb7c — Bitmap and sound media predicates as glossary clauses](backlog/bedd1266cb7c-media-predicates-clauses.md)
 - [#aece28bbfde4 — List sort and map mutation as glossary clauses](backlog/aece28bbfde4-list-sort-map-mutation-clauses.md)
 - [#c9bc270d6192 — String trim family as glossary clauses](backlog/c9bc270d6192-string-trim-clauses.md)
+- [#b49094bc4d8e — Undo and redo shortcut targeting over the command log](backlog/b49094bc4d8e-undo-shortcut-targeting.md)
+- [#0f6ca5b1ed9e — Undo grouping: coalescing related transactions](backlog/0f6ca5b1ed9e-undo-effect-grouping.md)
+- [#3a4195f91b4b — Read-then-retract-or-assert batch helper](backlog/3a4195f91b4b-read-then-set-batch-sugar.md)
 
 ### Decided, not built
 

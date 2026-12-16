@@ -3,7 +3,7 @@
 - **Kind**: decided, dormant
 - **Status**: reopen on per-keystroke undo pain
 - **Origin**: `docs/browser.md`; ADR-0139, ADR-0064
-- **Depends on**: #ea277d449b20 (undo)
+- **Depends on**: #0f6ca5b1ed9e (undo grouping)
 - **Blocks**: cheap per-keystroke undo
 
 ## Question
