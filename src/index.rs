@@ -18,7 +18,8 @@
 use crate::ast::{Ast, Spanned};
 use crate::lexer::{Span, TokType, lex};
 use crate::parser::{ParseError, parse_top};
-use std::path::{Path, PathBuf};
+use std::ffi::OsStr;
+use std::path::{Component, Path, PathBuf};
 
 /// Inline document content (ADR-0035's `text.inline` cases) as extracted
 /// from a `db.doc` value: string runs and the three markup boxes. Links
@@ -329,6 +330,27 @@ pub fn is_reserved(name: &str) -> bool {
     crate::interp::builtins::is_reserved(name)
 }
 
+/// Whether a directory name is excluded from workspace scanning: VCS and
+/// tool metadata (dot-directories) plus build/package outputs that can hold
+/// generated copies of `.mnt` sources. `dist/docs/glossary.mnt` is a copy
+/// made by `bin/build-dist`; indexing it would let the copy shadow
+/// `docs/glossary.mnt` in sorted scan order (`dist/` sorts before `docs/`).
+fn is_ignored_dir(name: &OsStr) -> bool {
+    matches!(name.to_str(), Some("dist" | "target" | "node_modules"))
+        || name.to_str().is_some_and(|n| n.starts_with('.'))
+}
+
+/// Whether `path` lies under an ignored directory relative to workspace
+/// `root` — the path-level counterpart to the scan's directory pruning,
+/// shared with the server's watcher/open paths so a generated copy cannot
+/// re-enter the index after startup.
+pub fn is_ignored_path(root: &Path, path: &Path) -> bool {
+    path.strip_prefix(root).is_ok_and(|rel| {
+        rel.components()
+            .any(|component| matches!(component, Component::Normal(name) if is_ignored_dir(name)))
+    })
+}
+
 /// Scan `root` recursively for `.mnt` files and index each — the
 /// initialize-time workspace scan (ADR-0099). Each triple is
 /// (path, source, index): the source rides along because the server needs
@@ -336,8 +358,8 @@ pub fn is_reserved(name: &str) -> bool {
 /// it is not worth the plumbing when the front end is this fast. Paths are
 /// returned sorted, so "first head of this name in scan order" is
 /// deterministic across runs. A file that cannot be read as UTF-8 is
-/// skipped — it is not Mentaculus source this tool should claim. `.git` is
-/// skipped for hygiene.
+/// skipped — it is not Mentaculus source this tool should claim. Ignored
+/// directories (see [`is_ignored_dir`]) are pruned.
 pub fn scan_workspace(root: &Path) -> Vec<(PathBuf, String, FileIndex)> {
     let mut paths = Vec::new();
     collect_mnt(root, &mut paths);
@@ -359,10 +381,10 @@ fn collect_mnt(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            if path.file_name().map_or(true, |n| n != ".git") {
+            if !path.file_name().is_some_and(|name| is_ignored_dir(name)) {
                 collect_mnt(&path, out);
             }
-        } else if path.extension().map_or(false, |ext| ext == "mnt") {
+        } else if path.extension().is_some_and(|ext| ext == "mnt") {
             out.push(path);
         }
     }
@@ -588,6 +610,45 @@ b(
         assert_eq!(a_index.heads.len(), 1);
         assert_eq!(a_index.heads[0].name, "aa");
         assert!(a_src.contains("aa"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn scan_workspace_skips_generated_and_metadata_dirs() {
+        // `dist/docs/glossary.mnt` is a generated copy (`bin/build-dist`)
+        // and sorts before `docs/glossary.mnt`; it must not enter the scan
+        // or later shadow the real source.
+        let dir = std::env::temp_dir().join(format!("mnt-index-ignored-{}", std::process::id()));
+        for sub in [
+            "docs",
+            "dist/docs",
+            "target/debug",
+            "node_modules/pkg",
+            ".git",
+            ".jj",
+        ] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+        }
+        let write = |rel: &str| std::fs::write(dir.join(rel), "x(db.doc(\"x\"))\n").unwrap();
+        write("docs/glossary.mnt");
+        for rel in [
+            "dist/docs/glossary.mnt",
+            "target/debug/gen.mnt",
+            "node_modules/pkg/pkg.mnt",
+            ".git/hooks.mnt",
+            ".jj/jj.mnt",
+        ] {
+            write(rel);
+        }
+        let scanned = scan_workspace(&dir);
+        let paths: Vec<PathBuf> = scanned.iter().map(|(p, _, _)| p.clone()).collect();
+        assert_eq!(paths, [dir.join("docs/glossary.mnt")]);
+        assert!(is_ignored_path(&dir, &dir.join("dist/docs/glossary.mnt")));
+        assert!(is_ignored_path(&dir, &dir.join(".git/hooks.mnt")));
+        assert!(!is_ignored_path(&dir, &dir.join("docs/glossary.mnt")));
+        // only components under the root count: a root that itself lives
+        // under a directory named `dist` is still scanned
+        assert!(!is_ignored_path(&dir, &dir.join("top.mnt")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

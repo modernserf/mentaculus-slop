@@ -242,6 +242,10 @@ mod native {
     }
 
     struct Workspace {
+        /// The single workspace root the server scanned (None when the
+        /// client supplied none); kept for the ignored-path check so
+        /// generated copies stay out of the index after startup.
+        root: Option<PathBuf>,
         /// Sorted by path, so "first head of this name" is a deterministic
         /// scan order — the resolution approximation's tie-break.
         files: BTreeMap<PathBuf, FileState>,
@@ -264,12 +268,28 @@ mod native {
                     },
                 );
             }
-            Workspace { files }
+            Workspace {
+                root: Some(root.to_path_buf()),
+                files,
+            }
+        }
+
+        /// Whether `path` lies under a directory the workspace index
+        /// excludes (build outputs such as `dist/`, VCS/tool metadata).
+        fn ignores(&self, path: &Path) -> bool {
+            self.root
+                .as_deref()
+                .is_some_and(|root| index::is_ignored_path(root, path))
         }
 
         /// Read one file from disk into the index (the watched-files and
-        /// didClose path). Missing/unreadable files are dropped.
+        /// didClose path). Missing/unreadable files are dropped; ignored
+        /// paths never enter the index.
         fn reload(&mut self, path: &Path) {
+            if self.ignores(path) {
+                self.files.remove(path);
+                return;
+            }
             match std::fs::read_to_string(path) {
                 Ok(src) => {
                     let uri = self
@@ -447,6 +467,9 @@ mod native {
             let Some(path) = file_uri_to_path(&params.text_document.uri) else {
                 return;
             };
+            if self.ignores(&path) {
+                return;
+            }
             let uri = params.text_document.uri.clone();
             let text = params.text_document.text;
             let line_index = LineIndex::new(&text);
@@ -515,6 +538,9 @@ mod native {
                 let Some(path) = file_uri_to_path(&change.uri) else {
                     continue;
                 };
+                if self.ignores(&path) {
+                    continue;
+                }
                 let owned = self.files.get(&path).map(|f| f.open_in_editor);
                 if owned == Some(true) {
                     continue;
@@ -589,6 +615,7 @@ mod native {
         let mut ws = match workspace_root(&init) {
             Some(root) => Workspace::scan(&root),
             None => Workspace {
+                root: None,
                 files: BTreeMap::new(),
             },
         };
@@ -778,6 +805,50 @@ mod native {
                 },
             );
             assert_eq!(off, src.find('\n').unwrap());
+        }
+
+        #[test]
+        fn workspace_scan_excludes_generated_dist_copies() {
+            let dir = std::env::temp_dir().join(format!("mnt-ls-dist-{}", std::process::id()));
+            for sub in ["docs", "dist/docs"] {
+                std::fs::create_dir_all(dir.join(sub)).unwrap();
+            }
+            std::fs::write(
+                dir.join("docs/glossary.mnt"),
+                "list.collect(db.doc(\"real source\"))\n",
+            )
+            .unwrap();
+            // the generated copy sorts before docs/ and carries the same
+            // head — it must not become the definition target
+            std::fs::write(
+                dir.join("dist/docs/glossary.mnt"),
+                "list.collect(db.doc(\"generated copy\"))\n",
+            )
+            .unwrap();
+            let call_src = "scratch.caller(\n    db.doc(\"calls it\")\n    test()::\n        list.collect(1)\n    end\n)\n";
+            std::fs::write(dir.join("call.mnt"), call_src).unwrap();
+
+            let mut ws = Workspace::scan(&dir);
+            assert!(ws.files.keys().all(|p| !p.starts_with(dir.join("dist"))));
+            let dist_file = dir.join("dist/docs/glossary.mnt");
+            ws.reload(&dist_file);
+            assert!(ws.files.keys().all(|p| !p.starts_with(dir.join("dist"))));
+
+            let call_uri = path_to_file_uri(&dir.join("call.mnt"));
+            let offset = call_src.find("list.collect").unwrap() + 4;
+            let pos = LineIndex::new(call_src).position(call_src, offset);
+            let def = ws
+                .definition(&json!({
+                    "textDocument": { "uri": call_uri },
+                    "position": pos,
+                }))
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                def["uri"].as_str().unwrap(),
+                path_to_file_uri(&dir.join("docs/glossary.mnt"))
+            );
+            std::fs::remove_dir_all(&dir).unwrap();
         }
 
         /// The acceptance shape of slice 3, exercised over an in-memory
