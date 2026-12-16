@@ -46,3 +46,7 @@ Worked example. Base A: `background` = red. Side X replaces it with blue (carrie
 - **Merge rejection needs an error case** in the ADR-0016 model when the surface lands: the failing constraint, the entity and attr, the competing values.
 - **ADR-0009 pays off.** Explicit retraction is what collapses delete/modify and makes resolution writable as ordinary datoms; the read-before-write cost ADR-0009 accepted is exactly what makes merges principled.
 - **Retention is unchanged.** Reachability through both parents covers both sides' transactions; a merge commit keeps divergent lines alive by construction.
+
+## Amendment (2026-12-16, ADR-0205)
+
+The Consequences sentence for reverting a buried transaction ("compute U against the pre-tx state as base") is corrected: the merge base for a revert is the **post-tx state the target produced** (`B`), with `A` the state without the target and `C` the current state, `U = (B ∩ A ∩ C) ∪ ((A ∪ C) − B)` and compensation diff `C → U`; the pre-tx base collapses to `U = C` (a no-op). ADR-0205 records the undo command and the shared pure conflict-enumeration clause (`db.tx.conflicts`) this record's decision 8 anticipated; engine commit checks remain the integrity backstop.

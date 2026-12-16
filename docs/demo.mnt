@@ -622,7 +622,7 @@ demo.inspector.dispatch(
             text.link(demo.inspector.button()),
             "; the cells stamp fixed tags beside their dynamic content, ADR-0147), and the handler's ",
             text.code("ui.event.click(_, tag)"),
-            " pattern hands the tag here, unification picking the clause. The region ladder this entry replaces stated every button's geometry twice -- once in the preset call sites, once in frame-local pixel bands -- and emulated the disabled convention by a guard read failing inside the selected band; the tag table states the geometry once (the presets') and the guard reads stay as each clause's headline read, so a disabled control's region no-ops because no click ever carries its tag (captureless -- the retarget finds nothing), and the stale-control race (render showed enabled, history moved on) no-ops the same clause one read deep. Dispatch order is the clause order, the painted order top to bottom: browse, select, history (the board cell's menu mount, ADR-0150), back, home, fwd, new, pick, put, copy, close, value, view, +, edit morph -- the new clause mounts a constructor menu morph per click (demo.morph.new.open, ADR-0136); the menu's own row clicks are the menu morph's business, never the pane's; find paints no dispatch clause (the seat is captureless-disabled, ADR-0149 -- no click ever carries its tag, the routing enforcement making the clause free); the value clause mounts the value's editor through demo.value.edit (the entity/value branch, ADR-0149); the view clause mounts demo.morph.view.as unchanged (view as retired as a button, absorbed by the view cell); the + clause mounts demo.morph.view.add over the same selection (ADR-0186, ADR-0187: the picker carries the add intent); edit morph is the edit button's grown label, the tag with it (ADR-0126). The last clause is the extension fallback (ADR-0144): a tag no pane clause claimed is the selected morph's view's ",
+            " pattern hands the tag here, unification picking the clause. The region ladder this entry replaces stated every button's geometry twice -- once in the preset call sites, once in frame-local pixel bands -- and emulated the disabled convention by a guard read failing inside the selected band; the tag table states the geometry once (the presets') and the guard reads stay as each clause's headline read, so a disabled control's region no-ops because no click ever carries its tag (captureless -- the retarget finds nothing), and the stale-control race (render showed enabled, history moved on) no-ops the same clause one read deep. Dispatch order is the clause order, the painted order top to bottom: browse, select, history (the board cell's menu mount, ADR-0150), back, home, fwd, new, undo (the history view mount, ADR-0207), pick, put, copy, close, value, view, +, edit morph -- the new clause mounts a constructor menu morph per click (demo.morph.new.open, ADR-0136); the menu's own row clicks are the menu morph's business, never the pane's; find paints no dispatch clause (the seat is captureless-disabled, ADR-0149 -- no click ever carries its tag, the routing enforcement making the clause free); the undo clause mounts the standard db.tx.history.view at the screen's top-left (demo.history.view.open, ADR-0207); the value clause mounts the value's editor through demo.value.edit (the entity/value branch, ADR-0149); the view clause mounts demo.morph.view.as unchanged (view as retired as a button, absorbed by the view cell); the + clause mounts demo.morph.view.add over the same selection (ADR-0186, ADR-0187: the picker carries the add intent); edit morph is the edit button's grown label, the tag with it (ADR-0126). The last clause is the extension fallback (ADR-0144): a tag no pane clause claimed is the selected morph's view's ",
             text.code("ui.view.inspector_handle"),
             " business -- the whole event riding through ",
             text.link(demo.inspector.extension()),
@@ -660,6 +660,13 @@ demo.inspector.dispatch(
     [_, s, "new", _]::
         uuid.now(menu)
         db.command.execute(_, demo.morph.new.open(s, menu))
+    end
+
+    // the undo button: mounts the standard history view at the screen's
+    // top-left, ten rows tall and 240 wide (ADR-0207)
+    [_, s, "undo", _]::
+        uuid.now(hm)
+        db.command.execute(_, demo.history.view.open(s, hm))
     end
 
     [_, s, "pick", _]::
@@ -982,40 +989,59 @@ demo.inspector.create_row(
         text.para([
             "The create tier's content: ",
             text.code("demo.inspector.create_row(secs)"),
-            " -- the new button (x 12-44) and find's reserved seat (x 46-124) on one row at y 94, new always enabled: the create gestures start from nothing, in either mode (the mode handoff rides the mount and the create, not the tier). The button is just a button -- no toggle, no open state: its dispatch clause mounts a ",
+            " -- the new button (x 12-44), find's reserved seat collapsed to the middle column (x 46-82) and the undo button on the right (x 84-124) on one row at y 94. New and undo are always enabled: the create gestures and the history view start from nothing, in either mode (the mode handoff rides the mount and the create, not the tier). New is just a button -- no toggle, no open state: its dispatch clause mounts a ",
             text.link(demo.create.picker()),
             " menu morph per click (",
             text.link(demo.morph.new.open()),
-            ", ADR-0136), and the menu -- a regular morph -- closes like any morph: select it, the inspector's close button. Clicking new again opens another picker; they cascade and coexist. Find is the omnibox-style seat for creating a morph of an existing value -- explicitly not this re-flow's work (ADR-0149): it renders captureless-disabled (no events key, the disabled chrome), its tag stamped like every chrome button's and claimed by no clause -- the routing enforcement makes the clause free, the button the space claim."
+            ", ADR-0136), and the menu -- a regular morph -- closes like any morph: select it, the inspector's close button. Clicking new again opens another picker; they cascade and coexist. Undo opens the standard history view at the screen's top-left, ten rows tall and 240 wide (",
+            text.link(demo.history.view.open()),
+            ", ADR-0207). Find is the omnibox-style seat for creating a morph of an existing value -- explicitly not this re-flow's work (ADR-0149): it renders captureless-disabled (no events key, the disabled chrome), its tag stamped like every chrome button's and claimed by no clause -- the routing enforcement makes the clause free, the button the space claim."
         ])
     ])
     db.schema(predicate())
 
     [secs]::
         demo.inspector.button(new_sec, "new", 12.0, 94.0, 32.0, ok())
-        demo.inspector.button(find_sec, "find", 46.0, 94.0, 78.0, fail())
-        secs = [new_sec, find_sec]
+        demo.inspector.button(find_sec, "find", 46.0, 94.0, 36.0, fail())
+        demo.inspector.button(undo_sec, "undo", 84.0, 94.0, 40.0, ok())
+        secs = [new_sec, find_sec, undo_sec]
     end
 
-    test("the create tier paints the new button and find's disabled seat")::
+    test("the create tier paints new, find's disabled seat, and undo")::
         demo.inspector.create_row(secs)
-        secs = [new_sec, find_sec]
+        secs = [new_sec, find_sec, undo_sec]
         ui.section(props, _) = new_sec
         map.get(ok(cap), props, ui.section.capture())
         ui.capture(kinds) = cap
         test.eq({ui.event.click()}, kinds)
         map.get(ok(tag), props, ui.section.tag())
         test.eq("new", tag)
-        // find: captureless-disabled, the tag stamped and unclaimed --
-        // the seat's identity, no click ever carrying it (ADR-0149)
+        // find: captureless-disabled in the middle column, the tag
+        // stamped and unclaimed -- the seat's identity, no click ever
+        // carrying it (ADR-0149)
         ui.section(fprops, fkids) = find_sec
         test.fail(map.get(ok(fcap), fprops, ui.section.capture()))
         map.get(ok(ftag), fprops, ui.section.tag())
         test.eq("find", ftag)
+        map.get(ok(fpos), fprops, ui.section.position())
+        test.eq(point(46.0, 94.0), fpos)
+        map.get(ok(fsz), fprops, ui.section.size())
+        test.eq(size(36.0, 18.0), fsz)
         fkids = [frect, _]
         ui.rect(frprops) = frect
         map.get(ok(fstyle), frprops, ui.rect.style())
         test.eq(ui.button.mini.style.disabled(), fstyle)
+        // undo: the right column, live in every mode
+        ui.section(uprops, _) = undo_sec
+        map.get(ok(ucap), uprops, ui.section.capture())
+        ui.capture(ukinds) = ucap
+        test.eq({ui.event.click()}, ukinds)
+        map.get(ok(utag), uprops, ui.section.tag())
+        test.eq("undo", utag)
+        map.get(ok(upos), uprops, ui.section.position())
+        test.eq(point(84.0, 94.0), upos)
+        map.get(ok(usz), uprops, ui.section.size())
+        test.eq(size(40.0, 18.0), usz)
     end
 )
 
@@ -4612,6 +4638,75 @@ demo.history.open(
     end
 )
 
+// Refs: adr/0207-history-view-and-undo-gesture.md (ADR-0207); adr/0150-the-history-menu.md (ADR-0150)
+demo.history.view.open(
+    db.id("01a2760b-0000-7000-8000-00000000000f")
+    db.doc([
+        text.para([
+            "Open the history view: ",
+            text.code("demo.history.view.open(screen, view)"),
+            " -- the inspector's undo button mounts the standard ",
+            text.link(db.tx.history.view()),
+            " morph showing ",
+            text.code("db.tx.history()"),
+            " for the screen: parent the screen, top-left at ",
+            text.code("point(0.0, 0.0)"),
+            ", size ",
+            text.code("size(240.0, 140.0)"),
+            " (ten 14-logical-pixel row bands, the view's height-derived limit), presented with the view's value, selected so the inspector's close button closes it, and ",
+            text.code("ui.screen.mode"),
+            " retracted in the same transaction (the mount handoff: a view's row clicks must receive clicks in either mode -- a regular morph, no palette exemption). One stamped command; the view's row clicks then execute ",
+            text.link(db.tx.undo()),
+            " in one gesture."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), ui.morph()])
+
+    db.command.batch(batch, screen, view)::
+        datoms = [
+            [db.op.assert(), view, ui.morph.value(), db.tx.history()]
+            [db.op.assert(), view, ui.morph.view(), db.tx.history.view()]
+            [db.op.assert(), view, ui.morph.parent(), screen]
+            [db.op.assert(), view, ui.morph.position(), point(0.0, 0.0)]
+            [db.op.assert(), view, ui.morph.size(), size(240.0, 140.0)]
+        ]
+        try db.datom(ui.screen.selected(screen, old))
+        then
+            list.append(
+                sel_moves,
+                datoms,
+                [
+                    [db.op.retract(), screen, ui.screen.selected(), old]
+                    [db.op.assert(), screen, ui.screen.selected(), view]
+                ]
+            )
+        else list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), view]])
+        end
+        try db.datom(ui.screen.mode(screen, old_mode))
+        then list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
+        else batch = sel_moves
+        end
+    end
+
+    test("the history view mounts at the screen's top-left, ten rows tall")::
+        test.screen(s, b, 480.0, 354.0)
+        uuid.now(m)
+        db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
+        db.command.execute(_, demo.history.view.open(s, m))
+        db.pull(m, [
+            ui.morph.value(db.tx.history())
+            ui.morph.view(db.tx.history.view())
+            ui.morph.parent(s)
+            ui.morph.position(point(0.0, 0.0))
+            ui.morph.size(size(240.0, 140.0))
+        ])
+        test.ok(db.datom(ui.screen.selected(s, m)))
+        // the handoff: the view's row clicks must receive clicks
+        test.fail(db.datom(ui.screen.mode(s, _)))
+    end
+)
+
 // Refs: adr/0150-the-history-menu.md (ADR-0150); adr/0068-screen-history-navigation.md (ADR-0068)
 demo.history.pick(
     db.id("01a2760b-0000-7000-8000-000000000009")
@@ -4676,7 +4771,7 @@ demo.inspector.button(
             text.code("demo.inspector.button(sec, label, x, y, w, on)"),
             " -- an 18-pixel ",
             text.link(ui.button.mini()),
-            " card at (x, y) carrying the label, the widths following the labels (nav row: back 36, home 40, fwd 32; create row: new 32, find 78; actions row: pick 32, copy 36, close 40; edit morph 112 on its own row; the view row's + 24 at x 100 beside the narrowed 84-wide cell, ADR-0186), enabled or not. Enabled: ",
+            " card at (x, y) carrying the label, the widths following the labels (nav row: back 36, home 40, fwd 32; create row: new 32, find 36, undo 40; actions row: pick 32, copy 36, close 40; edit morph 112 on its own row; the view row's + 24 at x 100 beside the narrowed 84-wide cell, ADR-0186), enabled or not. Enabled: ",
             text.link(ui.button.events()),
             " carries ",
             text.code("ui.capture({ui.event.click()})"),
@@ -4825,7 +4920,9 @@ demo.inspector(
             text.code("demo.inspector.create_row"),
             " / ",
             text.code("demo.morph.new.open"),
-            " / ADR-0136, beside find's reserved seat -- captureless-disabled until the omnibox work lands, ADR-0149), both mode-independent. The morph tier (the re-flow, ADR-0148): the actions pick/copy/close above, the value and view cells -- the view row split into a narrowed cell and a + action (ADR-0186) -- the who-lines as ",
+            " / ADR-0136; find's reserved seat collapsed to the middle column -- captureless-disabled until the omnibox work lands, ADR-0149; and undo on the right opening the standard history view at the screen's top-left, ",
+            text.code("demo.history.view.open"),
+            " / ADR-0207), both mode-independent. The morph tier (the re-flow, ADR-0148): the actions pick/copy/close above, the value and view cells -- the view row split into a narrowed cell and a + action (ADR-0186) -- the who-lines as ",
             text.link(ui.button.cell()),
             " cards, the value in ",
             text.code("string.render"),
@@ -4862,7 +4959,7 @@ demo.inspector(
             text.code("ui.morph.position"),
             " (the pan gesture's shape). A press-release on the band moves nothing and navigates nowhere -- a title-bar click. The buttons capture only the click, the frame's subtree union carrying the press, so the click commits to the frame -- and retargets (ADR-0127) to the deepest click-capturing section under it containing the release point: the pressed button, its tag riding (ADR-0126). The dispatch (",
             text.link(demo.inspector.dispatch()),
-            ") is unification, not geometry: one clause per painted tag, top to bottom -- browse, select, history, back, home, fwd, new, pick, put, copy, close, value, view, +, edit morph -- the presets' labels and the cells' fixed tags the single statement of each control's extent (pick and put the one pickup action's two painted tags; new mounting the constructor menu morph per click, ADR-0136; find paints no clause -- captureless, no click ever carries its tag); a disabled button's region no-ops because its card is captureless and the retarget finds nothing, a stale control's clause no-ops on its headline read. The last clause is the extension fallback (ADR-0144): a tag no pane clause claimed -- and, through the handle's catch-all, every untagged click, key, and pointer move the pane does not consume -- routes to ",
+            ") is unification, not geometry: one clause per painted tag, top to bottom -- browse, select, history, back, home, fwd, new, undo, pick, put, copy, close, value, view, +, edit morph -- the presets' labels and the cells' fixed tags the single statement of each control's extent (pick and put the one pickup action's two painted tags; new mounting the constructor menu morph per click, ADR-0136; undo mounting the standard history view at the screen's top-left, ADR-0207; find paints no clause -- captureless, no click ever carries its tag); a disabled button's region no-ops because its card is captureless and the retarget finds nothing, a stale control's clause no-ops on its headline read. The last clause is the extension fallback (ADR-0144): a tag no pane clause claimed -- and, through the handle's catch-all, every untagged click, key, and pointer move the pane does not consume -- routes to ",
             text.link(demo.inspector.extension()),
             ", which commits the selected view's ",
             text.code("ui.view.inspector_handle"),
@@ -5032,6 +5129,7 @@ demo.inspector(
                 "fwd"
                 "new"
                 "find"
+                "undo"
                 "pick"
                 "copy"
                 "close"
@@ -5052,6 +5150,7 @@ demo.inspector(
         ui.tree.tagged(fwd1, tree, "fwd")
         ui.tree.tagged(new_btn1, tree, "new")
         ui.tree.tagged(find_btn1, tree, "find")
+        ui.tree.tagged(undo_btn1, tree, "undo")
         ui.tree.tagged(pick1, tree, "pick")
         ui.tree.tagged(value_cell1, tree, "value")
         ui.tree.tagged(edit_b1, tree, "edit morph")
@@ -5077,6 +5176,13 @@ demo.inspector(
         map.get(ok(ftag), fbprops, ui.section.tag())
         test.eq("find", ftag)
         test.fail(map.get(ok(fbcap), fbprops, ui.section.capture()))
+        // undo: always enabled, the inspector's history-view opener
+        ui.section(ubprops, _) = undo_btn1
+        map.get(ok(utag1), ubprops, ui.section.tag())
+        test.eq("undo", utag1)
+        map.get(ok(ubcap), ubprops, ui.section.capture())
+        ui.capture(ubkinds) = ubcap
+        test.eq({ui.event.click()}, ubkinds)
         test.ok(ui.button.toggle.is_toggled(ok(), browse_row1))
         test.ok(ui.button.toggle.is_toggled(fail(), select_row1))
         ui.section(gprops, _) = grip1
@@ -5109,6 +5215,22 @@ demo.inspector(
         map.get(ok(etc), ecprops, ui.section.tag())
         test.eq("edit morph", etc)
         test.fail(map.get(ok(_), ecprops, ui.section.capture()))
+    end
+
+    test("the undo button opens the history view at the top left")::
+        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        db.datom(ui.view.render(demo.inspector(), rclause))
+        db.transact(_, [[screen, ui.screen.mode(), ui.screen.mode.select()]])
+        test.deliver(insp, ui.event.click(point(0.0, 0.0), "undo"))
+        db.datom(ui.screen.selected(screen, hm))
+        db.pull(hm, [
+            ui.morph.value(db.tx.history())
+            ui.morph.view(db.tx.history.view())
+            ui.morph.parent(screen)
+            ui.morph.position(point(0.0, 0.0))
+            ui.morph.size(size(240.0, 140.0))
+        ])
+        test.fail(db.datom(ui.screen.mode(screen, _)))
     end
 
     test("the moved gesture places, no-op-suppressed")::
@@ -5321,6 +5443,7 @@ demo.inspector(
             _
             _
             _
+            _
             value_cell5
             view_cell5
             plus5
@@ -5478,6 +5601,7 @@ demo.inspector(
                 "fwd"
                 "new"
                 "find"
+                "undo"
                 "pick"
                 "copy"
                 "close"
@@ -5540,6 +5664,7 @@ demo.inspector(
                 "fwd"
                 "new"
                 "find"
+                "undo"
                 "pick"
                 "copy"
                 "close"

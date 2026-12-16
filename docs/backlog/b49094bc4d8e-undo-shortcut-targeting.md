@@ -2,7 +2,7 @@
 
 - **Kind**: undecided
 - **Status**: open
-- **Origin**: Triage for the `undo` workstream (fork 4); ADR-0049, ADR-0059
+- **Origin**: Triage for the `undo` workstream (fork 4); ADR-0049, ADR-0059, ADR-0205, ADR-0207
 - **Depends on**: —
 - **Blocks**: keyboard undo/redo gestures
 

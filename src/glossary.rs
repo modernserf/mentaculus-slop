@@ -2471,7 +2471,9 @@ dbl(
         // mints fresh entities and replaces the derivation-id seed edges on
         // the reserved case entities), and seed datoms the file carries
         // identically (db.schema's self-membership) skip the assert.
-        assert_eq!(delta, summary.datoms_inserted, "summary: {summary:?}");
+        // the load transaction also stamps its commit time (db.tx.at,
+        // ADR-0206) — one metadata datom beyond the staged data diff
+        assert_eq!(delta, summary.datoms_inserted + 1, "summary: {summary:?}");
         // and every retract touches only a core-seed schema edge — the load
         // never retracts anything else from a fresh basis
         let new_datoms: Vec<&Datom> = db.datoms().skip(before).collect();

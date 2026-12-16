@@ -2,7 +2,7 @@
 
 - **Kind**: undecided
 - **Status**: open
-- **Origin**: Triage for the `undo` workstream; #ea277d449b20 residual; ADR-0009
+- **Origin**: Triage for the `undo` workstream; #ea277d449b20 residual; ADR-0009, ADR-0205
 - **Depends on**: —
 - **Blocks**: nothing; would remove repeated boilerplate in command batch clauses
 

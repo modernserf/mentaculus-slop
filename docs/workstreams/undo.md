@@ -70,3 +70,5 @@ Triage resolved the semantic forks recorded in #ea277d449b20; the branching-spec
 - `docs/demo.mnt` / `docs/screenshots/` — only if the ADR adds a demo surface, exhibit, or golden for the history view.
 - `src/db.rs` (read surfaces/log order), `src/interp/builtins.rs`, `src/interp/machine.rs`, core idents/seeds, tests; `web/mentaculus_core.wasm` rebuilt if the builtin table changes.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/undo.md` itself is this charter.
+
+Status: merged into main on 2026-12-16.

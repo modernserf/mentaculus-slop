@@ -2,7 +2,7 @@
 
 - **Kind**: undecided
 - **Status**: open
-- **Origin**: Triage for the `undo` workstream; ADR-0049 (one command, one transaction), ADR-0146; #7e2c3f7c8e7c
+- **Origin**: Triage for the `undo` workstream; ADR-0049 (one command, one transaction), ADR-0146, ADR-0205, ADR-0207; #7e2c3f7c8e7c
 - **Depends on**: —
 - **Blocks**: usable undo of per-keystroke editing gestures
 

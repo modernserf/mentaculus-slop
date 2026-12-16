@@ -76,3 +76,7 @@ Nothing new is invented here because nothing new is needed. The cancel check liv
 - **The stand-in's error surface survives migration** — the same decode and constraint throws, now thrown from the base handler; programs that catch them today keep working.
 - **`db.tx.command` values change type** (bytes → the command value itself) in the prototype; readers of the stamp must expect an arbitrary ground value. Boot/seed transactions lose the nil stamp — absence becomes the marker, and the code/tests asserting the nil convention update at migration.
 - **Trust sits with the operator, as stated.** Nothing here prevents a hostile clause from approving its own writes; multi-actor permission models, approver-identity metadata, and boundary-internal writes joining the flow are all explicit future work at the ADR-0001 boundary, not gaps in this one.
+
+## Amendment (2026-12-16, ADR-0205)
+
+The undo promise is fulfilled by `db.tx.undo(target)` / `db.tx.undo.resolve(target, resolution)` (ADR-0205): undo reads the target transaction's recorded effect datoms (`db.tx.datoms`) and stamps its own command box through the ordinary command flow; transaction metadata (`db.tx.command`, `db.tx.at`) is excluded from the state projection. Every transaction also stamps `db.tx.at` (unix ms at commit; boot zero; replay-preserving) per ADR-0206.

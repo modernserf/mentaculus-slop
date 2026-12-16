@@ -1,18 +1,16 @@
 # #c67190eecdcd — Navigation history view and general undo
 
-- **Kind**: decided, unbuilt (plus open engine surfaces)
+- **Kind**: decided, unbuilt (remainders only; the history view and general undo landed)
 - **Status**: open
-- **Origin**: `docs/browser.md`; ADR-0068, ADR-0150
-- **Depends on**: #ea277d449b20 (undo's residual decisions)
-- **Blocks**: user-visible history; general undo
+- **Origin**: `docs/browser.md`; ADR-0068, ADR-0150, ADR-0205, ADR-0206, ADR-0207
+- **Depends on**: `#ea277d449b20` (undo under branching residue)
+- **Blocks**: nothing; the history view and per-row undo gesture are built
 
-## Task
+## Remaining scope
 
-ADR-0068 landed the navigation vocabulary (`ui.screen.back`/`ui.screen.forward`, the expansion factored into `ui.screen.move`), the derived pointer model, and the maintained `ui.screen.history` datom. The inspector's board cell opens a demo-level history menu (ADR-0150), but that is not the stored-query history view. What remains:
+The history view (a stored query over the stamped-command walk) and general per-row undo landed in ADR-0207/ADR-0205 with the contractual log-order, tx-datom, as-of, and timestamp read surfaces of ADR-0206. The original `#c67190eecdcd` task is built. What remains is navigation-specific:
 
-- **The history view** — a stored query over the stamped-command walk riding `db.query` (ADR-0060), with human-readable entries (the v7 tx ids embed a millisecond timestamp nothing decodes in-language yet).
-- **A contractual log-order enumeration surface** — today the AEVT scan yields tx-uuid order; UUIDv7 makes that ≈ log order by convention (ADR-0007), not by contract.
-- **A tx-scoped datom read / as-of checkout** — needed by pre-move pan fidelity (back/forward currently reset the origin; the pre-move pan lives only in the transaction's retract datoms) and by general undo.
-- **Promotion of the demo-level derivation clauses** (`demo.nav.*`) to stdlib vocabulary once the history view is the walk's second consumer.
+- **Pre-move pan fidelity** — ADR-0068 decision 6's deferral: back/forward currently reset the origin; the pre-move origin lives in the transaction's retract datoms, now readable through the as-of/tx-scoped surfaces (ADR-0206). Decide whether the navigation commands read it and restore it.
+- **Promotion of the demo-level derivation clauses** (`demo.nav.*`) to stdlib vocabulary once a second consumer needs them as stdlib; the history view reads `db.tx.log` directly and does not promote them, and ADR-0150's menu shares the model but does not promote it either.
 
-Undo's own residual decisions stay in #ea277d449b20.
+Undo's branching residue stays in `#ea277d449b20`; in-view conflict resolution is `#bd45163454d5`.

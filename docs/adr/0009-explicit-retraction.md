@@ -27,3 +27,7 @@ This puts `db.constraint.one` in the same lookup-before-commit machinery family 
 - **Merge (#34) must make conflict resolution explicit** — there is no silent auto-retraction to absorb cardinality-one collisions at a merge commit.
 - **Costs**: writers follow read-before-write discipline; a one-attr update is two datoms (retract + assert); language-level sugar for the read-then-retract+assert pattern is likely follow-up work.
 - This **revises the enforcement phrasing in ADR-0007 and ADR-0008** for `db.constraint.one` (neither ADR is edited — this record supersedes the phrasing). The undo mechanism itself (compensating transaction vs. branch reset; undo as command/transaction vs. ref operation) remains open under open question #35.
+
+## Amendment (2026-12-16, ADR-0205)
+
+Undo realizes the self-inversion consequence as a **surgical compensating transaction** computed from the target transaction's recorded effect datoms over the three-way union with the post-tx state as merge base (ADR-0205), not by naive op flipping across later descendants. Strict retraction is confirmed: missing or mismatched `db.constraint.one` retracts always reject; the engine never infers one. Read-then-retract-or-assert batch sugar remains `#3a4195f91b4b`.

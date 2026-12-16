@@ -30,6 +30,9 @@ pub const CLAUSE: uuid::Uuid = uuid::uuid!("bc4cf83f-aaf8-5631-9ef8-87e8ba72af83
 pub const SPLAT: uuid::Uuid = uuid::uuid!("73cba93a-8d89-50d3-ab09-1f3fa77f3434");
 /// `db.tx.command` — attribute of the per-transaction command datom.
 pub const DB_TX_COMMAND: uuid::Uuid = uuid::uuid!("68dfcc4f-d5f3-5cee-b3ff-3d57f3e45a40");
+/// `db.tx.at` — attribute of the per-transaction commit timestamp datom
+/// (unix milliseconds, stamped at commit; ADR-0206).
+pub const DB_TX_AT: uuid::Uuid = uuid::uuid!("f37b28d9-3a0a-5009-a381-34efbb0be7ef");
 /// `db.constraint` — attribute holding constraint values on an attr entity:
 /// `db.constraint(db.constraint.unique())` declares the attr's constraints.
 pub const DB_CONSTRAINT: uuid::Uuid = uuid::uuid!("ed30e743-e05e-593f-8b3f-46afe4986a34");
@@ -90,7 +93,7 @@ pub const FAIL: uuid::Uuid = uuid::uuid!("b0bd6219-d853-5884-a4b1-4c82ce5e9beb")
 
 /// Every core ident as (name, id) pairs — the single source the seeding
 /// loop and tests iterate. Adding an ident later is one const plus one row.
-pub const ALL: [(&str, uuid::Uuid); 18] = [
+pub const ALL: [(&str, uuid::Uuid); 19] = [
     ("db.ident", DB_IDENT),
     ("predicate", PREDICATE),
     ("db.error.message", DB_ERROR_MESSAGE),
@@ -98,6 +101,7 @@ pub const ALL: [(&str, uuid::Uuid); 18] = [
     ("clause", CLAUSE),
     ("splat", SPLAT),
     ("db.tx.command", DB_TX_COMMAND),
+    ("db.tx.at", DB_TX_AT),
     ("db.constraint", DB_CONSTRAINT),
     ("db.constraint.one", DB_CONSTRAINT_ONE),
     ("db.constraint.unique", DB_CONSTRAINT_UNIQUE),
@@ -190,6 +194,7 @@ mod tests {
         assert_eq!(id("clause"), CLAUSE);
         assert_eq!(id("splat"), SPLAT);
         assert_eq!(id("db.tx.command"), DB_TX_COMMAND);
+        assert_eq!(id("db.tx.at"), DB_TX_AT);
         assert_eq!(id("db.constraint"), DB_CONSTRAINT);
         assert_eq!(id("db.constraint.one"), DB_CONSTRAINT_ONE);
         assert_eq!(id("db.constraint.unique"), DB_CONSTRAINT_UNIQUE);

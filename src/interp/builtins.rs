@@ -441,6 +441,13 @@ pub const HEAD_NAMES: &[&str] = &[
     "db.transact",
     "db.retract",
     "db.command.commit",
+    // ADR-0206 engine read surfaces: the stamped-commit timestamp, the
+    // contractual log order, the tx-scoped effect-datom read, and the as-of
+    // datom read at a transaction boundary.
+    "db.tx.at",
+    "db.tx.log",
+    "db.tx.datoms",
+    "db.tx.datom",
     // The list and map operation vocabulary (stdlib.md "Lists"/"Maps"):
     // deterministic accessors plus the two generators `list.member`/`map.item`
     // (Cont::ListItems/MapItems — the range/db.datom resume contract). All
@@ -6966,6 +6973,172 @@ pub fn db_datom(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
                 })
             } else {
                 Flow::Proceed // final candidate: no choicepoint follows
+            };
+        }
+        m.subst = snapshot;
+    }
+    Flow::Fail
+}
+
+/// Resolve an entity/tx slot term to a uuid ref: materialize, deref, and
+/// read the 0-item box tag. `None` for a free/unresolved or non-ref slot
+/// (the read family's fail-never-error discipline).
+fn tx_ref_slot(m: &Machine, t: &Term) -> Option<uuid::Uuid> {
+    let v = materialize(&m.subst, t)?;
+    let d = deref_value(&m.subst, &v);
+    d.ref_id()
+}
+
+/// The op value box for a read result, resolved through the session ident
+/// table (the glossary-stored `db.op.assert`/`db.op.retract` ids) with the
+/// UUIDv5 derivation as the bare-session fallback.
+fn op_box_value(m: &Machine, name: &str) -> Value {
+    let id = m
+        .idents
+        .resolve(name)
+        .unwrap_or_else(|| crate::idents::id(name));
+    Value::box_(id, Vec::new())
+}
+
+/// `db.tx.log/1` — the contractual log-order enumeration (ADR-0206):
+/// `db.tx.log(txs)` binds txs to the transaction ids in commit order
+/// (implementation commit sequence, never UUIDv7 ordering by convention).
+pub fn db_tx_log(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let txs: Vec<Value> =
+        m.db.tx_order()
+            .iter()
+            .map(|tx| Value::box_(*tx, Vec::new()))
+            .collect();
+    unify_out(m, &args[0], Value::list(txs))
+}
+
+/// `db.tx.at/2` — the stamped commit timestamp: `db.tx.at(at, tx)` binds at
+/// to the unix-millisecond int recorded at commit in `(tx, db.tx.at, at)`
+/// (boot transactions record 0; legacy frames recorded before the stamp
+/// landed have no datom and fail). Deterministic read.
+pub fn db_tx_at(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let Some(tx) = tx_ref_slot(m, &args[1]) else {
+        return Flow::Fail;
+    };
+    let Some(at) = m.db.tx_timestamp(tx) else {
+        return Flow::Fail;
+    };
+    unify_out(m, &args[0], Value::int(at))
+}
+
+/// `db.tx.datoms/2` — the tx-scoped op-tagged effect-datom read (ADR-0206):
+/// `db.tx.datoms(batch, tx)` binds batch to the transaction's recorded
+/// effect datoms as 4-item `[op, entity, attr, value]` lists in TEAV order,
+/// including retracts, excluding transaction metadata (`db.tx.command`,
+/// `db.tx.at` on the transaction entity). A transaction with no effect
+/// datoms binds `[]`; an unknown transaction fails.
+pub fn db_tx_datoms(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let Some(tx) = tx_ref_slot(m, &args[1]) else {
+        return Flow::Fail;
+    };
+    let Some(effects) = m.db.tx_effect_datoms(tx) else {
+        return Flow::Fail;
+    };
+    let op_assert = op_box_value(m, "db.op.assert");
+    let op_retract = op_box_value(m, "db.op.retract");
+    let items: Vec<Value> = effects
+        .into_iter()
+        .map(|d| {
+            let op = match d.op {
+                crate::db::Op::Assert => op_assert.clone(),
+                crate::db::Op::Retract => op_retract.clone(),
+            };
+            Value::list(vec![
+                op,
+                Value::box_(d.entity, Vec::new()),
+                Value::box_(d.attribute, Vec::new()),
+                d.value,
+            ])
+        })
+        .collect();
+    unify_out(m, &args[0], Value::list(items))
+}
+
+/// `db.tx.datom/4` — the as-of datom read at a transaction boundary
+/// (ADR-0206): `db.tx.datom(e, a, v, tx)` matches live datoms of the state
+/// after transaction `tx` (inclusive), with the same slot conventions as
+/// `db.datom/3` plus the boundary tx. Retracted facts are absent (as-of
+/// state is the live assertion set, not the op log); the tx-scoped op log
+/// is `db.tx.datoms`. A bound all-ground probe answers from the log's
+/// scan; enumeration materializes the as-of checkout once per call
+/// (snapshot-at-call, like `db.datom`). Unknown tx fails.
+pub fn db_tx_datom(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
+    let (rows, next, e, a, v) = match cont {
+        None => {
+            let Some(tx) = tx_ref_slot(m, &args[3]) else {
+                return Flow::Fail;
+            };
+            if !m.db.has_tx(tx) {
+                return Flow::Fail;
+            }
+            let (Some(ec), Some(ac), Some(vc)) = (
+                classify_slot(m, &args[0]),
+                classify_slot(m, &args[1]),
+                classify_slot(m, &args[2]),
+            ) else {
+                return Flow::Fail;
+            };
+            let (Ok(ep), Ok(ap)) = (ea_probe(ec), ea_probe(ac)) else {
+                return Flow::Fail;
+            };
+            let vp = v_probe(vc);
+            if let (Some(e_id), Some(a_id), Some(v_val)) = (ep, ap, vp.as_ref()) {
+                let live = m.db.live_at(e_id, a_id, v_val, tx).unwrap_or(false);
+                if !live {
+                    return Flow::Fail;
+                }
+                let row = Datom {
+                    entity: e_id,
+                    attribute: a_id,
+                    op: crate::db::Op::Assert,
+                    value: v_val.clone(),
+                    tx,
+                };
+                return if unify_slots(&mut m.subst, [&args[0], &args[1], &args[2]], &row) {
+                    Flow::Proceed
+                } else {
+                    Flow::Fail
+                };
+            }
+            let Some(co) = m.db.checkout_at(tx) else {
+                return Flow::Fail;
+            };
+            let rows: Vec<Datom> = co.datoms(ep, ap, vp.as_ref()).collect();
+            (
+                rows,
+                0usize,
+                args[0].clone(),
+                args[1].clone(),
+                args[2].clone(),
+            )
+        }
+        Some(Cont::DatomRows {
+            rows,
+            next,
+            e,
+            a,
+            v,
+        }) => (rows.clone(), *next, e.clone(), a.clone(), v.clone()),
+        Some(_) => return Flow::Fail,
+    };
+    for k in next..rows.len() {
+        let snapshot = m.subst.clone();
+        if unify_slots(&mut m.subst, [&e, &a, &v], &rows[k]) {
+            return if k + 1 < rows.len() {
+                Flow::Choice(Cont::DatomRows {
+                    rows,
+                    next: k + 1,
+                    e,
+                    a,
+                    v,
+                })
+            } else {
+                Flow::Proceed
             };
         }
         m.subst = snapshot;

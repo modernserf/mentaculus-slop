@@ -61,3 +61,7 @@ The pane review's three looks, decided in place:
 ## Amendment (2026-12-15, surface-derived shadow)
 
 [ADR-0190](0190-surface-derived-chrome-shadows.md) marks the pane's fixed-height background rect (`ui.style.panel`) with `ui.rect.surface() => ok()`, so the chrome shadow follows the painted 208-pixel pane rather than the tall 336-pixel morph frame; the fixed pane height 208, extension origin (0, 208), EXT 128, seed size, viewport 480×354, and every tier row coordinate stay exactly as this record pinned them. Both screen goldens re-bless for the shadow/band pixels (the unpainted band now shows the screen backdrop rather than the shadow dither).
+
+## Amendment (2026-12-16, undo button)
+
+The new + find row gains a third column: new stays x 12–44 (32), find collapses to the middle column x 46–82 (36), and the new undo button takes the right column x 84–124 (40), matching the pick/copy/close column grid below (`demo.inspector.create_row`; the undo button opens the history view, ADR-0207). Band y 94–112, the fixed height 208, and every other row are unchanged; the two screen goldens re-bless.

@@ -75,6 +75,14 @@ impl Ord for Datom {
     }
 }
 
+/// Transaction metadata: attrs of the commit record on the transaction
+/// entity itself (the command stamp, the commit timestamp). Excluded from
+/// the undo/history data-state projection (ADR-0205/0206).
+pub fn is_tx_metadata(d: &Datom) -> bool {
+    d.entity == d.tx
+        && (d.attribute == crate::idents::DB_TX_COMMAND || d.attribute == crate::idents::DB_TX_AT)
+}
+
 /// Define one index projection: a full datom wrapped in the projection's
 /// key order. The `Ord` impl compares only the projected fields, in
 /// projection order, ending at the asserting tx — so the asserting tx
@@ -905,6 +913,12 @@ pub struct Db {
     /// ordered assert-first by the op tiebreak, so replay nets the pair to
     /// absence exactly as incremental application does.
     log: BTreeSet<Datom>,
+    /// Contractual commit order: the transaction ids in the order their
+    /// commits landed (boot sequence first, then commit / frame order).
+    /// `log` is a BTreeSet ordered by the tx UUID field, which is only
+    /// approximate time order; replay, checkout materialization, as-of
+    /// reads, and `db.tx.log` walk this vector instead (ADR-0206).
+    order: Vec<uuid::Uuid>,
     /// The durable log's append handle, when the session is durable.
     /// `None` — the in-memory sessions the tests and the default REPL run —
     /// commits nowhere and behaves exactly as before.
@@ -931,6 +945,7 @@ impl Clone for Db {
     fn clone(&self) -> Self {
         Db {
             log: self.log.clone(),
+            order: self.order.clone(),
             sink: self.sink.as_ref().map(|s| s.clone_box()),
             // derived state rebuilds lazily from the log — a fresh cache,
             // not a copied one
@@ -972,6 +987,7 @@ impl Db {
     fn empty() -> Self {
         Self {
             log: BTreeSet::new(),
+            order: Vec::new(),
             sink: None,
             faces: std::cell::RefCell::default(),
         }
@@ -983,6 +999,7 @@ impl Db {
     fn seeded(sink: Option<Box<dyn crate::storage::LogSink>>) -> Self {
         let mut db = Self {
             log: BTreeSet::new(),
+            order: Vec::new(),
             sink,
             faces: std::cell::RefCell::default(),
         };
@@ -1031,6 +1048,97 @@ impl Db {
         self.log.iter()
     }
 
+    /// The transaction ids in contractual commit order (ADR-0206).
+    pub(crate) fn tx_order(&self) -> &[uuid::Uuid] {
+        &self.order
+    }
+
+    /// True when `tx` is a transaction in this log.
+    pub(crate) fn has_tx(&self, tx: uuid::Uuid) -> bool {
+        self.order.iter().any(|t| *t == tx)
+    }
+
+    /// One transaction's recorded datoms in TEAV order, or `None` when the
+    /// transaction is not in the log.
+    pub(crate) fn tx_batch(&self, tx: uuid::Uuid) -> Option<Vec<Datom>> {
+        if !self.has_tx(tx) {
+            return None;
+        }
+        Some(self.log.iter().filter(|d| d.tx == tx).cloned().collect())
+    }
+
+    /// One transaction's effect (data) datoms: everything recorded in the
+    /// transaction except transaction metadata (`db.tx.command`, `db.tx.at`
+    /// on the transaction entity) — the state projection undo and history
+    /// walk (ADR-0205/0206).
+    pub(crate) fn tx_effect_datoms(&self, tx: uuid::Uuid) -> Option<Vec<Datom>> {
+        let batch = self.tx_batch(tx)?;
+        Some(batch.into_iter().filter(|d| !is_tx_metadata(d)).collect())
+    }
+
+    /// One transaction's stamped commit timestamp in unix milliseconds, or
+    /// `None` when the tx or its `db.tx.at` datom is absent (legacy frames
+    /// recorded before the stamp landed).
+    pub(crate) fn tx_timestamp(&self, tx: uuid::Uuid) -> Option<i64> {
+        let batch = self.tx_batch(tx)?;
+        batch
+            .iter()
+            .rev()
+            .find(|d| {
+                d.op == Op::Assert && d.entity == tx && d.attribute == crate::idents::DB_TX_AT
+            })
+            .and_then(|d| d.value.resolve_int().ok())
+    }
+
+    /// The membership of one `(e, a, v)` triple at the state after `tx`:
+    /// walks only the matching datoms in contractual order up to `tx`, so a
+    /// bound as-of probe costs a log scan, not a checkout rebuild. `None`
+    /// when `tx` is not in the log.
+    pub(crate) fn live_at(
+        &self,
+        entity: uuid::Uuid,
+        attribute: uuid::Uuid,
+        value: &Value,
+        tx: uuid::Uuid,
+    ) -> Option<bool> {
+        let pos: std::collections::HashMap<uuid::Uuid, usize> = self
+            .order
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (*t, i))
+            .collect();
+        let target_pos = *pos.get(&tx)?;
+        let mut hits: Vec<(usize, Op)> = self
+            .log
+            .iter()
+            .filter(|d| d.entity == entity && d.attribute == attribute && d.value == *value)
+            .filter_map(|d| {
+                pos.get(&d.tx)
+                    .filter(|&&p| p <= target_pos)
+                    .map(|&p| (p, d.op))
+            })
+            .collect();
+        hits.sort();
+        Some(hits.last().is_some_and(|(_, op)| *op == Op::Assert))
+    }
+
+    /// Materialize the checkout as of `tx` (inclusive): replay the log in
+    /// contractual commit order up to and including `tx`. `None` when `tx`
+    /// is not in the log.
+    pub(crate) fn checkout_at(&self, tx: uuid::Uuid) -> Option<Checkout> {
+        let target_pos = self.order.iter().position(|t| *t == tx)?;
+        let by_tx = self.batches_by_tx();
+        let mut co = Checkout::default();
+        for t in &self.order[..=target_pos] {
+            if let Some(batch) = by_tx.get(t) {
+                if !batch.is_empty() {
+                    co.apply(batch);
+                }
+            }
+        }
+        Some(co)
+    }
+
     /// Materialize the default checkout: the index view over the full log,
     /// replayed transaction by transaction (per-tx batches are contiguous
     /// in TEAV order) through `Checkout::apply` — the same
@@ -1044,24 +1152,25 @@ impl Db {
     pub fn checkout(&self) -> Checkout {
         crate::perf::count::db_checkout();
         let mut co = Checkout::default();
-        let mut batch: Vec<Datom> = Vec::new();
-        let mut cur_tx: Option<uuid::Uuid> = None;
-        for d in self.log.iter() {
-            if cur_tx == Some(d.tx) {
-                batch.push(d.clone());
-            } else {
+        let by_tx = self.batches_by_tx();
+        for tx in &self.order {
+            if let Some(batch) = by_tx.get(tx) {
                 if !batch.is_empty() {
-                    co.apply(&batch);
-                    batch.clear();
+                    co.apply(batch);
                 }
-                batch.push(d.clone());
-                cur_tx = Some(d.tx);
             }
         }
-        if !batch.is_empty() {
-            co.apply(&batch);
-        }
         co
+    }
+
+    /// Group the log's datoms by transaction in TEAV order (the log is
+    /// already sorted that way within a tx).
+    fn batches_by_tx(&self) -> BTreeMap<uuid::Uuid, Vec<Datom>> {
+        let mut by_tx: BTreeMap<uuid::Uuid, Vec<Datom>> = BTreeMap::new();
+        for d in &self.log {
+            by_tx.entry(d.tx).or_default().push(d.clone());
+        }
+        by_tx
     }
 
     /// Apply one transaction: validate, stamp with a fresh UUIDv7 tx id,
@@ -1186,6 +1295,24 @@ impl Db {
                 tx,
             });
         }
+        // Stamped commit time (ADR-0206): a fresh commit records the wall
+        // clock; boot transactions record the deterministic epoch zero
+        // (matching their epoch-zero tx ids); a replay frame already carries
+        // its own stamp and adds none.
+        if !replay {
+            let at_ms = match stamp {
+                TxStamp::Fresh => crate::ids::now_ms() as i64,
+                TxStamp::Boot(_) => 0,
+                TxStamp::Replay(_) => unreachable!(),
+            };
+            stamped.push(Datom {
+                entity: tx,
+                attribute: crate::idents::DB_TX_AT,
+                op: Op::Assert,
+                value: Value::int(at_ms),
+                tx,
+            });
+        }
         // Constraint checks and index application both see the batch in log
         // order (TEAV), not submission order — so replaying the log
         // reproduces the same checkout state by construction, including
@@ -1209,6 +1336,7 @@ impl Db {
         }
         checkout.apply_with(&stamped, &meta);
         self.log.extend(stamped.iter().cloned());
+        self.order.push(tx);
         // the face table's per-commit invalidation (ADR-0078 decision 3):
         // the same trigger the reconciler's resource-refresh rides, walked
         // over the committed batch against the post-commit checkout
@@ -1644,6 +1772,7 @@ mod tests {
         // batches use only the A / BWORK attrs
         log.retain(|d| {
             d.attribute != crate::idents::DB_TX_COMMAND
+                && d.attribute != crate::idents::DB_TX_AT
                 && d.attribute != crate::idents::DB_IDENT
                 && d.attribute != crate::idents::DB_SCHEMA
                 && d.attribute != crate::idents::DB_SCHEMA_EXTENDS
@@ -3125,6 +3254,114 @@ mod tests {
             .checkout()
             .attr_values(frames[2].tx, crate::idents::DB_TX_COMMAND);
         assert_eq!(cmds, vec![Value::string("the command".to_string())]);
+    }
+
+    #[test]
+    fn contractual_order_drives_checkout_and_as_of_reads() {
+        // Two frames whose tx UUIDs sort opposite to their commit order:
+        // commit order, not UUID order, decides the state.
+        let hi = uuid::uuid!("f0000000-0000-7000-8000-000000000001");
+        let lo = uuid::uuid!("10000000-0000-7000-8000-000000000002");
+        let make = |tx: uuid::Uuid, op: Op, value: i64| Datom {
+            entity: E1,
+            attribute: PLAIN,
+            op,
+            value: Value::int(value),
+            tx,
+        };
+        let frames = vec![
+            crate::storage::Frame {
+                tx: hi,
+                datoms: vec![make(hi, Op::Assert, 1)],
+            },
+            crate::storage::Frame {
+                tx: lo,
+                datoms: {
+                    let mut v = vec![make(lo, Op::Retract, 1), make(lo, Op::Assert, 2)];
+                    v.sort();
+                    v
+                },
+            },
+        ];
+        let db = Db::replay_frames(&frames).unwrap();
+        // contractual order: hi then lo -> value 1 retracted, value 2 live
+        assert_eq!(db.tx_order(), &[hi, lo]);
+        let co = db.checkout();
+        assert_eq!(co.attr_values(E1, PLAIN), vec![Value::int(2)]);
+        // as-of after hi sees value 1; after lo sees value 2 only
+        assert_eq!(db.live_at(E1, PLAIN, &Value::int(1), hi), Some(true));
+        assert_eq!(db.live_at(E1, PLAIN, &Value::int(1), lo), Some(false));
+        assert_eq!(db.live_at(E1, PLAIN, &Value::int(2), hi), Some(false));
+        assert_eq!(db.live_at(E1, PLAIN, &Value::int(2), lo), Some(true));
+        let co_hi = db.checkout_at(hi).unwrap();
+        assert_eq!(co_hi.attr_values(E1, PLAIN), vec![Value::int(1)]);
+        let co_lo = db.checkout_at(lo).unwrap();
+        assert_eq!(co_lo.attr_values(E1, PLAIN), vec![Value::int(2)]);
+        // tx effect reads exclude metadata (none on raw replay frames) and
+        // preserve the recorded ops
+        let effects = db.tx_effect_datoms(lo).unwrap();
+        assert_eq!(effects.len(), 2);
+        assert!(
+            effects
+                .iter()
+                .any(|d| d.op == Op::Retract && d.value == Value::int(1))
+        );
+        assert!(
+            effects
+                .iter()
+                .any(|d| d.op == Op::Assert && d.value == Value::int(2))
+        );
+    }
+
+    #[test]
+    fn timestamp_stamp_is_deterministic_on_boot_preserved_on_replay_and_excluded_from_effects() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        let boot = db.tx_order()[0];
+        assert_eq!(db.tx_timestamp(boot), Some(0));
+        let tx = db
+            .transact(
+                &mut co,
+                Some(Value::string("cmd".into())),
+                vec![assert_d(E1, Value::int(1))],
+            )
+            .unwrap();
+        assert!(db.tx_timestamp(tx.0).unwrap() > 0);
+        // effect datoms exclude both command and timestamp metadata
+        let effects = db.tx_effect_datoms(tx.0).unwrap();
+        assert_eq!(effects.len(), 1);
+        assert_eq!(effects[0].value, Value::int(1));
+        // bound as-of probes at the previous tx and the target tx
+        let prev = db.tx_order()[db.tx_order().len() - 2];
+        assert_eq!(db.live_at(E1, A, &Value::int(1), prev), Some(false));
+        assert_eq!(db.live_at(E1, A, &Value::int(1), tx.0), Some(true));
+        // a replay frame carrying a timestamp keeps it verbatim
+        let fixed = uuid::uuid!("20000000-0000-7000-8000-000000000009");
+        let frame = crate::storage::Frame {
+            tx: fixed,
+            datoms: {
+                let mut v = vec![
+                    Datom {
+                        entity: E2,
+                        attribute: PLAIN,
+                        op: Op::Assert,
+                        value: Value::int(7),
+                        tx: fixed,
+                    },
+                    Datom {
+                        entity: fixed,
+                        attribute: crate::idents::DB_TX_AT,
+                        op: Op::Assert,
+                        value: Value::int(12345),
+                        tx: fixed,
+                    },
+                ];
+                v.sort();
+                v
+            },
+        };
+        let replayed = Db::replay_frames(&[frame]).unwrap();
+        assert_eq!(replayed.tx_timestamp(fixed), Some(12345));
     }
 
     #[test]

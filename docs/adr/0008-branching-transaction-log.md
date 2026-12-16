@@ -29,3 +29,7 @@ Forces bearing on the fork:
 - **Branching is cheap**: costs are proportional to divergence between bases, and per-branch retention turns GC into a reachability problem over the commit DAG.
 - **The single-index mental model is gone.** Tooling and docs must speak of index views over bases; `docs/database.md` and the doc-drift tests are updated in the same change so the retired database-wide phrasing does not survive in living docs.
 - **New open questions** (tracked in `docs/database.md` and `DESIGN.md`): ref liveness policy (what makes a ref live; when branches/checkouts are collected), merge semantics for datoms, and undo under branching (compensating transaction vs. branch reset).
+
+## Amendment (2026-12-16, ADR-0205/0206)
+
+Undo splits into two distinct verbs: the surgical compensating transaction `db.tx.undo` (ADR-0205) works on the linear log now, while ref-move travel ("reset branch to parent", as-of checkout) is delegated to the branch/commit surface `#2c60792efa1b`. The linear prototype's log carries an explicit commit-order vector and tx-boundary as-of read surface (ADR-0206); generalizing them over the DAG remains branch-surface work.

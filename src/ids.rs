@@ -24,8 +24,19 @@ pub fn now_v7() -> uuid::Uuid {
     uuid::Uuid::now_v7()
 }
 
+/// Wall-clock unix milliseconds for the stamped `db.tx.at` metadata
+/// (ADR-0206). Native reads the system clock; wasm reads the host clock
+/// import the v7 id path already crosses.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 #[cfg(target_arch = "wasm32")]
-pub use imp::now_v7;
+pub use imp::{now_ms, now_v7};
 
 #[cfg(target_arch = "wasm32")]
 mod imp {
@@ -81,8 +92,12 @@ mod imp {
         }
     }
 
+    pub fn now_ms() -> u64 {
+        unsafe { ment_host_now() as u64 }
+    }
+
     pub fn now_v7() -> uuid::Uuid {
-        let ts_ms = unsafe { ment_host_now() } as u64;
+        let ts_ms = now_ms();
         let r = next_random();
         let rand_a = ((r >> 48) & 0x0FFF) as u16;
         let rand_b = r & 0x3FFF_FFFF_FFFF_FFFF;

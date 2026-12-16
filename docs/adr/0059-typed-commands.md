@@ -130,3 +130,7 @@ Fix: `scoped(n)` occupies a disjoint id space (the high bit set), idempotent so 
 - **3-item batches with a parallel retracts list** (`db.command.batch` yielding asserts and retracts separately): two lists to keep aligned; the 4-item datom shape is the stored datom minus the tx slot and reads as one record.
 - **Stamping the batch** (the generic write's shape): loses the typed-command case ADR-0049 decision 3 reserved — the log would record the expansion, not the intent.
 - **A `ui.style.button` per demo look**: the button's chrome is vocabulary (glossary style instance, theme-resolved), restyleable by editing the entity — the `ui.doc.style.*` precedent; demo-specific looks stay demo data on the morphs that want them.
+
+## Amendment (2026-12-16, ADR-0205/0207)
+
+The follow-up question "revert-of-a-typed-command may want an inverse-command vocabulary" is answered: no inverse-command vocabulary. Undo is a typed command (`db.tx.undo`) whose batch clause computes datom-level three-way compensation from the logged effect datoms; the stamped command remains audit and label. Undo-of-undo is the redo story.

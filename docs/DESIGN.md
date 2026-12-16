@@ -262,6 +262,9 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0200 — Doc views and doc browsing — `db.doc.view`, the passive value view, and the entity subject rule](adr/0200-doc-views-and-doc-browsing.md)
 - [0201 — Doc link regions, live link wrapping, and the in-place browse re-point](adr/0201-doc-links-and-browse-interaction.md)
 - [0202 — Doc link clicks open a screen-level morph; drags tear off under `value()`](adr/0202-doc-link-opening-and-value-drag.md)
+- [0205 — Undo as a surgical compensating transaction — `db.tx.undo`, the three-way algebra, and the post-tx merge base](adr/0205-undo-semantics.md)
+- [0206 — The engine read surfaces — contractual log order, tx-scoped datoms, as-of reads, and the stamped timestamp](adr/0206-db-tx-read-surfaces.md)
+- [0207 — The history view and the one-gesture undo](adr/0207-history-view-and-undo-gesture.md)
 
 ## Backlog
 
@@ -298,7 +301,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#ef65b52d7bf8 — Deeper glossary validation](backlog/ef65b52d7bf8-validator-depth.md)
 - [#1014f622dab4 — Morph view editing: in-palette fields and multi-select](backlog/1014f622dab4-morph-view-editing.md)
 - [#9fa660eba64e — Display-state galleries: focus, hover, and the caret](backlog/9fa660eba64e-display-state-galleries.md)
-- [#c67190eecdcd — Navigation history view and general undo](backlog/c67190eecdcd-history-view-and-undo.md)
+- [#c67190eecdcd — Navigation history view and general undo](backlog/c67190eecdcd-history-view-and-undo.md) — history view and per-row undo landed (ADR-0205/0206/0207); navigation remainders only
 - [#17407c76748d — Sequenced sound playback: mixing, multitrack, tuned samples, arrangement](backlog/17407c76748d-sequenced-sound.md)
 - [#6baaa294f0e3 — Filter-pattern `db_query` extension](backlog/6baaa294f0e3-filter-pattern-query.md)
 - [#85dab90987ce — AVET backfill and purge seam in `Checkout::apply`](backlog/85dab90987ce-avet-backfill-purge.md)
@@ -320,6 +323,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#9f6fa1549e6c — Glossary relocation to stdlib/ with family-per-file split](backlog/9f6fa1549e6c-glossary-relocation.md)
 - [#0fa024f55ef2 — Doc link resolver and affordance cues: external targets, hover, cursor, and accept feedback](backlog/0fa024f55ef2-doc-link-affordances.md)
 - [#e7bcceeafbdd — Tear-off refinements: source-sized ghost and spawn, screen-layer tear-off landing](backlog/e7bcceeafbdd-tear-off-source-and-screen.md)
+- [#bd45163454d5 — In-view undo conflict resolution and dangling-reference hints](backlog/bd45163454d5-undo-resolution-surface.md)
 
 ### Dormant — reopen on trigger
 

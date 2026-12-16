@@ -26,3 +26,7 @@ The database sketch left several forks open: how ids are allocated, whether `db.
 - `db.constraint.one` and `db.constraint.unique` are enforced at transaction boundaries, so the transaction machinery must support lookup-before-commit and retract-on-write.
 - AVET stays cheap by default; attrs that need value lookup must declare it, and reviewers should treat undeclared AVET on large/low-cardinality attrs as a smell.
 - The text index remains open (inverted index = AVET over tokens), with tokenization, ranking scope, and update cost unresolved — tracked in `DESIGN.md`'s open-questions table.
+
+## Amendment (2026-12-16, ADR-0206)
+
+Log order is now contractual implementation state, not UUIDv7 id order by convention: `Db` keeps a commit-order vector (`db.tx.log`) and replay/checkout/as-of walk it (ADR-0206). UUIDv7 remains the id scheme and approximate-time convenience; it is no longer the causal ordering substrate.

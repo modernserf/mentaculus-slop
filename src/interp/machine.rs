@@ -2245,6 +2245,13 @@ impl Machine {
             // self-approved (ADR-0022(g) as amended).
             ("db.datom", 3) => builtins::db_datom(self, args, cont),
             ("db.query", 2) => builtins::db_query(self, args, cont),
+            // ADR-0206 engine read surfaces over the log and transaction
+            // boundaries: contractual log order, tx effect datoms, as-of
+            // datom membership/enumeration, and the stamped commit time.
+            ("db.tx.log", 1) => builtins::db_tx_log(self, args, cont),
+            ("db.tx.at", 2) => builtins::db_tx_at(self, args, cont),
+            ("db.tx.datoms", 2) => builtins::db_tx_datoms(self, args, cont),
+            ("db.tx.datom", 4) => builtins::db_tx_datom(self, args, cont),
             // T1.3: the bounded collection (ADR-0011 decision 7, ADR-0044
             // decision 5) and its completion escape. `collect.stop` throws
             // the reserved-tag escape; the collection machinery recognizes
@@ -7127,12 +7134,18 @@ span.b(
         // transactions carry NO command datom (the genesis exemption,
         // ADR-0049 decision 3 — their nil stamps retired at the migration)
         let n = list_binding(runs[5][0].as_ref().unwrap(), "n");
+        // ADR-0206 adds the core `db.tx.at` ident (+1) and the stamped
+        // commit-time metadata datom on every non-replay transaction: the
+        // two boot transactions, the message-table seed transaction, and
+        // the data transaction (+4).
         assert_eq!(
             n.len(),
-            18 + crate::idents::SCHEMA_MEMBERSHIP_SEEDS.len()
+            crate::idents::ALL.len()
+                + crate::idents::SCHEMA_MEMBERSHIP_SEEDS.len()
                 + crate::idents::SCHEMA_EXTENDS_SEEDS.len()
                 + 3
                 + 1
+                + 4
                 + 16
         );
     }
