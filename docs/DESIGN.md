@@ -276,6 +276,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#cb0caa3ed136 — Query row views](backlog/cb0caa3ed136-query-row-views.md)
 - [#db8d120f0a4d — Engine-visible stored queries](backlog/db8d120f0a4d-engine-visible-stored-queries.md)
 - [#f36b34a6b9c6 — The chord-select mode escape](backlog/f36b34a6b9c6-chord-select-escape.md)
+- [#c88d6bfabee2 — Source-level id references for pinned entries](backlog/c88d6bfabee2-source-id-references.md)
 
 ### Decided, not built
 
