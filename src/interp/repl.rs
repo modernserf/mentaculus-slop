@@ -879,6 +879,12 @@ mod tests {
         assert_eq!(session(input), expected);
     }
 
+    fn session_loaded(input: &str) -> String {
+        let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let machine = crate::glossary::load_machine_with(&[&glossary]);
+        session_on(machine, input)
+    }
+
     #[test]
     fn phase2_acceptance_transcript() {
         // The phase-2 plan's predicate transcript, verbatim. (History: the plan's
@@ -937,7 +943,7 @@ mod tests {
             "Error: nope/1 does not exist\n",
             "> ",
         );
-        assert_eq!(session(input), expected);
+        assert_eq!(session_loaded(input), expected);
     }
 
     #[test]

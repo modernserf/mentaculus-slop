@@ -1,0 +1,30 @@
+# ADR-0197: Derived-vocabulary enablers — ground/type introspection, predicate arity, byte-exact string find/slice, and bytes construction with bitwise ops
+
+- **Status**: Accepted
+- **Date**: 2026-12-16
+
+## Context
+
+The derived-vocabulary triage found four language gaps blocking the "quick" roster of policy predicates from moving from native builtins into DB-resident glossary clauses: clauses could not reproduce the ground-key and `type_mismatch` contracts of the list/map family, could not inspect a function clause's arity separately from its solutions, had no byte-exact string search/slice for `string.split` and `span.of`, and had no way to construct or manipulate bytes for the future codec/media clauses. The enabler set was fixed at triage as exactly these four capabilities, shipped as ordinary native predicates with glossary entries, executable tests, stdlib docs, and the usual `HEAD_NAMES`/`predicate.builtin()` drift wiring.
+
+## Decision
+
+Ship twelve native builtins in three related groups:
+
+**Ground and type introspection.** `ground(x)` is a test predicate matching `ground_probe`'s resolvedness contract: materialize and deref `x`, deep-resolve through the substitution, and succeed iff no variable leaf remains anywhere, including variables nested inside boxes, lists, and maps. It never throws; the one materialize failure (a non-ground map key) fails the predicate. `value.type_name(out, value)` binds `out` to `Value::type_name()` of the dereferenced value — `int`, `float`, `string`, `bytes`, `box`, `map`, or `var` for an unresolved variable. A list reports `box` (lists are boxes) and a nested variable does not change a box's type name. Glossaries construct the standard error box directly with a box literal and `throw` (`throw(db.error.type_mismatch("list", t))`): `db.error.type_mismatch` is already a reserved value head, so clauses reproduce the native expected/received strings exactly.
+
+**Predicate arity introspection.** `predicate.arity(out, p)` binds `out` to the visible parameter count of the callable predicate `p`; captures ride separately per ADR-0033 and are not counted. It accepts the same two forms `ClauseCall::prepare` accepts — an inline clause literal or a variable carrying a clause value — and rejects everything else with `type_mismatch("predicate", received)` (a call box reports `box`, an unbound variable `var`), so `list.map`/`list.filter` can fail the whole predicate for a wrong-arity function clause before touching items, with the native failure/throw split intact. It does not perform database lookup for a box-headed call form and does not report predicate multiplicity.
+
+**Byte-exact string search and slice.** `string.find(out, s, needle)` and `string.find(out, s, needle, start)` bind `out` to the byte offset of the first occurrence of `needle` in `s` at or after byte `start` (default 0), left-to-right and byte-exact. `string.slice(out, s, start, end)` is the half-open byte range `[start, end)`. String inputs are strict (`type_mismatch("string", received)`) and offsets/intervals are strict ints (`type_mismatch("number", received)`). Bounds violations — negative, past the byte length, `start > end`, or an offset that is not a UTF-8 scalar boundary — fail the predicate with zero solutions, never a throw, matching the bytes family convention. The empty needle is found at `start` (which must itself be a valid boundary). These names are byte-addressed and do not collide with the deferred grapheme-position slice vocabulary; grapheme semantics stay with `string.length`/`string.graphemes`.
+
+**Bytes construction and scalar bitwise arithmetic.** `bytes.of(out, list)` constructs bytes from a list of ints, each in `[0, 255]`, strict throughout like an authoring gate: a non-list throws `type_mismatch("list", received)`, a non-int item `type_mismatch("int", received)`, and an out-of-range int `type_mismatch("0-255", "int")`. The bitwise surface is scalar over 64-bit signed ints in two's-complement bit patterns: `int.and/3`, `int.or/3`, `int.xor/3`, `int.not/2`, `int.shl/3`, and `int.shr/3` (arithmetic right shift). Strict number operands throw `type_mismatch("number", received)` left-to-right; shift counts must lie in `0..=63` and otherwise throw `type_mismatch("0-63", "int")`; overflowed bits are discarded (wrapping bit-pattern semantics). Per-byte `bytes.*` bitwise operations and same-length requirements are not added — the backlog codecs and media packing can compose `bytes.of` with `bytes.at`/`bytes.slice`/`bytes.concat` and these scalar ops, so no second bytes API is committed speculatively.
+
+All twelve heads enter `HEAD_NAMES`, the native dispatch table, and the glossary as `db.schema(predicate.builtin())` entries with `db.doc` and executable `test()` attrs; the exact-set drift test covers them. No core ident or `VALUE_HEAD_NAMES` change is needed beyond the existing reserved error/box heads. The WebAssembly core is rebuilt after the builtin table change. The reserved third ADR number (0199) is unused and burned.
+
+## Consequences
+
+- The quick roster can be expressed as ordinary glossary clauses over `ground`, `value.type_name`, `predicate.arity`, `string.find`/`slice`, and `bytes.of`/`int.*` without special forms or loader changes.
+- `ground/1` is a pure test; a caller needing a deep-resolved value still obtains it through ordinary unification, which matches the native ground probe at the key-lookup sites the clauses use.
+- String addressing now has an explicit byte-level contract alongside grapheme-facing `string.length`/`string.graphemes`; offsets inside a UTF-8 scalar fail slice/find bounds rather than producing a non-string.
+- The scalar bitwise surface is deliberately narrow, unblocking the codec/media backlog items without committing a media arithmetic API; per-byte vector ops can join later on concrete need.
+- Additional parser-constructed clause heads referencing migrated DB-resident vocabulary resolve because `Idents::register_entity` seeds the UUIDv5 reverse name mapping for loaded non-reserved names, and parser construction registers its surface heads (`span.of`, `list.append`).

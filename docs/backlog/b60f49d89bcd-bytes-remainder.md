@@ -8,4 +8,4 @@
 
 ## Task
 
-ADR-0028 settled the byte-indexed family and the hex/base64 encodings. Deliberately deferred: search, reverse index, `bytes.of`, split/join, bitwise operations, URL-safe base64, and digest. Each waits for its consumer.
+ADR-0028 settled the byte-indexed family and the hex/base64 encodings. `bytes.of` and the scalar-int bitwise ops (`int.and`/`int.or`/`int.xor`/`int.not`/`int.shl`/`int.shr`) landed as the derived-vocab enablers (ADR-0197). Still deliberately deferred: search, reverse index, split/join, per-byte bitwise operations, URL-safe base64, and digest. Each waits for its consumer.

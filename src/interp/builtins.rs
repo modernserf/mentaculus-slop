@@ -278,7 +278,6 @@ pub const HEAD_NAMES: &[&str] = &[
     "ui.unfocus",
     "range.to",
     "range.through",
-    "range",
     // Phase ③ (ADR-0022(g)): the v1 builtin surface completes here. All
     // six feed the lowering collision check (a user clause may not define
     // these heads) and seed the printer. The try-construct serialization
@@ -359,13 +358,9 @@ pub const HEAD_NAMES: &[&str] = &[
     // pinned to Unicode 17.0.0, the same contract pin as segmentation;
     // pad widths measured in graphemes, whole clusters only). All feed
     // the lowering collision check and seed the printer.
-    "string.split",
-    "string.join",
     "string.trim",
     "string.trim_start",
     "string.trim_end",
-    "string.pad_start",
-    "string.pad_end",
     // The bytes operation family (stdlib.md "Bytes", ADR-0028): the
     // byte-indexed accessors and the hex/base64 interchange encoding
     // pairs. All feed the lowering collision check and seed the printer.
@@ -407,7 +402,6 @@ pub const HEAD_NAMES: &[&str] = &[
     // shared). Each constructs a parser box wrapping an engine-materialized
     // clause; `parse.run` invokes the wrapped clause through `call_clause`.
     // All feed the lowering collision check and seed the printer.
-    "span.of",
     "parse.run",
     "parser.succeed",
     "parser.fail",
@@ -451,28 +445,14 @@ pub const HEAD_NAMES: &[&str] = &[
     // deterministic accessors plus the two generators `list.member`/`map.item`
     // (Cont::ListItems/MapItems — the range/db.datom resume contract). All
     // feed the lowering collision check and seed the printer.
-    "list.length",
     "list.cons",
-    "list.first",
-    "list.rest",
-    "list.append",
     "list.at",
-    "list.index",
     "list.member",
-    "list.reverse",
     "list.sort",
-    "list.concat",
-    "list.map",
-    "list.filter",
-    "map.length",
-    "map.member",
-    "map.get",
     "map.put",
     "map.remove",
     "map.item",
     "map.keys",
-    "map.values",
-    "map.items",
     // The ordering vocabulary (stdlib.md "Ordering", ADR-0037): predicates
     // over the STANDARD value ordering (the type-tag-first total order that
     // sorts map keys and indexes — not the numeric infix comparisons,
@@ -528,6 +508,23 @@ pub const HEAD_NAMES: &[&str] = &[
     // cfg(test) harness in src/glossary.rs shares the verdict logic. Feeds
     // the lowering collision check and seeds the printer.
     "test.run",
+    // The derived-vocabulary enablers (ADR-0197): the ground/type-name
+    // inspection pair, predicate arity introspection, byte-exact string
+    // find/slice, and bytes construction with scalar-int bitwise ops. Each
+    // is an ordinary native predicate; the migrated stdlib roster is written
+    // over them as DB-resident glossary clauses (ADR-0198).
+    "ground",
+    "value.type_name",
+    "predicate.arity",
+    "string.find",
+    "string.slice",
+    "bytes.of",
+    "int.and",
+    "int.or",
+    "int.xor",
+    "int.not",
+    "int.shl",
+    "int.shr",
 ];
 
 /// Extra head names constructed by the engine as values (not callables):
@@ -1480,54 +1477,6 @@ fn range_predicate(m: &mut Machine, args: &[Term], cont: Option<&Cont>, inclusiv
         _ => return Flow::Throw(type_mismatch("number", max_v.type_name())),
     };
     range_yield(m, &args[0], min, max, inclusive, cont)
-}
-
-/// `range/2` — `range(out, range_value)`: membership/iteration over a range
-/// carried as a value (ADR-0017 §3 usage sketch). The value must be a
-/// `range.to`-headed two-item box (§4: `range.through` is predicate-level only —
-/// a `range/2` hit on one is a dispatch miss on the value form, not a
-/// reinterpretation); anything else throws `type_mismatch("range",
-/// received)`. Item bounds follow the value stance (§5): unbound max item =
-/// infinite; unbound min item has no enumeration start → the same throw as
-/// the predicate form.
-pub fn range_member(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow {
-    let rv = match materialize(&m.subst, &args[1]) {
-        Some(v) => deref_value(&m.subst, &v),
-        None => return Flow::Fail,
-    };
-    // Match the box head **by name** through the session ident table. Both
-    // range-value provenances resolve: machine-materialized values bake the
-    // UUIDv5 derivation (predicate_value, interp/unify.rs) while glossary-stored
-    // values carry the loader's minted v7 id (`range.to` is a recorded
-    // entry) — both sync to the same name, so both are range values. A pure
-    // uuid match would silently reject every stored one.
-    let (min, max) = match &*rv.0 {
-        ValueData::Box { id, items }
-            if m.idents.name(id) == Some("range.to") && items.len() == 2 =>
-        {
-            let min_v = deref_value(&m.subst, &items[0]);
-            let min = match &*min_v.0 {
-                ValueData::Int(x) => *x,
-                // Partially-ground value (ADR-0017 §5) with no enumeration
-                // start — the same pinned stance as the predicate form.
-                ValueData::Var { .. } => {
-                    return Flow::Throw(type_mismatch("number", "var"));
-                }
-                _ => return Flow::Throw(type_mismatch("range", rv.type_name())),
-            };
-            let max_v = deref_value(&m.subst, &items[1]);
-            let max = match &*max_v.0 {
-                ValueData::Int(x) => Some(*x),
-                ValueData::Var { .. } => None, // infinite ceiling (§5)
-                _ => return Flow::Throw(type_mismatch("range", rv.type_name())),
-            };
-            (min, max)
-        }
-        // Wrong head, wrong item count, non-box, unbound value: not a
-        // well-formed range value.
-        _ => return Flow::Throw(type_mismatch("range", rv.type_name())),
-    };
-    range_yield(m, &args[0], min, max, false, cont)
 }
 
 /// The shared out/enumeration logic (ADR-0017 §6). Ground `out` **tests by
@@ -3735,91 +3684,6 @@ fn trim_bounds(s: &str, start: bool, end: bool) -> &str {
     &s[begin..stop]
 }
 
-/// The pad fill: whole grapheme clusters of `pad_str`, cycled, truncated
-/// to exactly `gap` clusters (never a split cluster). `None` when
-/// `pad_str` has no clusters — the caller fails the predicate (the emptiness
-/// rule) when a gap actually needs filling.
-fn pad_fill(pad_str: &str, gap: usize) -> Option<String> {
-    let clusters: Vec<&str> = pad_str.graphemes(true).collect();
-    if clusters.is_empty() {
-        return None;
-    }
-    let mut out = String::new();
-    for i in 0..gap {
-        out.push_str(clusters[i % clusters.len()]);
-    }
-    Some(out)
-}
-
-/// `string.split/3` — `string.split(out, s, sep)`: the pieces of `s`
-/// between occurrences of `sep` (stdlib.md "Strings"). Byte-exact,
-/// left-to-right, non-overlapping matches — the only reading under which
-/// `string.join` inverts `split`; the piece count is the occurrence
-/// count plus one, so adjacent separators yield empty middle pieces, a
-/// leading/trailing separator yields a leading/trailing empty piece, and
-/// an absent separator yields the whole string as the one piece. The
-/// empty separator splits between each grapheme — the pieces are the
-/// clusters, exactly `string.graphemes` (the empty string has no
-/// graphemes, so it splits to the empty list). Strict string slots.
-pub fn string_split(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let s = match string_operand(m, &args[1]) {
-        Ok(s) => s,
-        Err(f) => return f,
-    };
-    let sep = match string_operand(m, &args[2]) {
-        Ok(s) => s,
-        Err(f) => return f,
-    };
-    let pieces: im::Vector<Value> = if sep.is_empty() {
-        // The grapheme reading: the pieces are the clusters — exactly
-        // string.graphemes (the empty string has none).
-        s.graphemes(true)
-            .map(|g| Value::string(g.to_string()))
-            .collect()
-    } else {
-        // match_indices is exactly the left-to-right non-overlapping
-        // scan the round-trip invariant needs.
-        let mut pieces = im::Vector::new();
-        let mut last = 0;
-        for (i, _) in s.match_indices(&sep) {
-            pieces.push_back(Value::string(s[last..i].to_string()));
-            last = i + sep.len();
-        }
-        pieces.push_back(Value::string(s[last..].to_string()));
-        pieces
-    };
-    unify_out(m, &args[0], Value::list(pieces))
-}
-
-/// `string.join/3` — `string.join(out, list, sep)`: the list's string
-/// items with `sep` between neighbors (stdlib.md "Strings"). Strict
-/// throughout: a non-list list slot or a non-string separator throws the
-/// family `type_mismatch`, and so does a non-string ITEM (the
-/// `list.concat` item discipline). The empty list joins to the empty
-/// string; the empty separator is plain concatenation. Join inverts
-/// split — the family's defining property.
-pub fn string_join(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let items = match list_items(m, &args[1]) {
-        Ok(items) => items,
-        Err(f) => return f,
-    };
-    let sep = match string_operand(m, &args[2]) {
-        Ok(s) => s,
-        Err(f) => return f,
-    };
-    let mut out = String::new();
-    for (k, item) in items.iter().enumerate() {
-        let ValueData::String(part) = &*item.0 else {
-            return Flow::Throw(type_mismatch("string", item.type_name()));
-        };
-        if k > 0 {
-            out.push_str(&sep);
-        }
-        out.push_str(part);
-    }
-    unify_out(m, &args[0], Value::string(out))
-}
-
 /// `string.trim/2` — `string.trim(out, s)`: `s` with leading and
 /// trailing whitespace removed (stdlib.md "Strings"). Whitespace is the
 /// `White_Space` property pinned to Unicode 17.0.0 (the same contract
@@ -3864,66 +3728,6 @@ pub fn string_trim_end(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> 
         &args[0],
         Value::string(trim_bounds(&s, false, true).to_string()),
     )
-}
-
-/// `string.pad_start/4` — `string.pad_start(out, s, len, pad_str)`: `s`
-/// padded on the left to `len` graphemes (the user-facing unit) with
-/// whole clusters of `pad_str`, cycled and truncated to fill exactly
-/// (stdlib.md "Strings"). `len ≤ string.length(s)` leaves `s` unchanged
-/// — the predicate is total, negatives included. An empty `pad_str` with an
-/// actual gap fails the predicate (the emptiness rule); a non-int `len`
-/// throws `type_mismatch("number", received)` (the `list.at` bound
-/// discipline).
-pub fn string_pad_start(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let s = match string_operand(m, &args[1]) {
-        Ok(s) => s,
-        Err(f) => return f,
-    };
-    let len = match int_operand(m, &args[2]) {
-        Ok(l) => l,
-        Err(f) => return f,
-    };
-    let pad = match string_operand(m, &args[3]) {
-        Ok(p) => p,
-        Err(f) => return f,
-    };
-    let slen = s.graphemes(true).count();
-    let gap = match usize::try_from(len) {
-        Ok(l) if l > slen => l - slen,
-        _ => return unify_out(m, &args[0], Value::string(s)), // total: the no-op
-    };
-    let Some(fill) = pad_fill(&pad, gap) else {
-        return Flow::Fail; // empty pad_str with an actual gap: the emptiness rule
-    };
-    unify_out(m, &args[0], Value::string(format!("{fill}{s}")))
-}
-
-/// `string.pad_end/4` — the mirrored form: padded on the right, under
-/// `string.pad_start`'s rules (grapheme width, whole-cluster fill,
-/// total no-op at `len ≤ string.length(s)`, the emptiness rule on an
-/// empty `pad_str` with an actual gap).
-pub fn string_pad_end(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let s = match string_operand(m, &args[1]) {
-        Ok(s) => s,
-        Err(f) => return f,
-    };
-    let len = match int_operand(m, &args[2]) {
-        Ok(l) => l,
-        Err(f) => return f,
-    };
-    let pad = match string_operand(m, &args[3]) {
-        Ok(p) => p,
-        Err(f) => return f,
-    };
-    let slen = s.graphemes(true).count();
-    let gap = match usize::try_from(len) {
-        Ok(l) if l > slen => l - slen,
-        _ => return unify_out(m, &args[0], Value::string(s)), // total: the no-op
-    };
-    let Some(fill) = pad_fill(&pad, gap) else {
-        return Flow::Fail; // empty pad_str with an actual gap: the emptiness rule
-    };
-    unify_out(m, &args[0], Value::string(format!("{s}{fill}")))
 }
 
 // ---- ADR-0028: the bytes operation family (stdlib.md "Bytes") ----
@@ -5656,15 +5460,6 @@ fn fail_parse_term(span: Term, expected: &str) -> Term {
     )
 }
 
-/// The span box value (glossary `span`, db.shape([int(), int(), int()])):
-/// byte offset (0-based), line and column (1-based, counted in bytes).
-fn span_value(offset: i64, line: i64, col: i64) -> Value {
-    Value::box_(
-        crate::idents::id("span"),
-        vec![Value::int(offset), Value::int(line), Value::int(col)],
-    )
-}
-
 /// Construct the parser value `parser(clause(params, predicates))` and unify it
 /// into `out`. The clause materializes through `materialize` (the
 /// predicate_value path — each body predicate becomes its call-box value), which is
@@ -5672,6 +5467,14 @@ fn span_value(offset: i64, line: i64, col: i64) -> Value {
 /// to; the parser head is the reserved `parser` derivation, so written and
 /// constructed parser values are one value form.
 fn construct_parser(m: &mut Machine, out: &Term, params: Vec<Term>, body: Vec<Predicate>) -> Flow {
+    // Engine-constructed parser clauses reference the documented surface by
+    // name (span.of, list.append), now DB-resident glossary vocabulary:
+    // seed their ident registrations so a bare session still renders the
+    // surface by name and a loaded session resolves the derivation id back
+    // to the glossary entity (Idents::register handles both).
+    for head in ["span.of", "list.append"] {
+        m.idents.register(head);
+    }
     let clause = Term::Clause {
         head: None,
         params,
@@ -5732,42 +5535,6 @@ fn parser_operand(m: &Machine, t: &Term) -> Result<(Value, Term), Flow> {
         captures,
     };
     Ok((v, clause))
-}
-
-/// `span.of/3` — `span.of(out, s, offset)`: the line/column of byte
-/// `offset` in `s` (glossary `span.of`). The span conventions (stdlib.md
-/// "Parsing"): LF is the line separator; no normalization (a CR before LF
-/// counts as a column byte); a tab counts one byte; offset and column
-/// count bytes. Bounds are `[0, s.len()]` — offset = length is the EOF
-/// position (a parse failure can occur at end of input, and
-/// `parser.fail`/`parser.literal` span the empty input at offset 0);
-/// negative or beyond fails the predicate — zero solutions, the ordinary
-/// signal, lift via option/result for the exceptional reading. Non-string
-/// input throws type_mismatch("string", received); a non-int offset throws
-/// type_mismatch("number", received) (the bytes.at bound discipline).
-pub fn span_of(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let s = match string_operand(m, &args[1]) {
-        Ok(s) => s,
-        Err(f) => return f,
-    };
-    let ov = match materialize(&m.subst, &args[2]) {
-        Some(v) => deref_value(&m.subst, &v),
-        None => return Flow::Fail,
-    };
-    let ValueData::Int(offset) = &*ov.0 else {
-        return Flow::Throw(type_mismatch("number", ov.type_name()));
-    };
-    if *offset < 0 || *offset as usize > s.len() {
-        return Flow::Fail;
-    }
-    let off = *offset as usize;
-    let before = &s.as_bytes()[..off];
-    let line = 1 + before.iter().filter(|&&b| b == b'\n').count() as i64;
-    let col = match before.iter().rposition(|&b| b == b'\n') {
-        Some(i) => (off - i) as i64, // bytes since the LF
-        None => off as i64 + 1,
-    };
-    unify_out(m, &args[0], span_value(*offset, line, col))
 }
 
 /// `parse.run/3` — `parse.run(out, p, input)`: run parser `p` on `input`,
@@ -6272,6 +6039,266 @@ pub fn float_floor(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
     unify_out(m, &args[0], Value::int(floored as i64))
 }
 
+// ---- The derived-vocabulary enablers (ADR-0197) ----
+//
+// Four small native capabilities that let policy predicates be written as
+// glossary clauses: ground/type-name inspection, predicate arity
+// introspection, byte-exact string find/slice, and bytes construction with
+// scalar-int bitwise ops. Every member is deterministic and ordinary — no
+// generator, no special form, no loader change.
+
+/// `ground/1` — succeeds iff the argument has no unresolved variable leaf
+/// anywhere (the `ground_probe` resolvedness contract: materialize, deref,
+/// deep-resolve, check). A non-ground map key (the one materialize-None
+/// route) fails the predicate. Never throws.
+pub fn ground1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let Some(v) = materialize(&m.subst, &args[0]) else {
+        return Flow::Fail;
+    };
+    let d = deref_value(&m.subst, &v);
+    let rv = resolve_value(&m.subst, &d);
+    if resolved(&m.subst, &rv) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
+}
+
+/// `value.type_name/2` — `value.type_name(out, value)`: binds out to the
+/// runtime type name of value's dereferenced value (`Value::type_name()`):
+/// int, float, string, bytes, box, map, or var for an unresolved variable.
+/// A list reports box (lists are boxes); a nested variable does not change
+/// a box's type name. The one materialize-None route fails; otherwise
+/// always exactly one solution.
+pub fn value_type_name(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let Some(v) = materialize(&m.subst, &args[1]) else {
+        return Flow::Fail;
+    };
+    let d = deref_value(&m.subst, &v);
+    unify_out(m, &args[0], Value::string(d.type_name().to_string()))
+}
+
+/// `predicate.arity/2` — `predicate.arity(out, p)`: binds out to the visible
+/// parameter count of the callable predicate p (captures are separate,
+/// ADR-0033). Accepts an inline clause literal or a variable carrying a
+/// clause value (the ClauseCall::prepare forms); anything else throws
+/// `type_mismatch("predicate", received)` — a call box reports box, an
+/// unbound variable var — so list.map/list.filter match the native
+/// ClauseCall parity exactly. Deterministic.
+pub fn predicate_arity(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let arity = match &args[1] {
+        Term::Clause { params, .. } => params.len(),
+        _ => {
+            let Some(v) = materialize(&m.subst, &args[1]) else {
+                return Flow::Fail;
+            };
+            let d = deref_value(&m.subst, &v);
+            match &*d.0 {
+                ValueData::Box { id, .. } if *id == crate::idents::CLAUSE => {
+                    match stored_clause_body(m, &d) {
+                        Ok((params, _body, _slots, _caps)) => params.len(),
+                        Err(e) => return Flow::Throw(e),
+                    }
+                }
+                _ => return Flow::Throw(type_mismatch("predicate", d.type_name())),
+            }
+        }
+    };
+    unify_out(m, &args[0], Value::int(arity as i64))
+}
+
+/// `string.find/3` and `string.find/4` — byte-exact substring search:
+/// `string.find(out, s, needle)` is /4 with start 0; the /4 form binds out
+/// to the byte offset of the first occurrence of needle in s at or after
+/// byte offset start (left-to-right, byte-exact). Fails when absent, when
+/// start is out of [0, len] or not a UTF-8 scalar boundary. The empty
+/// needle is found at start. Strict string/needle and int start slots
+/// throw type_mismatch (the family convention); bound violations fail.
+pub fn string_find(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    string_find_at(m, args, false)
+}
+
+pub fn string_find4(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    string_find_at(m, args, true)
+}
+
+fn string_find_at(m: &mut Machine, args: &[Term], has_start: bool) -> Flow {
+    let s = match string_operand(m, &args[1]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let needle = match string_operand(m, &args[2]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let start = if has_start {
+        match int_operand(m, &args[3]) {
+            Ok(i) => i,
+            Err(f) => return f,
+        }
+    } else {
+        0
+    };
+    if start < 0 {
+        return Flow::Fail;
+    }
+    let start = start as usize;
+    if start > s.len() || !s.is_char_boundary(start) {
+        return Flow::Fail;
+    }
+    match s[start..].find(&needle) {
+        Some(i) => unify_out(m, &args[0], Value::int((start + i) as i64)),
+        None => Flow::Fail,
+    }
+}
+
+/// `string.slice/4` — `string.slice(out, s, start, end)`: the half-open
+/// byte range [start, end) as a string. Strict string s and int bounds
+/// (non-int throws type_mismatch("number", received)); a negative bound,
+/// start > end, end beyond the byte length, or either bound inside a UTF-8
+/// scalar (a non-character boundary) fails the predicate — zero solutions,
+/// never a throw. start = end at a boundary is the empty string.
+pub fn string_slice(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let s = match string_operand(m, &args[1]) {
+        Ok(s) => s,
+        Err(f) => return f,
+    };
+    let start = match int_operand(m, &args[2]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    let end = match int_operand(m, &args[3]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    match (usize::try_from(start), usize::try_from(end)) {
+        (Ok(a), Ok(b))
+            if a <= b && b <= s.len() && s.is_char_boundary(a) && s.is_char_boundary(b) =>
+        {
+            unify_out(m, &args[0], Value::string(s[a..b].to_string()))
+        }
+        _ => Flow::Fail,
+    }
+}
+
+/// `bytes.of/2` — `bytes.of(out, list)`: construct bytes from a list of
+/// ints, each in [0, 255]. Strict throughout (the bytes family plus the
+/// authoring-gate constructor rule): a non-list throws
+/// type_mismatch("list", received), a non-int item type_mismatch("int",
+/// received), an out-of-range int type_mismatch("0-255", "int"). The out
+/// slot unifies.
+pub fn bytes_of(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let Some(v) = materialize(&m.subst, &args[1]) else {
+        return Flow::Fail;
+    };
+    let d = deref_value(&m.subst, &v);
+    let ValueData::Box { id, items } = &*d.0 else {
+        return Flow::Throw(type_mismatch("list", d.type_name()));
+    };
+    if *id != crate::idents::LIST {
+        return Flow::Throw(type_mismatch("list", d.type_name()));
+    }
+    let mut out = Vec::with_capacity(items.len());
+    for item in items.iter() {
+        let iv = deref_value(&m.subst, item);
+        let ValueData::Int(i) = &*iv.0 else {
+            return Flow::Throw(type_mismatch("int", iv.type_name()));
+        };
+        if !(0..=255).contains(i) {
+            return Flow::Throw(type_mismatch("0-255", "int"));
+        }
+        out.push(*i as u8);
+    }
+    unify_out(m, &args[0], Value::bytes(out))
+}
+
+/// Shared strict operand check for the scalar bitwise family: left-to-right
+/// `number` discipline (arith's).
+fn bitwise2(m: &mut Machine, args: &[Term], op: fn(i64, i64) -> i64) -> Flow {
+    let a = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let b = match materialize(&m.subst, &args[2]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let (x, y) = match (&*a.0, &*b.0) {
+        (ValueData::Int(x), ValueData::Int(y)) => (*x, *y),
+        (ValueData::Int(_), _) => {
+            return Flow::Throw(type_mismatch("number", b.type_name()));
+        }
+        _ => return Flow::Throw(type_mismatch("number", a.type_name())),
+    };
+    unify_out(m, &args[0], Value::int(op(x, y)))
+}
+
+/// `int.and/3`, `int.or/3`, `int.xor/3` — scalar bitwise binary ops over
+/// 64-bit signed ints (two's-complement bit patterns); strict number
+/// operands throw type_mismatch, out unifies.
+pub fn int_and(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    bitwise2(m, args, |a, b| a & b)
+}
+
+pub fn int_or(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    bitwise2(m, args, |a, b| a | b)
+}
+
+pub fn int_xor(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    bitwise2(m, args, |a, b| a ^ b)
+}
+
+/// `int.not/2` — bitwise complement of one int; strict number input.
+pub fn int_not(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let a = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::Int(x) = &*a.0 else {
+        return Flow::Throw(type_mismatch("number", a.type_name()));
+    };
+    unify_out(m, &args[0], Value::int(!*x))
+}
+
+/// `int.shl/3` and `int.shr/3` — scalar shifts: out is a shifted left by n
+/// bits (or arithmetic right by n bits), n in 0..=63; bits shifted out
+/// are discarded (wrapping bit-pattern semantics). Strict number operands;
+/// an out-of-range shift count throws type_mismatch("0-63", "int").
+fn shift2(m: &mut Machine, args: &[Term], left: bool) -> Flow {
+    let a = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let b = match materialize(&m.subst, &args[2]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let (x, n) = match (&*a.0, &*b.0) {
+        (ValueData::Int(x), ValueData::Int(n)) => (*x, *n),
+        (ValueData::Int(_), _) => {
+            return Flow::Throw(type_mismatch("number", b.type_name()));
+        }
+        _ => return Flow::Throw(type_mismatch("number", a.type_name())),
+    };
+    if !(0..=63).contains(&n) {
+        return Flow::Throw(type_mismatch("0-63", "int"));
+    }
+    let r = if left {
+        x.wrapping_shl(n as u32)
+    } else {
+        x.wrapping_shr(n as u32)
+    };
+    unify_out(m, &args[0], Value::int(r))
+}
+
+pub fn int_shl(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    shift2(m, args, true)
+}
+
+pub fn int_shr(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    shift2(m, args, false)
+}
+
 pub fn type_check(expected: &'static str, m: &mut Machine, args: &[Term]) -> Flow {
     let Some(v) = materialize(&m.subst, &args[0]) else {
         return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
@@ -6448,29 +6475,6 @@ fn fail_value() -> Value {
     Value::box_(crate::idents::FAIL, vec![])
 }
 
-/// `list.length/2` — the item count, O(1).
-pub fn list_length(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let items = match list_items(m, &args[1]) {
-        Ok(items) => items,
-        Err(f) => return f,
-    };
-    unify_out(m, &args[0], Value::int(items.len() as i64))
-}
-
-/// `list.first/2` — the first item; empty list → predicate failure (zero
-/// solutions — the ordinary signal; lift via `option` when a value is
-/// wanted).
-pub fn list_first(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let items = match list_items(m, &args[1]) {
-        Ok(items) => items,
-        Err(f) => return f,
-    };
-    match items.front() {
-        Some(v) => unify_out(m, &args[0], v.clone()),
-        None => Flow::Fail,
-    }
-}
-
 /// `list.cons/3` — the list structural view (box/3's reading over lists,
 /// ADR-0114): `list.cons(c, h, t)` holds iff `c` unifies with the list whose
 /// first item is `h` and whose tail is `t`. A resolved `c` decomposes — `h`
@@ -6540,39 +6544,6 @@ pub fn list_cons(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     }
 }
 
-/// `list.rest/2` — all but the first item; empty list → predicate failure.
-pub fn list_rest(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let items = match list_items(m, &args[1]) {
-        Ok(items) => items,
-        Err(f) => return f,
-    };
-    if items.is_empty() {
-        return Flow::Fail;
-    }
-    unify_out(
-        m,
-        &args[0],
-        Value::list(items.iter().skip(1).cloned().collect::<im::Vector<_>>()),
-    )
-}
-
-/// `list.append/3` — `out` is `a` followed by `b`.
-pub fn list_append(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let a = match list_items(m, &args[1]) {
-        Ok(items) => items,
-        Err(f) => return f,
-    };
-    let b = match list_items(m, &args[2]) {
-        Ok(items) => items,
-        Err(f) => return f,
-    };
-    unify_out(
-        m,
-        &args[0],
-        Value::list(a.iter().chain(b.iter()).cloned().collect::<im::Vector<_>>()),
-    )
-}
-
 /// `list.at/3` — the 0-based item; out of bounds or negative → predicate
 /// failure; a non-int index throws `type_mismatch("number", received)` (the
 /// range-predicate bound discipline).
@@ -6592,26 +6563,6 @@ pub fn list_at(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
         Ok(k) if k < items.len() => unify_out(m, &args[0], items[k].clone()),
         _ => Flow::Fail,
     }
-}
-
-/// `list.index/3` — the 0-based position of the FIRST item equal to `x`
-/// (exact value equality, var-trail ids included); absent → predicate failure.
-/// The reverse mode of `list.at`; deterministic, no choicepoint.
-pub fn list_index(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let items = match list_items(m, &args[2]) {
-        Ok(items) => items,
-        Err(f) => return f,
-    };
-    let x = match ground_probe(m, &args[1]) {
-        Ok(x) => x,
-        Err(f) => return f,
-    };
-    for (k, item) in items.iter().enumerate() {
-        if *item == x {
-            return unify_out(m, &args[0], Value::int(k as i64));
-        }
-    }
-    Flow::Fail
 }
 
 /// `list.member/2` — membership, one predicate two readings (the
@@ -6665,19 +6616,6 @@ pub fn list_member(m: &mut Machine, args: &[Term], cont: Option<&Cont>) -> Flow 
     Flow::Fail
 }
 
-/// `list.reverse/2`.
-pub fn list_reverse(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let items = match list_items(m, &args[1]) {
-        Ok(items) => items,
-        Err(f) => return f,
-    };
-    unify_out(
-        m,
-        &args[0],
-        Value::list(items.iter().rev().cloned().collect::<im::Vector<_>>()),
-    )
-}
-
 /// `list.sort/2` — stable sort by the STANDARD value ordering (the
 /// type-tag-first total order that sorts map keys and indexes — NOT the
 /// numeric infix comparisons, ADR-0024; the `ord.*` predicate family of
@@ -6691,241 +6629,6 @@ pub fn list_sort(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     let mut sorted: Vec<Value> = items.iter().cloned().collect();
     sorted.sort();
     unify_out(m, &args[0], Value::list(sorted))
-}
-
-/// `list.concat/2` — flatten one level: `out` is the elements of every
-/// item of `lists`, in order. Every element of `lists` must itself be a
-/// list (a non-list element throws `type_mismatch("list", received)`).
-pub fn list_concat(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let lists = match list_items(m, &args[1]) {
-        Ok(items) => items,
-        Err(f) => return f,
-    };
-    let mut out = im::Vector::new();
-    for l in lists.iter() {
-        let d = deref_value(&m.subst, l);
-        match &*d.0 {
-            ValueData::Box { id, items } if *id == crate::idents::LIST => {
-                out.extend(items.iter().cloned());
-            }
-            _ => return Flow::Throw(type_mismatch("list", d.type_name())),
-        }
-    }
-    unify_out(m, &args[0], Value::list(out))
-}
-
-/// `list.map/3` — `list.map(out, l, f)`: apply the function clause `f` to
-/// each item in order, collecting its outputs. `f` is a two-parameter
-/// `[out, x]::` clause — the `parser.map` convention (stdlib.md
-/// "Parsing"), output first: `x` receives the item, every solution's `out`
-/// is collected (a multi-solution `f` contributes all its outputs, in
-/// order; an item for which `f` has zero solutions contributes nothing —
-/// the collect filter reading). The arity-unification reading: any other
-/// parameter count fails the predicate (the `apply` explicit-length-check
-/// precedent). Function arguments ride [`collect_clause`] — inline clause
-/// literal or a variable bound to a stored clause value — the same forms
-/// `list.collect` accepts.
-///
-/// Per element: bind the input alias, enumerate `f`'s body via
-/// `for_each_solution` (a body throw propagates as-is), collect the
-/// resolved head materializations, then rewind the subst — the element's
-/// bindings must not leak into the next element's enumeration.
-pub fn list_map(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let items = match list_items(m, &args[1]) {
-        Ok(items) => items,
-        Err(f) => return f,
-    };
-    let cc = match ClauseCall::prepare(m, &args[2]) {
-        Ok(ok) => ok,
-        Err(v) => return Flow::Throw(v),
-    };
-    let ClauseCall {
-        params,
-        body,
-        captures,
-    } = cc;
-    if params.len() != 2 {
-        return Flow::Fail; // the [out, x]:: function shape
-    }
-    // Aliases (both fresh → the unifies always succeed); params/body are
-    // already alpha-renamed by ClauseCall::prepare.
-    let out_elem = Term::Var {
-        name: None,
-        id: VarId::fresh(),
-    };
-    let in_elem = Term::Var {
-        name: None,
-        id: VarId::fresh(),
-    };
-    {
-        let (Some(ov), Some(pv)) = (
-            materialize(&m.subst, &out_elem),
-            materialize(&m.subst, &params[0]),
-        ) else {
-            return Flow::Fail;
-        };
-        if !unify_values(&mut m.subst, &ov, &pv) {
-            return Flow::Fail; // unreachable (both fresh), kept total
-        }
-        let (Some(iv), Some(pv)) = (
-            materialize(&m.subst, &in_elem),
-            materialize(&m.subst, &params[1]),
-        ) else {
-            return Flow::Fail;
-        };
-        if !unify_values(&mut m.subst, &iv, &pv) {
-            return Flow::Fail;
-        }
-    }
-    // Lexical capture (ADR-0033): alias every capture slot with its caller
-    // term before enumeration.
-    if let Flow::Fail = bind_captures(m, &captures) {
-        return Flow::Fail;
-    }
-    let mut collected = im::Vector::new();
-    for item in items.iter() {
-        // `snap` clones AFTER the aliases: rewinding restores them too.
-        let snap = m.subst.clone();
-        if !unify_term_value(&mut m.subst, &in_elem, item) {
-            m.subst = snap;
-            continue; // unreachable (fresh var vs stored value), kept total
-        }
-        let enumerated = m.for_each_solution(body.clone(), vec![out_elem.clone()]);
-        if let Err(v) = enumerated {
-            return propagate_or_cancel(v);
-        }
-        for (_, values) in enumerated.unwrap() {
-            if let Some(Some(v)) = values.into_iter().next() {
-                collected.push_back(v);
-            }
-        }
-        m.subst = snap;
-    }
-    unify_out(m, &args[0], Value::list(collected))
-}
-
-/// `list.filter/3` — `list.filter(out, l, p)`: keep the items for which
-/// the predicate clause `p` succeeds. `p` is a ONE-parameter predicate clause
-/// `[x]::` — `x` receives the item; the item is kept iff `p` has at least
-/// one solution for it (solutions beyond the first are consumed, not
-/// propagated — the `test.ok` counting semantics). Other parameter counts
-/// fail the predicate (the arity-unification reading).
-pub fn list_filter(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let items = match list_items(m, &args[1]) {
-        Ok(items) => items,
-        Err(f) => return f,
-    };
-    let cc = match ClauseCall::prepare(m, &args[2]) {
-        Ok(ok) => ok,
-        Err(v) => return Flow::Throw(v),
-    };
-    let ClauseCall {
-        params,
-        body,
-        captures,
-    } = cc;
-    if params.len() != 1 {
-        return Flow::Fail; // the [x]:: predicate shape
-    }
-    let elem = Term::Var {
-        name: None,
-        id: VarId::fresh(),
-    };
-    {
-        let (Some(ev), Some(pv)) = (
-            materialize(&m.subst, &elem),
-            materialize(&m.subst, &params[0]),
-        ) else {
-            return Flow::Fail;
-        };
-        if !unify_values(&mut m.subst, &ev, &pv) {
-            return Flow::Fail;
-        }
-    }
-    // Lexical capture (ADR-0033): alias every capture slot with its caller
-    // term before enumeration.
-    if let Flow::Fail = bind_captures(m, &captures) {
-        return Flow::Fail;
-    }
-    let mut kept = im::Vector::new();
-    for item in items.iter() {
-        let snap = m.subst.clone();
-        if !unify_term_value(&mut m.subst, &elem, item) {
-            m.subst = snap;
-            continue;
-        }
-        let enumerated = m.for_each_solution(body.clone(), Vec::new());
-        let solutions = match enumerated {
-            Err(v) => return propagate_or_cancel(v),
-            Ok(entries) => entries.len(),
-        };
-        m.subst = snap;
-        if solutions >= 1 {
-            kept.push_back(item.clone());
-        }
-    }
-    unify_out(m, &args[0], Value::list(kept))
-}
-
-/// `map.length/2` — the entry count (set members included).
-pub fn map_length(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let entries = match map_entries(m, &args[1]) {
-        Ok(entries) => entries,
-        Err(f) => return f,
-    };
-    unify_out(m, &args[0], Value::int(entries.len() as i64))
-}
-
-/// `map.member/2` — presence test (set members included). A RESOLVED key
-/// tests by exact equality (deterministic — keys are unique). An UNRESOLVED
-/// key reads existentially: succeeds iff the map has at least one entry,
-/// binding nothing (the unification-consistent generalization — any value
-/// unifies with an unbound key) — which makes `map.member(_, m)` the
-/// non-empty test.
-pub fn map_member(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let entries = match map_entries(m, &args[1]) {
-        Ok(entries) => entries,
-        Err(f) => return f,
-    };
-    let Some(kv) = materialize(&m.subst, &args[0]) else {
-        return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
-    };
-    let k = deref_value(&m.subst, &kv);
-    if resolved(&m.subst, &k) {
-        return if entries.get(&k).is_some() {
-            Flow::Proceed
-        } else {
-            Flow::Fail
-        };
-    }
-    if entries.is_empty() {
-        Flow::Fail
-    } else {
-        Flow::Proceed
-    }
-}
-
-/// `map.get/3` — the option reading (the ok/fail value triple; the
-/// `string.utf8.decode` precedent — the outcome is a VALUE, so callers
-/// branch on it instead of losing the solution): `out` is `ok(v)` for a
-/// pair entry, `fail()` when the key is absent OR a key-only set member
-/// (nothing is stored under it). Always exactly one solution; distinguish
-/// absence from set-membership via `map.member`. The key must be ground
-/// (`ground_probe`).
-pub fn map_get(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let entries = match map_entries(m, &args[1]) {
-        Ok(entries) => entries,
-        Err(f) => return f,
-    };
-    let k = match ground_probe(m, &args[2]) {
-        Ok(k) => k,
-        Err(f) => return f,
-    };
-    let out = match entries.get(&k) {
-        Some(Some(v)) => ok_value(v.clone()),
-        _ => fail_value(),
-    };
-    unify_out(m, &args[0], out)
 }
 
 /// `map.put/4` — insert or replace (the `map.collect` last-wins rule);
@@ -7036,33 +6739,6 @@ pub fn map_keys(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     };
     let keys: im::Vector<Value> = entries.keys().cloned().collect();
     unify_out(m, &args[0], Value::list(keys))
-}
-
-/// `map.values/2` — the pair values in key order (set members excluded —
-/// they have no value).
-pub fn map_values(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let entries = match map_entries(m, &args[1]) {
-        Ok(entries) => entries,
-        Err(f) => return f,
-    };
-    let values: im::Vector<Value> = entries.values().flatten().cloned().collect();
-    unify_out(m, &args[0], Value::list(values))
-}
-
-/// `map.items/2` — EVERY entry as a `[k, v]` list in key order, lossless:
-/// a key-only set member's item is `[k, fail()]` (the option reading of its
-/// absent value — the same `fail()` `map.get` returns). `map.item`
-/// enumerates pairs only; `map.keys` enumerates all keys.
-pub fn map_items(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
-    let entries = match map_entries(m, &args[1]) {
-        Ok(entries) => entries,
-        Err(f) => return f,
-    };
-    let items: im::Vector<Value> = entries
-        .iter()
-        .map(|(k, v)| Value::list(vec![k.clone(), v.clone().unwrap_or_else(fail_value)]))
-        .collect();
-    unify_out(m, &args[0], Value::list(items))
 }
 
 // ---- The ordering vocabulary (stdlib.md "Ordering", ADR-0037) ----
@@ -9121,6 +8797,87 @@ mod tests {
 
     // ---- the row read: db.pull(entity, patterns) (ADR-0123, as
     // DB-resident clauses per ADR-0125) ----
+
+    #[test]
+    fn enabler_builtins_cover_their_failure_and_edge_contracts() {
+        fn run(src: &str) -> Vec<Result<Vec<(String, Value)>, Value>> {
+            let items = parse_top(src).expect("parse failed");
+            let mut machine = Machine::new();
+            let (predicate, named) = lower(&items, &mut machine.idents).expect("lower failed");
+            machine
+                .ask(predicate, named)
+                .map(|s| s.map(|sol| sol.bindings))
+                .collect()
+        }
+        fn value_of(steps: &[Result<Vec<(String, Value)>, Value>], name: &str) -> Value {
+            steps[0]
+                .as_ref()
+                .unwrap()
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.clone())
+                .unwrap()
+        }
+        // ground/1: nested variables count, never throws.
+        assert_eq!(run("ground(1)").len(), 1);
+        assert!(run("ground(u)").is_empty());
+        assert!(run("ground([1, u])").is_empty());
+        // value.type_name/2: unresolved -> var, list -> box.
+        assert_eq!(
+            value_of(&run("value.type_name(t, unbound)"), "t"),
+            Value::string("var".into())
+        );
+        assert_eq!(
+            value_of(&run("value.type_name(t, [1])"), "t"),
+            Value::string("box".into())
+        );
+        // predicate.arity/2: inline literal and stored clause value.
+        assert_eq!(
+            date_i(&run("predicate.arity(n, [x, y]:: x = y end)"), "n"),
+            2
+        );
+        assert_eq!(
+            date_i(&run("f = [x]:: x = 1 end, predicate.arity(n, f)"), "n"),
+            1
+        );
+        let steps = run("predicate.arity(n, range.to(0, 10))");
+        let err = steps[0].as_ref().unwrap_err();
+        let (_, items) = err.resolve_box().unwrap();
+        assert_eq!(items[0], Value::string("predicate".into()));
+        assert_eq!(items[1], Value::string("box".into()));
+        // string.find/slice: byte offsets, boundary failures, empty needle.
+        assert_eq!(date_i(&run("string.find(i, \"a,b,c\", \",\", 2)"), "i"), 3);
+        assert_eq!(date_i(&run("string.find(i, \"abc\", \"\", 2)"), "i"), 2);
+        assert!(run("string.find(i, \"abc\", \"z\")").is_empty());
+        assert!(run("string.find(i, \"héllo\", \"l\", 2)").is_empty());
+        assert_eq!(
+            value_of(&run("string.slice(p, \"héllo\", 1, 3)"), "p"),
+            Value::string("é".into())
+        );
+        assert!(run("string.slice(p, \"héllo\", 0, 2)").is_empty());
+        // bytes.of + scalar bitwise ops, including strict throws.
+        assert_eq!(
+            value_of(&run("bytes.of(b, [104, 105])"), "b"),
+            Value::bytes(vec![104, 105])
+        );
+        assert_eq!(date_i(&run("int.shl(out, 1, 4)"), "out"), 16);
+        assert_eq!(date_i(&run("int.shr(out, -4, 1)"), "out"), -2);
+        assert_eq!(date_i(&run("int.and(out, 6, 3)"), "out"), 2);
+        assert_eq!(date_i(&run("int.or(out, 6, 3)"), "out"), 7);
+        assert_eq!(date_i(&run("int.xor(out, 6, 3)"), "out"), 5);
+        assert_eq!(date_i(&run("int.not(out, 0)"), "out"), -1);
+        let steps = run("bytes.of(b, [256])");
+        let err = steps[0].as_ref().unwrap_err();
+        let (_, items) = err.resolve_box().unwrap();
+        assert_eq!(items[0], Value::string("0-255".into()));
+        let steps = run("int.shl(out, 1, 64)");
+        let err = steps[0].as_ref().unwrap_err();
+        let (_, items) = err.resolve_box().unwrap();
+        assert_eq!(items[0], Value::string("0-63".into()));
+        fn date_i(steps: &[Result<Vec<(String, Value)>, Value>], name: &str) -> i64 {
+            value_of(steps, name).resolve_int().expect("int")
+        }
+    }
 
     #[test]
     fn pull_is_not_a_query_pattern_member() {

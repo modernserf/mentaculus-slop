@@ -2095,7 +2095,6 @@ impl Machine {
             ("ui.unfocus", 0) => builtins::ui_unfocus0(self, args, cont),
             ("range.to", 3) => builtins::range_to(self, args, cont),
             ("range.through", 3) => builtins::range_through(self, args, cont),
-            ("range", 2) => builtins::range_member(self, args, cont),
             // Phase ③: the collection mechanism (ADR-0014) and the runtime
             // application/string heads. the try constructs have NO
             // arms here — lowering rewrites their predicate-position calls first
@@ -2133,13 +2132,9 @@ impl Machine {
             // pad_*, stdlib.md "Strings"): the round-trip pair and the
             // layout predicates; White_Space pinned to Unicode 17.0.0, pad
             // widths in graphemes.
-            ("string.split", 3) => builtins::string_split(self, args, cont),
-            ("string.join", 3) => builtins::string_join(self, args, cont),
             ("string.trim", 2) => builtins::string_trim(self, args, cont),
             ("string.trim_start", 2) => builtins::string_trim_start(self, args, cont),
             ("string.trim_end", 2) => builtins::string_trim_end(self, args, cont),
-            ("string.pad_start", 4) => builtins::string_pad_start(self, args, cont),
-            ("string.pad_end", 4) => builtins::string_pad_end(self, args, cont),
             // The canonical bytes↔text pair (glossary string.utf8.*): the
             // trivial encode, the checked decode (ok/fail value reading).
             ("string.utf8.encode", 2) => builtins::string_utf8_encode(self, args, cont),
@@ -2217,7 +2212,6 @@ impl Machine {
             // the combinators construct parser boxes wrapping
             // engine-materialized clauses whose bodies call the public
             // builtins — no hidden helpers (see builtins.rs's family note).
-            ("span.of", 3) => builtins::span_of(self, args, cont),
             ("parse.run", 3) => builtins::parse_run(self, args, cont),
             // The standard doc view (browser.md "Views"; wave 4 item 7.8):
             // db.doc structured text laid out as an element tree — one
@@ -2278,28 +2272,14 @@ impl Machine {
             // contract); the rest are deterministic. Failure convention:
             // strict input slots throw type_mismatch, absence/empty fail the
             // predicate, out slots unify.
-            ("list.length", 2) => builtins::list_length(self, args, cont),
             ("list.cons", 3) => builtins::list_cons(self, args, cont),
-            ("list.first", 2) => builtins::list_first(self, args, cont),
-            ("list.rest", 2) => builtins::list_rest(self, args, cont),
-            ("list.append", 3) => builtins::list_append(self, args, cont),
             ("list.at", 3) => builtins::list_at(self, args, cont),
-            ("list.index", 3) => builtins::list_index(self, args, cont),
             ("list.member", 2) => builtins::list_member(self, args, cont),
-            ("list.reverse", 2) => builtins::list_reverse(self, args, cont),
             ("list.sort", 2) => builtins::list_sort(self, args, cont),
-            ("list.concat", 2) => builtins::list_concat(self, args, cont),
-            ("list.map", 3) => builtins::list_map(self, args, cont),
-            ("list.filter", 3) => builtins::list_filter(self, args, cont),
-            ("map.length", 2) => builtins::map_length(self, args, cont),
-            ("map.member", 2) => builtins::map_member(self, args, cont),
-            ("map.get", 3) => builtins::map_get(self, args, cont),
             ("map.put", 4) => builtins::map_put(self, args, cont),
             ("map.remove", 3) => builtins::map_remove(self, args, cont),
             ("map.item", 3) => builtins::map_item(self, args, cont),
             ("map.keys", 2) => builtins::map_keys(self, args, cont),
-            ("map.values", 2) => builtins::map_values(self, args, cont),
-            ("map.items", 2) => builtins::map_items(self, args, cont),
             // The ordering vocabulary (stdlib.md "Ordering", ADR-0037):
             // predicates over the STANDARD value ordering — no strict input
             // slots (every value admits the ordering; only unresolved inputs
@@ -2316,6 +2296,22 @@ impl Machine {
             // VALUE_HEAD_NAMES, whose pinned derivations are exactly where
             // the loader stores their entries' clauses.
             ("ord.cmp", 3) => builtins::ord_cmp(self, args, cont),
+            // The derived-vocabulary enablers (ADR-0197): ground/type-name
+            // inspection, predicate arity introspection, byte-exact string
+            // find/slice, and bytes construction with scalar-int bitwise ops.
+            ("ground", 1) => builtins::ground1(self, args, cont),
+            ("value.type_name", 2) => builtins::value_type_name(self, args, cont),
+            ("predicate.arity", 2) => builtins::predicate_arity(self, args, cont),
+            ("string.find", 3) => builtins::string_find(self, args, cont),
+            ("string.find", 4) => builtins::string_find4(self, args, cont),
+            ("string.slice", 4) => builtins::string_slice(self, args, cont),
+            ("bytes.of", 2) => builtins::bytes_of(self, args, cont),
+            ("int.and", 3) => builtins::int_and(self, args, cont),
+            ("int.or", 3) => builtins::int_or(self, args, cont),
+            ("int.xor", 3) => builtins::int_xor(self, args, cont),
+            ("int.not", 2) => builtins::int_not(self, args, cont),
+            ("int.shl", 3) => builtins::int_shl(self, args, cont),
+            ("int.shr", 3) => builtins::int_shr(self, args, cont),
             // box/3: the box value's structural view (glossary box) —
             // box(v, id, items): decompose when v resolves, construct when
             // it doesn't; never throws.
@@ -5519,26 +5515,28 @@ span.b(
 
     #[test]
     fn range_member_enumerates_a_carried_range_value() {
+        // range/2 is a DB-resident glossary clause (ADR-0198): run it over
+        // the loaded glossary.
         // full enumeration of a range carried as a value
-        let steps = run("r = range.to(0, 10), range(n, r)");
+        let (steps, _) = run_loaded("r = range.to(0, 10), range(n, r)");
         let ns: Vec<i64> = steps
             .iter()
             .map(|s| int_binding(s.as_ref().unwrap(), "n"))
             .collect();
         assert_eq!(ns, (0..10).collect::<Vec<_>>());
         // ground member tests by membership
-        assert_eq!(run("r = range.to(0, 10), range(5, r)").len(), 1);
+        assert_eq!(run_loaded("r = range.to(0, 10), range(5, r)").0.len(), 1);
         // half-open at the value level: 10 ∉ [0, 10)
-        assert!(run("r = range.to(0, 10), range(10, r)").is_empty());
+        assert!(run_loaded("r = range.to(0, 10), range(10, r)").0.is_empty());
         // a caller predicate filters the enumeration (the range's own max bounds it)
-        let steps = run("r = range.to(0, 11), range(n, r), n > 8");
+        let (steps, _) = run_loaded("r = range.to(0, 11), range(n, r), n > 8");
         let ns: Vec<i64> = steps
             .iter()
             .map(|s| int_binding(s.as_ref().unwrap(), "n"))
             .collect();
         assert_eq!(ns, vec![9, 10]);
         // and strictly: [0, 10) holds only 9 above 8
-        let steps = run("r = range.to(0, 10), range(n, r), n > 8");
+        let (steps, _) = run_loaded("r = range.to(0, 10), range(n, r), n > 8");
         let ns: Vec<i64> = steps
             .iter()
             .map(|s| int_binding(s.as_ref().unwrap(), "n"))
@@ -5549,7 +5547,7 @@ span.b(
     #[test]
     fn range_member_mismatches_throw() {
         let mismatch = |src: &str, received: &str| {
-            let steps = run(src);
+            let (steps, _) = run_loaded(src);
             let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
             assert_eq!(head, crate::idents::id("db.error.type_mismatch"), "{src}");
             assert_eq!(items[0], Value::string("range".into()), "{src}");
@@ -5568,7 +5566,8 @@ span.b(
     fn range_value_item_bounds_follow_the_value_stance() {
         // unbound max item = infinite (ADR-0017 §5's partially-ground value):
         // take-bounded enumeration
-        let mut machine = Machine::new();
+        let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let mut machine = crate::glossary::load_machine_with(&[&glossary]);
         let items = parse_top("r = range.to(0, _), range(x, r)").expect("parse");
         let (predicate, named) =
             crate::interp::lower::lower(&items, &mut machine.idents).expect("lower");
@@ -5582,7 +5581,7 @@ span.b(
         assert_eq!(taken, vec![0, 1, 2]);
         // unbound min item: no enumeration start — the same pinned stance as
         // the predicate form
-        let steps = run("r = range.to(_, 10), range(x, r)");
+        let (steps, _) = run_loaded("r = range.to(_, 10), range(x, r)");
         let (head, items) = steps[0].as_ref().unwrap_err().resolve_box().unwrap();
         assert_eq!(head, crate::idents::id("db.error.type_mismatch"));
         assert_eq!(items[0], Value::string("number".into()));

@@ -257,6 +257,8 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0194 — Test-performance work meters and ignored timing probes — deterministic budget assertions on work counts, timing only through `#[ignore]` probes](adr/0194-test-perf-work-meters.md)
 - [0195 — Entry rendering and the reference policy — `db.entity.entry`, the deterministic entry text, and loud refusal of unrenderable references](adr/0195-entry-rendering-and-reference-policy.md)
 - [0196 — The board export walk — `ui.board.export`, board-first entity-id order, and the morph descendant closure](adr/0196-board-export-walk.md)
+- [0197 — Derived-vocabulary enablers — ground/type introspection, predicate arity, byte-exact string find/slice, and bytes construction with bitwise ops](adr/0197-derived-vocab-enablers.md)
+- [0198 — The quick derived-vocabulary roster and the updated builtin tier boundary — twenty predicates to glossary clauses, parity, and the must-native boundary](adr/0198-quick-roster-tier-boundary.md)
 
 ## Backlog
 

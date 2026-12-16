@@ -100,6 +100,13 @@ impl Idents {
     /// dispatch or the pattern-head check.
     pub fn register_entity(&mut self, id: uuid::Uuid, name: &str) {
         self.names.insert(id, name.to_string());
+        // Seed the derivation's reverse entry as well: engine-constructed
+        // clause bodies bake UUIDv5 head ids (predicate_value), and a loaded
+        // DB-resident glossary clause with an explicit db.id resolves to its
+        // minted id — the two must still name the same vocabulary item.
+        self.names
+            .entry(core_idents::id(name))
+            .or_insert_with(|| name.to_string());
         if !is_reserved(name) {
             self.ids.insert(name.to_string(), id);
         }

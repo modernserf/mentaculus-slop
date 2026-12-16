@@ -71,3 +71,5 @@ Four enabler gaps block the quick roster from being written cleanly:
 - Backlog items for the significant remainder and the glossary relocation (`#9f6fa1549e6c`, `#b01d8d281334`, `#109207044a13`, `#bedd1266cb7c`, `#aece28bbfde4`, `#c9bc270d6192`) remain open and linked; any new deferral discovered during the workstream gets its own item and index row.
 - `web/mentaculus_core.wasm` — rebuilt after the builtin-table changes.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/derived-vocab.md` itself is this charter.
+
+Status: merged into main on 2026-12-16.

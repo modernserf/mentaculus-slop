@@ -26,6 +26,8 @@ Landed (stage 1): the dispatch fallback, the idempotent loader, the `db.error.am
 
 > **Amendment (2026-11-16, wave-3 planning):** stages 2 and 3 are decided in detail in [ADR-0048](0048-code-in-db-landing.md), which supersedes this ADR's sketches where they differ: clause alternatives are ADR-0045-forked tasks (not the sketched `Resume::Clause` choicepoint — it predates the task-table kernel), define replaces the arity family (the store's replace semantics is what unifies), the session store retires as a dispatch source rather than becoming a cache, and `db.error.ambiguous_clause` retires with its thrower.
 
+> **Amendment (2026-12-16, derived-vocab):** the quick roster and updated tier boundary are decided in [ADR-0198](0198-quick-roster-tier-boundary.md) after the enablers of [ADR-0197](0197-derived-vocab-enablers.md) closed the four language gaps; the Tier-M table above remains the historical audit record.
+
 ### 1. Dispatch fallback (the bridge)
 
 Dispatch order becomes: **static builtins → session store → DB clauses → does-not-exist miss.** The DB arm, on store miss:

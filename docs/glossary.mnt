@@ -9609,12 +9609,28 @@ list(
 )
 
 list.append(
+    db.id("2dc58962-d5ec-4ddc-9b41-9f39e4986f1e")
     db.doc([
         text.para([
             "Concatenation: ", text.code("list.append(out, a, b)"), " unifies out with the items of a followed by the items of b. Both list slots are strict (db.error.type_mismatch on a non-list)."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, a, b]::
+        list.ensure(a)
+        list.ensure(b)
+        list.length(na, a)
+        list.length(nb, b)
+        total = na + nb
+        list.collect(out, [x]::
+            range.to(i, 0, total)
+            try i < na
+            then list.at(x, a, i)
+            else list.at(x, b, i - na)
+            end
+        end)
+    end
 
     test()::
         list.append(ab, [1], [2, 3])
@@ -9671,12 +9687,23 @@ list.collect(
 )
 
 list.concat(
+    db.id("f3e9aba2-d311-4c46-b236-7fdd8c1f3e09")
     db.doc([
         text.para([
             "Flatten one level: ", text.code("list.concat(out, lists)"), " is the items of every item of lists, in order. Every element of lists must itself be a list -- a non-list element throws ", text.code("db.error.type_mismatch(\"list\", received)"), "."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, lists]::
+        list.ensure(lists)
+        list.collect(out, [x]::
+            list.member(inner, lists)
+            list.length(n, inner)
+            range.to(j, 0, n)
+            list.at(x, inner, j)
+        end)
+    end
 
     test()::
         test.eq(@list.concat([[1], [2, 3], []]), [1, 2, 3])
@@ -9745,12 +9772,28 @@ list.count(
 )
 
 list.filter(
+    db.id("838a12c4-8b68-40ef-8ea4-fe28066bd0c1")
     db.doc([
         text.para([
             "Keep the items for which the predicate clause p succeeds: ", text.code("list.filter(out, l, p)"), ". p is a one-parameter predicate clause ", text.code("[x]::"), " -- x receives the item; the item is kept iff p has at least one solution for it (solutions beyond the first are consumed, the test.ok counting semantics). Any other parameter count fails the predicate."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, l, p]::
+        list.ensure(l)
+        predicate.arity(arity, p)
+        try arity = 1
+        then
+            list.collect(out, [item]::
+                list.member(item, l)
+                list.count(n, apply([item], p))
+                n > 0
+            end)
+        else
+            fail()
+        end
+    end
 
     test()::
         list.filter(big, [1, 2, 3, 4], [x]:: x > 2 end)
@@ -9764,12 +9807,18 @@ list.filter(
 )
 
 list.first(
+    db.id("0b074546-da20-459d-912d-8618e6c985ba")
     db.doc([
         text.para([
             "The first item of a list: ", text.code("list.first(out, l)"), ". The empty list fails the predicate -- zero solutions, the ordinary signal; lift via option when a value is wanted. The paired head+rest decomposition is ", text.code("list.cons"), "."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, l]::
+        list.ensure(l)
+        list.cons(l, out, _)
+    end
 
     test()::
         list.first(x, [10, 20])
@@ -9781,12 +9830,25 @@ list.first(
 )
 
 list.index(
+    db.id("303f87bd-2702-4f76-b554-1348ba5a5265")
     db.doc([
         text.para([
             "The 0-based position of the FIRST item equal to the sought value -- exact value equality: ", text.code("list.index(out, x, l)"), ". Absent fails the predicate. The reverse mode of list.at; deterministic, no choicepoint."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, x, l]::
+        list.ensure(l)
+        ground.ensure(x)
+        list.length(n, l)
+        list.collect(matches, [i]::
+            range.to(i, 0, n)
+            list.at(item, l, i)
+            ord.cmp(ord.eq(), item, x)
+        end)
+        list.first(out, matches)
+    end
 
     test()::
         list.index(i, 20, [10, 20, 20])
@@ -9798,6 +9860,7 @@ list.index(
 
 // Refs: adr/0006-argument-order.md (ADR-0006); stdlib.md § Lists
 list.length(
+    db.id("6c9fd4ef-9270-463b-8a4c-d10b2d455e2e")
     db.doc([
         text.para([
             "The item count of a list: ",
@@ -9813,7 +9876,12 @@ list.length(
             "."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, l]::
+        list.ensure(l)
+        list.count(out, list.member(item, l))
+    end
 
     test()::
         test.eq(@list.length([1, 2, 3]), 3)
@@ -9828,6 +9896,7 @@ list.length(
 
 // Refs: stdlib.md § Parsing; adr/0014-comprehension-desugaring.md (ADR-0014)
 list.map(
+    db.id("de120476-8f52-4ab4-83a1-e3dfb1847594")
     db.doc([
         text.para([
             "Apply the function clause f to each item in order, collecting its outputs: ",
@@ -9842,7 +9911,21 @@ list.map(
             ")."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, l, f]::
+        list.ensure(l)
+        predicate.arity(arity, f)
+        try arity = 2
+        then
+            list.collect(out, [y]::
+                list.member(x, l)
+                apply([y, x], f)
+            end)
+        else
+            fail()
+        end
+    end
 
     test()::
         list.map(squares, [1, 2, 3], [y, x]:: y = x * x end)
@@ -9899,12 +9982,18 @@ list.of(
 )
 
 list.rest(
+    db.id("74845fb3-7ee7-48ec-a2d5-cbbbc7dffc07")
     db.doc([
         text.para([
             "All but the first item of a list: ", text.code("list.rest(out, l)"), ". The empty list fails the predicate; the rest of a one-item list is the empty list []. The paired head+rest decomposition is ", text.code("list.cons"), "."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, l]::
+        list.ensure(l)
+        list.cons(l, _, out)
+    end
 
     test()::
         test.eq(@list.rest([1, 2, 3]), [2, 3])
@@ -9916,12 +10005,24 @@ list.rest(
 )
 
 list.reverse(
+    db.id("49251b62-0dc1-4bc0-9c68-da019d6127f3")
     db.doc([
         text.para([
             "The items in reverse order: ", text.code("list.reverse(out, l)"), "."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, l]::
+        list.ensure(l)
+        list.length(n, l)
+        last = n - 1
+        list.collect(out, [x]::
+            range.to(i, 0, n)
+            j = last - i
+            list.at(x, l, j)
+        end)
+    end
 
     test()::
         test.eq(@list.reverse([1, 2, 3]), [3, 2, 1])
@@ -10061,6 +10162,7 @@ map.collect(
 )
 
 map.get(
+    db.id("785e0e8f-c52b-46f8-9f22-1fe88d72b9e1")
     db.doc([
         text.para([
             "The option reading of lookup (the ok/fail value triple; the string.utf8.decode precedent -- the outcome is a value, so callers branch on it without losing the solution): ", text.code("map.get(out, m, k)"), " unifies out with ", text.code("ok(v)"), " for a pair entry, ", text.code("fail()"), " when k is absent or a key-only set member."
@@ -10072,7 +10174,16 @@ map.get(
             "The key must be ground -- a non-ground key throws ", text.code("db.error.type_mismatch(\"ground\", \"var\")"), " (the db.transact ground discipline: lookups are pure functions of their inputs)."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, m, k]::
+        map.ensure(m)
+        ground.ensure(k)
+        try map.item(k, v, m)
+        then out = ok(v)
+        else out = fail()
+        end
+    end
 
     test()::
         map.get(found, {1 => 10, 2}, 1)
@@ -10119,12 +10230,26 @@ map.item(
 )
 
 map.items(
+    db.id("988e284d-76d9-459a-9fa0-3d2dedf09bb9")
     db.doc([
         text.para([
             "Every entry as a ", text.code("[k, v]"), " list in key order, lossless: ", text.code("map.items(out, m)"), ". A key-only set member's item is ", text.code("[k, fail()]"), " -- the option reading of its absent value, the same ", text.code("fail()"), " map.get returns."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, m]::
+        map.ensure(m)
+        list.collect(out, [item]::
+            map.keys(ks, m)
+            list.member(k, ks)
+            map.get(opt, m, k)
+            try opt = ok(v)
+            then item = [k, v]
+            else item = [k, fail()]
+            end
+        end)
+    end
 
     test()::
         map.items(items, {2, 1 => 10})
@@ -10148,6 +10273,7 @@ map.keys(
 
 // Refs: stdlib.md § Maps
 map.length(
+    db.id("2b5cbf8d-ba86-45ec-b1cb-4e9eb693f654")
     db.doc([
         text.para([
             "The entry count of a map, set members included: ",
@@ -10158,7 +10284,13 @@ map.length(
             "."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, m]::
+        map.ensure(m)
+        map.keys(ks, m)
+        list.length(out, ks)
+    end
 
     test()::
         test.eq(@map.length({1 => 10, 2}), 2)
@@ -10171,12 +10303,25 @@ map.length(
 )
 
 map.member(
+    db.id("328991ea-5c62-46ef-90e2-ae800bcc432e")
     db.doc([
         text.para([
             "Presence test, set members included: ", text.code("map.member(k, m)"), ". A resolved key tests by exact equality (deterministic -- keys are unique); an unresolved key reads existentially -- succeeds iff the map has at least one entry, binding nothing (", text.code("map.member(_, m)"), " is the non-empty test)."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [k, m]::
+        map.ensure(m)
+        try ground(k)
+        then
+            map.keys(ks, m)
+            list.member(k, ks)
+        else
+            map.keys(ks, m)
+            list.cons(ks, _, _)
+        end
+    end
 
     test()::
         test.ok(map.member(1, {1 => 10, 2}))
@@ -10240,12 +10385,20 @@ map.remove(
 )
 
 map.values(
+    db.id("b7c7de97-a58c-4aed-943e-ecc5f23af551")
     db.doc([
         text.para([
             "The pair values in key order: ", text.code("map.values(out, m)"), ". Set members have no value and contribute nothing (enumerate all keys with map.keys)."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, m]::
+        map.ensure(m)
+        list.collect(out, [v]::
+            map.item(k, v, m)
+        end)
+    end
 
     test()::
         test.eq(@map.values({2, 1 => 10}), [10])
@@ -11166,6 +11319,7 @@ random.in_range(
 
 // Refs: stdlib.md § Ranges; adr/0017-range-values-and-goals.md (ADR-0017)
 range(
+    db.id("fc0ee4aa-3dc3-46ad-9502-42da3d7f08ff")
     db.doc([
         text.para([
             "The range type. A range value is a two-item box [min, max]; range members are range.to and range.through. One entity, two readings -- predicate in call position, value in box position -- disambiguated by arity.",
@@ -11183,7 +11337,39 @@ range(
         ])
     ])
     db.schema(db.schema())
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, rv]::
+        value.type_name(t, rv)
+        try box(rv, tag, [lo, hi])
+        then
+            try tag = range.to()
+            then ok()
+            else throw(db.error.type_mismatch("range", t))
+            end
+        else
+            throw(db.error.type_mismatch("range", t))
+        end
+        value.type_name(lt, lo)
+        try lt = "int"
+        then ok()
+        else
+            try lt = "var"
+            then throw(db.error.type_mismatch("number", "var"))
+            else throw(db.error.type_mismatch("range", t))
+            end
+        end
+        value.type_name(ht, hi)
+        try ht = "int"
+        then ok()
+        else
+            try ht = "var"
+            then ok()
+            else throw(db.error.type_mismatch("range", t))
+            end
+        end
+        range.to(out, lo, hi)
+    end
 
     test()::
         test.eq([x for range(x, range.to(0, 3))], [0, 1, 2])
@@ -12933,6 +13119,7 @@ span(
 
 // Refs: stdlib.md § Parsing; adr/0006-argument-order.md (ADR-0006)
 span.of(
+    db.id("a359701a-b70a-4a2e-ae64-9ab5166fbf3a")
     db.doc([
         text.para([
             "Position computation: ", text.code("span.of(out, s, offset)"), " computes the line and column of byte offset in string s, binding out to the span."
@@ -12949,7 +13136,32 @@ span.of(
             "."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, s, offset]::
+        string.ensure(s)
+        int.ensure(offset)
+        string.utf8.encode(sb, s)
+        bytes.length(slen, sb)
+        offset >= 0
+        offset <= slen
+        list.collect(lfs, [i]::
+            range.to(i, 0, offset)
+            bytes.at(byte, sb, i)
+            byte = 10
+        end)
+        list.length(nlfs, lfs)
+        line = 1 + nlfs
+        try list.cons(lfs, _, _)
+        then
+            last_index = nlfs - 1
+            list.at(last, lfs, last_index)
+            col = offset - last
+        else
+            col = offset + 1
+        end
+        out = span(offset, line, col)
+    end
 
     test()::
         span.of(sp, "a\nbc", 2)
@@ -13086,6 +13298,7 @@ string.graphemes(
 
 // Refs: stdlib.md § Strings
 string.join(
+    db.id("ec7f4ed9-9c69-485d-be76-7c041cbd9168")
     db.doc([
         text.para([
             "Separator join: ", text.code("string.join(out, list, sep)"), " binds out to the list's string items concatenated with sep between neighbors."
@@ -13102,7 +13315,28 @@ string.join(
             " is s for every s and sep -- the family's defining property."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, items, sep]::
+        list.ensure(items)
+        string.ensure(sep)
+        collect_while(_, state, [items, "", 0], [st, item, next]::
+            st = [rest, acc, k]
+            list.cons(rest, val, tail)
+            string.ensure(val)
+            try k = 0
+            then newacc = val
+            else
+                string.concat(t1, acc, sep)
+                string.concat(newacc, t1, val)
+            end
+            k1 = k + 1
+            next = [tail, newacc, k1]
+            item = ok()
+        end)
+        state = [[], final, _]
+        out = final
+    end
 
     test()::
         test.eq(@string.join(["a", "b", "c"], ","), "a,b,c")
@@ -13167,6 +13401,7 @@ string.length(
 
 // Refs: stdlib.md § Strings
 string.pad_end(
+    db.id("a92f1e20-06e1-4cea-b1e2-83c500d40679")
     db.doc([
         text.para([
             "End pad: ", text.code("string.pad_end(out, s, len, pad_str)"), " binds out to s padded on the right with whole grapheme clusters of pad_str, cycled and truncated to fill exactly -- width is measured in graphemes (the user-facing unit), and the fill never splits a cluster. len ≤ ", text.code("string.length(s)"), " leaves s unchanged -- the predicate is total, so a negative len is an ordinary no-op."
@@ -13180,7 +13415,44 @@ string.pad_end(
             " (the list.at bound discipline)."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, s, len, pad]::
+        string.ensure(s)
+        int.ensure(len)
+        string.ensure(pad)
+        string.length(slen, s)
+        try len > slen
+        then
+            gap = len - slen
+            string.graphemes(clusters, pad)
+            try list.cons(clusters, _, _)
+            then
+                collect_while(fill_list, _, [gap, clusters], [st, item, next]::
+                    st = [rem, rest]
+                    try rem > 0
+                    then
+                        list.cons(rest, c, tail)
+                        try list.cons(tail, _, _)
+                        then next_rest = tail
+                        else next_rest = clusters
+                        end
+                        rem1 = rem - 1
+                        next = [rem1, next_rest]
+                        item = c
+                    else
+                        fail()
+                    end
+                end)
+                string.join(fill, fill_list, "")
+                string.concat(out, s, fill)
+            else
+                fail()
+            end
+        else
+            out = s
+        end
+    end
 
     test()::
         test.eq(@string.pad_end("abc", 5, "xy"), "abcxy")
@@ -13198,6 +13470,7 @@ string.pad_end(
 
 // Refs: stdlib.md § Strings
 string.pad_start(
+    db.id("05903226-82a1-4208-afd7-7f9968aff946")
     db.doc([
         text.para([
             "Start pad: ", text.code("string.pad_start(out, s, len, pad_str)"), " binds out to s padded on the left with whole grapheme clusters of pad_str, cycled and truncated to fill exactly -- width is measured in graphemes (the user-facing unit), and the fill never splits a cluster. len ≤ ", text.code("string.length(s)"), " leaves s unchanged -- the predicate is total, so a negative len is an ordinary no-op."
@@ -13211,7 +13484,44 @@ string.pad_start(
             " (the list.at bound discipline)."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, s, len, pad]::
+        string.ensure(s)
+        int.ensure(len)
+        string.ensure(pad)
+        string.length(slen, s)
+        try len > slen
+        then
+            gap = len - slen
+            string.graphemes(clusters, pad)
+            try list.cons(clusters, _, _)
+            then
+                collect_while(fill_list, _, [gap, clusters], [st, item, next]::
+                    st = [rem, rest]
+                    try rem > 0
+                    then
+                        list.cons(rest, c, tail)
+                        try list.cons(tail, _, _)
+                        then next_rest = tail
+                        else next_rest = clusters
+                        end
+                        rem1 = rem - 1
+                        next = [rem1, next_rest]
+                        item = c
+                    else
+                        fail()
+                    end
+                end)
+                string.join(fill, fill_list, "")
+                string.concat(out, fill, s)
+            else
+                fail()
+            end
+        else
+            out = s
+        end
+    end
 
     test()::
         test.eq(@string.pad_start("abc", 5, "xy"), "xyabc")
@@ -13499,6 +13809,7 @@ string.render.pretty(
 
 // Refs: stdlib.md § Strings
 string.split(
+    db.id("21f6f834-a4cd-403f-aa5f-1a717f8ca4e5")
     db.doc([
         text.para([
             "Separator split: ", text.code("string.split(out, s, sep)"), " binds out to the list of pieces of s between occurrences of sep -- byte-exact, left-to-right, non-overlapping matches (the only reading under which join inverts split)."
@@ -13510,7 +13821,35 @@ string.split(
             "The empty separator splits between each grapheme -- the pieces are the clusters, exactly string.graphemes (the empty string has no graphemes, so it splits to the empty list; clusters, never UTF-16 units). A non-string slot throws db.error.type_mismatch."
         ])
     ])
-    db.schema(predicate.builtin())
+    db.schema(predicate())
+
+    [out, s, sep]::
+        string.ensure(s)
+        string.ensure(sep)
+        try sep = ""
+        then
+            string.graphemes(out, s)
+        else
+            string.utf8.encode(sb, s)
+            bytes.length(slen, sb)
+            string.utf8.encode(pb, sep)
+            bytes.length(plen, pb)
+            collect_while(out, _, 0, [pos, piece, next]::
+                try pos = -1
+                then fail()
+                else
+                    try string.find(idx, s, sep, pos)
+                    then
+                        string.slice(piece, s, pos, idx)
+                        next = idx + plen
+                    else
+                        string.slice(piece, s, pos, slen)
+                        next = -1
+                    end
+                end
+            end)
+        end
+    end
 
     test()::
         test.eq(@string.split("a,b,c", ","), ["a", "b", "c"])
@@ -26901,5 +27240,442 @@ ui.board.export.enqueue(
             pending = pending0
             seen = seen0
         end
+    end
+)
+
+// Refs: adr/0197-derived-vocab-enablers.md (ADR-0197); stdlib.md § Primitives
+ground(
+    db.doc([
+        text.para([
+            "Groundness test: ",
+            text.code("ground(x)"),
+            " succeeds iff x contains no unresolved variable leaf anywhere -- the same resolvedness contract as the key ground probe (materialize, deref, deep-resolve), including variables nested inside boxes, lists, and maps. Never throws; a non-ground map key fails the predicate."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        test.ok(ground(1))
+        test.ok(ground("s"))
+        test.ok(ground([1, 2]))
+        test.fail(ground(u))
+        test.fail(ground([1, u]))
+        test.fail(ground({1 => u}))
+        test.ok(ground({1 => 2}))
+    end
+)
+
+// Refs: adr/0197-derived-vocab-enablers.md (ADR-0197); stdlib.md § Primitives
+value.type_name(
+    db.doc([
+        text.para([
+            "Runtime type-name inspection: ",
+            text.code("value.type_name(out, value)"),
+            " binds out to the dereferenced value's runtime type name -- ",
+            text.code("int"),
+            ", ",
+            text.code("float"),
+            ", ",
+            text.code("string"),
+            ", ",
+            text.code("bytes"),
+            ", ",
+            text.code("box"),
+            ", ",
+            text.code("map"),
+            ", or ",
+            text.code("var"),
+            " for an unresolved variable. A list reports box (lists are boxes); nested variables do not change a box's type name. Never throws except a non-ground map key fails the predicate; exactly one solution otherwise."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        value.type_name(t1, 1)
+        test.eq(t1, "int")
+        value.type_name(t2, 1.5)
+        test.eq(t2, "float")
+        value.type_name(t3, "x")
+        test.eq(t3, "string")
+        value.type_name(t4, $00)
+        test.eq(t4, "bytes")
+        value.type_name(t5, [1])
+        test.eq(t5, "box")
+        value.type_name(t6, {1 => 2})
+        test.eq(t6, "map")
+        value.type_name(t7, unbound)
+        test.eq(t7, "var")
+    end
+)
+
+// Refs: adr/0197-derived-vocab-enablers.md (ADR-0197); stdlib.md § Primitives
+predicate.arity(
+    db.doc([
+        text.para([
+            "Predicate arity introspection: ",
+            text.code("predicate.arity(out, p)"),
+            " binds out to the visible parameter count of the callable predicate p (captures are separate, ADR-0033). Accepts an inline clause literal or a variable carrying a clause value -- the collect-clause forms; anything else throws ",
+            text.code("db.error.type_mismatch(\"predicate\", received)"),
+            " (a call box reports box, an unbound variable var), matching the native clause-call discipline exactly. Deterministic."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        predicate.arity(n1, [x, y]:: x = y end)
+        test.eq(n1, 2)
+        f = [x]:: x = 1 end
+        predicate.arity(n2, f)
+        test.eq(n2, 1)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "predicate"), test.eq(got1, "box") end,
+            [predicate.arity(p1, range.to(0, 10))])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "predicate"), test.eq(got2, "var") end,
+            [predicate.arity(p2, unbound)])
+    end
+)
+
+// Refs: adr/0197-derived-vocab-enablers.md (ADR-0197); stdlib.md § Strings
+string.find(
+    db.doc([
+        text.para([
+            "Byte-exact substring search: ",
+            text.code("string.find(out, s, needle)"),
+            " and ",
+            text.code("string.find(out, s, needle, start)"),
+            " bind out to the byte offset of the first occurrence of needle in s at or after byte offset start (default 0), left-to-right and byte-exact. Fails when absent, when start is out of [0, length] or not a UTF-8 scalar boundary; the empty needle is found at start. Strict string/needle and int start slots throw db.error.type_mismatch."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        string.find(i1, "a,b,c", ",")
+        test.eq(i1, 1)
+        string.find(i2, "a,b,c", ",", 2)
+        test.eq(i2, 3)
+        string.find(i3, "abc", "")
+        test.eq(i3, 0)
+        string.find(i4, "abc", "", 2)
+        test.eq(i4, 2)
+        test.fail(string.find(i5, "abc", "z"))
+        string.find(i6, "héllo", "llo")
+        test.eq(i6, 3)
+        test.fail(string.find(i7, "abc", "a", 1))
+        test.fail(string.find(i8, "héllo", "l", 2))
+        test.fail(string.find(i9, "abc", "a", 9))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
+            [string.find(p1, 1, "a")])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "int") end,
+            [string.find(p2, "a", 1)])
+        catch(db.error.type_mismatch(exp3, got3):: test.eq(exp3, "number"), test.eq(got3, "string") end,
+            [string.find(p3, "a", "a", "0")])
+    end
+)
+
+// Refs: adr/0197-derived-vocab-enablers.md (ADR-0197); stdlib.md § Strings
+string.slice(
+    db.doc([
+        text.para([
+            "Byte-exact slice: ",
+            text.code("string.slice(out, s, start, end)"),
+            " binds out to the half-open byte range [start, end) of s. Strict string and int slots; a negative bound, start > end, end beyond the length, or either bound inside a UTF-8 scalar fails the predicate -- zero solutions, never a throw. start = end at a boundary is the empty string."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        string.slice(piece1, "héllo", 0, 1)
+        test.eq(piece1, "h")
+        string.slice(piece2, "héllo", 1, 3)
+        test.eq(piece2, "é")
+        string.slice(empty, "abc", 1, 1)
+        test.eq(empty, "")
+        test.fail(string.slice(p3, "abc", 2, 1))
+        test.fail(string.slice(p4, "abc", -1, 2))
+        test.fail(string.slice(p5, "abc", 0, 9))
+        test.fail(string.slice(p6, "héllo", 0, 2))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
+            [string.slice(q1, 1, 0, 1)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "number"), test.eq(got2, "string") end,
+            [string.slice(q2, "a", "0", 1)])
+    end
+)
+
+// Refs: adr/0197-derived-vocab-enablers.md (ADR-0197); stdlib.md § Bytes
+bytes.of(
+    db.doc([
+        text.para([
+            "Bytes construction from ints: ",
+            text.code("bytes.of(out, list)"),
+            " unifies out with the bytes whose byte sequence is the list's items, each an int in [0, 255]. Strict throughout: a non-list throws type_mismatch(\"list\", received), a non-int item type_mismatch(\"int\", received), an out-of-range int type_mismatch(\"0-255\", \"int\")."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        test.eq(@bytes.of([104, 105]), $6869)
+        test.eq(@bytes.of([]), $)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "string") end,
+            [bytes.of(p1, "ab")])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "int"), test.eq(got2, "string") end,
+            [bytes.of(p2, ["a"])])
+        catch(db.error.type_mismatch(exp3, got3):: test.eq(exp3, "0-255"), test.eq(got3, "int") end,
+            [bytes.of(p3, [256])])
+        catch(db.error.type_mismatch(exp4, got4):: test.eq(exp4, "0-255"), test.eq(got4, "int") end,
+            [bytes.of(p4, [-1])])
+    end
+)
+
+// Refs: adr/0197-derived-vocab-enablers.md (ADR-0197); stdlib.md § Primitives
+int.and(
+    db.doc([
+        text.para([
+            "Bitwise AND of two 64-bit signed ints (two's-complement bit patterns): ",
+            text.code("int.and(out, a, b)"),
+            " unifies out with a AND b. Strict number operands throw type_mismatch; out unifies."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        test.eq(@int.and(6, 3), 2)
+        test.eq(@int.and(-1, 5), 5)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "number"), test.eq(got1, "string") end,
+            [int.and(p1, "a", 1)])
+    end
+)
+
+// Refs: adr/0197-derived-vocab-enablers.md (ADR-0197); stdlib.md § Primitives
+int.or(
+    db.doc([
+        text.para([
+            "Bitwise OR of two 64-bit signed ints: ",
+            text.code("int.or(out, a, b)"),
+            " unifies out with a OR b. Strict number operands throw type_mismatch; out unifies."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        test.eq(@int.or(6, 3), 7)
+        test.eq(@int.or(8, 1), 9)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "number"), test.eq(got1, "string") end,
+            [int.or(p1, 1, "a")])
+    end
+)
+
+// Refs: adr/0197-derived-vocab-enablers.md (ADR-0197); stdlib.md § Primitives
+int.xor(
+    db.doc([
+        text.para([
+            "Bitwise XOR of two 64-bit signed ints: ",
+            text.code("int.xor(out, a, b)"),
+            " unifies out with a XOR b. Strict number operands throw type_mismatch; out unifies."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        test.eq(@int.xor(6, 3), 5)
+        test.eq(@int.xor(-1, -1), 0)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "number"), test.eq(got1, "string") end,
+            [int.xor(p1, "a", 1)])
+    end
+)
+
+// Refs: adr/0197-derived-vocab-enablers.md (ADR-0197); stdlib.md § Primitives
+int.not(
+    db.doc([
+        text.para([
+            "Bitwise complement of a 64-bit signed int: ",
+            text.code("int.not(out, a)"),
+            " unifies out with NOT a. Strict number input throws type_mismatch; out unifies."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        test.eq(@int.not(0), -1)
+        test.eq(@int.not(-1), 0)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "number"), test.eq(got1, "string") end,
+            [int.not(p1, "a")])
+    end
+)
+
+// Refs: adr/0197-derived-vocab-enablers.md (ADR-0197); stdlib.md § Primitives
+int.shl(
+    db.doc([
+        text.para([
+            "Bit shift left: ",
+            text.code("int.shl(out, a, n)"),
+            " unifies out with a shifted left by n bits, n in 0..=63 (bits shifted out are discarded -- wrapping bit-pattern semantics). Strict number operands throw type_mismatch; an out-of-range shift count throws type_mismatch(\"0-63\", \"int\")."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        test.eq(@int.shl(1, 4), 16)
+        test.eq(@int.shl(3, 0), 3)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0-63"), test.eq(got1, "int") end,
+            [int.shl(p1, 1, 64)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "0-63"), test.eq(got2, "int") end,
+            [int.shl(p2, 1, -1)])
+    end
+)
+
+// Refs: adr/0197-derived-vocab-enablers.md (ADR-0197); stdlib.md § Primitives
+int.shr(
+    db.doc([
+        text.para([
+            "Arithmetic bit shift right: ",
+            text.code("int.shr(out, a, n)"),
+            " unifies out with a shifted right by n bits, n in 0..=63 (signed arithmetic shift -- the sign bit fills). Strict number operands throw type_mismatch; an out-of-range shift count throws type_mismatch(\"0-63\", \"int\")."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        test.eq(@int.shr(16, 4), 1)
+        test.eq(@int.shr(-4, 1), -2)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0-63"), test.eq(got1, "int") end,
+            [int.shr(p1, 1, 64)])
+    end
+)
+
+// Refs: adr/0198-quick-roster-tier-boundary.md (ADR-0198); stdlib.md § Lists
+list.ensure(
+    db.id("f1c8e9a2-7d74-4b8a-9a11-6b3f0f2c4d01")
+    db.doc([
+        text.para([
+            "Strict list slot check: ", text.code("list.ensure(l)"), " succeeds iff ", text.code("l"), " is a list, and otherwise throws ", text.code("db.error.type_mismatch(\"list\", received)"), " with the runtime type name (an unresolved variable reports ", text.code("var"), "). Shared by the list-operation glossary clauses so their strict-input contract is defined once, matching the native list-slot discipline; never binds."
+        ])
+    ])
+    db.schema(predicate())
+
+    [l]::
+        value.type_name(t, l)
+        try list(l)
+        then ok()
+        else throw(db.error.type_mismatch("list", t))
+        end
+    end
+
+    test()::
+        test.ok(list.ensure([]))
+        test.ok(list.ensure([1, 2]))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "int") end,
+            [list.ensure(1)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "list"), test.eq(got2, "var") end,
+            [list.ensure(unbound)])
+    end
+)
+
+// Refs: adr/0198-quick-roster-tier-boundary.md (ADR-0198); stdlib.md § Maps
+map.ensure(
+    db.id("f1c8e9a2-7d74-4b8a-9a11-6b3f0f2c4d02")
+    db.doc([
+        text.para([
+            "Strict map slot check: ", text.code("map.ensure(m)"), " succeeds iff ", text.code("m"), " is a map, and otherwise throws ", text.code("db.error.type_mismatch(\"map\", received)"), ". Shared by the map-operation glossary clauses; never binds."
+        ])
+    ])
+    db.schema(predicate())
+
+    [m]::
+        value.type_name(t, m)
+        try t = "map"
+        then ok()
+        else throw(db.error.type_mismatch("map", t))
+        end
+    end
+
+    test()::
+        test.ok(map.ensure({}))
+        test.ok(map.ensure({1 => 2, 3}))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "map"), test.eq(got1, "box") end,
+            [map.ensure([1])])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "map"), test.eq(got2, "var") end,
+            [map.ensure(unbound)])
+    end
+)
+
+// Refs: adr/0198-quick-roster-tier-boundary.md (ADR-0198); stdlib.md § Strings
+string.ensure(
+    db.id("f1c8e9a2-7d74-4b8a-9a11-6b3f0f2c4d03")
+    db.doc([
+        text.para([
+            "Strict string slot check: ", text.code("string.ensure(s)"), " succeeds iff ", text.code("s"), " is a string, and otherwise throws ", text.code("db.error.type_mismatch(\"string\", received)"), ". Shared by the string-operation glossary clauses; never binds."
+        ])
+    ])
+    db.schema(predicate())
+
+    [s]::
+        value.type_name(t, s)
+        try t = "string"
+        then ok()
+        else throw(db.error.type_mismatch("string", t))
+        end
+    end
+
+    test()::
+        test.ok(string.ensure(""))
+        test.ok(string.ensure("abc"))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end,
+            [string.ensure(1)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "var") end,
+            [string.ensure(unbound)])
+    end
+)
+
+// Refs: adr/0198-quick-roster-tier-boundary.md (ADR-0198); stdlib.md § Strings
+int.ensure(
+    db.id("f1c8e9a2-7d74-4b8a-9a11-6b3f0f2c4d04")
+    db.doc([
+        text.para([
+            "Strict int slot check for the number-bound operations: ", text.code("int.ensure(x)"), " succeeds iff ", text.code("x"), " is an int, and otherwise throws ", text.code("db.error.type_mismatch(\"number\", received)"), " -- the expected name is ", text.code("number"), " (the ", text.code("list.at"), "/pad bound discipline), not ", text.code("int"), ". Shared by the pad and span-of glossary clauses; never binds."
+        ])
+    ])
+    db.schema(predicate())
+
+    [x]::
+        value.type_name(t, x)
+        try t = "int"
+        then ok()
+        else throw(db.error.type_mismatch("number", t))
+        end
+    end
+
+    test()::
+        test.ok(int.ensure(0))
+        test.ok(int.ensure(-2))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "number"), test.eq(got1, "float") end,
+            [int.ensure(1.5)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "number"), test.eq(got2, "var") end,
+            [int.ensure(unbound)])
+    end
+)
+
+// Refs: adr/0198-quick-roster-tier-boundary.md (ADR-0198); stdlib.md § Primitives
+ground.ensure(
+    db.id("f1c8e9a2-7d74-4b8a-9a11-6b3f0f2c4d05")
+    db.doc([
+        text.para([
+            "Throwing ground probe: ", text.code("ground.ensure(x)"), " succeeds iff ", text.code("ground(x)"), " succeeds (no unresolved variable leaf anywhere), and otherwise throws ", text.code("db.error.type_mismatch(\"ground\", \"var\")"), " -- the ", text.code("db.transact"), " ground discipline shared by the lookup glossary clauses. Callers needing an existential unresolved-key reading use ", text.link(ground()), " directly; never binds."
+        ])
+    ])
+    db.schema(predicate())
+
+    [x]::
+        try ground(x)
+        then ok()
+        else throw(db.error.type_mismatch("ground", "var"))
+        end
+    end
+
+    test()::
+        test.ok(ground.ensure(1))
+        test.ok(ground.ensure([1, 2]))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "ground"), test.eq(got1, "var") end,
+            [ground.ensure(unbound)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "ground"), test.eq(got2, "var") end,
+            [ground.ensure([1, unbound])])
     end
 )
