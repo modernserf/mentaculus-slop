@@ -3,6 +3,7 @@
 # Installs what the build gates need but the base image lacks:
 #   - rustup + a pinned nightly toolchain and rustfmt (cargo fmt, cargo test)
 #   - prettier, globally via npm (npx prettier --check)
+#   - Pi's default model, so fresh sandboxes don't fall back to Claude
 #
 # Toolchain env vars are exported in /etc/sandbox-persistent.sh so both
 # interactive and non-interactive bash commands see them (see AGENTS.md
@@ -13,9 +14,9 @@
 schemaVersion: "2"
 kind: mixin
 name: mentaculus-toolchain
-version: "0.2.2"
+version: "0.2.3"
 displayName: Mentaculus toolchain
-description: Pinned nightly Rust toolchain and prettier for the mentaculus-slop build gates
+description: Pinned nightly Rust toolchain, prettier, and Pi model defaults for the mentaculus-slop build gates
 requires:
   agent: pi
 
@@ -79,6 +80,29 @@ setup:
         install -m 0755 /tmp/jj-install/jj /usr/local/bin/jj
     - description: Install pinned prettier
       command: npm install -g prettier@3.10.1
+    - description: Set Pi's default model so new sandboxes do not default to Claude
+      command: |
+        set -eu
+        mkdir -p /home/agent/.pi/agent
+        node - <<'NODE'
+        const fs = require("fs");
+        const path = "/home/agent/.pi/agent/settings.json";
+        let settings = {};
+        try {
+          settings = JSON.parse(fs.readFileSync(path, "utf8"));
+        } catch {}
+        settings.defaultProvider = "opencode-go";
+        settings.defaultModel = "deepseek-v4.1-flash";
+        settings.enabledModels = [
+          "zai/glm-5.3-flash",
+          "opencode-go/deepseek-v4.1-flash",
+          "opencode-go/hy4-flash",
+        ];
+        fs.writeFileSync(path, JSON.stringify(settings, null, 2) + "\n");
+        NODE
+        # Pi runs as uid 1000 and must own both the directory and the file.
+        chown 1000:1000 /home/agent/.pi /home/agent/.pi/agent
+        chown 1000:1000 /home/agent/.pi/agent/settings.json
     - description: Register toolchain environment in persistent shell init
       command: |
         set -eu
