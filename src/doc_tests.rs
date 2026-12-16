@@ -1355,7 +1355,7 @@ fn glossary_entry_count() {
         .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
     assert_eq!(
         entries.len(),
-        684,
+        693,
         "glossary entry count changed; update this test deliberately"
     );
 }
@@ -1781,6 +1781,196 @@ string.render(actuals, actual)
                 crate::interp::printer::render(&e, &machine.idents)
             ),
         }
+    }
+}
+
+/// ADR-0196 — the board export's round-trip claim: export the demo home
+/// board from a loaded machine (after a live layout edit), load the text
+/// into a fresh glossary+demo machine through the ordinary loader, and
+/// assert the exported board/morph datoms match the live source machine.
+/// A drift check also compares the exported entries against the matching
+/// demo.mnt entries modulo ordering/comments (same ids, heads, and item-head
+/// multisets).
+#[test]
+fn board_export_round_trips_the_home_board() {
+    let glossary = read_doc("docs/glossary.mnt");
+    let demo = read_doc("docs/demo.mnt");
+    let mut source = crate::glossary::load_machine_with(&[&glossary, &demo]);
+
+    let run = |m: &mut crate::interp::machine::Machine, src: &str| {
+        let items = parse_top(src).expect("goal parses");
+        let (p, named) = crate::interp::lower::lower(&items, &mut m.idents).expect("goal lowers");
+        m.ask(p, named)
+            .map(|s| s.map(|sol| sol.bindings))
+            .collect::<Vec<_>>()
+    };
+    let binding = |sol: &[(String, crate::value::Value)], name: &str| {
+        sol.iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_else(|| panic!("solution binds no {name}"))
+    };
+
+    // A live layout edit: retarget a home-board morph's label (same attr,
+    // new value — the loader's per-key diff updates it in place).
+    let edit = run(
+        &mut source,
+        r#"db.retract(_, [[demo.morph.home.link.text(), db.label(), "text"]]), db.transact(_, [[demo.morph.home.link.text(), db.label(), "text moved"]])"#,
+    );
+    assert!(
+        matches!(edit.as_slice(), [Ok(_)]),
+        "live edit commits: {edit:?}"
+    );
+
+    let exported = run(&mut source, "ui.board.export(text, demo.board())");
+    assert!(
+        matches!(exported.as_slice(), [Ok(_)]),
+        "board export succeeds: {exported:?}"
+    );
+    let Ok(sol) = &exported[0] else {
+        unreachable!()
+    };
+    let text = binding(sol, "text")
+        .resolve_string()
+        .expect("export binds a string")
+        .to_string();
+
+    // The exported entity set: demo.board + its morph children.
+    let board_id = source
+        .idents
+        .resolve("demo.board")
+        .expect("demo.board ident");
+    let parent_attr = source
+        .idents
+        .resolve("ui.morph.parent")
+        .expect("ui.morph.parent ident");
+    let board_ref = crate::value::Value::box_(board_id, Vec::new());
+    let morph_ids = source.checkout.entities_by_value(parent_attr, &board_ref);
+    assert!(!morph_ids.is_empty(), "the home board has morphs");
+    let mut exported_ids = morph_ids.clone();
+    exported_ids.push(board_id);
+    exported_ids.sort_unstable();
+    exported_ids.dedup();
+
+    // Every emitted entry parses as DB notation; entry count matches.
+    let entries = crate::validator::parse_entries(&text).expect("export parses as entries");
+    assert_eq!(
+        entries.len(),
+        exported_ids.len(),
+        "one entry per board/morph entity"
+    );
+
+    // Drift check against docs/demo.mnt: the matching entries carry the same
+    // id, head, and item-head multiset (order/comments ignored).
+    fn db_id_of(entry: &crate::validator::Entry) -> Option<String> {
+        for item in &entry.items {
+            if let Ast::Box { head, items } = &item.node
+                && head == "db.id"
+            {
+                if let Some(Ast::Str(id)) = items.first().map(|i| &i.node) {
+                    return Some(id.clone());
+                }
+            }
+        }
+        None
+    }
+    fn item_heads(entry: &crate::validator::Entry) -> Vec<String> {
+        let mut heads: Vec<String> = entry
+            .items
+            .iter()
+            .filter_map(|item| match &item.node {
+                Ast::Box { head, .. } if head != "db.id" => Some(head.clone()),
+                Ast::ListClause(..) => Some("predicate".to_string()),
+                Ast::BoxClause(name, ..) => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        heads.sort();
+        heads
+    }
+    let wanted: std::collections::HashSet<String> =
+        exported_ids.iter().map(|id| id.to_string()).collect();
+    let demo_entries = crate::validator::parse_entries(&demo).expect("demo.mnt parses");
+    let demo_subset: Vec<_> = demo_entries
+        .iter()
+        .filter(|e| db_id_of(e).is_some_and(|id| wanted.contains(&id)))
+        .collect();
+    assert_eq!(
+        demo_subset.len(),
+        entries.len(),
+        "demo.mnt carries exactly the exported board/morph entries"
+    );
+    for exported in &entries {
+        let id = db_id_of(exported).expect("every exported entry pins db.id");
+        let src = demo_subset
+            .iter()
+            .find(|e| db_id_of(e).as_deref() == Some(id.as_str()))
+            .unwrap_or_else(|| panic!("no demo.mnt entry for {id}"));
+        assert_eq!(exported.head, src.head, "entry head drift for {id}");
+        assert_eq!(
+            item_heads(exported),
+            item_heads(src),
+            "item heads drift for {id}"
+        );
+    }
+
+    // Load the exported text into a fresh glossary+demo machine through the
+    // existing loader; the pinned ids update the same entities in place.
+    let mut target = crate::glossary::load_machine_with(&[&glossary, &demo]);
+    let summary = crate::glossary::load_glossary_into(
+        &mut target.db,
+        &mut target.checkout,
+        &text,
+        None,
+        crate::db::TxStamp::Fresh,
+    )
+    .expect("exported text loads");
+    assert_eq!(summary.entities_minted, 0, "reload mints no entities");
+
+    let datoms_of = |m: &crate::interp::machine::Machine, e: uuid::Uuid| {
+        let mut rows: Vec<(uuid::Uuid, crate::value::Value)> = m
+            .checkout
+            .datoms(Some(e), None, None)
+            .map(|d| (d.attribute, d.value))
+            .collect();
+        rows.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        rows
+    };
+    for id in &exported_ids {
+        assert_eq!(
+            datoms_of(&source, *id),
+            datoms_of(&target, *id),
+            "exported datoms survive reload for {id}"
+        );
+    }
+    assert!(
+        text.contains("text moved"),
+        "the live edit is in the exported text"
+    );
+}
+
+/// ADR-0196 — a runtime-created board without a db.ident is refused loudly,
+/// naming the board's uuid and the missing ident (no partial output).
+#[test]
+fn board_export_refuses_a_board_without_ident() {
+    let glossary = read_doc("docs/glossary.mnt");
+    let mut m = crate::glossary::load_machine_with(&[&glossary]);
+    let items = parse_top(
+        "uuid.now(b), db.transact(_, [[b, db.schema(), ui.board()]]), ui.board.export(_, b)",
+    )
+    .expect("goal parses");
+    let (p, named) = crate::interp::lower::lower(&items, &mut m.idents).expect("goal lowers");
+    let sols: Vec<_> = m.ask(p, named).by_ref().collect();
+    assert_eq!(sols.len(), 1, "the refusal is one thrown solution");
+    match &sols[0] {
+        Err(v) => {
+            let msg = v.resolve_string().expect("the refusal throws a string");
+            assert!(
+                msg.contains("no db.ident") && msg.contains("cannot export board"),
+                "refusal message names the missing ident: {msg}"
+            );
+        }
+        Ok(b) => panic!("expected a throw, got {b:?}"),
     }
 }
 

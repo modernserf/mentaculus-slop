@@ -54,3 +54,5 @@ The loader semantics that make export-to-source safe already exist: `db.id` on e
 - `docs/backlog/c88d6bfabee2-source-id-references.md` — keep as the future source-level id-reference item; link the export decision and its failure mode rather than closing it.
 - Backlog items minted for deferred delivery/remainders and their `docs/DESIGN.md` index rows, if any.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/board-export.md` itself is this charter.
+
+Status: merged into main on 2026-12-15.

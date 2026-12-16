@@ -255,6 +255,8 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0192 — Shared immutable task read views — `Arc<Checkout>` with copy-on-write on the task's own write, rollback isolation, and the deferred scheduler clone costs](adr/0192-shared-task-read-view.md)
 - [0193 — The loader's one basis-ident scan, the single-load golden seam, and the test-performance measurement record](adr/0193-loader-basis-scan-and-golden-seam.md)
 - [0194 — Test-performance work meters and ignored timing probes — deterministic budget assertions on work counts, timing only through `#[ignore]` probes](adr/0194-test-perf-work-meters.md)
+- [0195 — Entry rendering and the reference policy — `db.entity.entry`, the deterministic entry text, and loud refusal of unrenderable references](adr/0195-entry-rendering-and-reference-policy.md)
+- [0196 — The board export walk — `ui.board.export`, board-first entity-id order, and the morph descendant closure](adr/0196-board-export-walk.md)
 
 ## Backlog
 
@@ -302,6 +304,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#57f61046668f — Go-to-definition tier 2: session-backed resolution, references, rename](backlog/57f61046668f-goto-definition-tier2.md)
 - [#9a46bfeacfcd — Enforce declared `db.attr.type` on writes](backlog/9a46bfeacfcd-db-attr-type-enforcement.md)
 - [#9b0f26e54fbf — `demo.morph.close` selection decline for sub-board parents](backlog/9b0f26e54fbf-sub-board-close-selection.md)
+- [#15d60e2faf4a — Board export delivery: file write, export command, clipboard, download](backlog/15d60e2faf4a-board-export-delivery.md)
 
 ### Dormant — reopen on trigger
 

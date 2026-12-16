@@ -446,6 +446,13 @@ pub struct Driver {
     /// (in-process v7 ids are monotonic — the same ordering `Db::checkout`'s
     /// replay already leans on).
     repl_high_water: uuid::Uuid,
+    /// `log` lines emitted by REPL evaluations, mirrored for the web batch's
+    /// console channel. `append_repl_step` consumes the machine's emitted
+    /// lines into `repl.entry.output` transcript entries; the browser client
+    /// only `console.log`s a batch's `logs`, so these lines are kept here and
+    /// drained by `drain_repl_logs` at the web batch boundary (the native CLI
+    /// REPL has its own stdout path and never uses this field).
+    repl_logs: Vec<String>,
 }
 
 /// One entry of an envelope child table: the owning morph (`None` for
@@ -597,7 +604,15 @@ impl Driver {
             repl_parked: None,
             repl_running: None,
             repl_high_water,
+            repl_logs: Vec::new(),
         }
+    }
+
+    /// Take the REPL evaluation `log` lines accumulated since the last
+    /// web batch (the browser console mirror; the transcript entries are
+    /// already committed by `append_repl_step`).
+    pub(crate) fn drain_repl_logs(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.repl_logs)
     }
 
     /// The screen root's protocol id (the empty shadow path) — the canvas
@@ -1615,7 +1630,9 @@ impl Driver {
                 entries.push((crate::ids::now_v7(), Value::box_(error, Vec::new()), v));
             }
         }
-        self.commit_repl_step(session, entry, entries, env_update)
+        self.commit_repl_step(session, entry, entries, env_update)?;
+        self.repl_logs.extend(emitted.iter().cloned());
+        Ok(())
     }
 
     /// The step transaction: entry datoms for the given (id, kind, value)
@@ -5965,6 +5982,49 @@ mod driver_tests {
             .next()
             .expect("position");
         stored_pair(ids, &v).expect("a point")
+    }
+
+    #[test]
+    fn repl_log_lines_mirror_to_the_browser_batch_channel() {
+        let mut d = Driver::new(crate::glossary::fixture_machine());
+        let session = uuid::Uuid::now_v7();
+        let entry = uuid::Uuid::now_v7();
+        let err_entry = uuid::Uuid::now_v7();
+        let value_attr = id(&d.machine, "repl.entry.value").unwrap();
+        let submit = Value::box_(
+            id(&d.machine, "repl.session.submit").unwrap(),
+            vec![
+                Value::box_(session, Vec::new()),
+                Value::box_(entry, Vec::new()),
+                Value::box_(err_entry, Vec::new()),
+            ],
+        );
+        d.machine
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    entry,
+                    value_attr,
+                    Value::string("log(\"repl console line\")".to_string()),
+                )],
+                submit,
+            )
+            .expect("submit commits");
+        d.service_repl().expect("repl boundary answers");
+        // The transcript got the entry ...
+        let line = Value::string("repl console line\n".to_string());
+        assert!(
+            d.machine
+                .checkout
+                .datoms(None, Some(value_attr), Some(&line))
+                .next()
+                .is_some(),
+            "the log line lands as a repl.entry.output transcript value"
+        );
+        // ... and the web batch channel mirrors it for devtools console.log.
+        let logs = d.drain_repl_logs();
+        assert_eq!(logs, vec!["repl console line\n".to_string()]);
+        assert!(d.drain_repl_logs().is_empty(), "drained once");
     }
 
     #[test]

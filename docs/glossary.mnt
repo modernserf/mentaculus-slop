@@ -9962,6 +9962,11 @@ log(
             "Rides the receiver chain as a root-provided native base handler",
             "; a user provide of log/1 shadows it innermost-first, and the handler's own log sends skip self and reach the native."
         ])
+        text.para([
+            "The browser REPL mirrors each evaluated log line into the batch log channel, so the line appears in the window's devtools console (",
+            text.code("console.log(\"[mentaculus]\", line)"),
+            ") beside its transcript entry; the native CLI prints to stdout."
+        ])
     ])
     db.schema(predicate.builtin())
 )
@@ -26458,5 +26463,443 @@ color.editor.set(
         db.datom(db.command.batch(color.editor.set(), clause))
         apply([batch, e, color.rgba(4, 5, 6, 0.5)], clause)
         test.eq([], batch)
+    end
+)
+
+// Refs: adr/0195-entry-rendering-and-reference-policy.md (ADR-0195)
+//   adr/0109-anonymous-entries.md (ADR-0109); adr/0050-storage-engine.md (ADR-0050)
+db.entity.entry(
+    db.id("4e3f29d4-89e9-4408-9240-308d4517f46a")
+    db.doc([
+        text.para([
+            "The entity-to-entry writer: ",
+            text.code("db.entity.entry(out, e)"),
+            " binds out to one complete DB-notation entry for entity e -- the loader notation for an entity's current datoms, not a value rendering (",
+            text.link(string.render()),
+            "'s value contract stays untouched, and the anonymous-entry form stays out of it). An entity carrying a ",
+            text.link(db.ident()),
+            " record is emitted as a named entry whose head is that ident (the ",
+            text.code("db.ident"),
+            " datom is represented by the head and never repeated as an item); an entity without one is emitted as an ",
+            text.link("adr/0109-anonymous-entries.md", ["anonymous entry"]),
+            " in braces, pinned by ",
+            text.code("db.id"),
+            " exactly as ",
+            text.code("docs/demo.mnt"),
+            " spells its morphs. Every entry leads with the synthesized ",
+            text.code("db.id(\"<uuid>\")"),
+            " line (the live id through ",
+            text.link(uuid.format()),
+            "), one ",
+            text.code("attr(value)"),
+            " item per stored datom, repeated attrs repeated, at four-space indentation and one item per line."
+        ])
+        text.para([
+            "Items are sorted by their rendered line -- deterministic and readable (attr name order, then rendered value), with ",
+            text.code("db.id"),
+            " held first -- and each value is rendered flat through ",
+            text.link(string.render()),
+            ". The reference policy is strict: an attribute or head whose name has no renderable source spelling, or a value whose rendered text contains the ",
+            text.code("<box:id>"),
+            " placeholder (an entity reference with no ",
+            text.code("db.ident"),
+            " in the session ident table) or is otherwise not accepted by ",
+            text.link(string.parse.value()),
+            " (a clause value carrying id-carrying variable references, for instance), throws a string naming the owning entity uuid, the attribute, and the offending rendered text. The exporter never emits un-loadable text and never writes: it is pure database reading, no transactions, commands, or effects. Reloading an emitted entry into the existing loader updates the same entity in place through the pinned ",
+            text.code("db.id"),
+            " and the per-key diff (",
+            text.link("adr/0048-code-in-db-landing.md", ["ADR-0048"]),
+            "); a named reference to an entity outside the export stays a name, relying on the target file or vocabulary."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, e]::
+        db.entity.entry.body(body, e)
+        try db.datom(e, db.ident(), _)
+        then
+            db.entity.entry.name(head, e, e)
+            string.concat(h1, head, "(\n")
+            string.concat(h2, h1, body)
+            string.concat(out, h2, "\n)")
+        else
+            string.concat(a1, "{\n", body)
+            string.concat(out, a1, "\n}")
+        end
+    end
+
+    test()::
+        // named entry: db.id first, db.ident represented by the head,
+        // attrs sorted by rendered line, repeated attrs repeated
+        uuid.parse(er, "01a29000-0000-7000-8000-000000000101")
+        ok(e) = er
+        db.transact(_, [
+            [e, db.ident(), "export.sample"]
+            [e, db.label(), "Sample"]
+            [e, db.doc(), "first"]
+            [e, db.doc(), "second"]
+            [e, ui.morph.value(), [1, "two", {3 => "three"}]]
+        ])
+        db.entity.entry(out, e)
+        string.join(expected, [
+            "export.sample("
+            "    db.id(\"01a29000-0000-7000-8000-000000000101\")"
+            "    db.doc(\"first\")"
+            "    db.doc(\"second\")"
+            "    db.label(\"Sample\")"
+            "    ui.morph.value([1, \"two\", {3 => \"three\"}])"
+            ")"
+        ], "\n")
+        test.eq(expected, out)
+
+        // anonymous entry: braces, no head, pinned by db.id
+        uuid.parse(ar, "01a29000-0000-7000-8000-000000000102")
+        ok(a) = ar
+        db.transact(_, [
+            [a, db.label(), "Anon"]
+            [a, ui.morph.size(), size(10.0, 20.0)]
+        ])
+        db.entity.entry(anon, a)
+        string.join(expected_anon, [
+            "{"
+            "    db.id(\"01a29000-0000-7000-8000-000000000102\")"
+            "    db.label(\"Anon\")"
+            "    ui.morph.size(size(10.0, 20.0))"
+            "}"
+        ], "\n")
+        test.eq(expected_anon, anon)
+
+        // unrenderable reference: an unnamed entity in a value throws
+        // loudly, naming the owning entity and attr
+        uuid.now(bare)
+        uuid.parse(xr, "01a29000-0000-7000-8000-000000000103")
+        ok(src) = xr
+        db.transact(_, [
+            [src, db.label(), "Bad"]
+            [src, ui.morph.value(), [bare]]
+        ])
+        catch(err1:: string(err1) end, [db.entity.entry(_, src)])
+
+        // a clause-valued attr whose canonical form carries variable
+        // references is not loadable source ground -- same guard
+        db.datom(example.double(), predicate(), clause)
+        uuid.parse(cr, "01a29000-0000-7000-8000-000000000104")
+        ok(holder) = cr
+        db.transact(_, [
+            [holder, db.ident(), "export.clause.holder"]
+            [holder, db.label(), clause]
+        ])
+        catch(err2:: string(err2) end, [db.entity.entry(_, holder)])
+    end
+)
+
+// Refs: adr/0195-entry-rendering-and-reference-policy.md (ADR-0195)
+db.entity.entry.name(
+    db.id("0fe703c3-56a3-410d-96b3-65fbe142b4ef")
+    db.doc([
+        text.para([
+            "The entry writer's canonical head spelling: ",
+            text.code("db.entity.entry.name(out, e, x)"),
+            " binds out to the source spelling of entity x's name (its ",
+            text.code("db.ident"),
+            " through the canonical renderer, stropped when needed) without the box's parentheses, throwing through ",
+            text.code("db.entity.entry.name_fail"),
+            " when x has no renderable name (no ident, or a name containing a backtick or newline -- the ",
+            text.code("<box:id>"),
+            " placeholder family). e is the owning entry entity the error message names."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, e, x]::
+        string.render(rendered, x)
+        string.split(ph, rendered, "<box:")
+        string.split(parts, rendered, "()")
+        try ph = [rendered], parts = [out, ""]
+        then ok()
+        else db.entity.entry.name_fail(e, rendered)
+        end
+    end
+)
+
+// Refs: adr/0195-entry-rendering-and-reference-policy.md (ADR-0195)
+db.entity.entry.name_fail(
+    db.id("7746dfa5-fe48-474b-a979-cc03ed6dab9d")
+    db.doc([
+        text.para([
+            "The entry writer's unrenderable-name error: ",
+            text.code("db.entity.entry.name_fail(e, rendered)"),
+            " throws the string naming entity e (by uuid) and the unrenderable name text."
+        ])
+    ])
+    db.schema(predicate())
+
+    [e, rendered]::
+        uuid.format(eid, e)
+        string.concat(m1, "cannot export entity ", eid)
+        string.concat(m2, m1, ": name ")
+        string.concat(m3, m2, rendered)
+        string.concat(m4, m3, " has no renderable source spelling")
+        throw(m4)
+    end
+)
+
+// Refs: adr/0195-entry-rendering-and-reference-policy.md (ADR-0195)
+db.entity.entry.item(
+    db.id("f305b4d5-04ac-4e94-807f-dbc692a8c741")
+    db.doc([
+        text.para([
+            "One entry item line: ",
+            text.code("db.entity.entry.item(out, e, a, v)"),
+            " binds out to ",
+            text.code("attr(value)"),
+            " for attribute a and value v, skipping the ",
+            text.code("db.ident"),
+            " datom (the named head carries it). The guard throws on an unrenderable attribute name or a value whose ",
+            text.link(string.render()),
+            " output is not accepted unchanged by ",
+            text.link(string.parse.value()),
+            " -- the text contains the ",
+            text.code("<box:id>"),
+            " placeholder (an unnamed reference) or carries non-ground forms such as clause variable references."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, e, a, v]::
+        try a = db.ident()
+        then fail()
+        else
+            db.entity.entry.name(at, e, a)
+            string.render(vtext, v)
+            string.split(ph, vtext, "<box:")
+            string.parse.value(parsed, vtext)
+            try ph = [vtext], ok(_) = parsed
+            then
+                string.concat(t1, at, "(")
+                string.concat(t2, t1, vtext)
+                string.concat(out, t2, ")")
+            else
+                uuid.format(eid, e)
+                string.render(arender, a)
+                string.concat(m1, "cannot export entity ", eid)
+                string.concat(m2, m1, " attribute ")
+                string.concat(m3, m2, arender)
+                string.concat(m4, m3, ": value ")
+                string.concat(m5, m4, vtext)
+                string.concat(m6, m5, " is not loadable source text (unnamed reference or non-ground form)")
+                throw(m6)
+            end
+        end
+    end
+)
+
+// Refs: adr/0195-entry-rendering-and-reference-policy.md (ADR-0195)
+db.entity.entry.body(
+    db.id("5d567566-3eff-4ae4-99a2-ddab4d091396")
+    db.doc([
+        text.para([
+            "The entry writer's indented body: ",
+            text.code("db.entity.entry.body(out, e)"),
+            " binds out to the entry's lines -- the synthesized ",
+            text.code("db.id(\"<uuid>\")"),
+            " line first, then one rendered item line per datom sorted by rendered line, each prefixed with four spaces and joined with newlines."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, e]::
+        uuid.format(idtext, e)
+        string.concat(id1, "db.id(\"", idtext)
+        string.concat(idline, id1, "\")")
+        list.collect(items, [line]:: db.datom(e, a, v), db.entity.entry.item(line, e, a, v) end)
+        list.sort(sorted, items)
+        list.append(all, [idline], sorted)
+        list.map(indented, all, [row, line]:: string.concat(row, "    ", line) end)
+        string.join(out, indented, "\n")
+    end
+)
+
+// Refs: adr/0196-board-export-walk.md (ADR-0196)
+//   adr/0195-entry-rendering-and-reference-policy.md (ADR-0195)
+ui.board.export(
+    db.id("86211c24-9455-41ed-91e5-d5456cac2bde")
+    db.doc([
+        text.para([
+            "Export one board as loadable DB notation: ",
+            text.code("ui.board.export(out, board)"),
+            " binds out to a complete, copyable block of ",
+            text.code(".mnt"),
+            " text -- the board's own entry followed by the entries of its morphs, separated by blank lines, ready to print with ",
+            text.code("log(out)"),
+            " and paste into a source file. The board must carry a ",
+            text.link(db.ident()),
+            " (it is a named entry), so a runtime-created board with only ",
+            text.link(db.label()),
+            " is given a ",
+            text.code("db.ident"),
+            " first; without one the predicate throws a string naming the board's uuid and the missing ident."
+        ])
+        text.para([
+            "The selection is the board entity plus the morph-parented descendant closure rooted at it: direct ",
+            text.code("ui.morph.parent(board)"),
+            " children and their own morph children, deduplicated and visited once. Nothing else is read or emitted -- not the screen or its chrome, selection, history, the slideshow deck record, or other boards -- and a referenced named entity outside the set stays a name, relying on the target file or vocabulary. The board entry is rendered in full (all its datoms) first; the morph entries follow in ascending entity-id order, which is painter's order, so source order and stacking agree; each morph is emitted through ",
+            text.link(db.entity.entry()),
+            " (anonymous braces with its pinned ",
+            text.code("db.id"),
+            "). Pure database reading: no transactions, commands, or effects; the delivery paths beyond ",
+            text.code("log"),
+            " (file write, command, clipboard, download) are later follow-ups."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, board]::
+        try db.datom(board, db.ident(), _)
+        then ok()
+        else
+            uuid.format(bid, board)
+            string.concat(m1, "cannot export board ", bid)
+            string.concat(m2, m1, ": it has no db.ident; give the board a db.ident before exporting")
+            throw(m2)
+        end
+        db.entity.entry(board_entry, board)
+        ui.board.export.morphs(morphs, [board])
+        list.sort(sorted, morphs)
+        list.map(morph_entries, sorted, [entry, m]:: db.entity.entry(entry, m) end)
+        list.append(all, [board_entry], morph_entries)
+        string.join(out, all, "\n\n")
+    end
+
+    test()::
+        uuid.parse(br, "01a29000-0000-7000-8000-000000000201")
+        ok(b) = br
+        uuid.parse(ar, "01a29000-0000-7000-8000-000000000202")
+        ok(m1) = ar
+        uuid.parse(ar2, "01a29000-0000-7000-8000-000000000203")
+        ok(m2) = ar2
+        db.transact(_, [
+            [b, db.ident(), "export.board.fixture"]
+            [b, db.schema(), ui.board()]
+            [b, db.label(), "Board"]
+            [m1, db.schema(), ui.morph()]
+            [m1, ui.morph.parent(), b]
+            [m1, ui.morph.view(), value()]
+            [m1, ui.morph.value(), "alpha"]
+            [m1, ui.morph.position(), point(1.0, 2.0)]
+            [m1, ui.morph.size(), size(10.0, 20.0)]
+            [m2, db.schema(), ui.morph()]
+            [m2, ui.morph.parent(), b]
+            [m2, ui.morph.view(), db.entity()]
+            [m2, ui.morph.value(), [1, 2]]
+            [m2, ui.morph.position(), point(3.0, 4.0)]
+            [m2, ui.morph.size(), size(30.0, 40.0)]
+        ])
+        ui.board.export(out, b)
+        string.join(expected, [
+            "export.board.fixture("
+            "    db.id(\"01a29000-0000-7000-8000-000000000201\")"
+            "    db.label(\"Board\")"
+            "    db.schema(ui.board())"
+            ")"
+            ""
+            "{"
+            "    db.id(\"01a29000-0000-7000-8000-000000000202\")"
+            "    db.schema(ui.morph())"
+            "    ui.morph.parent(export.board.fixture())"
+            "    ui.morph.position(point(1.0, 2.0))"
+            "    ui.morph.size(size(10.0, 20.0))"
+            "    ui.morph.value(\"alpha\")"
+            "    ui.morph.view(value())"
+            "}"
+            ""
+            "{"
+            "    db.id(\"01a29000-0000-7000-8000-000000000203\")"
+            "    db.schema(ui.morph())"
+            "    ui.morph.parent(export.board.fixture())"
+            "    ui.morph.position(point(3.0, 4.0))"
+            "    ui.morph.size(size(30.0, 40.0))"
+            "    ui.morph.value([1, 2])"
+            "    ui.morph.view(db.entity())"
+            "}"
+        ], "\n")
+        test.eq(expected, out)
+
+        // a board without a db.ident is refused loudly
+        uuid.now(nameless)
+        db.transact(_, [[nameless, db.schema(), ui.board()]])
+        catch(err:: string(err) end, [ui.board.export(_, nameless)])
+    end
+)
+
+// Refs: adr/0196-board-export-walk.md (ADR-0196)
+ui.board.export.morphs(
+    db.id("39b01226-f456-4430-b26d-3735b3bc7238")
+    db.doc([
+        text.para([
+            "The board export's morph collection: ",
+            text.code("ui.board.export.morphs(out, frontier)"),
+            " binds out to the deduplicated morph descendant closure of the frontier list, starting the walk with an empty seen set."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, frontier]::
+        ui.board.export.walk(out, frontier, [])
+    end
+)
+
+// Refs: adr/0196-board-export-walk.md (ADR-0196)
+ui.board.export.walk(
+    db.id("056b9aee-3fc3-41be-a836-9dee08a4926c")
+    db.doc([
+        text.para([
+            "The board export's breadth-first closure walk: ",
+            text.code("ui.board.export.walk(out, pending, seen)"),
+            " drains the pending parent list, enqueueing each parent's unseen ",
+            text.code("ui.morph.parent"),
+            " children, and binds out to the seen morph list when pending empties."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, pending, seen]::
+        try list.cons(pending, parent, rest)
+        then
+            list.collect(kids, [k]:: db.datom(k, ui.morph.parent(), parent) end)
+            ui.board.export.enqueue(pending2, seen2, rest, kids, seen)
+            ui.board.export.walk(out, pending2, seen2)
+        else
+            out = seen
+        end
+    end
+)
+
+// Refs: adr/0196-board-export-walk.md (ADR-0196)
+ui.board.export.enqueue(
+    db.id("dad81689-fac1-4639-ac33-9e47dafef0e3")
+    db.doc([
+        text.para([
+            "The board export's pending/seen accumulator: ",
+            text.code("ui.board.export.enqueue(pending, seen, pending0, kids, seen0)"),
+            " folds the kid list into the pending queue and seen list, adding each unseen entity once and preserving encounter order."
+        ])
+    ])
+    db.schema(predicate())
+
+    [pending, seen, pending0, kids, seen0]::
+        try list.cons(kids, k, rest)
+        then
+            try list.member(k, seen0)
+            then ui.board.export.enqueue(pending, seen, pending0, rest, seen0)
+            else
+                list.append(pending1, pending0, [k])
+                list.append(seen1, seen0, [k])
+                ui.board.export.enqueue(pending, seen, pending1, rest, seen1)
+            end
+        else
+            pending = pending0
+            seen = seen0
+        end
     end
 )

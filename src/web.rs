@@ -355,10 +355,11 @@ fn batch_json(driver: &mut Driver, msgs: Vec<crate::render::scene::Message>) -> 
     batch_json_with(driver, msgs, Vec::new())
 }
 
-/// Batch logs = the machine's emitted lines plus the caller's own outcomes.
-/// The extra channel exists because `ask()` clears `emitted` per entry —
-/// delivery outcomes pushed before the render's view invocations would be
-/// wiped by it, so the caller carries them alongside.
+/// Batch logs = the machine's emitted lines plus the REPL evaluations' `log`
+/// lines (already consumed into transcript entries by the driver) plus the
+/// caller's own outcomes. The extra channel exists because `ask()` clears
+/// `emitted` per entry — delivery outcomes pushed before the render's view
+/// invocations would be wiped by it, so the caller carries them alongside.
 fn batch_json_with(
     driver: &mut Driver,
     msgs: Vec<crate::render::scene::Message>,
@@ -366,6 +367,7 @@ fn batch_json_with(
 ) -> u32 {
     flush_audio(driver);
     let mut logs = driver.machine.drain_emitted();
+    logs.append(&mut driver.drain_repl_logs());
     logs.append(&mut extra);
     stage_str(Batch::new(msgs, logs).to_json())
 }
