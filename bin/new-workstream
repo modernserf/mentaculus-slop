@@ -30,6 +30,11 @@ fi
 name=$1
 adr_count=${2:-5}
 
+# 'misc' is reserved for one-off commits outside any workstream (see the
+# commit-description convention in AGENTS.md); refusing it here keeps the
+# workstream-name and one-off-tag prefix namespaces disjoint.
+[[ $name == misc ]] && { echo "error: 'misc' is a reserved workstream name" >&2; exit 1; }
+
 # Thread the host's jj identity into the workstream sandbox via JJ_USER/
 # JJ_EMAIL env vars (jj falls back to them for user.name/user.email). Sandboxes
 # have no jj config, so without this, commits created there get the empty
@@ -138,7 +143,7 @@ fi
 printf '| %s | %s | %s |\n' "$range" "$name" "$(date +%F)" >> docs/adr/RESERVED.md
 
 # Seed commit: everything currently in @ (triage content + reservation).
-jj describe -m "workstream $name: triage + reserve ADRs $range"
+jj describe -m "$name: triage + reserve ADRs $range"
 
 # Publish the seed: main advances to it (a fast-forward, guaranteed by the
 # reconcile above), so the reservation and charter are durable on main and the
