@@ -393,6 +393,14 @@ pub const HEAD_NAMES: &[&str] = &[
     "bitmap.blit.or",
     "bitmap.blit.xor",
     "bitmap.blit.bic",
+    // The pattern family (ADR-0075's one-convention packing, ADR-0216): the
+    // per-bit pair over the 1bpp square mask entity and the blank/filled
+    // constructor. The same discipline as the bitmap family — reads through
+    // the task's read checkout, bounds violations fail, content violations
+    // throw.
+    "pattern.get",
+    "pattern.set",
+    "pattern.fill",
     // The parsing family (stdlib.md "Parsing", #43): the span computation
     // and the parser-value combinators. The combinators are native by
     // necessity, not just by the ADR-0025 audit: a glossary-clause
@@ -4616,6 +4624,167 @@ fn bitmap_point_operand(m: &Machine, t: &Term) -> Result<(i64, i64), Flow> {
         }
     }
     Ok((xy[0], xy[1]))
+}
+
+// ---- the pattern family (ADR-0216): the 1bpp square-mask bit vocabulary ----
+
+/// The pattern entity's parts: (side, packed data). Absent attrs fail (not a
+/// pattern here); malformed content — a non-square/zero size, non-bytes data,
+/// or a length violating stride × side — throws.
+fn pattern_parts(m: &Machine, pat: uuid::Uuid) -> Result<(usize, Vec<u8>), Flow> {
+    let size_id = glossary_ident(m, "pattern.size")?;
+    let data_id = glossary_ident(m, "pattern.data")?;
+    let (Some(size_v), Some(data_v)) = (
+        m.view.attr_values(pat, size_id).into_iter().next(),
+        m.view.attr_values(pat, data_id).into_iter().next(),
+    ) else {
+        return Err(Flow::Fail);
+    };
+    let (w, h) = bitmap_dims(m, &size_v)?;
+    if w == 0 || w != h {
+        return Err(Flow::Throw(type_mismatch(
+            "square positive pattern.size",
+            &format!("{w}×{h}"),
+        )));
+    }
+    let data = match &*data_v.0 {
+        ValueData::Bytes(b) => b.clone(),
+        _ => {
+            return Err(Flow::Throw(type_mismatch("bytes", data_v.type_name())));
+        }
+    };
+    let expected = (w + 7) / 8 * w;
+    if data.len() != expected {
+        return Err(Flow::Throw(type_mismatch(
+            &format!("pattern.data of length {expected}"),
+            &format!("bytes of length {}", data.len()),
+        )));
+    }
+    Ok((w, data))
+}
+
+/// The strict pattern operand — a 0-item box naming the entity.
+fn pattern_entity_operand(m: &Machine, t: &Term) -> Result<uuid::Uuid, Flow> {
+    let v = match materialize(&m.subst, t) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Err(Flow::Fail),
+    };
+    match &*v.0 {
+        ValueData::Box { id, items } if items.is_empty() => Ok(*id),
+        _ => Err(Flow::Throw(type_mismatch("pattern", v.type_name()))),
+    }
+}
+
+/// `pattern.get/4` — the mask bit: `pattern.get(bit, p, x, y)`. Coordinates
+/// are 0-based tile pixels, x right / y down from the top-left; the bit is
+/// the int 0 or 1. Negative or out-of-bounds coordinates fail; malformed
+/// entity content throws.
+pub fn pattern_get(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let pat = match pattern_entity_operand(m, &args[1]) {
+        Ok(p) => p,
+        Err(f) => return f,
+    };
+    let x = match bitmap_int_operand(m, &args[2]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    let y = match bitmap_int_operand(m, &args[3]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    let (n, data) = match pattern_parts(m, pat) {
+        Ok(parts) => parts,
+        Err(f) => return f,
+    };
+    if x < 0 || y < 0 || x >= n as i64 || y >= n as i64 {
+        return Flow::Fail;
+    }
+    let (x, y) = (x as usize, y as usize);
+    let stride = (n + 7) / 8;
+    let bit = (data[y * stride + x / 8] >> (7 - x % 8)) & 1;
+    unify_out(m, &args[0], Value::int(bit as i64))
+}
+
+/// `pattern.set/5` — the pure update: `pattern.set(out, p, x, y, bit)`
+/// unifies out with p's data re-packed with the bit at (x, y) set to 0 or 1
+/// — values are immutable, nothing writes; the caller asserts the new bytes.
+/// Out-of-bounds coordinates fail; a wrong-shape or out-of-range bit throws.
+pub fn pattern_set(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let pat = match pattern_entity_operand(m, &args[1]) {
+        Ok(p) => p,
+        Err(f) => return f,
+    };
+    let x = match bitmap_int_operand(m, &args[2]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    let y = match bitmap_int_operand(m, &args[3]) {
+        Ok(i) => i,
+        Err(f) => return f,
+    };
+    let (n, mut out) = match pattern_parts(m, pat) {
+        Ok(parts) => parts,
+        Err(f) => return f,
+    };
+    if x < 0 || y < 0 || x >= n as i64 || y >= n as i64 {
+        return Flow::Fail;
+    }
+    let v = match bitmap_int_operand(m, &args[4]) {
+        Ok(0) => 0u8,
+        Ok(1) => 1,
+        Ok(_) => return Flow::Throw(type_mismatch("0 or 1", "int")),
+        Err(f) => return f,
+    };
+    let (x, y) = (x as usize, y as usize);
+    let stride = (n + 7) / 8;
+    let bi = y * stride + x / 8;
+    let mask = 1u8 << (7 - x % 8);
+    out[bi] = if v == 1 {
+        out[bi] | mask
+    } else {
+        out[bi] & !mask
+    };
+    unify_out(m, &args[0], Value::bytes(out))
+}
+
+/// `pattern.fill/3` — the uniform-fill constructor: `pattern.fill(out, size,
+/// bit)` unifies out with the packed bytes of a square size × size pattern
+/// every bit of which is 0 or 1. Malformed inputs throw `type_mismatch` — a
+/// constructor has no absence to decline.
+pub fn pattern_fill(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let size_v = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let (w, h) = match bitmap_dims(m, &size_v) {
+        Ok(dims) => dims,
+        Err(f) => return f,
+    };
+    if w == 0 || w != h {
+        return Flow::Throw(type_mismatch(
+            "square positive pattern.size",
+            &format!("{w}×{h}"),
+        ));
+    }
+    let v = match bitmap_int_operand(m, &args[2]) {
+        Ok(0) => 0u8,
+        Ok(1) => 1,
+        Ok(_) => return Flow::Throw(type_mismatch("0 or 1", "int")),
+        Err(f) => return f,
+    };
+    let stride = (w + 7) / 8;
+    let full = w / 8;
+    let rem = w % 8;
+    let mut row = vec![if v == 1 { 0xFF } else { 0x00 }; full];
+    if rem > 0 {
+        row.push(if v == 1 { 0xFFu8 << (8 - rem) } else { 0x00 });
+    }
+    assert_eq!(row.len(), stride);
+    let mut out = Vec::with_capacity(stride * w);
+    for _ in 0..w {
+        out.extend_from_slice(&row);
+    }
+    unify_out(m, &args[0], Value::bytes(out))
 }
 
 /// The blit family's shared walk: parse the two triples (the `bitmap.of`

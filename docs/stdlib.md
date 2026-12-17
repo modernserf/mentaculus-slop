@@ -115,7 +115,17 @@ Deferred (not decided against): slice/index-by-grapheme-position (byte-offset `s
 
 Every member is deterministic — exactly one solution per ground input, no choicepoints, no generator reading — and empty-bytes-closed: emptiness is constructible (`$`), so it is usable everywhere, with no empty special cases that throw or normalize (length 0, `concat` identity, `slice(b, 0, 0)` = `$`, both decodes of the empty string `ok($)`). Rendering stays `string.display`'s (the log precedent): a bytes value displays as its canonical literal form (ADR-0027 decision 6).
 
-Deferred (not decided against): subsequence search (`bytes.find`), the byte-value reverse index (`bytes.index`, the `list.index` mirror), split/join, prefix/suffix, repeat, per-byte vector bitwise operations (scalar `int.*` ops and `bytes.of` landed in [ADR-0197](adr/0197-derived-vocab-enablers.md)), the range-value overload of `slice` bounds, the URL-safe base64 variant, digest/hash — add on concrete need. `pattern.data` bit packing is ADR-0002's separate rider, now writable against this vocabulary.
+Deferred (not decided against): subsequence search (`bytes.find`), the byte-value reverse index (`bytes.index`, the `list.index` mirror), split/join, prefix/suffix, repeat, per-byte vector bitwise operations (scalar `int.*` ops and `bytes.of` landed in [ADR-0197](adr/0197-derived-vocab-enablers.md)), the range-value overload of `slice` bounds, the URL-safe base64 variant, digest/hash — add on concrete need. `pattern.data` bit packing is pinned in [ADR-0216](adr/0216-the-pattern-view.md) (row-major, top-left origin, whole-byte-padded rows, MSB-first, bit 1 = ink).
+
+### Patterns
+
+A **pattern** is a database entity — a 1-bit mask over a square grid of logical pixels, carrying `pattern.size` (a punned `bitmap.size(w, h)`, w = h positive) and `pattern.data` (exactly stride × side bytes). Its packing is the one pinned pixel-grid convention ([ADR-0216](adr/0216-the-pattern-view.md)): row-major from the top-left, rows padded to whole bytes (`stride = ceil(side / 8)`), MSB-first within a byte, bit 1 = ink. Patterns are referenced by id from `ui.style.fill_pattern` / `ui.style.stroke_pattern` and tile across the stroked or filled area.
+
+- `pattern.get(bit, p, x, y)` — the int 0 or 1 at 0-based tile pixel `(x, y)`; bounds violations fail, malformed entity content throws (`db.error.type_mismatch`).
+- `pattern.set(out, p, x, y, bit)` — the pure update: `out` unifies with `p`'s data re-packed with the bit set to 0 or 1; same failure discipline.
+- `pattern.fill(out, size, bit)` — the uniform-fill constructor over a square positive `bitmap.size`: the packed bytes of a mask every bit of which is 0 or 1 (pad bits 0); malformed inputs throw.
+
+The standard view is the punned `pattern()` — a tile-specimen card at the declared integer zoom `pattern.scale` (default 1) with a `W×H` caption, its tiling arithmetic in `pattern.view.tiles`; non-square or malformed subjects degrade to the empty card. The demo's tile editor `demo.editor.pattern` edits the presenting morph's pattern value through the bit vocabulary (click toggles one bit, drag paints a Bresenham run in one stamped transaction). The creator is the registered form flow `demo.morph.new.pattern.open` (width and height, suggested 8 × 8, bounded 1..32 and square; blank all-clear product; commit transforms the form in place into the editor) ([ADR-0217](adr/0217-the-pattern-editor.md), [ADR-0218](adr/0218-the-pattern-constructor.md)).
 
 ### Bitmaps
 

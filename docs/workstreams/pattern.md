@@ -67,4 +67,4 @@ The precedents for all three steps have landed: the `color` view is the punned s
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 - **Merge-order note**: slice 3 consumes the skeleton from `color-create` phase 1 — land that first if both are open; if dropped, slice 3 takes over the promotion.
 
-Status: triaged; awaiting sandbox handoff.
+Status: merged into main on 2026-12-16.

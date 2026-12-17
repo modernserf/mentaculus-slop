@@ -39,6 +39,6 @@ Two forks were resolved by operator ruling:
 
 - Style color attrs admit `color | color theme slot`; renderers need a **current-theme context** to resolve slot selectors at draw time. How the active theme is chosen globally is a new open question (#28, owned by `browser.md`).
 - Themes cannot cascade — slots must be `color.rgba` values; a theme referencing another theme's slots is invalid.
-- Bit patterns' byte packing is deferred; the concrete `bytes` literal syntax needed to write patterns is a new open question (#29, owned by `language.md`, alongside the general concrete-syntax question #2).
+- ~~Bit patterns' byte packing is deferred~~ — superseded by [ADR-0216](0216-the-pattern-view.md): the packing is pinned row-major, top-left origin, whole-byte-padded rows, MSB-first, bit 1 = ink; the concrete `bytes` literal syntax landed via ADR-0027.
 - Dash-length styling has no representation yet; question #24 remains open in narrowed form.
 - If theme switching is later implemented per-element rather than globally, the draw-time resolution rule will need revisiting.

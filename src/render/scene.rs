@@ -145,10 +145,9 @@ impl Theme {
 /// across the stroked/filled area (glossary `pattern`, ADR-0002). Classic Mac
 /// patterns are the 8×8 special case.
 ///
-/// Provisional bit packing (the glossary defers packing order): row-major,
-/// rows padded to whole bytes, MSB-first within a byte — for the 8×8 case
-/// this is byte-for-byte the classic Mac convention, so classic patterns
-/// paste directly.
+/// The pinned bit packing (ADR-0216): row-major, rows padded to whole
+/// bytes, MSB-first within a byte — for the 8×8 case byte-for-byte the
+/// classic Mac convention, so classic patterns paste directly.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Pattern {
     /// Grid side in logical pixels (square grids).

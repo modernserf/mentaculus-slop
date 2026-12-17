@@ -1083,9 +1083,9 @@ demo.create.constructors(
 
     test()::
         demo.create.constructors(cands)
-        // the three demo constructors, id order: the value flow first, the
-        // bitmap form flow last (ADR-0138)
-        test.eq([demo.morph.new.value(), demo.morph.new.entity(), demo.morph.new.bitmap.open()], cands)
+        // the four demo constructors, id order: the value flow first, the
+        // bitmap form flow, then the pattern form flow (ADR-0138, ADR-0218)
+        test.eq([demo.morph.new.value(), demo.morph.new.entity(), demo.morph.new.bitmap.open(), demo.morph.new.pattern.open()], cands)
         db.query.run(rows, demo.create.constructors())
         test.eq(cands, rows)
     end
@@ -1562,6 +1562,52 @@ demo.morph.copy(
     end
 )
 
+// The create-and-mount skeleton (ADR-0218, promoting DESIGN.md #a690af7f3e20's
+// shared predicate): cascade arithmetic plus the standard ui.morph.create
+// writer application, one clause every constructor batch calls.
+demo.create.mount(
+    db.id("434a440d-4e84-4a31-ab6e-9c4557161d67")
+    db.doc([
+        text.para([
+            "The shared create-and-mount skeleton: ",
+            text.code("demo.create.mount(batch, new, value, view, screen, params, family)"),
+            " binds batch to the standard ",
+            text.link(ui.morph.create()),
+            " writer's expansion for a fresh morph on the screen, positioned at the family cascade -- the screen origin offset by 12 plus 20 logical pixels per morph already parented to the screen whose view is a member of family (a list of view refs). params rides through to the writer's attr-list slot. Each constructor supplies only its view, value, size params, and family roster; the cascade and writer application live once here. Pure, apply-composable."
+        ])
+    ])
+    db.schema(predicate())
+
+    [batch, new, value, view, screen, params, family]::
+        n = @list.length([
+            1 for
+            db.datom(ui.morph.parent(em, screen)),
+            db.datom(ui.morph.view(em, v)),
+            list.member(v, family)
+        ])
+        db.datom(ui.screen.origin(screen, point(ox, oy)))
+        px = ox + 12.0 + 20.0 * n
+        py = oy + 12.0 + 20.0 * n
+        db.datom(db.command.batch(ui.morph.create(), clause))
+        apply([batch, new, value, view, screen, point(px, py), params], clause)
+    end
+
+    test("the skeleton cascades and delegates to the standard writer")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(m)
+        params = [[ui.morph.size(), size(40.0, 20.0)]]
+        demo.create.mount(batch, m, "v", value(), s, params, [value()])
+        test.eq([
+            [db.op.assert(), m, ui.morph.value(), "v"]
+            [db.op.assert(), m, ui.morph.view(), value()]
+            [db.op.assert(), m, ui.morph.parent(), s]
+            [db.op.assert(), m, ui.morph.position(), point(12.0, 12.0)]
+            [db.op.assert(), m, ui.morph.size(), size(40.0, 20.0)]
+            [db.op.assert(), s, ui.screen.selected(), m]
+        ], batch)
+    end
+)
+
 // Refs: adr/0082-basic-editors.md (ADR-0082 decision 5)
 //   adr/0135-the-constructor-registry-and-the-new-flow.md (ADR-0135)
 demo.morph.new.value(
@@ -1605,19 +1651,11 @@ demo.morph.new.value(
     db.shape([ui.screen(), ui.morph()])
 
     db.command.batch(batch, screen, new)::
-        // the cascade is this constructor's own: the family count (value and
-        // entity editors both count) is chrome knowledge, not vocabulary
-        n1 = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, value.editor()))]
-        n2 = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, db.entity.editor()))]
-        n = @list.length(n1) + @list.length(n2)
-        db.datom(ui.screen.origin(screen, point(ox, oy)))
-        px = ox + 12.0 + 20.0 * n
-        py = oy + 12.0 + 20.0 * n
+        // the value family counts both editor views; the shared skeleton
+        // carries the cascade and the standard writer's application
+        family = [value.editor(), db.entity.editor()]
         params = [[ui.morph.size(), size(260.0, 22.0)]]
-        // the standard writer's batch, applied: the five asserts, the size
-        // param, the selection, and the mode handoff
-        db.datom(db.command.batch(ui.morph.create(), clause))
-        apply([batch, new, [], value.editor(), screen, point(px, py), params], clause)
+        demo.create.mount(batch, new, [], value.editor(), screen, params, family)
     end
 
     test()::
@@ -1695,18 +1733,10 @@ demo.morph.new.entity(
 
     db.command.batch(batch, screen, subject, new)::
         // the same family cascade as the value constructor: an entity editor
-        // is a value-family mount
-        n1 = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, value.editor()))]
-        n2 = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, db.entity.editor()))]
-        n = @list.length(n1) + @list.length(n2)
-        db.datom(ui.screen.origin(screen, point(ox, oy)))
-        px = ox + 12.0 + 20.0 * n
-        py = oy + 12.0 + 20.0 * n
+        // is a value-family mount; the two-mint subject rides the value slot
+        family = [value.editor(), db.entity.editor()]
         params = [[ui.morph.size(), size(320.0, 44.0)]]
-        // the standard writer's batch, applied: the two-mint subject rides the
-        // value slot, everything else is the create skeleton
-        db.datom(db.command.batch(ui.morph.create(), clause))
-        apply([batch, new, subject, db.entity.editor(), screen, point(px, py), params], clause)
+        demo.create.mount(batch, new, subject, db.entity.editor(), screen, params, family)
     end
 
     test()::
@@ -1799,17 +1829,11 @@ demo.morph.new.bitmap.open(
     db.shape([ui.screen(), ui.morph()])
 
     db.command.batch(batch, screen, form)::
-        // the form family's own cascade: forms count forms
-        nf = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, demo.form.bitmap()))]
-        n = @list.length(nf)
-        db.datom(ui.screen.origin(screen, point(ox, oy)))
-        px = ox + 12.0 + 20.0 * n
-        py = oy + 12.0 + 20.0 * n
+        // the form family's own cascade: forms count forms; the shared
+        // skeleton carries the cascade and the create writer's application
+        family = [demo.form.bitmap()]
         params = [[ui.morph.size(), size(260.0, 104.0)]]
-        // the standard writer's batch, applied: the size travels as a param,
-        // the selection and the mount handoff ride the screen branch
-        db.datom(db.command.batch(ui.morph.create(), clause))
-        apply([batch, form, [], demo.form.bitmap(), screen, point(px, py), params], clause)
+        demo.create.mount(batch, form, [], demo.form.bitmap(), screen, params, family)
     end
 
     test()::
@@ -2780,6 +2804,876 @@ demo.morph.new.bitmap.commit(
         test.ok(db.datom(ui.morph.size(f3, size(260.0, 124.0))))
         test.fail(db.datom(bmp3, bitmap.size(), _))
         test.ok(db.datom(ui.morph.view(f3, demo.form.bitmap())))
+    end
+)
+
+// -- The pattern constructor: the "new tile" form (ADR-0218). --------------
+//
+// The registry's fourth flow: the open half applies the shared create-mount
+// skeleton, the form declares two width/height fields over ui.view.param,
+// and the commit mints a blank square pattern and transforms the form morph
+// in place into the tile editor. Cancel is the ordinary morph close.
+
+// Refs: adr/0218-the-pattern-constructor.md (ADR-0218)
+//   adr/0138-the-creation-form.md (ADR-0138)
+demo.morph.new.pattern.open(
+    db.id("de5c46e9-8afc-456d-b081-3653f4c83349")
+    db.doc([
+        text.para([
+            "Open the new-pattern form: ",
+            text.code("demo.morph.new.pattern.open(screen, form)"),
+            " -- the registry's fourth flow's open half: the shared ",
+            text.link(demo.create.mount()),
+            " skeleton mounts the fresh form morph on the screen at the form family's cascade position, value ",
+            text.code("[]"),
+            ", view ",
+            text.link(demo.form.pattern()),
+            ", size 240 × 80, selected, and retracts ",
+            text.code("ui.screen.mode"),
+            " (the mount handoff). The registration names the user-conceived product ",
+            text.code("pattern()"),
+            " (the mask document, not the form scene); the commit half ",
+            text.link(demo.morph.new.pattern.commit()),
+            " is unlisted, the form's own wiring."
+        ])
+    ])
+    db.schema(db.command())
+    db.schema(db.create())
+    db.create.type(pattern())
+    db.shape([ui.screen(), ui.morph()])
+
+    db.command.batch(batch, screen, form)::
+        family = [demo.form.pattern()]
+        params = [[ui.morph.size(), size(240.0, 80.0)]]
+        demo.create.mount(batch, form, [], demo.form.pattern(), screen, params, family)
+    end
+
+    test()::
+        test.ok(db.datom(db.schema(demo.morph.new.pattern.open(), db.create())))
+        test.ok(db.datom(db.create.type(demo.morph.new.pattern.open(), pattern())))
+        test.screen(s, b, 280.0, 140.0)
+        db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
+        uuid.now(f)
+        db.command.execute(tx, demo.morph.new.pattern.open(s, f))
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(demo.morph.new.pattern.open(s, f), stamp)
+        test.ok(db.datom(ui.morph.value(f, [])))
+        test.ok(db.datom(ui.morph.view(f, demo.form.pattern())))
+        test.ok(db.datom(ui.morph.parent(f, s)))
+        test.ok(db.datom(ui.morph.size(f, size(240.0, 80.0))))
+        test.ok(db.datom(ui.screen.selected(s, f)))
+        test.fail(db.datom(ui.screen.mode(s, _)))
+        // the cascade: a second form mounts 20 logical pixels down-right
+        uuid.now(f2)
+        db.command.execute(_, demo.morph.new.pattern.open(s, f2))
+        db.datom(ui.morph.position(f2, point(p2x, p2y)))
+        db.datom(ui.morph.position(f, point(p1x, p1y)))
+        test.eq(p2x, p1x + 20.0)
+        test.eq(p2y, p1y + 20.0)
+    end
+)
+
+// Refs: adr/0218-the-pattern-constructor.md (ADR-0218); adr/0138-the-creation-form.md (ADR-0138)
+demo.form.pattern(
+    db.id("35f6d6e6-7bad-469d-a14a-52d494eb01b5")
+    db.doc([
+        text.para([
+            "The new-pattern form: a view of a form morph whose value it ignores. Two text fields (width, height) over declared params (",
+            text.link(ui.view.param()),
+            "): defaults carry the suggested 8 × 8 as the select-all reading, so the first keystroke replaces and an untouched form submits the square. No encoding field: a pattern is 1bpp, the packing is pinned. The bar is cancel (the ordinary morph close) and create, whose click mints a product id and executes ",
+            text.link(demo.morph.new.pattern.commit()),
+            " -- submit-as-execute, one stamped transaction. A failure records ",
+            text.link(demo.form.pattern.error()),
+            " and grows the frame one error band; nothing else writes."
+        ])
+        text.para([
+            "No ",
+            text.code("ui.view.of"),
+            " datom: the form stays unlisted in the view-as picker. The frame layout is published through ",
+            text.link(demo.form.pattern.frame()),
+            "; the root captures pointer press/move/key/click so the fields and bar receive events."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.param(ui.view.param(demo.form.pattern.width(), ["8", 1, 0]))
+    ui.view.param(ui.view.param(demo.form.pattern.height(), ["8", 1, 0]))
+    ui.view.param(ui.view.param(demo.form.pattern.focus(), 0))
+    ui.view.param(ui.view.param(demo.form.pattern.error()))
+
+    ui.view.render(tree, morph)::
+        db.datom(ui.morph.size(morph, size(w, h)))
+        ui.view.param.of([wb, wc, wa], morph, demo.form.pattern.width())
+        ui.view.param.of([hb, hc, ha], morph, demo.form.pattern.height())
+        ui.view.param.of(f0, morph, demo.form.pattern.focus())
+        try f0 = 0
+        then wmark = ok()
+        else wmark = fail()
+        end
+        try f0 = 1
+        then hmark = ok()
+        else hmark = fail()
+        end
+        fw = w - 72.0
+        ui.input.body(wfield, {
+            ui.input.position() => point(64.0, 4.0)
+            ui.input.width() => fw
+            ui.input.events() => ui.capture(
+                {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+            )
+            ui.input.focused() => wmark
+        }, [wb, wc, wa])
+        ui.input.body(hfield, {
+            ui.input.position() => point(64.0, 26.0)
+            ui.input.width() => fw
+            ui.input.events() => ui.capture(
+                {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+            )
+            ui.input.focused() => hmark
+        }, [hb, hc, ha])
+        wlabel = ui.text(
+            {
+                ui.text.position() => point(4.0, 7.0)
+                ui.text.style() => ui.doc.style.body()
+            },
+            "width"
+        )
+        hlabel = ui.text(
+            {
+                ui.text.position() => point(4.0, 29.0)
+                ui.text.style() => ui.doc.style.body()
+            },
+            "height"
+        )
+        dw = w - 16.0
+        bw = dw / 3.0
+        ui.button.mini(cancel_sec, {
+            ui.button.position() => point(8.0, 3.0)
+            ui.button.width() => bw
+            ui.button.events() => ui.capture({ui.event.click()})
+            ui.button.tag() => "cancel"
+        }, "cancel")
+        ui.button.mini(create_sec, {
+            ui.button.position() => point(8.0 + bw + 4.0, 3.0)
+            ui.button.width() => bw
+            ui.button.events() => ui.capture({ui.event.click()})
+            ui.button.tag() => "create"
+        }, "create")
+        bar = ui.section(
+            {
+                ui.section.position() => point(0.0, 52.0)
+                ui.section.size() => size(w, 24.0)
+                ui.section.capture() => ui.capture({ui.event.click()})
+            },
+            [cancel_sec, create_sec]
+        )
+        try db.datom(demo.form.pattern.error(morph, err))
+        then
+            band = ui.section(
+                {
+                    ui.section.position() => point(0.0, 78.0)
+                    ui.section.size() => size(w, 20.0)
+                },
+                [
+                    ui.text({
+                        ui.text.position() => point(4.0, 2.0)
+                        ui.text.style() => ui.doc.style.body()
+                    }, @string.display(err))
+                ]
+            )
+            list.append(tail, [bar], [band])
+        else list.append(tail, [bar], [])
+        end
+        list.append(kids1, [wfield, hfield], tail)
+        bg = ui.rect(
+            {
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => ui.style.card()
+            }
+        )
+        list.append(topped, [bg, wlabel, hlabel], kids1)
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key(), ui.event.click()}
+                )
+            },
+            topped
+        )
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(_, "create")
+        then
+            uuid.now(pat)
+            box(cmd, demo.morph.new.pattern.commit(), [morph, pat])
+            db.command.execute(_, cmd)
+        else try event = ui.event.click(_, "cancel")
+             then db.command.execute(_, demo.morph.close(morph))
+             else try event = ui.event.pointer.down(pt)
+                  then
+                      ui.focus(morph)
+                      demo.form.pattern.press([w2, h2, f2], morph, pt)
+                      db.command.execute(_, demo.form.pattern.edit(morph, w2, h2, f2))
+                  else try event = ui.event.pointer.move(pt)
+                       then
+                           demo.form.pattern.drag([w2, h2, f2], morph, pt)
+                           db.command.execute(_, demo.form.pattern.edit(morph, w2, h2, f2))
+                       else try event = ui.event.key(text, mods)
+                            then
+                                demo.form.pattern.key([w2, h2, f2], morph, text, mods)
+                                db.command.execute(_, demo.form.pattern.edit(morph, w2, h2, f2))
+                            else ok()
+                            end
+                       end
+                  end
+             end
+        end
+    end
+
+    test("the form renders its fields over the declared defaults")::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.form.pattern()]
+            [m, ui.morph.size(), size(240.0, 80.0)]
+            [m, ui.morph.value(), []]
+        ])
+        db.datom(ui.view.render(demo.form.pattern(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(capture), props, ui.section.capture())
+        ui.capture(kinds) = capture
+        test.eq({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key(), ui.event.click()}, kinds)
+        list.length(nk, kids)
+        test.eq(6, nk)
+        list.first(bg, kids)
+        ui.rect(_) = bg
+        list.at(wfield, kids, 3)
+        ui.section(_, wfkids) = wfield
+        list.at(field_sec, wfkids, 1)
+        ui.section(fprops, fkids) = field_sec
+        map.get(ok(ui.caret(_, _)), fprops, ui.section.caret())
+        list.at(txt, fkids, 1)
+        ui.text(_, s) = txt
+        test.eq("8", s)
+        list.at(hfield, kids, 4)
+        ui.section(_, hfkids) = hfield
+        list.at(hsec, hfkids, 1)
+        ui.section(hfprops, _) = hsec
+        test.fail(map.get(ok(_), hfprops, ui.section.caret()))
+    end
+
+    test("typing edits the fields and the create button submits to the editor")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(f)
+        db.transact(_, [
+            [f, ui.morph.view(), demo.form.pattern()]
+            [f, ui.morph.size(), size(240.0, 80.0)]
+            [f, ui.morph.parent(), s]
+            [f, ui.morph.value(), []]
+            [s, ui.screen.selected(), f]
+        ])
+        ui.field.edit([nb, nc, na], "8", 1, 0, ui.event.key("4", {}), ui.input.body.text())
+        test.deliver(f, ui.event.key("4", {}))
+        test.ok(db.datom(demo.form.pattern.width(f, [nb, nc, na])))
+        // select-all the height field and replace 8 with 4
+        test.deliver(f, ui.event.pointer.down(point(9999.0, 36.0)))
+        test.deliver(f, ui.event.pointer.move(point(68.0, 36.0)))
+        test.deliver(f, ui.event.key("4", {}))
+        test.ok(db.datom(demo.form.pattern.height(f, ["4", _, _])))
+        test.ok(db.datom(demo.form.pattern.focus(f, 1)))
+        // create: one stamped transaction minting the blank pattern and
+        // transforming the form in place into the tile editor
+        test.deliver(f, ui.event.click(point(60.0, 64.0), "create"))
+        test.fail(db.datom(ui.morph.view(f, demo.form.pattern())))
+        test.ok(db.datom(ui.morph.view(f, demo.editor.pattern())))
+        db.datom(ui.morph.value(f, pat))
+        test.ok(db.datom(db.schema(pat, pattern())))
+        test.ok(db.datom(pattern.size(pat, bitmap.size(4, 4))))
+        pattern.fill(expect, bitmap.size(4, 4), 0)
+        test.ok(db.datom(pattern.data(pat, expect)))
+        test.ok(db.datom(pattern.scale(f, 8)))
+        test.ok(db.datom(ui.screen.selected(s, f)))
+        db.datom(ui.morph.size(f, size(wf, hf)))
+        test.eq(wf, 40.0)
+        test.eq(hf, 60.0)
+        // typed state stays as dormant extra data
+        test.ok(db.datom(demo.form.pattern.width(f, [nb, nc, na])))
+        // undo of the submit restores the form with the typed state
+        db.tx.log(txs)
+        list.reverse(rev, txs)
+        list.first(last_tx, rev)
+        db.command.execute(_, db.tx.undo(last_tx))
+        test.ok(db.datom(ui.morph.view(f, demo.form.pattern())))
+        test.ok(db.datom(ui.morph.value(f, [])))
+        test.ok(db.datom(demo.form.pattern.width(f, [nb, nc, na])))
+        test.fail(db.datom(pat, pattern.size(), _))
+    end
+
+    test("an invalid or non-square size records the error and the form stands")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(f)
+        db.transact(_, [
+            [f, ui.morph.view(), demo.form.pattern()]
+            [f, ui.morph.size(), size(240.0, 80.0)]
+            [f, ui.morph.parent(), s]
+            [f, ui.morph.value(), []]
+            [s, ui.screen.selected(), f]
+        ])
+        test.deliver(f, ui.event.key("x", {}))
+        test.deliver(f, ui.event.click(point(60.0, 64.0), "create"))
+        test.ok(db.datom(demo.form.pattern.error(f, db.error.parse.invalid("width must be between 1 and 32", [0, 0]))))
+        test.ok(db.datom(ui.morph.size(f, size(240.0, 100.0))))
+        test.ok(db.datom(ui.morph.view(f, demo.form.pattern())))
+        test.fail(db.datom(f, pattern.size(), _))
+        // fix the width and submit: the transform lands and the error clears
+        test.deliver(f, ui.event.pointer.down(point(9999.0, 14.0)))
+        test.deliver(f, ui.event.pointer.move(point(68.0, 14.0)))
+        test.deliver(f, ui.event.key("8", {}))
+        test.deliver(f, ui.event.click(point(60.0, 64.0), "create"))
+        test.ok(db.datom(ui.morph.view(f, demo.editor.pattern())))
+        db.datom(ui.morph.value(f, pat))
+        test.ok(db.datom(pattern.size(pat, bitmap.size(8, 8))))
+        test.fail(db.datom(demo.form.pattern.error(f, _)))
+    end
+
+    test("cancel closes the form like any morph")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(f)
+        db.transact(_, [
+            [f, ui.morph.view(), demo.form.pattern()]
+            [f, ui.morph.size(), size(240.0, 80.0)]
+            [f, ui.morph.parent(), s]
+            [f, ui.morph.value(), []]
+            [s, ui.screen.selected(), f]
+        ])
+        test.deliver(f, ui.event.key("7", {}))
+        test.deliver(f, ui.event.click(point(30.0, 64.0), "cancel"))
+        test.fail(db.datom(ui.morph.view(f, _)))
+        test.fail(db.datom(demo.form.pattern.width(f, _)))
+        test.fail(db.datom(ui.screen.selected(s, _)))
+    end
+)
+
+// Refs: adr/0218-the-pattern-constructor.md (ADR-0218); adr/0138-the-creation-form.md (ADR-0138)
+demo.form.pattern.width(
+    db.id("8992ad64-ba5f-4483-8636-8de498eb2766")
+    db.doc([
+        text.para([
+            "The form's width field: the edit state -- one ",
+            text.code("[buffer, caret, anchor]"),
+            " triple -- declared with the constant default ",
+            text.code("[\"8\", 1, 0]"),
+            " (the suggested 8 × 8 spelled as the select-all reading), read through ",
+            text.link(ui.view.param.of()),
+            " by render, handle, and submit alike."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(list.of(value()))
+)
+
+// Refs: adr/0218-the-pattern-constructor.md (ADR-0218); adr/0138-the-creation-form.md (ADR-0138)
+demo.form.pattern.height(
+    db.id("bc532c5a-0572-4521-8798-f25e00e80e0f")
+    db.doc([
+        text.para([
+            "The form's height field: ",
+            text.link(demo.form.pattern.width()),
+            "'s triple over the height count, the same declared default ",
+            text.code("[\"8\", 1, 0]"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(list.of(value()))
+)
+
+// Refs: adr/0218-the-pattern-constructor.md (ADR-0218); adr/0138-the-creation-form.md (ADR-0138)
+demo.form.pattern.focus(
+    db.id("73610d5d-b9c8-433f-bbea-850ae7acc229")
+    db.doc([
+        text.para([
+            "The form's focused field: the index (0 width, 1 height) whose input takes the keyboard; the focused field alone carries the caret annotation. Declared with constant default 0."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+)
+
+// Refs: adr/0218-the-pattern-constructor.md (ADR-0218); adr/0138-the-creation-form.md (ADR-0138)
+demo.form.pattern.error(
+    db.id("101d620a-3264-4006-b3ad-5ece9498218b")
+    db.doc([
+        text.para([
+            "The form's last submit failure: a structured ",
+            text.code("db.error.parse.invalid"),
+            " whose message names the offending field, rendered through ",
+            text.code("string.display"),
+            " in the band under the bar. Declared no-default: absence means the last submit committed clean (or none ran)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+)
+
+// Refs: adr/0218-the-pattern-constructor.md (ADR-0218); adr/0138-the-creation-form.md (ADR-0138)
+demo.form.pattern.frame(
+    db.id("bcf29b4e-a0ae-455d-8d94-108d4d582faf")
+    db.doc([
+        text.para([
+            "The form's frame height: ",
+            text.code("demo.form.pattern.frame(h, err)"),
+            " -- base 80 (two 20-pixel input bands, the 24-pixel button bar, and the 4-pixel pad), 100 when err is ",
+            text.code("ok()"),
+            " (the 20-pixel error band stands). Pure; commands and render share it."
+        ])
+    ])
+    db.schema(predicate())
+
+    [h, err]::
+        try err = ok()
+        then h = 100.0
+        else h = 80.0
+        end
+    end
+
+    test()::
+        demo.form.pattern.frame(h0, fail())
+        test.eq(80.0, h0)
+        demo.form.pattern.frame(h1, ok())
+        test.eq(100.0, h1)
+    end
+)
+
+// Refs: adr/0218-the-pattern-constructor.md (ADR-0218); adr/0138-the-creation-form.md (ADR-0138)
+demo.form.pattern.valid(
+    db.id("a1e91612-561e-4d4e-aa15-ecfa73bfd4de")
+    db.doc([
+        text.para([
+            "The form field's numeric contract: ",
+            text.code("demo.form.pattern.valid(n, buf)"),
+            " holds iff buf parses (",
+            text.link(string.parse.value()),
+            ") to an int in 1..32 inclusive -- the bounded positive count. A float, zero, negative, out-of-bound, or unparseable buffer fails. The commit's validation gate: failure is the no answer, never a throw."
+        ])
+    ])
+    db.schema(predicate())
+
+    [n, buf]::
+        string.parse.value(r, buf)
+        ok(v) = r
+        type.check(int(), v)
+        v > 0
+        v <= 32
+        n = v
+    end
+
+    test()::
+        demo.form.pattern.valid(n1, "8")
+        test.eq(8, n1)
+        test.ok(demo.form.pattern.valid(32, "32"))
+        test.ok(demo.form.pattern.valid(1, "1"))
+        test.fail(demo.form.pattern.valid(_, "0"))
+        test.fail(demo.form.pattern.valid(_, "33"))
+        test.fail(demo.form.pattern.valid(_, "-2"))
+        test.fail(demo.form.pattern.valid(_, "3.0"))
+        test.fail(demo.form.pattern.valid(_, "abc"))
+        test.fail(demo.form.pattern.valid(_, ""))
+    end
+)
+
+// Refs: adr/0218-the-pattern-constructor.md (ADR-0218); adr/0138-the-creation-form.md (ADR-0138)
+demo.form.pattern.press(
+    db.id("63c4633b-6730-4fa1-b565-729ad30c2fec")
+    db.doc([
+        text.para([
+            "The fields-area press, computed: ",
+            text.code("demo.form.pattern.press([width, height, focus], morph, pt)"),
+            " -- the field from the band the point lands in (width y 4-24, height y 26-46), the caret placed through ",
+            text.link(ui.field.index.at()),
+            ", the anchor collapsed, the field focused. Pure; the caller executes ",
+            text.link(demo.form.pattern.edit()),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [[w2, h2, f2], morph, point(px, py)]::
+        try py < 24.0
+        then
+            ui.view.param.of([b, _, _], morph, demo.form.pattern.width())
+            ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
+            w2 = [b, ci, ci]
+            ui.view.param.of(h2, morph, demo.form.pattern.height())
+            f2 = 0
+        else
+            try py >= 26.0, py < 46.0
+            then
+                ui.view.param.of([b, _, _], morph, demo.form.pattern.height())
+                ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
+                h2 = [b, ci, ci]
+                ui.view.param.of(w2, morph, demo.form.pattern.width())
+                f2 = 1
+            else fail()
+            end
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.form.pattern()]
+            [m, ui.morph.size(), size(240.0, 80.0)]
+            [m, ui.morph.value(), []]
+        ])
+        demo.form.pattern.press(state1, m, point(100.0, 14.0))
+        state1 = [["8", ci1, ci1], ["8", 1, 0], 0]
+        test.ok(ci1 > 0)
+        demo.form.pattern.press(state2, m, point(80.0, 36.0))
+        state2 = [["8", 1, 0], ["8", ci2, ci2], 1]
+        test.ok(ci2 > 0)
+        test.fail(demo.form.pattern.press(_, m, point(80.0, 64.0)))
+    end
+)
+
+// Refs: adr/0218-the-pattern-constructor.md (ADR-0218); adr/0138-the-creation-form.md (ADR-0138)
+demo.form.pattern.drag(
+    db.id("ddde5711-8a92-451f-9c35-e7b774475cdd")
+    db.doc([
+        text.para([
+            "The fields-area drag, computed: ",
+            text.code("demo.form.pattern.drag([width, height, focus], morph, pt)"),
+            " -- the press's band re-derived, the caret extended, the anchor staying where the press put it. Pure; the caller executes ",
+            text.link(demo.form.pattern.edit()),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [[w2, h2, f2], morph, point(px, py)]::
+        try py < 24.0
+        then
+            ui.view.param.of([b, _, anchor], morph, demo.form.pattern.width())
+            ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
+            w2 = [b, ci, anchor]
+            ui.view.param.of(h2, morph, demo.form.pattern.height())
+            f2 = 0
+        else
+            try py >= 26.0, py < 46.0
+            then
+                ui.view.param.of([b, _, anchor], morph, demo.form.pattern.height())
+                ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
+                h2 = [b, ci, anchor]
+                ui.view.param.of(w2, morph, demo.form.pattern.width())
+                f2 = 1
+            else fail()
+            end
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.form.pattern()]
+            [m, ui.morph.size(), size(240.0, 80.0)]
+            [m, ui.morph.value(), []]
+        ])
+        demo.form.pattern.drag(state, m, point(80.0, 14.0))
+        state = [["8", ci, 0], ["8", 1, 0], 0]
+        test.ok(ci > 0)
+        test.fail(demo.form.pattern.drag(_, m, point(80.0, 64.0)))
+    end
+)
+
+// Refs: adr/0218-the-pattern-constructor.md (ADR-0218); adr/0138-the-creation-form.md (ADR-0138)
+demo.form.pattern.key(
+    db.id("e8459261-86e1-48ef-8cf5-2fd8a7f72816")
+    db.doc([
+        text.para([
+            "The keyboard on the focused field, computed: ",
+            text.code("demo.form.pattern.key([width, height, focus], morph, text, mods)"),
+            " -- ",
+            text.link(ui.field.edit()),
+            " on the focused field's buffer with the preset's body face, the other field carried. Pure; the caller executes ",
+            text.link(demo.form.pattern.edit()),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [[w2, h2, f2], morph, text, mods]::
+        ui.view.param.of([wb, wc, wa], morph, demo.form.pattern.width())
+        ui.view.param.of([hb, hc, ha], morph, demo.form.pattern.height())
+        ui.view.param.of(f0, morph, demo.form.pattern.focus())
+        try f0 = 0
+        then
+            ui.field.edit([nb, nc, na], wb, wc, wa, ui.event.key(text, mods), ui.input.body.text())
+            w2 = [nb, nc, na]
+            h2 = [hb, hc, ha]
+            f2 = 0
+        else
+            ui.field.edit([nb, nc, na], hb, hc, ha, ui.event.key(text, mods), ui.input.body.text())
+            w2 = [wb, wc, wa]
+            h2 = [nb, nc, na]
+            f2 = 1
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.form.pattern()]
+            [m, ui.morph.size(), size(240.0, 80.0)]
+            [m, ui.morph.value(), []]
+        ])
+        demo.form.pattern.key([w1, h1, f1], m, "4", {})
+        w1 = ["4", 1, 1]
+        h1 = ["8", 1, 0]
+        test.eq(f1, 0)
+    end
+)
+
+// Refs: adr/0218-the-pattern-constructor.md (ADR-0218); adr/0138-the-creation-form.md (ADR-0138)
+demo.form.pattern.edit(
+    db.id("cff873f3-dcf2-4abd-8c14-a7bedd3ed199")
+    db.doc([
+        text.para([
+            "One gesture's edit-state update: ",
+            text.code("demo.form.pattern.edit(morph, [width, height, focus])"),
+            " retracts whatever width/height/focus the form morph carries and asserts the given values, each guarded, no-op suppressed (the ",
+            text.code("demo.form.bitmap.edit"),
+            " shape). The press, drag, and key walks compute the state and execute this."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), list.of(value()), list.of(value()), int()])
+
+    db.command.batch(batch, morph, width, height, focus)::
+        try db.datom(demo.form.pattern.width(morph, old_w))
+        then try old_w = width
+             then wm = []
+             else wm = [
+                 [db.op.retract(), morph, demo.form.pattern.width(), old_w]
+                 [db.op.assert(), morph, demo.form.pattern.width(), width]
+             ]
+             end
+        else wm = [[db.op.assert(), morph, demo.form.pattern.width(), width]]
+        end
+        try db.datom(demo.form.pattern.height(morph, old_h))
+        then try old_h = height
+             then hm = []
+             else hm = [
+                 [db.op.retract(), morph, demo.form.pattern.height(), old_h]
+                 [db.op.assert(), morph, demo.form.pattern.height(), height]
+             ]
+             end
+        else hm = [[db.op.assert(), morph, demo.form.pattern.height(), height]]
+        end
+        try db.datom(demo.form.pattern.focus(morph, old_f))
+        then try old_f = focus
+             then fm = []
+             else fm = [
+                 [db.op.retract(), morph, demo.form.pattern.focus(), old_f]
+                 [db.op.assert(), morph, demo.form.pattern.focus(), focus]
+             ]
+             end
+        else fm = [[db.op.assert(), morph, demo.form.pattern.focus(), focus]]
+        end
+        list.append(batch1, wm, hm)
+        list.append(batch, batch1, fm)
+    end
+
+    test()::
+        uuid.now(m)
+        db.command.execute(_, demo.form.pattern.edit(m, ["4", 1, 1], ["8", 1, 0], 1))
+        test.ok(db.datom(demo.form.pattern.width(m, ["4", 1, 1])))
+        test.ok(db.datom(demo.form.pattern.height(m, ["8", 1, 0])))
+        test.ok(db.datom(demo.form.pattern.focus(m, 1)))
+        db.datom(db.command.batch(demo.form.pattern.edit(), clause))
+        apply([batch, m, ["4", 1, 1], ["8", 1, 0], 1], clause)
+        test.eq([], batch)
+    end
+)
+
+// Refs: adr/0218-the-pattern-constructor.md (ADR-0218); adr/0138-the-creation-form.md (ADR-0138)
+demo.morph.new.pattern.commit(
+    db.id("5cbe7b36-e4ca-4687-8c25-e57591503fc5")
+    db.doc([
+        text.para([
+            "Submit the new-pattern form: ",
+            text.code("demo.morph.new.pattern.commit(form, pat)"),
+            " -- the create button executes this with the product id minted at the gesture (the batch clause stays pure). Valid square buffers (",
+            text.link(demo.form.pattern.valid()),
+            " on width and height, and width equal to height -- the grid is square): one stamped transaction asserts the pattern entity's schema membership, ",
+            text.code("pattern.size"),
+            ", and ",
+            text.link(pattern.fill()),
+            "'s all-clear blank data; and transforms the form morph in place: view to ",
+            text.link(demo.editor.pattern()),
+            ", value ",
+            text.code("[]"),
+            " to the minted pattern, size to the tile editor's convention (" ,
+            text.code("(w·8 + 8, h·8 + 28)"),
+            "), ",
+            text.link(pattern.scale()),
+            " to 8, selected, mode retracted, and any standing error cleared. The params stay as dormant extra data -- undo restores the form with typed state."
+        ])
+        text.para([
+            "Invalid: the no-veto record -- the error param asserted (a ",
+            text.code("db.error.parse.invalid"),
+            " whose message names the field, or says the size must be square), the error band's size write riding ",
+            text.link(demo.form.pattern.frame()),
+            ", and nothing else writes. Unregistered: the commit is the form's own wiring, reachable only through its submit."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), pattern()])
+
+    db.command.batch(batch, form, pat)::
+        ui.screen.of(screen, form)
+        ui.view.param.of([wb, _, _], form, demo.form.pattern.width())
+        ui.view.param.of([hb, _, _], form, demo.form.pattern.height())
+        try
+            demo.form.pattern.valid(w, wb)
+            demo.form.pattern.valid(h, hb)
+            w = h
+        then
+            pattern.fill(data, bitmap.size(w, h), 0)
+            db.datom(ui.morph.size(form, size(ow, oh)))
+            db.datom(ui.morph.view(form, demo.form.pattern()))
+            db.datom(ui.morph.value(form, old_val))
+            wf = w * 8.0 + 8.0
+            hf = h * 8.0 + 28.0
+            moves = [
+                [db.op.assert(), pat, db.schema(), pattern()]
+                [db.op.assert(), pat, pattern.size(), bitmap.size(w, h)]
+                [db.op.assert(), pat, pattern.data(), data]
+                [db.op.retract(), form, ui.morph.view(), demo.form.pattern()]
+                [db.op.assert(), form, ui.morph.view(), demo.editor.pattern()]
+                [db.op.retract(), form, ui.morph.value(), old_val]
+                [db.op.assert(), form, ui.morph.value(), pat]
+                [db.op.retract(), form, ui.morph.size(), size(ow, oh)]
+                [db.op.assert(), form, ui.morph.size(), size(wf, hf)]
+                [db.op.assert(), form, pattern.scale(), 8]
+            ]
+            try db.datom(demo.form.pattern.error(form, old_err))
+            then list.append(moves1, moves, [[db.op.retract(), form, demo.form.pattern.error(), old_err]])
+            else moves1 = moves
+            end
+            try db.datom(ui.screen.selected(screen, old_sel))
+            then try old_sel = form
+                 then sel_moves = []
+                 else sel_moves = [
+                     [db.op.retract(), screen, ui.screen.selected(), old_sel]
+                     [db.op.assert(), screen, ui.screen.selected(), form]
+                 ]
+                 end
+            else sel_moves = [[db.op.assert(), screen, ui.screen.selected(), form]]
+            end
+            list.append(batch1, moves1, sel_moves)
+            try db.datom(ui.screen.mode(screen, old_mode))
+            then list.append(batch, batch1, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
+            else batch = batch1
+            end
+        else
+            try demo.form.pattern.valid(bw, wb)
+            then
+                try demo.form.pattern.valid(bh, hb)
+                then string.display(ws, bw)
+                     string.display(hs, bh)
+                     string.concat(m1, "pattern size must be square, got ", @string.concat(ws, @string.concat("×", hs)))
+                else m1 = "height must be between 1 and 32"
+                end
+            else m1 = "width must be between 1 and 32"
+            end
+            e = db.error.parse.invalid(m1, [0, 0])
+            try db.datom(demo.form.pattern.error(form, old_err))
+            then try old_err = e
+                 then em = []
+                 else em = [
+                     [db.op.retract(), form, demo.form.pattern.error(), old_err]
+                     [db.op.assert(), form, demo.form.pattern.error(), e]
+                 ]
+                 end
+            else em = [[db.op.assert(), form, demo.form.pattern.error(), e]]
+            end
+            db.datom(ui.morph.size(form, size(ow2, oh2)))
+            demo.form.pattern.frame(nh, ok())
+            try oh2 = nh
+            then sm = []
+            else sm = [
+                [db.op.retract(), form, ui.morph.size(), size(ow2, oh2)]
+                [db.op.assert(), form, ui.morph.size(), size(ow2, nh)]
+            ]
+            end
+            list.append(batch, em, sm)
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(f)
+        uuid.now(pat)
+        db.transact(_, [
+            [f, ui.morph.view(), demo.form.pattern()]
+            [f, ui.morph.size(), size(240.0, 80.0)]
+            [f, ui.morph.parent(), s]
+            [f, ui.morph.value(), []]
+            [s, ui.screen.selected(), f]
+        ])
+        // defaults submit untouched: 8 × 8 blank pattern
+        db.command.execute(_, demo.morph.new.pattern.commit(f, pat))
+        test.ok(db.datom(db.schema(pat, pattern())))
+        test.ok(db.datom(pattern.size(pat, bitmap.size(8, 8))))
+        pattern.fill(expect, bitmap.size(8, 8), 0)
+        test.ok(db.datom(pattern.data(pat, expect)))
+        test.ok(db.datom(ui.morph.value(f, pat)))
+        test.ok(db.datom(ui.morph.view(f, demo.editor.pattern())))
+        test.ok(db.datom(pattern.scale(f, 8)))
+        db.datom(ui.morph.size(f, size(wf, hf)))
+        test.eq(wf, 72.0)
+        test.eq(hf, 92.0)
+        test.ok(db.datom(ui.screen.selected(s, f)))
+        // the handoff rides
+        uuid.now(f2)
+        uuid.now(pat2)
+        db.command.execute(_, demo.morph.new.pattern.open(s, f2))
+        db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
+        db.command.execute(_, demo.morph.new.pattern.commit(f2, pat2))
+        test.fail(db.datom(ui.screen.mode(s, _)))
+        // invalid branch: error recorded, frame grown, form stands
+        uuid.now(f3)
+        uuid.now(pat3)
+        db.transact(_, [
+            [f3, ui.morph.view(), demo.form.pattern()]
+            [f3, ui.morph.size(), size(240.0, 80.0)]
+            [f3, ui.morph.parent(), s]
+            [f3, ui.morph.value(), []]
+            [f3, demo.form.pattern.width(), ["0", 1, 1]]
+        ])
+        db.command.execute(_, demo.morph.new.pattern.commit(f3, pat3))
+        test.ok(db.datom(demo.form.pattern.error(f3, db.error.parse.invalid("width must be between 1 and 32", [0, 0]))))
+        test.ok(db.datom(ui.morph.size(f3, size(240.0, 100.0))))
+        test.fail(db.datom(pat3, pattern.size(), _))
+        test.ok(db.datom(ui.morph.view(f3, demo.form.pattern())))
+        // non-square: the error says so, nothing mints
+        uuid.now(f4)
+        uuid.now(pat4)
+        db.transact(_, [
+            [f4, ui.morph.view(), demo.form.pattern()]
+            [f4, ui.morph.size(), size(240.0, 80.0)]
+            [f4, ui.morph.parent(), s]
+            [f4, ui.morph.value(), []]
+            [f4, demo.form.pattern.height(), ["4", 1, 1]]
+        ])
+        db.command.execute(_, demo.morph.new.pattern.commit(f4, pat4))
+        db.datom(demo.form.pattern.error(f4, err4))
+        test.eq(db.error.parse.invalid("pattern size must be square, got 8×4", [0, 0]), err4)
+        test.fail(db.datom(pat4, pattern.size(), _))
     end
 )
 
@@ -8409,6 +9303,608 @@ demo.morph.graphics.bitmap(
     ui.morph.parent(demo.board.graphics())
     ui.morph.value(demo.icon())
     bitmap.scale(2)
+)
+
+// The pattern-specimen on the graphics board (ADR-0216): the punned pattern
+// view showing the 50% dither at zoom 4 over its card, with the 8×8 caption.
+demo.morph.graphics.pattern(
+    db.id("fb95f7ce-b575-4e61-9239-8591b7903e8f")
+    db.schema(ui.morph())
+    test.screenshot("docs/screenshots/demo.morph.graphics.pattern.png")
+    ui.morph.view(pattern())
+    ui.morph.position(point(768.0, 160.0))
+    ui.morph.size(size(80.0, 80.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(demo.pattern.gray50())
+    pattern.scale(4)
+)
+
+// The pattern tile editor (ADR-0217): the demo-level bit editor over the
+// pattern shape -- a card with the mask at the working zoom, ink cells and a
+// grid, pointer.down beginning a stroke and pointer.up committing its run in
+// one stamped transaction.
+demo.pattern.editor.grid.style(
+    db.id("53eb87d3-d1b7-400b-9a89-e5e6fdd28694")
+    db.doc([
+        text.para([
+            "The pattern tile editor's grid style: 1 logical pixel in the theme's tone slot, the ",
+            text.code("demo.bitmap.editor.grid.style"),
+            " sibling."
+        ])
+    ])
+    db.schema(ui.line.style())
+    ui.style.stroke_color(color.tone())
+    ui.style.stroke_width(1.0)
+)
+
+demo.pattern.editor.last(
+    db.id("cbc1f3d6-8b25-4278-a4ad-fd42f1d995f1")
+    db.doc([
+        text.para([
+            "The stroke cursor's start cell, as ",
+            text.code("bitmap.position(x, y)"),
+            " -- written by ",
+            text.link(demo.pattern.editor.stroke()),
+            " on pointer down, read by the release command, cleared when the gesture commits."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(bitmap.position())
+)
+
+demo.pattern.editor.ink(
+    db.id("1be2a6cf-1a92-4503-867c-3975c404d2ab")
+    db.doc([
+        text.para([
+            "The stroke's target bit (0 or 1): the value the release paints along the run -- the opposite of the bit under the press (the single ink tool's toggle-read)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+)
+
+demo.editor.pattern.canvas.at(
+    db.id("768ea919-7a85-4e9f-acb6-ba86b3f01207")
+    db.doc([
+        text.para([
+            "The tile field's inset within the editor frame: ",
+            text.code("demo.editor.pattern.canvas.at(out)"),
+            " binds the 4-pixel inset the render positions the canvas at; the dispatch un-translates delivered points by the same clause (the ",
+            text.link(demo.editor.bitmap.canvas.at()),
+            " shape). Pure."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out]::
+        out = point(4.0, 4.0)
+    end
+
+    test()::
+        test.eq(@demo.editor.pattern.canvas.at(), point(4.0, 4.0))
+    end
+)
+
+demo.pattern.editor.updates(
+    db.id("0b9397c6-8fdd-4091-9f1a-21d364865cc2")
+    db.doc([
+        text.para([
+            "One run-step helper: walks the cell list and returns the map of byte-index to re-packed byte, setting each cell to bit under the pinned pattern packing."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, cells, stride, data, bit, acc]::
+        try cells = []
+        then out = acc
+        else
+            list.first(cell, cells)
+            list.rest(rest, cells)
+            bitmap.position(x, y) = cell
+            idx = y * stride + @int.shr(x, 3)
+            demo.pattern.editor.byte.out(oldb, idx, data, acc)
+            shift = 7 - @int.and(x, 7)
+            mask = @int.shl(1, shift)
+            try bit = 1
+            then nv = @int.or(oldb, mask)
+            else nv = @int.and(oldb, @int.not(mask))
+            end
+            map.put(acc2, acc, idx, nv)
+            demo.pattern.editor.updates(out, rest, stride, data, bit, acc2)
+        end
+    end
+)
+
+demo.pattern.editor.byte.out(
+    db.id("db8600cc-c761-458c-8691-de999b57eaa5")
+    db.doc([
+        text.para([
+            "The updated-or-original byte at one index: the per-byte reader behind ",
+            text.link(demo.pattern.editor.apply()), ".",
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, i, data, updates]::
+        bytes.at(oldb, data, i)
+        try map.item(i, newb, updates)
+        then out = newb
+        else out = oldb
+        end
+    end
+)
+
+demo.pattern.editor.apply(
+    db.id("7fe43712-3efa-4daf-a70a-98edf1acecea")
+    db.doc([
+        text.para([
+            "Apply a bit-run to pattern data: ",
+            text.code("demo.pattern.editor.apply(out, cells, n, data, bit)"),
+            " folds every cell to bit under the pinned packing and returns the re-packed bytes -- the ",
+            text.link(pattern.set()),
+            " value-level sibling for a whole run in one transaction."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, cells, n, data, bit]::
+        stride = @int.shr(n + 7, 3)
+        demo.pattern.editor.updates(updates, cells, stride, data, bit, {})
+        bytes.length(len, data)
+        out = @bytes.of([v for range.to(i, 0, len), demo.pattern.editor.byte.out(v, i, data, updates)])
+    end
+
+    test()::
+        demo.pattern.editor.apply(next, [bitmap.position(0, 0), bitmap.position(1, 0), bitmap.position(2, 0)], 3, $00_00_00, 1)
+        test.eq(next, $E0_00_00)
+        demo.pattern.editor.apply(clear, [bitmap.position(0, 0), bitmap.position(1, 0)], 3, $E0_00_00, 0)
+        test.eq(clear, $20_00_00)
+    end
+)
+
+demo.pattern.editor.stroke(
+    db.id("b381e4cd-1b9f-4060-9585-a30497203eaa")
+    db.doc([
+        text.para([
+            "Begin a stroke: ",
+            text.code("demo.pattern.editor.stroke(morph, cell, bit)"),
+            " records the stroke's start cell and target bit on the editor morph, retract-carried and no-op suppressed (the ",
+            text.link(demo.bitmap.editor.stroke()),
+            " shape). Stamped, so the press is audit-visible; the data commit is the release's."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), bitmap.position(), int()])
+
+    db.command.batch(batch, morph, cell, bit)::
+        try db.datom(demo.pattern.editor.last(morph, old_cell))
+        then try old_cell = cell
+             then lm = []
+             else lm = [
+                 [db.op.retract(), morph, demo.pattern.editor.last(), old_cell]
+                 [db.op.assert(), morph, demo.pattern.editor.last(), cell]
+             ]
+             end
+        else lm = [[db.op.assert(), morph, demo.pattern.editor.last(), cell]]
+        end
+        try db.datom(demo.pattern.editor.ink(morph, old_bit))
+        then try old_bit = bit
+             then im = []
+             else im = [
+                 [db.op.retract(), morph, demo.pattern.editor.ink(), old_bit]
+                 [db.op.assert(), morph, demo.pattern.editor.ink(), bit]
+             ]
+             end
+        else im = [[db.op.assert(), morph, demo.pattern.editor.ink(), bit]]
+        end
+        list.append(batch, lm, im)
+    end
+
+    test()::
+        uuid.now(m)
+        db.command.execute(_, demo.pattern.editor.stroke(m, bitmap.position(1, 2), 1))
+        test.ok(db.datom(demo.pattern.editor.last(m, bitmap.position(1, 2))))
+        test.ok(db.datom(demo.pattern.editor.ink(m, 1)))
+    end
+)
+
+demo.pattern.editor.stroke.end(
+    db.id("f0f44b38-d1ba-4b00-99b3-fc65ecc9e55a")
+    db.doc([
+        text.para([
+            "Finish a stroke and commit its run: ",
+            text.code("demo.pattern.editor.stroke.end(morph, cell)"),
+            " reads the start cell and target bit, walks the Bresenham run through ",
+            text.link(bitmap.line()),
+            ", re-packs the pattern's data through ",
+            text.link(demo.pattern.editor.apply()),
+            ", writes it retract-carried in this one stamped transaction, and clears the stroke cursor and ink. A release over the start cell is the single-cell run; an already-matching run still clears the cursor. One transaction per gesture -- undo restores the pre-stroke bytes."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), bitmap.position()])
+
+    db.command.batch(batch, morph, cell)::
+        db.datom(ui.morph.value(morph, p))
+        db.datom(pattern.size(p, bitmap.size(n, n)))
+        db.datom(pattern.data(p, old))
+        db.datom(demo.pattern.editor.last(morph, start))
+        db.datom(demo.pattern.editor.ink(morph, bit))
+        bitmap.line(cells, start, cell)
+        demo.pattern.editor.apply(new, cells, n, old, bit)
+        try new = old
+        then dm = []
+        else dm = [
+            [db.op.retract(), p, pattern.data(), old]
+            [db.op.assert(), p, pattern.data(), new]
+        ]
+        end
+        try db.datom(demo.pattern.editor.last(morph, old_last))
+        then lm = [[db.op.retract(), morph, demo.pattern.editor.last(), old_last]]
+        else lm = []
+        end
+        try db.datom(demo.pattern.editor.ink(morph, old_ink))
+        then im = [[db.op.retract(), morph, demo.pattern.editor.ink(), old_ink]]
+        else im = []
+        end
+        list.append(b1, dm, lm)
+        list.append(batch, b1, im)
+    end
+
+    test()::
+        uuid.now(p)
+        uuid.now(m)
+        db.transact(_, [
+            [p, db.schema(), pattern()]
+            [p, pattern.size(), bitmap.size(3, 3)]
+            [p, pattern.data(), $00_00_00]
+            [m, ui.morph.value(), p]
+        ])
+        db.command.execute(_, demo.pattern.editor.stroke(m, bitmap.position(0, 2), 1))
+        db.command.execute(_, demo.pattern.editor.stroke.end(m, bitmap.position(2, 2)))
+        test.ok(db.datom(pattern.data(p, $00_00_E0)))
+        test.fail(db.datom(demo.pattern.editor.last(m, _)))
+        test.fail(db.datom(demo.pattern.editor.ink(m, _)))
+    end
+)
+
+demo.pattern.editor.toggle(
+    db.id("d4d2113b-b953-433b-bd2c-c554250b7921")
+    db.doc([
+        text.para([
+            "Toggle one tile bit: ",
+            text.code("demo.pattern.editor.toggle(morph, cell)"),
+            " flips the bit at cell on the morph's pattern through ",
+            text.link(pattern.get()),
+            " / ",
+            text.link(pattern.set()),
+            ", writes the data retract-carried, and clears any open stroke cursor -- the click commit and the direct one-bit command."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), bitmap.position()])
+
+    db.command.batch(batch, morph, cell)::
+        db.datom(ui.morph.value(morph, p))
+        db.datom(pattern.size(p, bitmap.size(n, n)))
+        db.datom(pattern.data(p, old))
+        bitmap.position(x, y) = cell
+        pattern.get(b, p, x, y)
+        next = 1 - b
+        pattern.set(new, p, x, y, next)
+        dm = [
+            [db.op.retract(), p, pattern.data(), old]
+            [db.op.assert(), p, pattern.data(), new]
+        ]
+        try db.datom(demo.pattern.editor.last(morph, old_last))
+        then lm = [[db.op.retract(), morph, demo.pattern.editor.last(), old_last]]
+        else lm = []
+        end
+        try db.datom(demo.pattern.editor.ink(morph, old_ink))
+        then im = [[db.op.retract(), morph, demo.pattern.editor.ink(), old_ink]]
+        else im = []
+        end
+        list.append(b1, dm, lm)
+        list.append(batch, b1, im)
+    end
+
+    test()::
+        uuid.now(p)
+        uuid.now(m)
+        db.transact(_, [
+            [p, db.schema(), pattern()]
+            [p, pattern.size(), bitmap.size(3, 3)]
+            [p, pattern.data(), $00_00_00]
+            [m, ui.morph.value(), p]
+        ])
+        db.command.execute(_, demo.pattern.editor.toggle(m, bitmap.position(1, 0)))
+        test.ok(db.datom(pattern.data(p, $40_00_00)))
+        db.command.execute(_, demo.pattern.editor.toggle(m, bitmap.position(1, 0)))
+        test.ok(db.datom(pattern.data(p, $00_00_00)))
+    end
+)
+
+demo.editor.pattern.cell.at(
+    db.id("8eb99bb3-2993-4b90-993d-1f9b88e06fdf")
+    db.doc([
+        text.para([
+            "One point on the tile field, cellized: divides by the working zoom, floors, and declines outside the mask."
+        ])
+    ])
+    db.schema(predicate())
+    [cell, p, point(px, py), s]::
+        db.datom(pattern.size(p, bitmap.size(n, n)))
+        float.floor(fx, px / s)
+        float.floor(fy, py / s)
+        fx >= 0
+        fx < n
+        fy >= 0
+        fy < n
+        cell = bitmap.position(fx, fy)
+    end
+)
+
+demo.editor.pattern.deliver(
+    db.id("20def8de-033d-4d4b-9130-bf8f35e767ff")
+    db.doc([
+        text.para([
+            "The receiver-side dispatch: pointer down computes the cell, reads the bit through ",
+            text.link(pattern.get()),
+            ", and begins a stroke targeting its opposite; pointer up computes the release cell and commits the single toggle or the run through ",
+            text.link(demo.pattern.editor.stroke.end()),
+            ". Moves are ignored -- the run is the line between the press and release cells. Points are un-translated by the published canvas inset."
+        ])
+    ])
+    db.schema(predicate())
+    [morph, ev]::
+        db.datom(ui.morph.value(morph, p))
+        ui.view.param.of(s, morph, pattern.scale())
+        demo.editor.pattern.canvas.at(point(cx, cy))
+        try ev = ui.event.pointer.down(point(px, py))
+        then
+            demo.editor.pattern.cell.at(cell, p, point(px - cx, py - cy), s)
+            bitmap.position(x, y) = cell
+            pattern.get(b, p, x, y)
+            next = 1 - b
+            db.command.execute(_, demo.pattern.editor.stroke(morph, cell, next))
+        else try ev = ui.event.pointer.up(point(px, py))
+             then
+                 try demo.editor.pattern.cell.at(cell, p, point(px - cx, py - cy), s)
+                 then
+                     try db.datom(demo.pattern.editor.last(morph, start))
+                     then try start = cell
+                          then db.command.execute(_, demo.pattern.editor.toggle(morph, cell))
+                          else db.command.execute(_, demo.pattern.editor.stroke.end(morph, cell))
+                          end
+                     else ok()
+                     end
+                 else
+                     try db.datom(demo.pattern.editor.last(morph, start))
+                     then db.command.execute(_, demo.pattern.editor.stroke.end(morph, start))
+                     else ok()
+                     end
+                 end
+             else try ev = ui.event.click(point(px, py))
+                  then
+                      demo.editor.pattern.cell.at(cell, p, point(px - cx, py - cy), s)
+                      db.command.execute(_, demo.pattern.editor.toggle(morph, cell))
+                  else ok()
+                  end
+             end
+        end
+    end
+
+    test("a click toggles one bit and a drag paints a run")::
+        uuid.now(p)
+        uuid.now(m)
+        db.transact(_, [
+            [p, db.schema(), pattern()]
+            [p, pattern.size(), bitmap.size(3, 3)]
+            [p, pattern.data(), $00_00_00]
+            [m, ui.morph.view(), demo.editor.pattern()]
+            [m, ui.morph.size(), size(32.0, 52.0)]
+            [m, ui.morph.value(), p]
+            [m, pattern.scale(), 8]
+        ])
+        // click cell (1, 1): down then up at its center
+        test.deliver(m, ui.event.pointer.down(point(16.0, 16.0)))
+        test.ok(db.datom(demo.pattern.editor.last(m, bitmap.position(1, 1))))
+        test.deliver(m, ui.event.pointer.up(point(16.0, 16.0)))
+        test.ok(db.datom(pattern.data(p, $00_40_00)))
+        test.fail(db.datom(demo.pattern.editor.last(m, _)))
+        // drag row 2 from cell (0, 2) to (2, 2): a run in one data commit
+        test.deliver(m, ui.event.pointer.down(point(8.0, 24.0)))
+        test.deliver(m, ui.event.pointer.up(point(24.0, 24.0)))
+        test.ok(db.datom(pattern.data(p, $00_40_E0)))
+        test.fail(db.datom(demo.pattern.editor.ink(m, _)))
+        // undo steps the gesture's one data transaction back to the click state
+        db.tx.log(txs)
+        list.reverse(rev, txs)
+        list.first(last_tx, rev)
+        db.command.execute(_, db.tx.undo(last_tx))
+        test.ok(db.datom(pattern.data(p, $00_40_00)))
+    end
+)
+
+demo.editor.pattern(
+    db.id("ad223eb9-86c2-49b3-b300-38a823034903")
+    db.doc([
+        text.para([
+            "The pattern tile editor: a card with the mask at the working zoom ",
+            text.link(pattern.scale()),
+            " (declared default 8 on this view), ink cells in the foreground and a recessive grid, one canvas section capturing press, drag, and release; ",
+            text.link(demo.editor.pattern.deliver()),
+            " routes the gestures. The demo-level editor (the ",
+            text.code("demo.editor.bitmap"),
+            " precedent) -- it edits the presenting morph's pattern value's bits in place through ",
+            text.link(demo.pattern.editor.stroke.end()),
+            " / ",
+            text.link(demo.pattern.editor.toggle()),
+            "."
+        ])
+    ])
+    db.schema(ui.view())
+    ui.view.param(ui.view.param(pattern.scale(), 8))
+
+    ui.view.handle(morph, event)::
+        demo.editor.pattern.deliver(morph, event)
+    end
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [
+            ui.morph.size(size(fw, fh))
+            ui.morph.value(val)
+        ])
+        ui.view.param.of(s, morph, pattern.scale())
+        demo.editor.pattern.canvas.at(point(cx, cy))
+        try
+            box(val, p, _)
+            db.datom(p, db.schema(), pattern())
+            db.datom(pattern.size(p, bitmap.size(n, n)))
+            n > 0
+            s > 0
+        then
+            cw = n * s * 1.0
+            ch = n * s * 1.0
+            card = ui.rect(
+                {
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(fw, fh)
+                    ui.rect.style() => ui.style.card()
+                }
+            )
+            string.display(ns, n)
+            string.concat(c1, ns, "×")
+            string.concat(caption, c1, ns)
+            label = ui.text(
+                {
+                    ui.text.position() => point(4.0, ch + 10.0)
+                    ui.text.style() => ui.doc.style.body()
+                },
+                caption
+            )
+            ink = [
+                ui.rect(
+                    {
+                        ui.rect.position() => point(x * s * 1.0, y * s * 1.0)
+                        ui.rect.size() => size(s * 1.0, s * 1.0)
+                        ui.rect.style() => {
+                            ui.style.fill_color() => color.foreground()
+                        }
+                    }
+                ) for range.to(x, 0, n), range.to(y, 0, n), pattern.get(b, p, x, y), b = 1
+            ]
+            vgrid = [
+                ui.line(
+                    {
+                        ui.line.style() => demo.pattern.editor.grid.style()
+                    },
+                    point(i * s * 1.0, 0.0),
+                    point(i * s * 1.0, ch)
+                ) for range.through(i, 0, n)
+            ]
+            hgrid = [
+                ui.line(
+                    {
+                        ui.line.style() => demo.pattern.editor.grid.style()
+                    },
+                    point(0.0, j * s * 1.0),
+                    point(cw, j * s * 1.0)
+                ) for range.through(j, 0, n)
+            ]
+            list.append(grid, vgrid, hgrid)
+            list.append(kids, ink, grid)
+            canvas = ui.section(
+                {
+                    ui.section.position() => point(cx, cy)
+                    ui.section.size() => size(cw, ch)
+                    ui.section.capture() => ui.capture(
+                        {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.pointer.up()}
+                    )
+                },
+                kids
+            )
+            tree = ui.section(
+                {
+                    ui.section.position() => point(0.0, 0.0)
+                    ui.section.size() => size(fw, fh)
+                },
+                [card, label, canvas]
+            )
+        else
+            card = ui.rect(
+                {
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(fw, fh)
+                    ui.rect.style() => ui.style.card()
+                }
+            )
+            tree = ui.section(
+                {
+                    ui.section.position() => point(0.0, 0.0)
+                    ui.section.size() => size(fw, fh)
+                },
+                [card]
+            )
+        end
+    end
+
+    test("the editor renders the card, the grid, and the capture set")::
+        uuid.now(p)
+        uuid.now(m)
+        db.transact(_, [
+            [p, db.schema(), pattern()]
+            [p, pattern.size(), bitmap.size(2, 2)]
+            [p, pattern.data(), $80_00]
+            [m, ui.morph.view(), demo.editor.pattern()]
+            [m, ui.morph.size(), size(16.0, 36.0)]
+            [m, ui.morph.value(), p]
+        ])
+        db.datom(ui.view.render(demo.editor.pattern(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(extent), props, ui.section.size())
+        test.eq(size(16.0, 36.0), extent)
+        list.length(nk, kids)
+        test.eq(3, nk)
+        list.at(canvas, kids, 2)
+        ui.section(cprops, ckids) = canvas
+        map.get(ok(csize), cprops, ui.section.size())
+        test.eq(size(16.0, 16.0), csize)
+        map.get(ok(cap), cprops, ui.section.capture())
+        ui.capture(kinds) = cap
+        test.eq({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.pointer.up()}, kinds)
+        // one ink cell plus 3 + 3 grid lines
+        list.length(nck, ckids)
+        test.eq(7, nck)
+        // absent zoom: the editor's declared default 8 reads
+        ui.view.param.of(sd, m, pattern.scale())
+        test.eq(8, sd)
+    end
+)
+
+demo.morph.graphics.pattern.editor(
+    db.id("8601ad8a-8781-4b5f-87fb-328ee6a1ec18")
+    db.schema(ui.morph())
+    test.screenshot("docs/screenshots/demo.morph.graphics.pattern.editor.png")
+    ui.morph.view(demo.editor.pattern())
+    ui.morph.position(point(880.0, 160.0))
+    ui.morph.size(size(72.0, 92.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(demo.pattern.gray50())
+)
+
+// The pattern form specimen on the graphics board (ADR-0218): the empty
+// form view carrying its declared defaults.
+demo.morph.graphics.pattern.form(
+    db.id("6903f04e-9ff1-4dde-a1d6-4d8e8a3b8dff")
+    db.schema(ui.morph())
+    test.screenshot("docs/screenshots/demo.morph.graphics.pattern.form.png")
+    ui.morph.view(demo.form.pattern())
+    ui.morph.position(point(768.0, 264.0))
+    ui.morph.size(size(240.0, 80.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value([])
 )
 
 // The embeds gallery (ADR-0104): the embed's catalog page -- a live

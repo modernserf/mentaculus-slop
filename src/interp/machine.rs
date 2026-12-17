@@ -2186,6 +2186,11 @@ impl Machine {
             // render-tolerant ethos) where put vetoes.
             ("bitmap.fill", 4) => builtins::bitmap_fill(self, args, cont),
             ("bitmap.blit", 9) => builtins::bitmap_blit(self, args, cont),
+            // The pattern family (ADR-0216): the per-bit pair and the
+            // uniform-fill constructor over the 1bpp square mask entity.
+            ("pattern.get", 4) => builtins::pattern_get(self, args, cont),
+            ("pattern.set", 5) => builtins::pattern_set(self, args, cont),
+            ("pattern.fill", 3) => builtins::pattern_fill(self, args, cont),
             ("bitmap.blit.or", 9) => builtins::bitmap_blit_or(self, args, cont),
             ("bitmap.blit.xor", 9) => builtins::bitmap_blit_xor(self, args, cont),
             ("bitmap.blit.bic", 9) => builtins::bitmap_blit_bic(self, args, cont),

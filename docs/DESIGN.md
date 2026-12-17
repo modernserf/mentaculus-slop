@@ -268,6 +268,9 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0207 — The history view and the one-gesture undo](adr/0207-history-view-and-undo-gesture.md)
 - [0210 — The standard picker view — `ui.picker()` configured per morph by four declared params: rows query, optional select command, label clause, mark query; the completion walks, row walk, hit test, registry placement, and empty-card degradation](adr/0210-the-standard-picker-view.md)
 - [0211 — Picker mount, close, and one-stamp picks — `ui.picker.mount`, `ui.morph.close_batch`, and `ui.picker.run`; the pick-command reshape ledger and one-stamp undo/audit](adr/0211-picker-mount-and-one-stamp-picks.md)
+- [0216 — The pattern view — the punned tile-specimen card, the `pattern.scale` zoom param, the shared `pattern.view.tiles` geometry, the empty-card degrade, and the pinned classic-Mac packing](adr/0216-the-pattern-view.md)
+- [0217 — The pattern editor — the `pattern.get`/`pattern.set`/`pattern.fill` bit builtins, the single-ink click/drag gesture, the demo tile editor and its golden](adr/0217-the-pattern-editor.md)
+- [0218 — The pattern constructor — the two-field form, the shared `demo.create.mount` skeleton, the bounded square size, the blank product, and the in-place transform to the editor](adr/0218-the-pattern-constructor.md)
 
 ## Backlog
 

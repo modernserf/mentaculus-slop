@@ -827,6 +827,9 @@ mod tests {
                 "docs/screenshots/demo.board.gallery.views.png",
                 "docs/screenshots/demo.board.slideshow.png",
                 "docs/screenshots/demo.morph.graphics.gallery.png",
+                "docs/screenshots/demo.morph.graphics.pattern.editor.png",
+                "docs/screenshots/demo.morph.graphics.pattern.form.png",
+                "docs/screenshots/demo.morph.graphics.pattern.png",
                 "docs/screenshots/ui.screen.root.dark.png",
                 "docs/screenshots/ui.screen.root.png"
             ]
@@ -859,6 +862,9 @@ mod tests {
             ("demo.board.gallery.views", Carrier::Board),
             ("demo.board.slideshow", Carrier::Board),
             ("demo.morph.graphics.gallery", Carrier::Morph),
+            ("demo.morph.graphics.pattern.editor", Carrier::Morph),
+            ("demo.morph.graphics.pattern.form", Carrier::Morph),
+            ("demo.morph.graphics.pattern", Carrier::Morph),
             ("ui.screen.root.dark", Carrier::Screen),
             ("ui.screen.root", Carrier::Screen),
         ];

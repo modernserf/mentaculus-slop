@@ -12498,7 +12498,7 @@ parser.succeed(
     end
 )
 
-// Refs: adr/0027-bytes-literal.md (ADR-0027)
+// Refs: adr/0027-bytes-literal.md (ADR-0027); adr/0216-the-pattern-view.md (ADR-0216)
 pattern(
     db.id("01a1f02b-1fe5-7088-a294-e29d2042f448")
     db.doc([
@@ -12512,13 +12512,347 @@ pattern(
             "Referenced by id from style entities. No db.shape: the grid dimensions are not positional box items."
         ])
         text.para([
-            "The bytes literal syntax is decided",
-            "; the bit packing order within pattern.data remains deferred."
+            "The packing is pinned, the classic Mac convention: row-major from the top-left, rows padded to whole bytes (stride = ceil(size / 8)), MSB-first within a byte, bit 1 = ink; pattern.data is exactly stride × size bytes. The bytes literal syntax is decided (ADR-0027); the grid is square and positive."
+        ])
+        text.para([
+            "The ident is also its own default view (ADR-0093, ADR-0216): a tile-specimen card -- the mask tiled at the morph's declared ",
+            text.link(pattern.scale()),
+            " zoom (constant default 1, read through ",
+            text.link(ui.view.param.of()),
+            ") over a ",
+            text.link(ui.style.card()),
+            " background, with a ",
+            text.code("W×H"),
+            " caption line in the body face beneath the tile field. The geometry is the shared predicate ",
+            text.link(pattern.view.tiles()),
+            " -- render and tests read the same tiling arithmetic. A value that is not a pattern, or a pattern whose size is non-square or malformed, degrades to the empty card rather than stretching. Captures nothing -- read-only and event-transparent, the standard-view posture. The demo's tile editor is ",
+            text.code("demo.editor.pattern"),
+            "."
         ])
     ])
     db.schema(db.schema())
     db.schema.attr_required(pattern.size())
     db.schema.attr_required(pattern.data())
+
+    db.schema(ui.view())
+    ui.view.of(pattern())
+    ui.view.param(ui.view.param(pattern.scale(), 1))
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
+        try
+            box(val, p, _)
+            db.datom(p, db.schema(), pattern())
+            db.datom(pattern.size(p, bitmap.size(n, n)))
+            db.datom(pattern.data(p, data))
+            ui.view.param.of(s, morph, pattern.scale())
+            n > 0
+            s > 0
+            stride = @int.shr(n + 7, 3)
+            bytes.length(len, data)
+            len = stride * n
+            float.floor(iw, w)
+            float.floor(ih, h)
+            aw = iw - 8
+            ah = ih - 24
+            aw > 0
+            ah > 0
+            pattern.view.tiles(rects, n, data, aw, ah, s)
+        then
+            card = ui.rect(
+                {
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => ui.style.card()
+                }
+            )
+            tiles = [
+                ui.rect(
+                    {
+                        ui.rect.position() => point(x * 1.0 + 4.0, y * 1.0 + 4.0)
+                        ui.rect.size() => size(cw * 1.0, ch * 1.0)
+                        ui.rect.style() => {
+                            ui.style.fill_color() => color.foreground()
+                        }
+                    }
+                ) for list.member([x, y, cw, ch], rects)
+            ]
+            string.display(ns, n)
+            string.concat(c1, ns, "×")
+            string.concat(caption, c1, ns)
+            label = ui.text(
+                {
+                    ui.text.position() => point(4.0, h - 18.0)
+                    ui.text.style() => ui.doc.style.body()
+                },
+                caption
+            )
+            list.append(kids, [card], tiles)
+            list.append(all, kids, [label])
+        else
+            all = [ui.rect(
+                {
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => ui.style.card()
+                }
+            )]
+        end
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            },
+            all
+        )
+    end
+
+    test("the pattern view renders the tiled mask, its caption, and the registry stamp")::
+        uuid.now(p)
+        uuid.now(m)
+        uuid.now(m3)
+        uuid.now(bare)
+        db.transact(_, [
+            [p, db.schema(), pattern()]
+            [p, pattern.size(), bitmap.size(2, 2)]
+            [p, pattern.data(), $80_00]
+            [m, ui.morph.view(), pattern()]
+            [m, ui.morph.size(), size(16.0, 28.0)]
+            [m, ui.morph.value(), p]
+            [m, pattern.scale(), 2]
+            [m3, ui.morph.view(), pattern()]
+            [m3, ui.morph.size(), size(16.0, 28.0)]
+            [m3, ui.morph.value(), p]
+            [m3, pattern.scale(), 3]
+            [bare, ui.morph.view(), pattern()]
+            [bare, ui.morph.size(), size(16.0, 28.0)]
+            [bare, ui.morph.value(), p]
+        ])
+        db.datom(ui.view.render(pattern(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(extent), props, ui.section.size())
+        test.eq(size(16.0, 28.0), extent)
+        list.length(nk, kids)
+        test.eq(4, nk)
+        list.first(card, kids)
+        card = ui.rect(cp)
+        map.get(ok(cstyle), cp, ui.rect.style())
+        test.eq(ui.style.card(), cstyle)
+        list.at(tile1, kids, 1)
+        tile1 = ui.rect(t1p)
+        map.get(ok(t1pos), t1p, ui.rect.position())
+        test.eq(point(4.0, 4.0), t1pos)
+        map.get(ok(t1sz), t1p, ui.rect.size())
+        test.eq(size(2.0, 2.0), t1sz)
+        map.get(ok(t1style), t1p, ui.rect.style())
+        map.get(ok(t1fill), t1style, ui.style.fill_color())
+        test.eq(color.foreground(), t1fill)
+        list.at(tile2, kids, 2)
+        tile2 = ui.rect(t2p)
+        map.get(ok(t2pos), t2p, ui.rect.position())
+        test.eq(point(8.0, 4.0), t2pos)
+        list.at(capt, kids, 3)
+        ui.text(_, text) = capt
+        test.eq("2×2", text)
+        // the declared zoom: default 1, morph override 3
+        ui.view.param.of(s0, bare, pattern.scale())
+        test.eq(1, s0)
+        ui.view.param.of(s3, m3, pattern.scale())
+        test.eq(3, s3)
+        // non-square size degrades to the empty card (no stretching)
+        uuid.now(sq)
+        uuid.now(m2)
+        db.transact(_, [
+            [sq, db.schema(), pattern()]
+            [sq, pattern.size(), bitmap.size(3, 2)]
+            [sq, pattern.data(), $A0_80]
+            [m2, ui.morph.view(), pattern()]
+            [m2, ui.morph.size(), size(40.0, 40.0)]
+            [m2, ui.morph.value(), sq]
+        ])
+        apply([tree2, m2], rclause)
+        ui.section(_, kids2) = tree2
+        list.length(nk2, kids2)
+        test.eq(1, nk2)
+        list.first(empty_card, kids2)
+        empty_card = ui.rect(ecp)
+        map.get(ok(ecstyle), ecp, ui.rect.style())
+        test.eq(ui.style.card(), ecstyle)
+        test.ok(db.datom(ui.view.of(pattern(), pattern())))
+    end
+
+    test("pattern.view.tiles pins the tiling arithmetic")::
+        pattern.view.tiles(rects, 2, $80_00, 8, 4, 2)
+        test.eq([[0, 0, 2, 2], [4, 0, 2, 2]], rects)
+    end
+)
+
+pattern.scale(
+    db.id("af7233d7-e4c0-4a3e-ab2e-88024c8dfab8")
+    db.doc([
+        text.para([
+            "The pattern view's integer zoom param: each mask cell draws scale × scale logical pixels inside the tile field. Declared on ",
+            text.link(pattern()),
+            " with constant default 1 through ",
+            text.link(ui.view.param()),
+            "; a morph overrides it as extra data (the ",
+            text.link(bitmap.scale()),
+            " precedent). The demo tile editor declares its own working default."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+)
+
+pattern.view.tiles(
+    db.id("4c8d1a66-a05e-430d-a082-006a97d379a5")
+    db.doc([
+        text.para([
+            "The pattern view's shared tiling arithmetic: ",
+            text.code("pattern.view.tiles(out, n, data, aw, ah, s)"),
+            " binds out to the ink-cell rects ",
+            text.code("[x, y, cw, ch]"),
+            " for the square n×n mask packed in data, tiled across an aw × ah logical-pixel field at integer zoom s. Each ink bit is one s×s cell clipped at the field's right and bottom edges; background bits paint nothing (the card shows through). Pure, and the one geometry clause the render and tests read."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, n, data, aw, ah, s]::
+        stride = @int.shr(n + 7, 3)
+        t = n * s
+        cols = @float.floor((aw + t - 1) / t)
+        rows = @float.floor((ah + t - 1) / t)
+        out = [
+            [x, y, cw, ch] for
+            range.to(py, 0, n),
+            range.to(px, 0, n),
+            idx = py * stride + @int.shr(px, 3),
+            bytes.at(byte, data, idx),
+            shift = 7 - @int.and(px, 7),
+            bit = @int.and(@int.shr(byte, shift), 1),
+            bit = 1,
+            range.to(tx, 0, cols),
+            range.to(ty, 0, rows),
+            x = tx * t + px * s,
+            y = ty * t + py * s,
+            cw = @ord.min(s, aw - x),
+            ch = @ord.min(s, ah - y)
+        ]
+    end
+)
+
+// Refs: adr/0216-the-pattern-view.md (ADR-0216); adr/0075-bitmap-values.md (ADR-0075)
+pattern.get(
+    db.doc([
+        text.para([
+            "The mask bit: ",
+            text.code("pattern.get(bit, p, x, y)"),
+            " -- coordinates 0-based tile pixels, x right / y down from the top-left, the bit the int 0 or 1 under the pinned classic-Mac packing (",
+            text.link(pattern()),
+            "). Negative or out-of-bounds coordinates fail the predicate (the ",
+            text.code("bitmap.get"),
+            " bound discipline); a non-pattern operand or malformed entity content -- a non-square size or a data length not stride × side -- throws ",
+            text.code("db.error.type_mismatch"),
+            "."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        uuid.now(p)
+        db.transact(_, [
+            [p, db.schema(), pattern()]
+            [p, pattern.size(), bitmap.size(3, 3)]
+            [p, pattern.data(), $A0_40_20]
+        ])
+        pattern.get(b00, p, 0, 0)
+        test.eq(1, b00)
+        pattern.get(b10, p, 1, 0)
+        test.eq(0, b10)
+        pattern.get(b20, p, 2, 0)
+        test.eq(1, b20)
+        pattern.get(b11, p, 1, 1)
+        test.eq(1, b11)
+        pattern.get(b22, p, 2, 2)
+        test.eq(1, b22)
+        test.fail(pattern.get(x, p, 3, 0))
+        test.fail(pattern.get(x, p, 0, 3))
+        test.fail(pattern.get(x, p, -1, 0))
+        uuid.now(bad)
+        db.transact(_, [
+            [bad, db.schema(), pattern()]
+            [bad, pattern.size(), bitmap.size(3, 3)]
+            [bad, pattern.data(), $A0_40]
+        ])
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "pattern.data of length 3"), test.eq(got1, "bytes of length 2") end,
+            [pattern.get(probe1, bad, 0, 0)])
+    end
+)
+
+// Refs: adr/0216-the-pattern-view.md (ADR-0216); adr/0059-typed-commands.md (ADR-0059)
+pattern.set(
+    db.doc([
+        text.para([
+            "The pure update: ",
+            text.code("pattern.set(out, p, x, y, bit)"),
+            " unifies out with p's data re-packed with the bit at (x, y) set to 0 or 1 -- values are immutable, nothing writes; the caller asserts the new bytes. The bit slot is the int 0 or 1 (bit 1 = ink)."
+        ])
+        text.para([
+            "Out-of-bounds coordinates fail the predicate -- the editor's off-tile moves decline as empty batches; a wrong-shape or out-of-range bit throws ",
+            text.code("db.error.type_mismatch"),
+            "."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        uuid.now(p)
+        db.transact(_, [
+            [p, db.schema(), pattern()]
+            [p, pattern.size(), bitmap.size(3, 3)]
+            [p, pattern.data(), $A0_40_20]
+        ])
+        pattern.set(ink, p, 1, 0, 1)
+        test.eq(ink, $E0_40_20)
+        pattern.set(clear, p, 0, 0, 0)
+        test.eq(clear, $20_40_20)
+        pattern.set(same, p, 0, 0, 1)
+        test.eq(same, $A0_40_20)
+        test.fail(pattern.set(x, p, 3, 0, 1))
+        test.fail(pattern.set(x, p, 0, -1, 1))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end,
+            [pattern.set(probe1, p, 0, 0, 7)])
+    end
+)
+
+// Refs: adr/0216-the-pattern-view.md (ADR-0216); adr/0128-bitmap-primitives.md (ADR-0128)
+pattern.fill(
+    db.doc([
+        text.para([
+            "The uniform-fill constructor: ",
+            text.code("pattern.fill(out, size, bit)"),
+            " unifies out with the packed bytes of a square size × size pattern every bit of which is the int 0 or 1 -- the blank and solid-mask creation story, the packing invariant by construction (stride = ceil(size / 8), bit 1 = ink, pad bits 0). Malformed inputs -- a non-square or zero size, a bit outside 0 or 1 -- throw ",
+            text.code("db.error.type_mismatch"),
+            " -- a constructor has no absence to decline."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        pattern.fill(blank, bitmap.size(3, 3), 0)
+        test.eq(blank, $00_00_00)
+        pattern.fill(solid, bitmap.size(3, 3), 1)
+        test.eq(solid, $E0_E0_E0)
+        pattern.fill(eight, bitmap.size(8, 8), 1)
+        test.eq(eight, $FF_FF_FF_FF_FF_FF_FF_FF)
+        pattern.fill(nine, bitmap.size(9, 9), 1)
+        test.eq(nine, $FF_80_FF_80_FF_80_FF_80_FF_80_FF_80_FF_80_FF_80_FF_80)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end,
+            [pattern.fill(probe1, bitmap.size(3, 3), 7)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "square positive pattern.size"), test.eq(got2, "3×2") end,
+            [pattern.fill(probe2, bitmap.size(3, 2), 0)])
+    end
 )
 
 pattern.data(
