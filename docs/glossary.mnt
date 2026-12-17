@@ -10479,6 +10479,118 @@ example.query(
     end
 )
 
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210)
+example.commands(
+    db.id("0465bb71-45e0-405c-9154-ae5875f324fb")
+    db.doc([
+        text.para([
+            "Working example of a fixed stored query: ",
+            text.code("example.commands()"),
+            " has one row, the ",
+            text.link(ui.screen.select()),
+            " command head -- the load-and-dispatch specimen for the picker's rows-are-commands completion walk (the chosen row names the command)."
+        ])
+    ])
+    db.schema(db.query())
+    db.shape([])
+
+    db.query.rows(row)::
+        row = ui.screen.select()
+    end
+
+    test()::
+        db.query.run(rows, example.commands())
+        test.eq([ui.screen.select()], rows)
+    end
+)
+
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210)
+example.pick_label(
+    db.id("caab19bc-1537-4166-80f1-eb4fd8199ddc")
+    db.doc([
+        text.para([
+            "Working example of a picker label clause: ",
+            text.code("example.pick_label(s, row)"),
+            " delegates to ",
+            text.link(db.label_of()),
+            " -- the total display-name walk, the specimen a picker's ",
+            text.link(ui.picker.label()),
+            " config stores."
+        ])
+    ])
+    db.schema(predicate())
+
+    [s, row]::
+        db.label_of(s, row)
+    end
+
+    test()::
+        uuid.now(row)
+        db.transact(_, [[row, db.label(), "named"]])
+        example.pick_label(s, row)
+        test.eq("named", s)
+    end
+)
+
+// Refs: adr/0211-picker-mount-and-one-stamp-picks.md (ADR-0211); adr/0059-typed-commands.md (ADR-0059)
+example.pick(
+    db.id("99a6fca1-0482-424c-8a11-0a8d95386f4a")
+    db.doc([
+        text.para([
+            "Working example of a picker select command: ",
+            text.code("example.pick(picker, row)"),
+            " asserts ",
+            text.link(db.doc()),
+            " ",
+            text.code("\"picked\""),
+            " on the row -- the specimen for the picker's present-select completion walk (picker prepended, row appended, stamp verbatim), the shape ",
+            text.link(ui.picker.select()),
+            " config boxes store subject-open."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), value()])
+
+    db.command.batch(batch, picker, row)::
+        batch = [[db.op.assert(), row, db.doc(), "picked"]]
+    end
+
+    test()::
+        uuid.now(picker)
+        uuid.now(row)
+        db.command.execute(tx, example.pick(picker, row))
+        test.ok(db.datom(db.doc(row, "picked")))
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(example.pick(picker, row), stamp)
+    end
+)
+
+// Refs: adr/0211-picker-mount-and-one-stamp-picks.md (ADR-0211); adr/0059-typed-commands.md (ADR-0059)
+example.veto(
+    db.id("6405cd89-e8f1-480f-b670-c5a57569c47f")
+    db.doc([
+        text.para([
+            "Working example of a vetoing command: ",
+            text.code("example.veto()"),
+            " has a batch clause with zero solutions (",
+            text.code("fail()"),
+            "), the silent-veto specimen for ",
+            text.link(ui.picker.run()),
+            "'s wrapped-command composition."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([])
+
+    db.command.batch(batch)::
+        fail()
+    end
+
+    test()::
+        test.fail(db.command.execute(_, example.veto()))
+    end
+)
+
 // Refs: adr/0060-stored-queries.md (ADR-0060); adr/0059-typed-commands.md (ADR-0059)
 example.select(
     db.id("01a23311-449a-7529-b4de-242678ce35b7")
@@ -23916,6 +24028,20 @@ ui.style.selected(
     ui.style.fill_color(color.tint())
 )
 
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210)
+ui.style.mark(
+    db.id("0d4136b2-e465-4ba3-98dd-936cf1706b4e")
+    db.doc([
+        text.para([
+            "The picker row's mark swatch style: foreground fill, no stroke -- the 4x10 gutter swatch ",
+            text.link(ui.picker.row_sections()),
+            " draws beside a marked row (the current view or current board). The standard successor of the demo pickers' local mark style; restyling every picker mark means editing this entity, not the view."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.foreground())
+)
+
 // Refs: adr/0074-pure-local-resize-gesture.md (ADR-0074)
 ui.style.ring.tint(
     db.id("01a2400a-0000-7000-8000-0000000000c3")
@@ -24813,6 +24939,1103 @@ ui.view.param.set(
         test.fail(db.datom(db.ident(m, "x")))
         // a morph on no view: nowhere to land
         test.fail(db.command.execute(_, ui.view.param.set(undeclared, bitmap.scale(), 1)))
+    end
+)
+
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210); adr/0080-declared-morph-params.md (ADR-0080)
+//   adr/0111-delivered-event-coordinate-space.md (ADR-0111); adr/0159-the-tag-locator-vocabulary.md (ADR-0159)
+ui.picker(
+    db.id("dadd7668-f54a-4ae1-85d0-eb87c3c38547")
+    db.doc([
+        text.para([
+            "The standard menu picker: a ",
+            text.link(ui.view()),
+            " mounted by commands (never registered -- no ",
+            text.code("ui.view.of"),
+            " datom, so the view-as registry skips it; the create/history posture, ",
+            text.link("adr/0086-view-registry-view-as.md", ["ADR-0086"]),
+            "). The morph's ",
+            text.code("ui.morph.value"),
+            " is the picker's subject -- the target morph (view-as), the screen (history), the deck (slideshow), ",
+            text.code("[]"),
+            " (the subjectless constructor registry). Configuration rides the morph as four declared params (",
+            text.link(ui.view.param()),
+            ", ADR-0080): the required rows query, the optional pick command, the optional label clause, and the optional mark query. An unconfigured picker -- no rows config -- fails its render clause, degrading to the empty card through the runtime's per-morph containment."
+        ])
+        text.para([
+            "The render completes the rows query with the picker's own value (",
+            text.link(ui.picker.query()),
+            "), runs it with ",
+            text.link(db.query.run()),
+            ", and lays one captureless 14-logical-pixel band per row under a full-bleed ",
+            text.link(ui.style.card()),
+            " through ",
+            text.link(ui.picker.row_sections()),
+            ": a 4-pixel top pad, rows starting at x 10 past the 4x10 mark swatch gutter, labels in ",
+            text.link(ui.doc.style.body()),
+            " and stamped as the row section's tag (ADR-0159). One card-spanning section captures ",
+            text.code("{pointer.down, click}"),
+            "; the handler ignores the top pad, re-runs the rows pipeline, hit-tests with ",
+            text.link(db.query.row_at()),
+            " on ",
+            text.code("y - 4.0"),
+            ", and executes the pick through ",
+            text.link(ui.picker.run()),
+            " -- one stamped transaction that closes the picker and applies the pick command's own batch. With ",
+            text.code("ui.picker.select"),
+            " absent the row is a command head: its remaining shape slots are minted at the gesture and the presenting screen completed through ",
+            text.link(ui.view.complete()),
+            " (",
+            text.link(ui.picker.row_command()),
+            "). With it present the stored subject-open config box is completed by the picker prepended and the chosen row appended, minting any further slots (",
+            text.link(ui.picker.command()),
+            ")."
+        ])
+    ])
+    db.schema(ui.view())
+    ui.view.param(ui.view.param(ui.picker.rows()))
+    ui.view.param(ui.view.param(ui.picker.select()))
+    ui.view.param(ui.view.param(ui.picker.label()))
+    ui.view.param(ui.view.param(ui.picker.mark()))
+
+    ui.view.render(tree, morph)::
+        db.datom(ui.morph.size(morph, size(w, h)))
+        db.datom(ui.morph.value(morph, subject))
+        ui.view.param.of(rows_q, morph, ui.picker.rows())
+        ui.picker.query(rq, rows_q, subject)
+        db.query.run(rows, rq)
+        ui.picker.row_sections(secs, rows, w, 4.0, morph, subject)
+        list.append(
+            kids,
+            [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => ui.style.card()
+                })
+            ],
+            secs
+        )
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+            },
+            kids
+        )
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(p)
+        then
+            point(_, y) = p
+            try y < 4.0
+            then ok()
+            else
+                db.datom(ui.morph.value(morph, subject))
+                ui.view.param.of(rows_q, morph, ui.picker.rows())
+                ui.picker.query(rq, rows_q, subject)
+                db.query.run(rows, rq)
+                db.query.row_at(chosen, rows, y - 4.0)
+                try ui.view.param.of(spec, morph, ui.picker.select())
+                then ui.picker.command(cmd, spec, morph, chosen)
+                else ui.picker.row_command(cmd, chosen, morph)
+                end
+                try ui.picker.run(morph, cmd)
+                then ok()
+                else ok()
+                end
+            end
+        else ok()
+        end
+    end
+
+    test("renders rows with the db.label fallback and no mark by default")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(m)
+        uuid.now(parent)
+        uuid.now(a)
+        uuid.now(b2)
+        db.transact(_, [
+            [a, ui.morph.parent(), parent]
+            [a, db.label(), "alpha"]
+            [b2, ui.morph.parent(), parent]
+            [m, ui.morph.view(), ui.picker()]
+            [m, ui.morph.value(), parent]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+            [m, ui.morph.size(), size(200.0, 36.0)]
+            [m, ui.morph.parent(), s]
+            [m, ui.picker.rows(), example.query()]
+        ])
+        db.datom(ui.view.render(ui.picker(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        list.length(3, kids)
+        list.rest(rows, kids)
+        list.first(r1, rows)
+        ui.section(p1, k1) = r1
+        map.get(ok("alpha"), p1, ui.section.tag())
+        k1 = [t1]
+        ui.text(tp1, "alpha") = t1
+        map.get(ok(point(10.0, 0.0)), tp1, ui.text.position())
+        map.get(ok(ui.doc.style.body()), tp1, ui.text.style())
+        list.reverse(rev, rows)
+        list.first(r2, rev)
+        ui.section(p2, k2) = r2
+        map.get(ok("?"), p2, ui.section.tag())
+        k2 = [t2]
+        ui.text(_, "?") = t2
+        // an unconfigured picker (no rows config) fails its render clause
+        uuid.now(bad)
+        db.transact(_, [
+            [bad, ui.morph.view(), ui.picker()]
+            [bad, ui.morph.position(), point(10.0, 10.0)]
+            [bad, ui.morph.size(), size(200.0, 36.0)]
+            [bad, ui.morph.parent(), s]
+            [bad, ui.morph.value(), parent]
+        ])
+        test.fail(apply([_, bad], rclause))
+    end
+
+    test("a present select click runs the pick and closes the menu in one stamp")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(m)
+        uuid.now(parent)
+        uuid.now(a)
+        uuid.now(b2)
+        db.transact(_, [
+            [a, ui.morph.parent(), parent]
+            [a, db.label(), "alpha"]
+            [b2, ui.morph.parent(), parent]
+            [m, ui.morph.view(), ui.picker()]
+            [m, ui.morph.value(), parent]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+            [m, ui.morph.size(), size(200.0, 36.0)]
+            [m, ui.morph.parent(), s]
+            [m, ui.picker.rows(), example.query()]
+            [m, ui.picker.select(), example.pick()]
+            [s, ui.screen.selected(), m]
+        ])
+        // top pad declines, menu standing
+        test.deliver(m, ui.event.click(point(100.0, 1.0)))
+        test.ok(db.datom(ui.morph.view(m, ui.picker())))
+        // first row's band picks a: the pick command writes the label and
+        // the picker closes in the same transaction, stamped with the
+        // semantic command
+        test.deliver(m, ui.event.click(point(100.0, 11.0)))
+        test.fail(db.datom(ui.morph.view(m, _)))
+        test.fail(db.datom(ui.picker.rows(m, _)))
+        test.ok(db.datom(db.doc(a, "picked")))
+        test.fail(db.datom(ui.screen.selected(s, _)))
+        stamps = [st for db.datom(tx, db.tx.command(), st)]
+        test.ok(list.member(example.pick(m, a), stamps))
+    end
+
+    test("an absent select click completes the chosen command with the screen and mints at the gesture")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), ui.picker()]
+            [m, ui.morph.value(), []]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+            [m, ui.morph.size(), size(200.0, 22.0)]
+            [m, ui.morph.parent(), s]
+            [m, ui.picker.rows(), example.commands()]
+            [s, ui.screen.selected(), m]
+        ])
+        test.deliver(m, ui.event.click(point(100.0, 11.0)))
+        test.fail(db.datom(ui.morph.view(m, _)))
+        db.datom(ui.screen.selected(s, picked))
+        test.fail(picked = m)
+        stamps = [st for db.datom(tx, db.tx.command(), st)]
+        test.ok(list.member(ui.screen.select(s, picked), stamps))
+    end
+)
+
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210)
+ui.picker.rows(
+    db.id("90c671e8-dc8f-4290-bcca-82a422c15231")
+    db.doc([
+        text.para([
+            "The picker's rows config: a stored query value -- a box headed by a ",
+            text.link(db.query()),
+            " member carrying ",
+            text.code("db.query.rows"),
+            ", possibly subject-open -- completed with the picker's own ",
+            text.code("ui.morph.value"),
+            " by ",
+            text.link(ui.picker.query()),
+            " and run through ",
+            text.link(db.query.run()),
+            ". Declared as a ",
+            text.link(ui.view.param()),
+            " in the no-default form: absence is the unconfigured picker's honest render failure (the empty card). Required config."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(db.query())
+    db.constraint(db.constraint.one())
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), ui.picker()]
+            [m, ui.picker.rows(), example.query()]
+        ])
+        test.ok(db.datom(ui.picker.rows(m, example.query())))
+        test.ok(db.datom(ui.picker(), ui.view.param(), ui.view.param(ui.picker.rows())))
+    end
+)
+
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210)
+ui.picker.select(
+    db.id("53f097c2-50b6-483f-9bcc-9e8f54d5c6dc")
+    db.doc([
+        text.para([
+            "The picker's optional pick-command config: the command head the handler executes on a row click, stored as a subject-open box in the picker morph itself (",
+            text.code("demo.view.as.apply()"),
+            ", ",
+            text.code("demo.history.pick()"),
+            "). ",
+            text.link(ui.picker.command()),
+            " prepends the picker, appends the chosen row last, and mints any further shape slots. Absent: the chosen row itself names the command head (",
+            text.link(ui.picker.row_command()),
+            "). Declared as a ",
+            text.link(ui.view.param()),
+            " in the no-default form; absence is behavioral."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(db.command())
+    db.constraint(db.constraint.one())
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), ui.picker()]
+            [m, ui.picker.select(), example.pick()]
+        ])
+        test.ok(db.datom(ui.picker.select(m, example.pick())))
+        test.ok(db.datom(ui.picker(), ui.view.param(), ui.view.param(ui.picker.select())))
+    end
+)
+
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210)
+ui.picker.label(
+    db.id("e9c9fb5f-a198-4bd5-b121-086ad993b0be")
+    db.doc([
+        text.para([
+            "The picker's optional row-label clause: a two-parameter predicate ",
+            text.code("[s, row]::"),
+            " binding the row's display text. Absent: the label falls back to the row's ",
+            text.link(db.label()),
+            ", then ",
+            text.code("\"?\""),
+            " -- so a picker over entities that already carry labels needs no clause. Declared as a ",
+            text.link(ui.view.param()),
+            " in the no-default form; absence is behavioral."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(predicate())
+    db.constraint(db.constraint.one())
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), ui.picker()]
+            [m, ui.picker.label(), example.pick_label()]
+        ])
+        test.ok(db.datom(ui.picker.label(m, example.pick_label())))
+        test.ok(db.datom(ui.picker(), ui.view.param(), ui.view.param(ui.picker.label())))
+    end
+)
+
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210)
+ui.picker.mark(
+    db.id("41d94479-55a4-4d3a-bf7b-40ee00f231a0")
+    db.doc([
+        text.para([
+            "The picker's optional mark config: a stored query completed with the picker's subject like ",
+            text.link(ui.picker.rows()),
+            " and run through ",
+            text.link(db.query.run()),
+            "; its rows are the marked rows, and ",
+            text.link(ui.picker.row_sections()),
+            " draws the 4x10 ",
+            text.link(ui.style.mark()),
+            " swatch gutter beside each marked row. Multiple marked rows are legal -- membership is by row value. Absent: no marks. Declared as a ",
+            text.link(ui.view.param()),
+            " in the no-default form; absence is behavioral."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(db.query())
+    db.constraint(db.constraint.one())
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), ui.picker()]
+            [m, ui.picker.mark(), example.query()]
+        ])
+        test.ok(db.datom(ui.picker.mark(m, example.query())))
+        test.ok(db.datom(ui.picker(), ui.view.param(), ui.view.param(ui.picker.mark())))
+    end
+)
+
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210); adr/0060-stored-queries.md (ADR-0060)
+ui.picker.query(
+    db.id("6184d5d3-8623-49d4-bdc3-9fc1071f94ff")
+    db.doc([
+        text.para([
+            "The picker's query completion walk: ",
+            text.code("ui.picker.query(out, q, subject)"),
+            " completes a stored query ",
+            text.code("q"),
+            " with the picker's subject value instead of ",
+            text.link(ui.screen.of()),
+            "'s screen -- the completion arithmetic is ",
+            text.link(ui.view.complete()),
+            "'s: the head's ",
+            text.code("db.query.rows"),
+            " clause with params = items + 1 is complete and passes through; params = items + 2 is subject-open and the subject is prepended. Neither: throw ",
+            text.code("db.error.type_mismatch(\"the query's full item list\", q)"),
+            "; a head carrying no rows clause: throw ",
+            text.code("db.error.type_mismatch(\"a db.query() value\", q)"),
+            ". Pure reads only."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, q, subject]::
+        box(q, head, items)
+        try db.datom(head, db.query.rows(), clause)
+        then ok()
+        else throw(db.error.type_mismatch("a db.query() value", q))
+        end
+        box(clause, _, [params, _, _])
+        list.length(np, params)
+        list.length(ni, items)
+        try np = ni + 1
+        then out = q
+        else
+            try np = ni + 2
+            then
+                list.append(with_subject, [subject], items)
+                box(out, head, with_subject)
+            else throw(db.error.type_mismatch("the query's full item list", q))
+            end
+        end
+    end
+
+    test()::
+        uuid.now(parent)
+        uuid.now(kid)
+        subject = parent
+        db.transact(_, [[kid, ui.morph.parent(), parent]])
+        // subject-open: example.query() completes to example.query(parent)
+        ui.picker.query(rq, example.query(), subject)
+        db.query.run(rows, rq)
+        test.eq([kid], rows)
+        // complete: example.query(parent) passes through unchanged
+        ui.picker.query(rq2, example.query(parent), subject)
+        test.eq(example.query(parent), rq2)
+        catch(
+            db.error(e1):: test.eq(db.error.type_mismatch("a db.query() value", point(1.0, 2.0)), e1) end,
+            [ui.picker.query(_, point(1.0, 2.0), subject)]
+        )
+        // an over-short box: example.query() has params 2, items 0 is fine;
+        // ui.screen.select has params 3 so 0 items is over-short
+        box(over, example.query(), [parent, parent])
+        catch(
+            db.error(e2):: test.eq(db.error.type_mismatch("the query's full item list", over), e2) end,
+            [ui.picker.query(_, over, subject)]
+        )
+    end
+)
+
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210); adr/0059-typed-commands.md (ADR-0059)
+ui.picker.command(
+    db.id("222d10fe-b347-4424-8650-930f143677ac")
+    db.doc([
+        text.para([
+            "The present-select completion walk: ",
+            text.code("ui.picker.command(out, config, picker, chosen)"),
+            " builds the command box from the picker's stored ",
+            text.link(ui.picker.select()),
+            " config: the picker is prepended to the config box's items, the chosen row is appended as the last item before any minted tail, and the command's batch-clause arity decides how many further slots to mint with ",
+            text.link(ui.picker.mints()),
+            ". Guard rails mirror ",
+            text.link(db.command.execute()),
+            ": a config box whose head carries no ",
+            text.code("db.command.batch"),
+            " clause throws ",
+            text.code("db.error.type_mismatch(\"a db.command() value\", config)"),
+            "; more items than the clause's shape throws ",
+            text.code("db.error.type_mismatch(\"the command's full item list\", base)"),
+            ". Pure: the fresh ids are minted by the caller-side walk (effects ride the handler, never a batch)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, config, picker, chosen]::
+        try box(config, head, mid)
+        then ok()
+        else throw(db.error.type_mismatch("a db.command() value", config))
+        end
+        try db.datom(head, db.command.batch(), clause)
+        then ok()
+        else throw(db.error.type_mismatch("a db.command() value", config))
+        end
+        box(clause, _, [params, _, _])
+        list.length(np, params)
+        total = np - 1
+        list.append(with_picker, [picker], mid)
+        list.append(base, with_picker, [chosen])
+        list.length(nb, base)
+        try nb <= total
+        then ok()
+        else throw(db.error.type_mismatch("the command's full item list", base))
+        end
+        need = total - nb
+        ui.picker.mints(minted, need)
+        list.append(items, base, minted)
+        box(out, head, items)
+    end
+
+    test()::
+        uuid.now(picker)
+        uuid.now(chosen)
+        // exact shape: example.pick(morph, value) -- prepend picker, append chosen
+        ui.picker.command(cmd, example.pick(), picker, chosen)
+        test.eq(example.pick(picker, chosen), cmd)
+        // one further slot: ui.screen.navigate(screen, board, map) -- one mint
+        ui.picker.command(cmd2, ui.screen.navigate(), picker, chosen)
+        box(cmd2, ui.screen.navigate(), [p2, c2, minted])
+        test.eq(picker, p2)
+        test.eq(chosen, c2)
+        test.fail(minted = picker)
+        test.fail(minted = chosen)
+        // guard rails: arity overflow and non-command config
+        catch(
+            db.error(e1):: test.eq(db.error.type_mismatch("the command's full item list", [picker, chosen, chosen]), e1) end,
+            [ui.picker.command(_, example.pick(chosen), picker, chosen)]
+        )
+        catch(
+            db.error(e2):: test.eq(db.error.type_mismatch("a db.command() value", point(1.0, 2.0)), e2) end,
+            [ui.picker.command(_, point(1.0, 2.0), picker, chosen)]
+        )
+    end
+)
+
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210); adr/0112-the-entity-button-mints-two-entities.md (ADR-0112)
+ui.picker.row_command(
+    db.id("d72878cb-2d02-4828-ae02-97368972ea91")
+    db.doc([
+        text.para([
+            "The rows-are-commands completion walk: ",
+            text.code("ui.picker.row_command(out, row, picker)"),
+            " -- the default pick when ",
+            text.link(ui.picker.select()),
+            " is absent. The chosen row is the command head (an entity ref or a box value); the walk mints one fresh uuid per non-subject shape slot (the command's batch-clause arity minus the subject and the batch slot) with ",
+            text.link(ui.picker.mints()),
+            ", builds the partial box, and completes the subject-first slot with the presenting screen by reusing ",
+            text.link(ui.view.complete()),
+            " verbatim on the picker morph (whose presenting screen ",
+            text.link(ui.screen.of()),
+            " finds). This generalizes the create menu's mint walk: the value flow mints one id, the entity flow mints two (ADR-0112), the bitmap flow one. A non-command row throws ",
+            text.code("db.error.type_mismatch(\"a db.command() value\", row)"),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, row, picker]::
+        try box(row, head, row_items)
+        then ok()
+        else throw(db.error.type_mismatch("a db.command() value", row))
+        end
+        try db.datom(head, db.command.batch(), clause)
+        then ok()
+        else throw(db.error.type_mismatch("a db.command() value", row))
+        end
+        box(clause, _, [params, _, _])
+        list.length(np, params)
+        // shape slots = params - batch; one shape slot is the screen subject
+        need = np - 2
+        list.length(nr, row_items)
+        try nr <= need
+        then ok()
+        else throw(db.error.type_mismatch("the command's full item list", row))
+        end
+        k = need - nr
+        ui.picker.mints(minted, k)
+        list.append(items, row_items, minted)
+        box(partial, head, items)
+        ui.view.complete(out, partial, db.command.batch(), picker)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(picker)
+        db.transact(_, [
+            [picker, ui.morph.view(), ui.picker()]
+            [picker, ui.morph.value(), []]
+            [picker, ui.morph.position(), point(10.0, 10.0)]
+            [picker, ui.morph.size(), size(200.0, 22.0)]
+            [picker, ui.morph.parent(), s]
+        ])
+        // shape [screen, value]: one mint, screen completed
+        ui.picker.row_command(cmd, ui.screen.select(), picker)
+        box(cmd, ui.screen.select(), [scr, fresh])
+        test.eq(s, scr)
+        test.fail(fresh = s)
+        test.fail(fresh = picker)
+        // shape [screen, board, map]: two mints (ADR-0112's counts ride)
+        ui.picker.row_command(cmd2, ui.screen.navigate(), picker)
+        box(cmd2, ui.screen.navigate(), [scr2, id1, id2])
+        test.eq(s, scr2)
+        test.fail(id1 = id2)
+        test.fail(id1 = s)
+        catch(
+            db.error(e):: test.eq(db.error.type_mismatch("a db.command() value", point(1.0, 2.0)), e) end,
+            [ui.picker.row_command(_, point(1.0, 2.0), picker)]
+        )
+    end
+)
+
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210); adr/0112-the-entity-button-mints-two-entities.md (ADR-0112)
+ui.picker.mints(
+    db.id("506eb734-eec5-4086-8a13-aef389108b9b")
+    db.doc([
+        text.para([
+            "The mint walk: ",
+            text.code("ui.picker.mints(ids, n)"),
+            " binds ids to a list of n fresh ",
+            text.code("uuid.now"),
+            " mints in order. The handler-side effect walk the standard picker completions share -- the create menu's mint-at-the-gesture rule generalized off db.shape (ADR-0112). n = 0 gives the empty list."
+        ])
+    ])
+    db.schema(predicate())
+
+    [ids, n]::
+        try n = 0
+        then ids = []
+        else
+            n > 0
+            uuid.now(id)
+            m = n - 1
+            ui.picker.mints(rest, m)
+            list.append(ids, [id], rest)
+        end
+    end
+
+    test()::
+        ui.picker.mints(none, 0)
+        test.eq([], none)
+        ui.picker.mints(one, 1)
+        one = [a]
+        test.fail(a = one)
+        ui.picker.mints(two, 2)
+        two = [x, y]
+        test.fail(x = y)
+        test.fail(x = one)
+    end
+)
+
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210)
+ui.picker.row_label(
+    db.id("7dac86dd-74c7-432b-bbf8-5500554db660")
+    db.doc([
+        text.para([
+            "The picker's row-label read: ",
+            text.code("ui.picker.row_label(s, morph, row)"),
+            " uses the morph's ",
+            text.link(ui.picker.label()),
+            " clause when configured; absent, it falls back to the row's ",
+            text.link(db.label()),
+            ", then ",
+            text.code("\"?\""),
+            ". The configured clause's failure is the render's honest failure -- the fallback is for absence only."
+        ])
+    ])
+    db.schema(predicate())
+
+    [s, morph, row]::
+        try ui.view.param.of(lf, morph, ui.picker.label())
+        then apply([s, row], lf)
+        else
+            try db.datom(db.label(row, s))
+            then ok()
+            else s = "?"
+            end
+        end
+    end
+
+    test()::
+        test.screen(scr, b, 280.0, 140.0)
+        uuid.now(m)
+        uuid.now(m2)
+        uuid.now(row)
+        db.transact(_, [
+            [m, ui.morph.view(), ui.picker()]
+            [m2, ui.morph.view(), ui.picker()]
+            [m2, ui.picker.label(), example.pick_label()]
+            [row, db.label(), "labeled"]
+        ])
+        // configured clause wins
+        ui.picker.row_label(s1, m2, row)
+        test.eq("labeled", s1)
+        // absent: db.label fallback, then "?"
+        ui.picker.row_label(s2, m, row)
+        test.eq("labeled", s2)
+        uuid.now(bare)
+        ui.picker.row_label(s3, m, bare)
+        test.eq("?", s3)
+    end
+)
+
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210); adr/0159-the-tag-locator-vocabulary.md (ADR-0159)
+ui.picker.row_sections(
+    db.id("aecde2e8-c899-46fd-bac0-8ab3e82e99df")
+    db.doc([
+        text.para([
+            "The picker's one row walk: ",
+            text.code("ui.picker.row_sections(secs, rows, w, y, morph, subject)"),
+            " lays captureless 14-logical-pixel band sections under the card at the running y -- labels at x 10 in ",
+            text.link(ui.doc.style.body()),
+            ", each row section stamped with its label as the tag (ADR-0159), the 4x10 ",
+            text.link(ui.style.mark()),
+            " swatch at x 2 preceding the label on every marked row. Marks come from the morph's optional ",
+            text.link(ui.picker.mark()),
+            " query completed with the subject and run once per call; multiple rows may share a mark value (membership by row value). Row sections capture nothing -- the card's spanning capture routes and the handler hit-tests through ",
+            text.link(db.query.row_at()),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [secs, rows, w, y, morph, subject]::
+        try ui.view.param.of(mq, morph, ui.picker.mark())
+        then
+            ui.picker.query(rq, mq, subject)
+            db.query.run(marked, rq)
+        else marked = []
+        end
+        ui.picker.row_walk(secs, rows, marked, w, y, morph)
+    end
+
+    test()::
+        test.screen(scr, b, 280.0, 140.0)
+        uuid.now(m)
+        uuid.now(parent)
+        uuid.now(a)
+        uuid.now(b2)
+        db.transact(_, [
+            [a, ui.morph.parent(), parent]
+            [a, db.label(), "alpha"]
+            [b2, ui.morph.parent(), parent]
+            [b2, db.label(), "beta"]
+            [m, ui.morph.view(), ui.picker()]
+            [m, ui.picker.mark(), example.query()]
+        ])
+        ui.picker.row_sections(secs, [a, b2], 200.0, 4.0, m, parent)
+        list.length(2, secs)
+        list.first(s1, secs)
+        ui.section(p1, k1) = s1
+        map.get(ok(point(0.0, 4.0)), p1, ui.section.position())
+        map.get(ok(size(200.0, 14.0)), p1, ui.section.size())
+        map.get(ok("alpha"), p1, ui.section.tag())
+        // both marked: mark rect precedes the text
+        k1 = [mrect1, t1]
+        ui.rect(mp1) = mrect1
+        map.get(ok(point(2.0, 2.0)), mp1, ui.rect.position())
+        map.get(ok(size(4.0, 10.0)), mp1, ui.rect.size())
+        map.get(ok(ui.style.mark()), mp1, ui.rect.style())
+        ui.text(_, "alpha") = t1
+        // absent mark config: no swatch gutter
+        uuid.now(m2)
+        db.transact(_, [[m2, ui.morph.view(), ui.picker()]])
+        ui.picker.row_sections(unmarked, [a], 200.0, 4.0, m2, parent)
+        list.first(su, unmarked)
+        ui.section(_, ku) = su
+        ku = [tu]
+        ui.text(_, "alpha") = tu
+    end
+)
+
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210)
+ui.picker.row_walk(
+    db.id("06120a36-f6fe-4182-b9bc-f0431806f341")
+    db.doc([
+        text.para([
+            "The recursive step behind ",
+            text.link(ui.picker.row_sections()),
+            ": ",
+            text.code("ui.picker.row_walk(secs, rows, marked, w, y, morph)"),
+            " emits one section per row at 14-pixel strides, binding each label through ",
+            text.link(ui.picker.row_label()),
+            " and drawing the mark swatch iff the row is in the marked list (exact value membership)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [secs, rows, marked, w, y, morph]::
+        try rows = []
+        then secs = []
+        else
+            list.cons(rows, row, rest)
+            ui.picker.row_label(name, morph, row)
+            try list.member(row, marked)
+            then
+                mark_kids = [
+                    ui.rect({
+                        ui.rect.position() => point(2.0, 2.0)
+                        ui.rect.size() => size(4.0, 10.0)
+                        ui.rect.style() => ui.style.mark()
+                    })
+                ]
+            else mark_kids = []
+            end
+            list.append(
+                kids1,
+                mark_kids,
+                [
+                    ui.text(
+                        {
+                            ui.text.position() => point(10.0, 0.0)
+                            ui.text.style() => ui.doc.style.body()
+                        },
+                        name
+                    )
+                ]
+            )
+            sec = ui.section(
+                {
+                    ui.section.position() => point(0.0, y)
+                    ui.section.size() => size(w, 14.0)
+                    ui.section.tag() => name
+                },
+                kids1
+            )
+            ui.picker.row_walk(rest_secs, rest, marked, w, y + 14.0, morph)
+            list.append(secs, [sec], rest_secs)
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        uuid.now(a)
+        uuid.now(b2)
+        db.transact(_, [
+            [m, ui.morph.view(), ui.picker()]
+            [a, db.label(), "one"]
+            [b2, db.label(), "two"]
+        ])
+        ui.picker.row_walk(secs, [a], [a], 100.0, 7.0, m)
+        list.first(s, secs)
+        ui.section(p, kids) = s
+        map.get(ok(point(0.0, 7.0)), p, ui.section.position())
+        map.get(ok("one"), p, ui.section.tag())
+        list.length(2, kids)
+    end
+)
+
+// Refs: adr/0211-picker-mount-and-one-stamp-picks.md (ADR-0211); adr/0180-the-standard-create-writer.md (ADR-0180)
+ui.picker.mount(
+    db.id("f152a5b4-8de8-4a1a-ac35-6bd5b4458cc7")
+    db.doc([
+        text.para([
+            "The shared picker mount walk: ",
+            text.code("ui.picker.mount(batch, picker, screen, subject, w, rows, config)"),
+            " computes the pure expansion every picker-opening command applies (the generalization of the view-as mount walk, ",
+            text.link("adr/0187-view-as-to-add.md", ["ADR-0187"]),
+            "). Shared: the presenting screen parent, the cascade position (the screen's origin + 12 + 20 per ",
+            text.link(ui.picker()),
+            " menu already mounted on that screen), the height fit to the completed rows query's row count (8 + 14 each, the query runs at mount -- pure), the ",
+            text.link(ui.picker.rows()),
+            " config assert plus every extra ",
+            text.code("[attr, value]"),
+            " pair in config, the selection of the picker (retract-carried), and the ",
+            text.link(ui.screen.mode()),
+            " retraction handoff. Per-consumer: the subject value (what the picker is about), the width, the rows query box, and the config pairs (select, label, mark). One stamped command applies the expansion; the picker is a regular morph, no palette exemption."
+        ])
+    ])
+    db.schema(predicate())
+
+    [batch, picker, screen, subject, w, rows, config]::
+        ui.picker.query(rq, rows, subject)
+        db.query.run(row_values, rq)
+        h = 8.0 + 14.0 * @list.length(row_values)
+        ns = [
+            1
+            for db.datom(ui.morph.parent(em, screen))
+            , db.datom(ui.morph.view(em, ui.picker()))
+        ]
+        list.length(np, ns)
+        db.datom(ui.screen.origin(screen, point(ox, oy)))
+        px = ox + 12.0 + 20.0 * np
+        py = oy + 12.0 + 20.0 * np
+        config_moves = [
+            [db.op.assert(), picker, attr, val]
+            for list.member(item, config)
+            , [attr, val] = item
+        ]
+        datoms = [
+            [db.op.assert(), picker, ui.morph.value(), subject]
+            [db.op.assert(), picker, ui.morph.view(), ui.picker()]
+            [db.op.assert(), picker, ui.morph.parent(), screen]
+            [db.op.assert(), picker, ui.morph.position(), point(px, py)]
+            [db.op.assert(), picker, ui.morph.size(), size(w, h)]
+            [db.op.assert(), picker, ui.picker.rows(), rows]
+        ]
+        list.append(all, datoms, config_moves)
+        try db.datom(ui.screen.selected(screen, old))
+        then
+            list.append(
+                sel_moves,
+                all,
+                [
+                    [db.op.retract(), screen, ui.screen.selected(), old]
+                    [db.op.assert(), screen, ui.screen.selected(), picker]
+                ]
+            )
+        else list.append(sel_moves, all, [[db.op.assert(), screen, ui.screen.selected(), picker]])
+        end
+        try db.datom(ui.screen.mode(screen, old_mode))
+        then list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
+        else batch = sel_moves
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(parent)
+        uuid.now(a)
+        uuid.now(b2)
+        uuid.now(m1)
+        uuid.now(m2)
+        db.transact(_, [
+            [a, ui.morph.parent(), parent]
+            [b2, ui.morph.parent(), parent]
+            [s, ui.screen.mode(), ui.screen.mode.select()]
+        ])
+        config = [[ui.picker.label(), example.pick_label()], [ui.picker.select(), example.pick()]]
+        ui.picker.mount(batch, m1, s, parent, 200.0, example.query(), config)
+        db.command.commit(_, example.pick(), batch)
+        test.ok(db.datom(ui.morph.value(m1, parent)))
+        test.ok(db.datom(ui.morph.view(m1, ui.picker())))
+        test.ok(db.datom(ui.morph.parent(m1, s)))
+        test.ok(db.datom(ui.morph.position(m1, point(12.0, 12.0))))
+        test.ok(db.datom(ui.morph.size(m1, size(200.0, 36.0))))
+        test.ok(db.datom(ui.picker.rows(m1, example.query())))
+        test.ok(db.datom(ui.picker.label(m1, example.pick_label())))
+        test.ok(db.datom(ui.picker.select(m1, example.pick())))
+        test.ok(db.datom(ui.screen.selected(s, m1)))
+        test.fail(db.datom(ui.screen.mode(s, _)))
+        // a second mount cascades and coexists
+        ui.picker.mount(batch2, m2, s, parent, 200.0, example.query(), config)
+        db.command.commit(_, example.pick(), batch2)
+        test.ok(db.datom(ui.morph.parent(m2, s)))
+        db.datom(ui.morph.position(m1, point(p1x, p1y)))
+        db.datom(ui.morph.position(m2, point(p2x, p2y)))
+        test.eq(p2x, p1x + 20.0)
+        test.eq(p2y, p1y + 20.0)
+        test.ok(db.datom(ui.screen.selected(s, m2)))
+    end
+)
+
+// Refs: adr/0211-picker-mount-and-one-stamp-picks.md (ADR-0211); adr/0059-typed-commands.md (ADR-0059)
+ui.picker.run(
+    db.id("515d622b-c377-48f7-b4d9-1aa832ef39f4")
+    db.doc([
+        text.para([
+            "The standard pick executor: ",
+            text.code("ui.picker.run(picker, cmd)"),
+            " commits exactly one transaction whose batch applies the shared close walk (",
+            text.link(ui.morph.close_batch()),
+            " on the picker, clearing its selection when it was selected) and then the wrapped command's own batch with the command's items -- the clause-application composition the history pick demonstrated, generalized to every pick. The transaction stamps ",
+            text.code("cmd"),
+            " verbatim through ",
+            text.link(db.command.commit()),
+            ", so audit and undo read the semantic command (a constructor, view-as apply/add, history jump, slideshow add) and one undo restores the menu and the pre-pick world exactly. Veto semantics match ",
+            text.link(db.command.execute()),
+            ": inner expansion zero solutions fails silently with nothing committed and the menu standing; more than one throws ",
+            text.code("db.error.type_mismatch(\"one batch\", batches)"),
+            "; a non-command or arity mismatch throws the same way. Close entries already present in the inner batch are not duplicated (",
+            text.link(ui.picker.fresh()),
+            "), so self-closing commands compose cleanly."
+        ])
+    ])
+    db.schema(predicate())
+
+    [picker, cmd]::
+        try box(cmd, head, items)
+        then ok()
+        else throw(db.error.type_mismatch("a db.command() value", cmd))
+        end
+        try db.datom(head, db.command.batch(), clause)
+        then ok()
+        else throw(db.error.type_mismatch("a db.command() value", cmd))
+        end
+        box(clause, _, [params, _, _])
+        try @list.length(params) = @list.length(items) + 1
+        then ok()
+        else throw(db.error.type_mismatch("the command's full item list", items))
+        end
+        list.collect(batches, [b]::
+            list.append(args, [b], items)
+            apply(args, clause)
+        end)
+        list.length(n, batches)
+        try n = 0
+        then fail()
+        else
+            try n = 1
+            then batches = [inner]
+            else throw(db.error.type_mismatch("one batch", batches))
+            end
+        end
+        ui.morph.close_batch(close_batch, picker)
+        ui.picker.fresh(clean_close, close_batch, inner)
+        list.append(batch, clean_close, inner)
+        db.command.commit(_, cmd, batch)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(m)
+        uuid.now(row)
+        db.transact(_, [
+            [m, ui.morph.view(), ui.picker()]
+            [m, ui.morph.value(), row]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+            [m, ui.morph.size(), size(200.0, 22.0)]
+            [m, ui.morph.parent(), s]
+            [m, ui.picker.rows(), example.commands()]
+            [s, ui.screen.selected(), m]
+        ])
+        ui.picker.run(m, example.pick(m, row))
+        test.fail(db.datom(ui.morph.view(m, _)))
+        test.fail(db.datom(ui.picker.rows(m, _)))
+        test.fail(db.datom(ui.screen.selected(s, _)))
+        test.ok(db.datom(db.doc(row, "picked")))
+        stamps = [st for db.datom(tx2, db.tx.command(), st)]
+        test.ok(list.member(example.pick(m, row), stamps))
+        // veto: the picker stands, nothing commits
+        uuid.now(m2)
+        db.transact(_, [
+            [m2, ui.morph.view(), ui.picker()]
+            [m2, ui.morph.value(), row]
+            [m2, ui.morph.position(), point(10.0, 10.0)]
+            [m2, ui.morph.size(), size(200.0, 22.0)]
+            [m2, ui.morph.parent(), s]
+            [m2, ui.picker.rows(), example.commands()]
+        ])
+        test.fail(ui.picker.run(m2, example.veto()))
+        test.ok(db.datom(ui.morph.view(m2, ui.picker())))
+    end
+)
+
+// Refs: adr/0211-picker-mount-and-one-stamp-picks.md (ADR-0211)
+ui.picker.fresh(
+    db.id("e506b23e-03df-4814-b883-d826c3771261")
+    db.doc([
+        text.para([
+            "The composition filter: ",
+            text.code("ui.picker.fresh(out, candidates, existing)"),
+            " keeps the entries of candidates that are not already members of existing (exact value membership, order preserved). The pick executor uses it so a self-closing command's batch and the shared close walk do not repeat the same retract datoms in one transaction."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, candidates, existing]::
+        try candidates = []
+        then out = []
+        else
+            list.cons(candidates, item, rest)
+            try list.member(item, existing)
+            then ui.picker.fresh(out, rest, existing)
+            else
+                ui.picker.fresh(rest_out, rest, existing)
+                list.append(out, [item], rest_out)
+            end
+        end
+    end
+
+    test()::
+        b1 = [db.op.retract(), a, b, 1]
+        b2 = [db.op.retract(), a, b, 2]
+        ui.picker.fresh(out, [b1, b2], [b1])
+        test.eq([b2], out)
+        ui.picker.fresh(empty, [], [b1])
+        test.eq([], empty)
+    end
+)
+
+// Refs: adr/0211-picker-mount-and-one-stamp-picks.md (ADR-0211); adr/0070-interaction-modes.md (ADR-0070)
+ui.morph.close_batch(
+    db.id("162723d9-a453-486d-8e9d-a8026d927ab4")
+    db.doc([
+        text.para([
+            "The shared morph close walk: ",
+            text.code("ui.morph.close_batch(batch, morph)"),
+            " binds batch to the retraction of every datom on the morph (its five required attrs and all extra data; db.id is not a datom) plus, when the morph is the presenting screen's selection, the ",
+            text.link(ui.screen.selected()),
+            " retraction. The shape ",
+            text.code("demo.morph.close"),
+            " established, standardized for ",
+            text.link(ui.picker.run()),
+            " and applied by the demo close command itself -- one statement, both callers. Pure: no writes, no effects."
+        ])
+    ])
+    db.schema(predicate())
+
+    [batch, morph]::
+        kills = [[db.op.retract(), morph, A, V] for db.datom(morph, A, V)]
+        try ui.screen.of(s, morph)
+        then
+            try db.datom(ui.screen.selected(s, morph))
+            then
+                list.append(
+                    batch,
+                    kills,
+                    [[db.op.retract(), s, ui.screen.selected(), morph]]
+                )
+            else batch = kills
+            end
+        else batch = kills
+        end
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(m)
+        uuid.now(other)
+        db.transact(_, [
+            [m, ui.morph.view(), ui.picker()]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+            [m, ui.morph.size(), size(96.0, 40.0)]
+            [m, ui.morph.parent(), s]
+            [m, ui.morph.value(), "alpha"]
+            [m, ui.picker.rows(), example.commands()]
+            [s, ui.screen.selected(), m]
+        ])
+        ui.morph.close_batch(batch, m)
+        test.ok(list.member([db.op.retract(), m, ui.picker.rows(), example.commands()], batch))
+        test.ok(list.member([db.op.retract(), s, ui.screen.selected(), m], batch))
+        // unselected morph: no selection write
+        db.retract(_, [[s, ui.screen.selected(), m]])
+        db.transact(_, [[s, ui.screen.selected(), other]])
+        ui.morph.close_batch(batch2, m)
+        test.fail(list.member([db.op.retract(), s, ui.screen.selected(), m], batch2))
+        list.length(6, batch2)
     end
 )
 

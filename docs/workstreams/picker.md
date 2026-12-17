@@ -63,3 +63,5 @@ The result is four vocabularies where one view would do, and a standing inconsis
 - `docs/browser.md` — the standard-picker paragraph and the picker mentions in the inspector/create/history/slideshow prose; `docs/adr/` — the new ADRs plus append-only pointers on the lineage ADRs (never edits to landed decision text).
 - `docs/backlog/9ea9e3f075cb-slideshow-polish.md`, `docs/backlog/1014f622dab4-morph-view-editing.md` — ident references updated; new remainder items minted and indexed.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/picker.md` itself is this charter.
+
+Status: merged into main on 2026-12-16.

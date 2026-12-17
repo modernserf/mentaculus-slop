@@ -77,6 +77,7 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - **view** — Code that produces a UI for values of a type.
 - **section** — A scene node of the display protocol: position, size, ordered children, capture set, id; lower-level than a morph.
 - **event** — A routed input value: capture sets name event kinds, delivery adds payload.
+- **picker** — The standard row-menu view (`ui.picker()`), configured per morph by its rows query, optional pick command, label clause, and mark query; mounts through `ui.picker.mount` and picks through `ui.picker.run` in one stamped transaction.
 - **inspector** — The pane showing the presented board, the selection ladder, and the selected view's own editor section.
 - **mode** — The screen's interaction mode: browse (views take input) or select (machinery selects, moves, and resizes morphs); views never read it.
 
@@ -218,7 +219,7 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0147 — The cell — `ui.button.cell` the roster's who-line component: the square-cornered bordered card, the dynamic content beside the fixed tag, the section-clip clipping policy, the gallery exhibits](adr/0147-the-cell-preset.md)
 - [0148 — The pane re-flow and the one-number migration — the sketch's rows pinned as numbers (fixed height 208, the toolbar-order nav row, find's seat), the params/geometry lines shed knowingly, the empty state the cells themselves, the mount origin the one number, the viewport re-derived 480×354](adr/0148-the-pane-reflow-and-the-one-number-migration.md)
 - [0149 — The cell actions — the value cell's branching `demo.value.edit` (entity → `db.entity.editor` of the value, else `value.editor` over the selection via the subject rule), the view cell absorbing view as, edit morph's re-key, find's captureless seat, the dispatch roster](adr/0149-the-cell-actions.md)
-- [0150 — The history menu — `demo.history.picker`/`open`/`pick`: the board cell's menu over the maintained `ui.screen.history` datom, the whole stack with the current row marked, the one-batch pick (move + close), the #c67190eecdcd relationship stated](adr/0150-the-history-menu.md)
+- [0150 — The history menu — the board cell's menu over the maintained `ui.screen.history` datom, the whole stack with the current row marked, the one-batch pick (move + close), the #c67190eecdcd relationship stated (now a `ui.picker` config; ADR-0210/0211)](adr/0150-the-history-menu.md)
 - [0154 — The grouping paren — `( expr )` in operand position, and the box-head carve-out decided by line and paren shape: a newline before the operator is the item signal, on the same line an argument list is the item and a single closing expression continues infix; operand-start and item-start heads unchanged](adr/0154-the-grouping-paren.md)
 - [0155 — The slideshow deck's record — one ordered `list.of(ui.board())` value and a stored authoritative cursor (absent reads 0), the whole-list write as the undo/merge unit, the cursor-remap rules, and the named slide-entity migration](adr/0155-the-slideshow-record.md)
 - [0156 — Running is derived — the no-flag thesis, board identity as the on-deck test (the duplicate under-report deliberate), the empty-deck guard, `status`/`on_deck`, one expansion (`go`) with four heads, `prev` ≠ back and the accepted history pollution, the per-slide pan reset](adr/0156-running-is-derived.md)
@@ -248,7 +249,7 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0184 — The `song` value — the three-attribute cue form and the `song.event` box, `song.of`'s reject-not-sort gate, the pure `song.plan` over the raw timeline with the wrap needing no report, the four order-keeping list helpers, and the frozen noun](adr/0184-the-song-value.md)
 - [0185 — The transport and the seam — the six screen-tier attrs and commands with the restart nonce, the tracked `sound.schedule`/`sound.stop` heads and the one voice mint, `voice`/`at` on the wire with the basis and stops, the out-of-band refill export and owner-election state, the owner's epoch/refill/registry loop, and the playhead's section prop with its paint-parameter phase](adr/0185-the-transport-and-the-seam.md)
 - [0186 — The split view row — the narrowed `view` cell (84 wide) and the `+` mini action in the same 112-pixel band, one dispatch clause per control, the 18/19 child count, both screen goldens re-blessed, and the pane height, extension origin, and viewport unmoved](adr/0186-the-split-view-row.md)
-- [0187 — View as to add — one picker with a per-morph intent marker, a shared mount walk, `demo.morph.view.add` beside `demo.morph.view.as`, and `demo.view.as.add` composing the standard create writer for a fresh presentation at the menu's frame, value + view only](adr/0187-view-as-to-add.md)
+- [0187 — View as to add — one picker with a per-morph intent marker, a shared mount walk, `demo.morph.view.add` beside `demo.morph.view.as`, and `demo.view.as.add` composing the standard create writer for a fresh presentation at the menu's frame, value + view only (the intent marker is now `ui.picker.select` config; ADR-0210/0211)](adr/0187-view-as-to-add.md)
 - [0188 — Browser boot feedback — shell-local phase status, a CSS-only indeterminate mark, a boot placeholder over the empty frame, failure text in the chrome, and unchanged first-paint readiness/build-stamp semantics](adr/0188-browser-boot-feedback.md)
 - [0189 — The `db.label` display label — universal optional attr, total display/ident helpers, opt-in qualified form, command-label migration, and ADR-0155's board-title closure](adr/0189-db-label-vocabulary.md)
 - [0190 — Surface-derived chrome shadows — the `ui.rect.surface` marker, the unique-surface walk, radius inheritance via inline shadow style, the morph-frame fallback, and the deferred multiple/clipped surfaces](adr/0190-surface-derived-chrome-shadows.md)
@@ -265,6 +266,8 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0205 — Undo as a surgical compensating transaction — `db.tx.undo`, the three-way algebra, and the post-tx merge base](adr/0205-undo-semantics.md)
 - [0206 — The engine read surfaces — contractual log order, tx-scoped datoms, as-of reads, and the stamped timestamp](adr/0206-db-tx-read-surfaces.md)
 - [0207 — The history view and the one-gesture undo](adr/0207-history-view-and-undo-gesture.md)
+- [0210 — The standard picker view — `ui.picker()` configured per morph by four declared params: rows query, optional select command, label clause, mark query; the completion walks, row walk, hit test, registry placement, and empty-card degradation](adr/0210-the-standard-picker-view.md)
+- [0211 — Picker mount, close, and one-stamp picks — `ui.picker.mount`, `ui.morph.close_batch`, and `ui.picker.run`; the pick-command reshape ledger and one-stamp undo/audit](adr/0211-picker-mount-and-one-stamp-picks.md)
 
 ## Backlog
 
@@ -324,6 +327,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#0fa024f55ef2 — Doc link resolver and affordance cues: external targets, hover, cursor, and accept feedback](backlog/0fa024f55ef2-doc-link-affordances.md)
 - [#e7bcceeafbdd — Tear-off refinements: source-sized ghost and spawn, screen-layer tear-off landing](backlog/e7bcceeafbdd-tear-off-source-and-screen.md)
 - [#bd45163454d5 — In-view undo conflict resolution and dangling-reference hints](backlog/bd45163454d5-undo-resolution-surface.md)
+- [#45a7b437cf9d — Promote the morph close command to standard vocabulary](backlog/45a7b437cf9d-morph-close-command.md)
 
 ### Dormant — reopen on trigger
 
