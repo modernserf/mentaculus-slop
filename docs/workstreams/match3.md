@@ -36,7 +36,7 @@ The demo has value-schema families that pun as their own views (`bitmap`, `color
 
 1. **ADR: the match-3 model** — the schema entry, the cell domain, the predicate roster and contracts, the frames representation, the seed discipline, the command roster; DESIGN.md ADR index row.
 2. **Vocabulary + commands** — `demo.match3` and its predicates in `docs/demo.mnt` with `test()` attrs (runs, gravity, cascade-to-quiescence, moves, roll determinism, swap guards and veto, deal repair); the swap and deal commands; the authored opening entity, self-validated by a test.
-3. **Gates + doc sync** — `cargo fmt`/`build`/`test`, prettier; `demo.mnt` is loaded by the drift tests, so the entry tests run in the suite; WORKPLAN row.
+3. **Gates + doc sync** — `cargo fmt`/`build`/`test`, prettier; `demo.mnt` is loaded by the drift tests, so the entry tests run in the suite; `DESIGN.md` ADR index row; backlog items updated.
 
 **STOP. Human review of slice 1 before slice 2 begins.**
 
@@ -44,7 +44,7 @@ The demo has value-schema families that pun as their own views (`bitmap`, `color
 
 4. **ADR: the match-3 view** — geometry clause, render recipe, gap-click handle, overlay, tileset param and picker, board placement, constructor.
 5. **View + tileset + constructor** — the punned view (render/handle/inspector), `demo.match3.tileset.lofi`'s six bitmaps, the games board and home-board link, the registry constructor with the authored opening, driver tests through the delivery path (legal gap click swaps once, illegal clicks commit nothing, overlay renders on a deadlocked board and re-deals on click, undo steps one move); goldens.
-6. **Browser verification + doc sync** — wasm rebuild, `browser.md` prose, WORKPLAN row.
+6. **Browser verification + doc sync** — wasm rebuild, `browser.md` prose, `DESIGN.md` ADR index row, backlog items updated.
 
 **STOP. Human review of slice 2 before slice 3 begins.**
 
@@ -52,7 +52,7 @@ The demo has value-schema families that pun as their own views (`bitmap`, `color
 
 7. **ADR: the ephemeral step phase** — the prop, the latch semantics, timing, dirty bands, reduced motion, wire format, glossary entries.
 8. **Protocol + playback** — the section prop in the glossary, the compositor support in `src/render` with unit tests, the browser shell in `web/`, the view's render growing the frame sections (keyed on the anim record, absent = settled as today); goldens; web smoke/e2e rows for the wire change.
-9. **Browser verification + doc sync** — the playback verified in the browser (a cascade plays through and settles), `browser.md`'s ephemeral-phase list grows its third member, WORKPLAN row.
+9. **Browser verification + doc sync** — the playback verified in the browser (a cascade plays through and settles), `browser.md`'s ephemeral-phase list grows its third member, `DESIGN.md` ADR index row, backlog items updated.
 
 ## Gates
 
@@ -64,7 +64,8 @@ The demo has value-schema families that pun as their own views (`bitmap`, `color
 - `docs/browser.md` — slice 3's ephemeral-phase prose; slice 2's demo-surface mention if the launch surface warrants it.
 - `docs/demo.mnt` — the schema, predicates, commands, view, tileset, opening board, boards and morphs; goldens under `docs/screenshots/`.
 - `docs/glossary.mnt`, `src/render/`, `web/` — slice 3 only (the step-phase vocabulary and machinery).
+- `docs/backlog/` — remaining-scope items and follow-ups discovered along the way (minted with `bin/new-backlog-item`).
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 - No known merge-order dependency on other open workstreams.
 
-Status: open — slice 1 not started.
+Status: open — slice 1 landed (ADR-0223); awaiting human review before slice 2.

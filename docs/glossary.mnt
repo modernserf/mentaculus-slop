@@ -140,7 +140,7 @@
             "IEEE semantics, no error case: zero divisor yields ±inf, 0 / 0 yields nan (canonical -- nan = nan succeeds; the NaN test is x = nan), float overflow yields ±inf."
         ])
         text.para([
-            "Non-numeric operands throw db.error.type_mismatch. Exact integer division, if wanted later, is stdlib vocabulary, not an operator."
+            "Non-numeric operands throw db.error.type_mismatch. Exact integer division is the stdlib pair int.div/int.mod, not an operator."
         ])
         text.para([
             "Infix a / b is sugar for the splat-hoisted predicate call",
@@ -1604,7 +1604,7 @@ sound.envelope(
             " -- the baseline, not a failure. Multichannel samples fold into the column's extremes."
         ])
         text.para([
-            "Normalized units are a display decision, not a stored one: the read decodes to floats and never rewrites bytes, and the encoding-independent unit keeps the waveform geometry free of per-format arithmetic (there is no integer division in the language to push it back into view code, and the view should not know pcm8u's midpoint). The alternative -- raw sample units -- would put the encoding's baseline and scale in every drawing site."
+            "Normalized units are a display decision, not a stored one: the read decodes to floats and never rewrites bytes, and the encoding-independent unit keeps the waveform geometry free of per-format arithmetic (the view should not know pcm8u's midpoint). The alternative -- raw sample units -- would put the encoding's baseline and scale in every drawing site."
         ])
         text.para([
             "Reads the entity (the ",
@@ -30703,6 +30703,62 @@ int.shr(
         test.eq(@int.shr(-4, 1), -2)
         catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0-63"), test.eq(got1, "int") end,
             [int.shr(p1, 1, 64)])
+    end
+)
+
+// Refs: adr/0026-float-semantics.md (ADR-0026, amendment 2026-12-17); stdlib.md § Primitives
+int.div(
+    db.doc([
+        text.para([
+            "Exact floor integer division: ",
+            text.code("int.div(out, a, b)"),
+            " unifies out with the greatest int ≤ a / b (Python //: 7 div 3 = 2, -7 div 3 = -3, 7 div -3 = -3, -7 div -3 = 2). Paired with ",
+            text.code("int.mod"),
+            " so a = int.div(a, b) · b + int.mod(a, b). Strict int operands throw type_mismatch(\"number\", received) left-to-right (floats are rejected); out unifies. A zero divisor throws type_mismatch(\"non-zero int\", \"int\"); the one overflowing pair (i64::MIN with -1) throws the integer-overflow string. / stays always-float, IEEE and error-free."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        test.eq(@int.div(7, 3), 2)
+        test.eq(@int.div(-7, 3), -3)
+        test.eq(@int.div(7, -3), -3)
+        test.eq(@int.div(-7, -3), 2)
+        test.eq(0, @int.div(2, 3))
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "number"), test.eq(got1, "string") end,
+            [int.div(p1, "a", 1)])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "number"), test.eq(got2, "float") end,
+            [int.div(p2, 1.5, 1)])
+        catch(db.error.type_mismatch(exp3, got3):: test.eq(exp3, "non-zero int"), test.eq(got3, "int") end,
+            [int.div(p3, 7, 0)])
+    end
+)
+
+// Refs: adr/0026-float-semantics.md (ADR-0026, amendment 2026-12-17); stdlib.md § Primitives
+int.mod(
+    db.doc([
+        text.para([
+            "Exact integer modulo paired with ",
+            text.code("int.div"),
+            ": ",
+            text.code("int.mod(out, a, b)"),
+            " unifies out with the remainder a - int.div(a, b) · b, taking the divisor's sign (Python %: 7 mod 3 = 1, -7 mod 3 = 2, 7 mod -3 = -2, -7 mod -3 = -1). Strict int operands throw type_mismatch(\"number\", received) left-to-right (floats are rejected); out unifies. A zero divisor throws type_mismatch(\"non-zero int\", \"int\"); the one overflowing pair (i64::MIN with -1) throws the integer-overflow string."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        test.eq(@int.mod(7, 3), 1)
+        test.eq(@int.mod(-7, 3), 2)
+        test.eq(@int.mod(7, -3), -2)
+        test.eq(@int.mod(-7, -3), -1)
+        q = @int.div(-7, 3)
+        r = @int.mod(-7, 3)
+        test.eq(-7, q * 3 + r)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "number"), test.eq(got1, "string") end,
+            [int.mod(p1, 7, "b")])
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "non-zero int"), test.eq(got2, "int") end,
+            [int.mod(p2, 7, 0)])
     end
 )
 

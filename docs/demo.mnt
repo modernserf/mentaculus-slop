@@ -14922,3 +14922,1183 @@ demo.morph.home.link.colors(
     ui.morph.value(ui.screen.navigate(demo.board.gallery.color(), {}))
     db.label("colors")
 )
+
+// -- The match-3 model (ADR-0223) -------------------------------------------
+//
+// The board is one value: demo.match3.size(w, h), demo.match3.kind_count(k),
+// and demo.match3.data, a flat row-major list of ints where cells are
+// 0..k-1 and k is the empty marker. Every predicate here chews immutable
+// values; the game is an entity carrying the three required attrs, and one
+// move replaces the whole board (plus its animation frames) in one
+// transaction. The loop is pure except at the command boundary, where the
+// handle rolls a seed and puts it in the command box (ADR-0223).
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3(
+    db.id("27b86ef4-7c11-41aa-b6c7-bc525551b9a1")
+    db.doc([
+        text.para([
+            "A match-3 board value, a sibling of ",
+            text.link(bitmap()),
+            " with bitmap's shape (required attrs, packed payload) and no pixel semantics: ",
+            text.code("demo.match3.size"),
+            " holds ",
+            text.code("demo.match3.size(w, h)"),
+            ", ",
+            text.code("demo.match3.kind_count"),
+            " the kind count k, and ",
+            text.code("demo.match3.data"),
+            " the flat row-major ",
+            text.code("list.of(int())"),
+            " of cells. Cells are 0..k-1; k is the empty marker -- settled boards never contain it, animation frames do (cleared cells awaiting the fall and refill)."
+        ])
+        text.para([
+            "Well-formedness is one fact: ",
+            text.code("list.length(data) = w · h"),
+            ". A cell read is one ",
+            text.code("list.at(data, y · w + x)"),
+            " and gravity is a strided gather. The board is one value replaced wholesale per move -- never cell datoms -- so one transaction is one move and undo is one transaction. The game is an entity carrying these three required attrs (the ",
+            text.link(repl.session()),
+            " posture); optional ",
+            text.link(demo.match3.anim()),
+            " carries the animation of the last move, absent when settled."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.attr_required(demo.match3.size())
+    db.schema.attr_required(demo.match3.kind_count())
+    db.schema.attr_required(demo.match3.data())
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.size(
+    db.id("fe630394-4752-4277-a8f0-ee3a20a9a3b7")
+    db.doc([
+        text.para([
+            "The board's dimensions: ",
+            text.code("demo.match3.size(width, height)"),
+            " with positive int counts -- the ",
+            text.link(bitmap.size()),
+            " pun carried to the board family (one ident in three roles: attr, type expression, value constructor)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(demo.match3.size())
+    db.shape([int(), int()])
+    db.constraint(db.constraint.one())
+
+    test()::
+        test.ok(type.check(demo.match3.size(), demo.match3.size(8, 8)))
+        test.fail(type.check(demo.match3.size(), [8, 8]))
+        test.fail(type.check(demo.match3.size(), demo.match3.size(8.0, 8)))
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.kind_count(
+    db.id("bed1ed5a-681b-4325-a287-de06e5751bc1")
+    db.doc([
+        text.para([
+            "The board's kind count k: cells are 0..k-1 and k is the empty marker. Stored as data (default 6) so a board's cell domain is queryable and the renderer/tileset can match it."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.data(
+    db.id("94ec1bc2-81fc-45e6-aa9a-80c0201a355a")
+    db.doc([
+        text.para([
+            "The board payload: a flat row-major ",
+            text.code("list.of(int())"),
+            " of length width · height, each cell in 0..k (k the empty marker). Replaced wholesale per move; the ",
+            text.link(bitmap.data()),
+            " parallel."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(list.of(int()))
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.anim(
+    db.id("5b1268a6-ea51-434b-bcde-66e62450ab1f")
+    db.doc([
+        text.para([
+            "The last move's stored animation record: ",
+            text.code("demo.match3.anim(nonce, frames)"),
+            " where frames is the list of flat boards from post-swap through quiescence (frame 0 the swapped board, then one frame per derive step: cleared, fallen, refilled, repeated) and nonce is the seed rolled with the command. An extra-data attr on the game: absent means settled; presence is presentation data the browser plays back without holding model state."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(demo.match3.anim())
+    db.shape([int(), list.of(list.of(int()))])
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.deal_exhausted(
+    db.id("8248b25e-b584-4214-941c-c568bc86352a")
+    db.doc([
+        text.para([
+            "The deal-repair exhaustion throw: ",
+            text.code("demo.match3.deal_exhausted(size, k, seed)"),
+            " is the box thrown when the bounded repair recursion cannot produce a match-free board with at least one move (16 attempts). Unreachable at 8 × 8 / 6; the 1 × 1 exhaustion test pins the throw. Not a db.error case -- exhaustion is not a type failure."
+        ])
+    ])
+    db.shape([demo.match3.size(), int(), int()])
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.cell(
+    db.id("32009522-696d-4160-b820-d7a7d7bb80ee")
+    db.doc([
+        text.para([
+            "Read one cell: ",
+            text.code("demo.match3.cell(out, size, data, x, y)"),
+            " unifies out with the cell at origin-top-left (x, y), reading ",
+            text.code("list.at(data, y · w + x)"),
+            ". Out of bounds or a negative coordinate fails (zero solutions); a wrong-typed coordinate throws through the comparisons."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, size, data, x, y]::
+        size = demo.match3.size(w, h)
+        x >= 0
+        y >= 0
+        x < w
+        y < h
+        list.at(out, data, y * w + x)
+    end
+
+    test()::
+        demo.match3.cell(c, demo.match3.size(3, 2), [0, 1, 2, 3, 4, 5], 2, 1)
+        test.eq(5, c)
+        test.fail(demo.match3.cell(_, demo.match3.size(3, 2), [0, 1, 2, 3, 4, 5], 3, 0))
+        test.fail(demo.match3.cell(_, demo.match3.size(3, 2), [0, 1, 2, 3, 4, 5], 0, 2))
+        test.fail(demo.match3.cell(_, demo.match3.size(3, 2), [0, 1, 2, 3, 4, 5], -1, 0))
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.matched(
+    db.id("383f1163-ab1a-4fe7-a58b-c42d03127837")
+    db.doc([
+        text.para([
+            "Membership test: ",
+            text.code("demo.match3.matched(size, k, data, x, y)"),
+            " succeeds iff cell (x, y) is non-empty and belongs to a run of three or more equal kinds horizontally or vertically. The shared helper behind ",
+            text.link(demo.match3.matches()),
+            " and the swap-legality check; the six window tests read the three triples containing the cell on each axis."
+        ])
+    ])
+    db.schema(predicate())
+
+    [size, k, data, x, y]::
+        demo.match3.cell(v, size, data, x, y)
+        v != k
+        try
+            demo.match3.cell(a1, size, data, x - 1, y)
+            a1 = v
+            demo.match3.cell(b1, size, data, x - 2, y)
+            b1 = v
+        then ok()
+        else
+            try
+                demo.match3.cell(a2, size, data, x - 1, y)
+                a2 = v
+                demo.match3.cell(b2, size, data, x + 1, y)
+                b2 = v
+            then ok()
+            else
+                try
+                    demo.match3.cell(a3, size, data, x + 1, y)
+                    a3 = v
+                    demo.match3.cell(b3, size, data, x + 2, y)
+                    b3 = v
+                then ok()
+                else
+                    try
+                        demo.match3.cell(a4, size, data, x, y - 1)
+                        a4 = v
+                        demo.match3.cell(b4, size, data, x, y - 2)
+                        b4 = v
+                    then ok()
+                    else
+                        try
+                            demo.match3.cell(a5, size, data, x, y - 1)
+                            a5 = v
+                            demo.match3.cell(b5, size, data, x, y + 1)
+                            b5 = v
+                        then ok()
+                        else
+                            demo.match3.cell(a6, size, data, x, y + 1)
+                            a6 = v
+                            demo.match3.cell(b6, size, data, x, y + 2)
+                            b6 = v
+                        end
+                    end
+                end
+            end
+        end
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.matches(
+    db.id("f5851e3b-77d5-49ad-9954-71c6e5e573f7")
+    db.doc([
+        text.para([
+            "All matched cells: ",
+            text.code("demo.match3.matches(out, size, k, data)"),
+            " binds out to the sorted, deduplicated list of flat cell indices belonging to any horizontal or vertical run of three or more equal non-empty kinds. A run of four or more clears whole (the whole run's indices are returned); crossing runs share their intersection once; empty cells (k) are never matched. No matches bind ",
+            text.code("[]"),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, size, k, data]::
+        size = demo.match3.size(w, h)
+        m = {
+            i
+            for range.to(y, 0, h)
+            , range.to(x, 0, w)
+            , demo.match3.matched(size, k, data, x, y)
+            , i = y * w + x
+        }
+        map.keys(out, m)
+    end
+
+    test("horizontal, vertical, crossing, and whole-run matches")::
+        demo.match3.matches(h3, demo.match3.size(3, 2), 6, [0, 0, 0, 1, 2, 3])
+        test.eq([0, 1, 2], h3)
+        demo.match3.matches(
+            v4,
+            demo.match3.size(3, 4),
+            6,
+            [0, 1, 2, 0, 3, 4, 0, 5, 1, 0, 2, 3]
+        )
+        test.eq([0, 3, 6, 9], v4)
+        demo.match3.matches(run, demo.match3.size(4, 1), 6, [1, 1, 1, 1])
+        test.eq([0, 1, 2, 3], run)
+        demo.match3.matches(
+            cross,
+            demo.match3.size(3, 3),
+            6,
+            [2, 1, 3, 1, 1, 1, 4, 1, 5]
+        )
+        test.eq([1, 3, 4, 5, 7], cross)
+        demo.match3.matches(none, demo.match3.size(3, 2), 6, [0, 1, 2, 3, 4, 5])
+        test.eq([], none)
+        demo.match3.matches(empties, demo.match3.size(3, 2), 6, [6, 6, 6, 0, 1, 2])
+        test.eq([], empties)
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.fall_col(
+    db.id("042bfae9-3fe8-4c99-a6f0-8b5ce1e7b1a8")
+    db.doc([
+        text.para([
+            "One column's gravity: ",
+            text.code("demo.match3.fall_col(out, size, k, data, x)"),
+            " gathers the column's non-empty cells top-to-bottom, preserving their order, and pads k empties above them to height h -- the strided gather behind ",
+            text.link(demo.match3.fall()),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, size, k, data, x]::
+        size = demo.match3.size(w, h)
+        vals = @list.collect([v]::
+            range.to(y, 0, h)
+            demo.match3.cell(v, size, data, x, y)
+            v != k
+        end)
+        list.length(n, vals)
+        top = h - n
+        out = @list.collect([v]::
+            range.to(y, 0, h)
+            try y < top
+            then v = k
+            else list.at(v, vals, y - top)
+            end
+        end)
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.fall(
+    db.id("2b9c669d-e7fc-4de7-ac2b-4655b7fd1c61")
+    db.doc([
+        text.para([
+            "Gravity: ",
+            text.code("demo.match3.fall(out, size, k, data)"),
+            " applies column gravity to a board carrying empty markers -- each column's non-empty cells drop to the bottom in order, empties rise to the top -- and binds the new flat row-major board. A board with no empties is unchanged."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, size, k, data]::
+        size = demo.match3.size(w, h)
+        cols = @list.collect([col]::
+            range.to(x, 0, w)
+            demo.match3.fall_col(col, size, k, data, x)
+        end)
+        out = [
+            c
+            for range.to(y, 0, h)
+            , range.to(x, 0, w)
+            , list.at(col, cols, x)
+            , list.at(c, col, y)
+        ]
+    end
+
+    test()::
+        demo.match3.fall(fallen, demo.match3.size(3, 3), 6, [0, 6, 1, 6, 2, 6, 3, 4, 5])
+        test.eq([6, 6, 6, 0, 2, 1, 3, 4, 5], fallen)
+        demo.match3.fall(same, demo.match3.size(3, 2), 6, [0, 1, 2, 3, 4, 5])
+        test.eq([0, 1, 2, 3, 4, 5], same)
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.clear(
+    db.id("3543e4f9-5691-4d81-9ed5-c55767a39152")
+    db.doc([
+        text.para([
+            "Clear matched cells: ",
+            text.code("demo.match3.clear(out, k, data, cells)"),
+            " binds data with every flat index in cells replaced by the empty marker k and all other cells untouched -- the clear step's frame."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, k, data, cells]::
+        list.length(n, data)
+        out = @list.collect([nv]::
+            range.to(i, 0, n)
+            list.at(v, data, i)
+            try list.member(i, cells)
+            then nv = k
+            else nv = v
+            end
+        end)
+    end
+
+    test()::
+        demo.match3.clear(c, 6, [0, 1, 2, 3, 4, 5], [1, 4])
+        test.eq([0, 6, 2, 3, 6, 5], c)
+        demo.match3.clear(same, 6, [0, 1], [])
+        test.eq([0, 1], same)
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.swapped(
+    db.id("11a75f0f-8c7a-44c8-a79a-10468493bd65")
+    db.doc([
+        text.para([
+            "Swap two cells in a board value: ",
+            text.code("demo.match3.swapped(out, size, data, x1, y1, x2, y2)"),
+            " binds the board with the values at (x1, y1) and (x2, y2) exchanged; out-of-bounds coordinates fail through ",
+            text.link(demo.match3.cell()),
+            ". Pure value construction -- the adjacency guard is ",
+            text.link(demo.match3.adjacent()),
+            "'s."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, size, data, x1, y1, x2, y2]::
+        size = demo.match3.size(w, h)
+        demo.match3.cell(v1, size, data, x1, y1)
+        demo.match3.cell(v2, size, data, x2, y2)
+        i1 = y1 * w + x1
+        i2 = y2 * w + x2
+        list.length(n, data)
+        out = @list.collect([nv]::
+            range.to(i, 0, n)
+            list.at(v, data, i)
+            try i = i1
+            then nv = v2
+            else try i = i2
+                 then nv = v1
+                 else nv = v
+                 end
+            end
+        end)
+    end
+
+    test()::
+        demo.match3.swapped(s, demo.match3.size(3, 2), [0, 1, 2, 3, 4, 5], 0, 0, 2, 1)
+        test.eq([5, 1, 2, 3, 4, 0], s)
+        test.fail(demo.match3.swapped(_, demo.match3.size(3, 2), [0, 1, 2, 3, 4, 5], 0, 0, 3, 0))
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.adjacent(
+    db.id("a6a91f6a-eb26-47dd-aeb7-c68407e42f99")
+    db.doc([
+        text.para([
+            "Orthogonal adjacency: ",
+            text.code("demo.match3.adjacent(x1, y1, x2, y2)"),
+            " succeeds iff the two cells differ by one on exactly one axis -- the four-neighbor edge the swap command guards. Equal cells and diagonals fail; no bounds are implied (the cell read checks those)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [x1, y1, x2, y2]::
+        y1 = y2
+        x1 = x2 + 1
+    end
+
+    [x1, y1, x2, y2]::
+        y1 = y2
+        x2 = x1 + 1
+    end
+
+    [x1, y1, x2, y2]::
+        x1 = x2
+        y1 = y2 + 1
+    end
+
+    [x1, y1, x2, y2]::
+        x1 = x2
+        y2 = y1 + 1
+    end
+
+    test()::
+        test.ok(demo.match3.adjacent(0, 0, 1, 0))
+        test.ok(demo.match3.adjacent(1, 0, 0, 0))
+        test.ok(demo.match3.adjacent(2, 2, 2, 1))
+        test.fail(demo.match3.adjacent(0, 0, 1, 1))
+        test.fail(demo.match3.adjacent(1, 1, 1, 1))
+        test.fail(demo.match3.adjacent(0, 0, 2, 0))
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.roll(
+    db.id("661d0112-ba70-422b-af87-b3ccff7221c3")
+    db.doc([
+        text.para([
+            "The stateless indexed roll: ",
+            text.code("demo.match3.roll(out, seed, i, k)"),
+            " derives the kind for roll index i from seed and k, purely and deterministically -- no generator state and no sequential threading, so every refill is inspectable before commit and replayable. The recipe is a splitmix-style 30-bit hash: mask seed and i with ",
+            text.code("0x3fffffff"),
+            ", combine ",
+            text.code("(seed + i · 668265263)"),
+            " masked, mix twice with ",
+            text.code("xor-shift 13/16 · 73244475"),
+            " and a final ",
+            text.code("xor-shift 11"),
+            " (every intermediate masked to 30 bits so int overflow never throws), then range-reduce to 0..k-1 through ",
+            text.code("int.mod(h, k)"),
+            ". k must be at least 1 and i non-negative; failure is the no answer."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, seed, i, k]::
+        k >= 1
+        i >= 0
+        s = @int.and(seed, 1073741823)
+        t = @int.and(i, 1073741823)
+        p = @int.and(t * 668265263, 1073741823)
+        z0 = @int.and(s + p, 1073741823)
+        x0 = @int.xor(z0, @int.shr(z0, 13))
+        z1 = @int.and(x0 * 73244475, 1073741823)
+        x1 = @int.xor(z1, @int.shr(z1, 16))
+        z2 = @int.and(x1 * 73244475, 1073741823)
+        h = @int.and(@int.xor(z2, @int.shr(z2, 11)), 1073741823)
+        out = @int.mod(h, k)
+    end
+
+    test()::
+        test.eq(3, @demo.match3.roll(7, 0, 6))
+        test.eq(5, @demo.match3.roll(7, 1, 6))
+        test.eq(3, @demo.match3.roll(7, 2, 6))
+        test.eq(4, @demo.match3.roll(7, 3, 6))
+        test.eq(1, @demo.match3.roll(7, 4, 6))
+        test.eq(3, @demo.match3.roll(7, 5, 6))
+        // determinism: the same (seed, i, k) is the same kind
+        test.eq(@demo.match3.roll(7, 3, 6), @demo.match3.roll(7, 3, 6))
+        // range over a broad sample: every draw lands in 0..k-1
+        draws = [
+            d
+            for range.to(i, 0, 40)
+            , demo.match3.roll(d, 19, i, 6)
+            , d >= 0
+            , d < 6
+        ]
+        list.length(n, draws)
+        test.eq(40, n)
+        test.fail(demo.match3.roll(_, 7, 0, 0))
+        test.fail(demo.match3.roll(_, 7, -1, 6))
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.refill(
+    db.id("88035b03-83d4-4ee0-8cc3-f1c4199eb26f")
+    db.doc([
+        text.para([
+            "Refill the empties: ",
+            text.code("demo.match3.refill(out, size, k, seed, base, data)"),
+            " replaces every empty cell (k) with ",
+            text.code("demo.match3.roll(seed, base + index, k)"),
+            " for its flat cell index, leaving filled cells untouched. base is the round's roll-index offset (round · w · h, starting 0 for the first refill after a swap), so each cascade round draws a disjoint slice of the roll stream with no sequential threading."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, size, k, seed, base, data]::
+        list.length(n, data)
+        out = @list.collect([nv]::
+            range.to(i, 0, n)
+            list.at(v, data, i)
+            try v = k
+            then demo.match3.roll(nv, seed, base + i, k)
+            else nv = v
+            end
+        end)
+    end
+
+    test()::
+        demo.match3.refill(f, demo.match3.size(3, 1), 6, 7, 0, [6, 2, 6])
+        test.eq([3, 2, 3], f)
+        demo.match3.refill(same, demo.match3.size(3, 1), 6, 7, 0, [0, 1, 2])
+        test.eq([0, 1, 2], same)
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.cascade_loop(
+    db.id("ef333a67-6086-429f-94d6-647f6cb6d1cc")
+    db.doc([
+        text.para([
+            "The cascade derive loop: ",
+            text.code("demo.match3.cascade_loop(settled, frames, size, k, seed, base, board)"),
+            " returns board as settled when ",
+            text.link(demo.match3.matches()),
+            " is empty (frames ",
+            text.code("[]"),
+            "), otherwise derives the cleared, fallen, and refilled boards, recurses on the refill at base + w · h, and prepends the three intermediate frames. One frame per derive step -- empties mark the just-cleared board, the fallen board keeps empties at the column tops, the refilled board is full again."
+        ])
+    ])
+    db.schema(predicate())
+
+    [settled, frames, size, k, seed, base, board]::
+        demo.match3.matches(ms, size, k, board)
+        try ms = []
+        then
+            settled = board
+            frames = []
+        else
+            demo.match3.clear(cleared, k, board, ms)
+            demo.match3.fall(fallen, size, k, cleared)
+            demo.match3.refill(filled, size, k, seed, base, fallen)
+            size = demo.match3.size(w, h)
+            base2 = base + w * h
+            demo.match3.cascade_loop(settled, rest, size, k, seed, base2, filled)
+            list.append(frames, [cleared, fallen, filled], rest)
+        end
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.cascade(
+    db.id("b2a987f0-0f34-4b4c-b00c-f6730eec2679")
+    db.doc([
+        text.para([
+            "Settle a post-swap board to quiescence: ",
+            text.code("demo.match3.cascade(out, size, k, seed, data)"),
+            " binds out to ",
+            text.code("[settled, frames]"),
+            " -- the final full board with no matches, and the animation frames: frame 0 is the post-swap input board, then each round's cleared, fallen, and refilled boards through the settled final frame. Frames carry empty markers k where cells were cleared; settled never does. Pure and deterministic from seed."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, size, k, seed, data]::
+        demo.match3.cascade_loop(settled, rest, size, k, seed, 0, data)
+        list.append(frames, [data], rest)
+        out = [settled, frames]
+    end
+
+    test("one round pins swap, clear, fall, and refill frames")::
+        demo.match3.cascade(
+            result,
+            demo.match3.size(3, 3),
+            6,
+            0,
+            [4, 2, 5, 5, 5, 5, 2, 4, 0]
+        )
+        test.eq(
+            [
+                [0, 2, 3, 4, 2, 5, 2, 4, 0]
+                [
+                    [4, 2, 5, 5, 5, 5, 2, 4, 0]
+                    [4, 2, 5, 6, 6, 6, 2, 4, 0]
+                    [6, 6, 6, 4, 2, 5, 2, 4, 0]
+                    [0, 2, 3, 4, 2, 5, 2, 4, 0]
+                ]
+            ],
+            result
+        )
+    end
+
+    test("two rounds loop to quiescence")::
+        demo.match3.cascade(
+            result2,
+            demo.match3.size(3, 3),
+            6,
+            3,
+            [1, 1, 3, 2, 5, 3, 5, 2, 3]
+        )
+        test.eq(
+            [
+                [0, 5, 1, 2, 5, 5, 5, 2, 0]
+                [
+                    [1, 1, 3, 2, 5, 3, 5, 2, 3]
+                    [1, 1, 6, 2, 5, 6, 5, 2, 6]
+                    [1, 1, 6, 2, 5, 6, 5, 2, 6]
+                    [1, 1, 1, 2, 5, 5, 5, 2, 0]
+                    [6, 6, 6, 2, 5, 5, 5, 2, 0]
+                    [6, 6, 6, 2, 5, 5, 5, 2, 0]
+                    [0, 5, 1, 2, 5, 5, 5, 2, 0]
+                ]
+            ],
+            result2
+        )
+    end
+
+    test("a settled board yields one frame and itself")::
+        demo.match3.cascade(q, demo.match3.size(3, 2), 6, 0, [0, 1, 2, 3, 4, 5])
+        test.eq([[0, 1, 2, 3, 4, 5], [[0, 1, 2, 3, 4, 5]]], q)
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.swap_creates(
+    db.id("0b2f2e1f-79fc-4e17-92b9-190536024731")
+    db.doc([
+        text.para([
+            "The swap-legality probe: ",
+            text.code("demo.match3.swap_creates(size, k, data, x1, y1, x2, y2)"),
+            " succeeds iff swapping the two cells leaves a match through either swapped cell (the swapped board is built through ",
+            text.link(demo.match3.swapped()),
+            " and checked through ",
+            text.link(demo.match3.matched()),
+            "). On a settled board no other cell can start matching, so this is exactly 'this swap produces a match'."
+        ])
+    ])
+    db.schema(predicate())
+
+    [size, k, data, x1, y1, x2, y2]::
+        demo.match3.swapped(s2, size, data, x1, y1, x2, y2)
+        try demo.match3.matched(size, k, s2, x1, y1)
+        then ok()
+        else demo.match3.matched(size, k, s2, x2, y2)
+        end
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.moves(
+    db.id("7b779e18-febf-4c72-bf65-5c76e563f8bc")
+    db.doc([
+        text.para([
+            "Legal moves: ",
+            text.code("demo.match3.moves(out, size, k, data)"),
+            " enumerates every adjacent swap on a settled board that produces a match, as ",
+            text.code("[x1, y1, x2, y2]"),
+            " lists in deterministic order -- all horizontal edges row-major (left-to-right pairs), then all vertical edges row-major (top-to-bottom pairs). Empty output is deadlock: the derived game-over signal the renderer's overlay reads. Trivially cheap at 8 × 8 (64 cells × 2 forward neighbors)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, size, k, data]::
+        size = demo.match3.size(w, h)
+        rights = @list.collect([m]::
+            range.to(y, 0, h)
+            range.to(x, 0, w)
+            x2 = x + 1
+            x2 < w
+            demo.match3.swap_creates(size, k, data, x, y, x2, y)
+            m = [x, y, x2, y]
+        end)
+        downs = @list.collect([m]::
+            range.to(y, 0, h)
+            range.to(x, 0, w)
+            y2 = y + 1
+            y2 < h
+            demo.match3.swap_creates(size, k, data, x, y, x, y2)
+            m = [x, y, x, y2]
+        end)
+        list.append(out, rights, downs)
+    end
+
+    test("legal moves, horizontal-first order, and deadlock")::
+        demo.match3.moves(
+            ms1,
+            demo.match3.size(3, 3),
+            6,
+            [1, 3, 1, 2, 5, 3, 5, 2, 3]
+        )
+        test.eq([[1, 0, 2, 0]], ms1)
+        demo.match3.moves(
+            ms2,
+            demo.match3.size(3, 3),
+            6,
+            [4, 2, 0, 0, 4, 0, 3, 0, 2]
+        )
+        test.eq([[1, 2, 2, 2], [1, 1, 1, 2]], ms2)
+        demo.match3.moves(
+            ms3,
+            demo.match3.size(3, 3),
+            6,
+            [0, 1, 0, 1, 2, 1, 2, 3, 2]
+        )
+        test.eq([[1, 0, 1, 1], [1, 1, 1, 2]], ms3)
+        demo.match3.moves(
+            dead,
+            demo.match3.size(3, 3),
+            6,
+            [3, 5, 4, 2, 4, 3, 4, 2, 0]
+        )
+        test.eq([], dead)
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.bad_cell(
+    db.id("6ae994a1-2452-4379-bd9c-a6cdee4726ca")
+    db.doc([
+        text.para([
+            "The deal repair's conflict test: ",
+            text.code("demo.match3.bad_cell(size, acc, x, y, v)"),
+            " succeeds when placing kind v at (x, y) over the row-major prefix acc would complete a horizontal or vertical run of three -- the left two or the two above. Internal to ",
+            text.link(demo.match3.deal_board()),
+            "'s repair."
+        ])
+    ])
+    db.schema(predicate())
+
+    [size, acc, x, y, v]::
+        size = demo.match3.size(w, h)
+        i = y * w + x
+        try
+            x >= 2
+            list.at(a1, acc, i - 1)
+            a1 = v
+            list.at(b1, acc, i - 2)
+            b1 = v
+        then ok()
+        else
+            y >= 2
+            list.at(a2, acc, i - w)
+            a2 = v
+            list.at(b2, acc, i - 2 * w)
+            b2 = v
+        end
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.pick(
+    db.id("c8cf1935-3a77-4348-b1a7-46e8c1573994")
+    db.doc([
+        text.para([
+            "Choose one cell's kind during deal repair: ",
+            text.code("demo.match3.pick(out, size, k, seed, base, x, y, acc, off)"),
+            " tries candidates cyclically from the cell's roll (",
+            text.code("roll + off"),
+            ", wrapped once when >= k) starting at off 0 and recursing to off + 1 while ",
+            text.link(demo.match3.bad_cell()),
+            " rejects it; failure when off reaches k (no kind avoids the run) bubbles to the repair's exhaustion throw."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, size, k, seed, base, x, y, acc, off]::
+        size = demo.match3.size(w, h)
+        off < k
+        i = y * w + x
+        demo.match3.roll(v0, seed, base + i, k)
+        cand = v0 + off
+        try cand >= k
+        then c = cand - k
+        else c = cand
+        end
+        try demo.match3.bad_cell(size, acc, x, y, c)
+        then demo.match3.pick(out, size, k, seed, base, x, y, acc, off + 1)
+        else out = c
+        end
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.repair(
+    db.id("aa121327-22ba-4bd5-9ef7-6d26da1b53fa")
+    db.doc([
+        text.para([
+            "Fill a deal board row-major with no initial matches: ",
+            text.code("demo.match3.repair(out, size, k, seed, base, x, y, acc)"),
+            " walks cells (x, y) from (0, 0) to the end of the board, choosing each kind through ",
+            text.link(demo.match3.pick()),
+            " against the accumulated prefix, then binds out to the completed flat board. A cell with no legal kind throws ",
+            text.link(demo.match3.deal_exhausted()),
+            " -- impossible for k >= 3 (at most two kinds are forbidden per cell), unreachable at 8 × 8 / 6."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, size, k, seed, base, x, y, acc]::
+        size = demo.match3.size(w, h)
+        try y = h
+        then out = acc
+        else
+            try demo.match3.pick(v, size, k, seed, base, x, y, acc, 0)
+            then
+                list.append(acc2, acc, [v])
+                try x + 1 = w
+                then nx = 0
+                     ny = y + 1
+                else nx = x + 1
+                     ny = y
+                end
+                demo.match3.repair(out, size, k, seed, base, nx, ny, acc2)
+            else throw(demo.match3.deal_exhausted(size, k, seed))
+            end
+        end
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.deal_try(
+    db.id("a8aa96f2-f8e6-408e-950f-6e0bd7ae9f33")
+    db.doc([
+        text.para([
+            "One bounded deal attempt: ",
+            text.code("demo.match3.deal_try(out, size, k, seed, attempt)"),
+            " repairs a board from roll base attempt · w · h and accepts it iff ",
+            text.link(demo.match3.moves()),
+            " is non-empty; otherwise recurses to attempt + 1. attempt = 16 throws ",
+            text.link(demo.match3.deal_exhausted()),
+            " -- the repair bound is 16."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, size, k, seed, attempt]::
+        try attempt < 16
+        then
+            size = demo.match3.size(w, h)
+            n = w * h
+            base = attempt * n
+            demo.match3.repair(board, size, k, seed, base, 0, 0, [])
+            demo.match3.moves(ms, size, k, board)
+            try list.first(_, ms)
+            then out = board
+            else demo.match3.deal_try(out, size, k, seed, attempt + 1)
+            end
+        else throw(demo.match3.deal_exhausted(size, k, seed))
+        end
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.deal_board(
+    db.id("6cffb75c-68a2-4ff5-b524-5d72b3261995")
+    db.doc([
+        text.para([
+            "The pure deal generator: ",
+            text.code("demo.match3.deal_board(out, size, k, seed)"),
+            " binds a deterministic board with no initial matches and at least one legal move, repaired from seed through ",
+            text.link(demo.match3.roll()),
+            " -- each attempt uses roll base attempt · w · h, repairs matches greedily row-major, and retries up to 16 times before throwing ",
+            text.link(demo.match3.deal_exhausted()),
+            ". Same seed, same board; different seeds diverge. Requires w, h positive and k at least 1."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, size, k, seed]::
+        size = demo.match3.size(w, h)
+        w > 0
+        h > 0
+        k >= 1
+        demo.match3.deal_try(out, size, k, seed, 0)
+    end
+
+    test("deals are match-free, move-bearing, and deterministic")::
+        demo.match3.deal_board(b1, demo.match3.size(3, 3), 6, 42)
+        demo.match3.deal_board(b2, demo.match3.size(3, 3), 6, 42)
+        test.eq(b1, b2)
+        list.length(n1, b1)
+        test.eq(9, n1)
+        demo.match3.matches(ms, demo.match3.size(3, 3), 6, b1)
+        test.eq([], ms)
+        demo.match3.moves(mv, demo.match3.size(3, 3), 6, b1)
+        list.first(_, mv)
+        // a different seed draws a different board
+        demo.match3.deal_board(b3, demo.match3.size(3, 3), 6, 43)
+        test.fail(b1 = b3)
+    end
+
+    test("exhaustion throws the deal_exhausted box")::
+        catch(
+            demo.match3.deal_exhausted(sz, kk, ss)::
+                test.eq(demo.match3.size(1, 1), sz)
+                test.eq(6, kk)
+                test.eq(0, ss)
+            end,
+            [demo.match3.deal_board(_, demo.match3.size(1, 1), 6, 0)]
+        )
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.swap(
+    db.id("9ebc41a5-53f4-474d-bd67-da1a8a9c2cf8")
+    db.doc([
+        text.para([
+            "The swap command: ",
+            text.code("demo.match3.swap(game, seed, x1, y1, x2, y2)"),
+            " -- one gesture, one transaction. The batch reads the game's required attrs, guards the pair orthogonally adjacent (" ,
+            text.link(demo.match3.adjacent()),
+            "), the board settled (no standing matches), and the swap legal (the swapped board has a match), then derives the whole cascade to quiescence through ",
+            text.link(demo.match3.cascade()),
+            " and writes the settled board plus ",
+            text.code("demo.match3.anim(seed, frames)"),
+            " (the seed doubles as the playback nonce; the handle rolls it fresh per gesture)."
+        ])
+        text.para([
+            "Failure is the silent veto: an illegal or non-adjacent swap produces zero solutions and no transaction (the head-match discipline); cells are never touched individually. An existing anim record is retracted and replaced in the same transaction, and undo of the command is exactly one transaction restoring both the old board and the old animation."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([demo.match3(), int(), int(), int(), int(), int()])
+
+    db.command.batch(batch, game, seed, x1, y1, x2, y2)::
+        db.pull(game, [
+            demo.match3.size(size)
+            demo.match3.kind_count(k)
+            demo.match3.data(data)
+        ])
+        demo.match3.adjacent(x1, y1, x2, y2)
+        demo.match3.matches(standing, size, k, data)
+        standing = []
+        demo.match3.swapped(s2, size, data, x1, y1, x2, y2)
+        demo.match3.matches(ms, size, k, s2)
+        list.first(_, ms)
+        demo.match3.cascade(result, size, k, seed, s2)
+        [settled, frames] = result
+        try db.datom(demo.match3.anim(game, old_anim))
+        then
+            anim_moves = [
+                [db.op.retract(), game, demo.match3.anim(), old_anim]
+                [db.op.assert(), game, demo.match3.anim(), demo.match3.anim(seed, frames)]
+            ]
+        else
+            anim_moves = [
+                [db.op.assert(), game, demo.match3.anim(), demo.match3.anim(seed, frames)]
+            ]
+        end
+        list.append(
+            data_moves,
+            [
+                [db.op.retract(), game, demo.match3.data(), data]
+                [db.op.assert(), game, demo.match3.data(), settled]
+            ],
+            anim_moves
+        )
+        batch = data_moves
+    end
+
+    test("a legal swap writes the settled board and anim; undo restores both")::
+        uuid.now(g)
+        board = [4, 2, 5, 2, 5, 5, 5, 4, 0]
+        db.transact(_, [
+            [g, db.schema(), demo.match3()]
+            [g, demo.match3.size(), demo.match3.size(3, 3)]
+            [g, demo.match3.kind_count(), 6]
+            [g, demo.match3.data(), board]
+        ])
+        db.command.execute(tx, demo.match3.swap(g, 0, 0, 1, 0, 2))
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(demo.match3.swap(g, 0, 0, 1, 0, 2), stamp)
+        test.ok(
+            db.datom(
+                demo.match3.data(
+                    g,
+                    [0, 2, 3, 4, 2, 5, 2, 4, 0]
+                )
+            )
+        )
+        db.datom(demo.match3.anim(g, anim))
+        test.eq(
+            demo.match3.anim(
+                0,
+                [
+                    [4, 2, 5, 5, 5, 5, 2, 4, 0]
+                    [4, 2, 5, 6, 6, 6, 2, 4, 0]
+                    [6, 6, 6, 4, 2, 5, 2, 4, 0]
+                    [0, 2, 3, 4, 2, 5, 2, 4, 0]
+                ]
+            ),
+            anim
+        )
+        // undo is one transaction, anim included
+        db.command.execute(_, db.tx.undo(tx))
+        test.ok(db.datom(demo.match3.data(g, board)))
+        test.fail(db.datom(demo.match3.anim(g, _)))
+    end
+
+    test("a click replaces the standing anim record")::
+        uuid.now(g)
+        board = [4, 2, 5, 2, 5, 5, 5, 4, 0]
+        old_anim = demo.match3.anim(99, [])
+        db.transact(_, [
+            [g, db.schema(), demo.match3()]
+            [g, demo.match3.size(), demo.match3.size(3, 3)]
+            [g, demo.match3.kind_count(), 6]
+            [g, demo.match3.data(), board]
+            [g, demo.match3.anim(), old_anim]
+        ])
+        db.command.execute(_, demo.match3.swap(g, 0, 0, 1, 0, 2))
+        test.fail(db.datom(demo.match3.anim(g, old_anim)))
+        db.datom(demo.match3.anim(g, new_anim))
+        demo.match3.anim(0, _) = new_anim
+    end
+
+    test("illegal swaps veto silently")::
+        uuid.now(g)
+        board = [4, 2, 5, 2, 5, 5, 5, 4, 0]
+        db.transact(_, [
+            [g, db.schema(), demo.match3()]
+            [g, demo.match3.size(), demo.match3.size(3, 3)]
+            [g, demo.match3.kind_count(), 6]
+            [g, demo.match3.data(), board]
+        ])
+        // non-adjacent
+        test.fail(db.command.execute(_, demo.match3.swap(g, 0, 0, 0, 2, 2)))
+        // adjacent but no match produced
+        test.fail(db.command.execute(_, demo.match3.swap(g, 0, 1, 0, 2, 0)))
+        // out of bounds
+        test.fail(db.command.execute(_, demo.match3.swap(g, 0, 0, 1, 0, 3)))
+        test.ok(db.datom(demo.match3.data(g, board)))
+        test.fail(db.datom(demo.match3.anim(g, _)))
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.deal(
+    db.id("e43004fb-b783-421d-8cdd-40a3dffaba37")
+    db.doc([
+        text.para([
+            "The re-deal command: ",
+            text.code("demo.match3.deal(game, seed)"),
+            " replaces the game's board with ",
+            text.link(demo.match3.deal_board()),
+            "'s match-free, move-bearing board for seed and retracts any standing ",
+            text.link(demo.match3.anim()),
+            " (a fresh board is settled). One transaction, undo restores the old board and old animation record; the seed is the handle's fresh roll (entropy never enters the batch)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([demo.match3(), int()])
+
+    db.command.batch(batch, game, seed)::
+        db.pull(game, [
+            demo.match3.size(size)
+            demo.match3.kind_count(k)
+            demo.match3.data(old)
+        ])
+        demo.match3.deal_board(new_data, size, k, seed)
+        try db.datom(demo.match3.anim(game, old_anim))
+        then anim_moves = [[db.op.retract(), game, demo.match3.anim(), old_anim]]
+        else anim_moves = []
+        end
+        list.append(
+            batch,
+            [
+                [db.op.retract(), game, demo.match3.data(), old]
+                [db.op.assert(), game, demo.match3.data(), new_data]
+            ],
+            anim_moves
+        )
+    end
+
+    test("deal replaces the board, clears anim, and undoes in one step")::
+        uuid.now(g)
+        old_anim = demo.match3.anim(5, [])
+        db.transact(_, [
+            [g, db.schema(), demo.match3()]
+            [g, demo.match3.size(), demo.match3.size(3, 3)]
+            [g, demo.match3.kind_count(), 6]
+            [g, demo.match3.data(), [0, 1, 2, 3, 4, 5, 0, 1, 2]]
+            [g, demo.match3.anim(), old_anim]
+        ])
+        demo.match3.deal_board(expected, demo.match3.size(3, 3), 6, 7)
+        db.command.execute(tx, demo.match3.deal(g, 7))
+        test.ok(db.datom(demo.match3.data(g, expected)))
+        test.fail(db.datom(demo.match3.anim(g, _)))
+        demo.match3.matches(ms, demo.match3.size(3, 3), 6, expected)
+        test.eq([], ms)
+        db.command.execute(_, db.tx.undo(tx))
+        test.ok(db.datom(demo.match3.data(g, [0, 1, 2, 3, 4, 5, 0, 1, 2])))
+        test.ok(db.datom(demo.match3.anim(g, old_anim)))
+    end
+)
+
+// Refs: adr/0223-the-match3-model.md (ADR-0223)
+demo.match3.opening(
+    db.id("3f0a05f6-bdb4-4374-a577-097f4c5f00af")
+    db.doc([
+        text.para([
+            "The authored opening board: an 8 × 8, 6-kind match-3 game with no initial matches and 23 legal moves. The registry constructor (slice 2) deals this curated board; randomized deals are ",
+            text.link(demo.match3.deal()),
+            " from the view's own handle. The test self-validates through the model's own predicates -- well-formedness, no matches, at least one move."
+        ])
+    ])
+    db.schema(demo.match3())
+    demo.match3.size(demo.match3.size(8, 8))
+    demo.match3.kind_count(6)
+    demo.match3.data([
+        0, 2, 3, 5, 2, 5, 4, 2
+        5, 1, 5, 5, 2, 5, 4, 1
+        4, 0, 2, 3, 3, 4, 2, 4
+        3, 4, 0, 1, 0, 3, 3, 2
+        3, 2, 0, 5, 1, 4, 3, 3
+        2, 2, 1, 2, 2, 3, 2, 5
+        2, 0, 4, 5, 3, 3, 0, 5
+        0, 2, 5, 3, 3, 2, 4, 3
+    ])
+
+    test()::
+        db.pull(demo.match3.opening(), [
+            demo.match3.size(size)
+            demo.match3.kind_count(k)
+            demo.match3.data(data)
+        ])
+        test.eq(demo.match3.size(8, 8), size)
+        test.eq(6, k)
+        list.length(n, data)
+        test.eq(64, n)
+        demo.match3.matches(ms, size, k, data)
+        test.eq([], ms)
+        demo.match3.moves(mv, size, k, data)
+        list.first(_, mv)
+    end
+)

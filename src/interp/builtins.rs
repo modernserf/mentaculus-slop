@@ -545,6 +545,8 @@ pub const HEAD_NAMES: &[&str] = &[
     "int.not",
     "int.shl",
     "int.shr",
+    "int.div",
+    "int.mod",
 ];
 
 /// Extra head names constructed by the engine as values (not callables):
@@ -6480,6 +6482,59 @@ pub fn int_shr(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
     shift2(m, args, false)
 }
 
+/// `int.div/3` and `int.mod/3` — exact integer division and its paired
+/// modulo (floor semantics, Python's `//` and `%`): `a = q · b + r` with
+/// `r` taking the divisor's sign. Strict number operands throw
+/// type_mismatch left-to-right (floats are rejected by the int match); a
+/// zero divisor throws type_mismatch("non-zero int", "int"), and the one
+/// overflowing pair (i64::MIN with -1) throws the plain overflow string.
+fn int_divmod(m: &mut Machine, args: &[Term], want_div: bool) -> Flow {
+    let a = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let b = match materialize(&m.subst, &args[2]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let (x, y) = match (&*a.0, &*b.0) {
+        (ValueData::Int(x), ValueData::Int(y)) => (*x, *y),
+        (ValueData::Int(_), _) => {
+            return Flow::Throw(type_mismatch("number", b.type_name()));
+        }
+        _ => return Flow::Throw(type_mismatch("number", a.type_name())),
+    };
+    if y == 0 {
+        return Flow::Throw(type_mismatch("non-zero int", "int"));
+    }
+    let name = if want_div { "int.div" } else { "int.mod" };
+    let Some(q) = x.checked_div(y) else {
+        return Flow::Throw(Value::string(format!("integer overflow in {name}")));
+    };
+    let Some(r) = x.checked_rem(y) else {
+        return Flow::Throw(Value::string(format!("integer overflow in {name}")));
+    };
+    // Rust truncates toward zero; floor division steps the quotient down
+    // when the remainder and divisor have opposite signs (r + y then holds
+    // the paired modulo, taking the divisor's sign).
+    let (q, r) = if r != 0 && (r < 0) != (y < 0) {
+        (q - 1, r + y)
+    } else {
+        (q, r)
+    };
+    unify_out(m, &args[0], Value::int(if want_div { q } else { r }))
+}
+
+/// `int.div/3` — exact floor integer division (output-first).
+pub fn int_div(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    int_divmod(m, args, true)
+}
+
+/// `int.mod/3` — paired modulo with the divisor's sign (output-first).
+pub fn int_mod(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    int_divmod(m, args, false)
+}
+
 pub fn type_check(expected: &'static str, m: &mut Machine, args: &[Term]) -> Flow {
     let Some(v) = materialize(&m.subst, &args[0]) else {
         return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
@@ -9411,6 +9466,19 @@ mod tests {
         assert_eq!(date_i(&run("int.or(out, 6, 3)"), "out"), 7);
         assert_eq!(date_i(&run("int.xor(out, 6, 3)"), "out"), 5);
         assert_eq!(date_i(&run("int.not(out, 0)"), "out"), -1);
+        assert_eq!(date_i(&run("int.div(out, 7, 3)"), "out"), 2);
+        assert_eq!(date_i(&run("int.div(out, -7, 3)"), "out"), -3);
+        assert_eq!(date_i(&run("int.div(out, 7, -3)"), "out"), -3);
+        assert_eq!(date_i(&run("int.mod(out, 7, 3)"), "out"), 1);
+        assert_eq!(date_i(&run("int.mod(out, -7, 3)"), "out"), 2);
+        assert_eq!(date_i(&run("int.mod(out, 7, -3)"), "out"), -2);
+        let steps = run("int.div(out, 1, 0)");
+        let err = steps[0].as_ref().unwrap_err();
+        let (_, items) = err.resolve_box().unwrap();
+        assert_eq!(items[0], Value::string("non-zero int".into()));
+        let steps = run("int.div(out, (-9223372036854775807 - 1), -1)");
+        let err = steps[0].as_ref().unwrap_err();
+        assert_eq!(err.resolve_string().unwrap(), "integer overflow in int.div");
         let steps = run("bytes.of(b, [256])");
         let err = steps[0].as_ref().unwrap_err();
         let (_, items) = err.resolve_box().unwrap();

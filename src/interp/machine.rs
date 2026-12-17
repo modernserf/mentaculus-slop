@@ -2328,6 +2328,8 @@ impl Machine {
             ("int.not", 2) => builtins::int_not(self, args, cont),
             ("int.shl", 3) => builtins::int_shl(self, args, cont),
             ("int.shr", 3) => builtins::int_shr(self, args, cont),
+            ("int.div", 3) => builtins::int_div(self, args, cont),
+            ("int.mod", 3) => builtins::int_mod(self, args, cont),
             // box/3: the box value's structural view (glossary box) —
             // box(v, id, items): decompose when v resolves, construct when
             // it doesn't; never throws.

@@ -274,6 +274,7 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0217 — The pattern editor — the `pattern.get`/`pattern.set`/`pattern.fill` bit builtins, the single-ink click/drag gesture, the demo tile editor and its golden](adr/0217-the-pattern-editor.md)
 - [0218 — The pattern constructor — the two-field form, the shared `demo.create.mount` skeleton, the bounded square size, the blank product, and the in-place transform to the editor](adr/0218-the-pattern-constructor.md)
 - [0221 — The REPL session constructor — `demo.morph.new.repl.session`'s `demo.repl.session` blank pin, the punned-view mount, the seven-row menu geometry, and the multi-session review surface](adr/0221-the-repl-session-constructor.md)
+- [0223 — The match-3 model — the board value, the pure derive roster, the seed discipline, and the two commands](adr/0223-the-match3-model.md)
 
 ## Backlog
 
