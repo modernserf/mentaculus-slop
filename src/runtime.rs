@@ -173,6 +173,10 @@ pub fn load_glossary_text(m: &mut Machine, text: &str, force: bool) -> Result<bo
         // still carrying the retired demo.board.label/db.command.label attrs)
         // re-lands so the display helpers resolve.
         && id(m, "db.label").is_ok()
+        // ADR-0214's default theme and the theme view's label_of identity
+        // read: a log predating them re-lands so the theme duplicate's
+        // absent-screen fallback resolves and an unnamed duplicate renders.
+        && id(m, "color.theme.default").is_ok()
     {
         return Ok(false);
     }
@@ -274,6 +278,18 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
     // which is also the honest answer for a log the probe cannot
     // understand.
     if id(m, "demo.form.bitmap").is_err() {
+        return false;
+    }
+    // ADR-0218/ADR-0213's shared create-and-mount skeleton and color
+    // constructor: a log seeded before them re-lands the demo definitions
+    // once (the menu would otherwise keep listing the old flows and the
+    // constructors would call a missing predicate).
+    if id(m, "demo.create.mount").is_err() || id(m, "demo.morph.new.color").is_err() {
+        return false;
+    }
+    // ADR-0214's theme-duplicate constructor: a log seeded before it re-lands
+    // the demo definitions once so the six-row create menu lists it.
+    if id(m, "demo.morph.new.color.theme").is_err() {
         return false;
     }
     // ADR-0185's song gallery: a log seeded before the cue-form song re-lands

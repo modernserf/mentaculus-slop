@@ -4186,8 +4186,12 @@ color.theme(
             "The ident is one in three roles, the ",
             text.link(color()),
             " pun: the family schema, the value-side ref, and this default view (ADR-0167). The view is a card carrying the theme's ",
-            text.code("db.ident"),
-            " in ",
+            text.code("db.label_of"),
+            " display name (stored ",
+            text.link(db.label()),
+            ", else ",
+            text.link(db.ident()),
+            ", else the rendered value -- so an unnamed duplicate still renders its slots) in ",
             text.link(headline.small()),
             ", a four-swatch row, and a ",
             text.code("use"),
@@ -4236,7 +4240,7 @@ color.theme(
             db.datom(theme, db.schema(), color.theme())
         then
             color.theme.slots(rows, theme)
-            db.datom(theme, db.ident(), name)
+            db.label_of(name, theme)
             db.datom(ui.style.font_face(headline.small(), face))
             db.datom(ui.style.font_size(headline.small(), fsz))
             identity = ui.text(
@@ -4429,6 +4433,29 @@ color.theme(
         test.fail(apply([_, m, point(38.0, 30.0), color.rgba(1, 2, 3, 1.0)], dclause))
         // and the registry stamp
         test.ok(db.datom(ui.view.of(color.theme(), color.theme())))
+        // an unnamed theme (the constructor's slots-only duplicate) still
+        // renders its swatches: the identity line takes db.label_of's
+        // rendered fallback rather than requiring db.ident
+        uuid.now(unnamed)
+        uuid.now(unm)
+        db.transact(_, [
+            [unnamed, db.schema(), color.theme()]
+            [unnamed, color.background(), color.rgba(1, 2, 3, 1.0)]
+            [unnamed, color.tint(), color.rgba(4, 5, 6, 1.0)]
+            [unnamed, color.tone(), color.rgba(7, 8, 9, 1.0)]
+            [unnamed, color.foreground(), color.rgba(10, 11, 12, 1.0)]
+            [unm, ui.morph.view(), color.theme()]
+            [unm, ui.morph.position(), point(10.0, 10.0)]
+            [unm, ui.morph.size(), size(148.0, 58.0)]
+            [unm, ui.morph.parent(), board]
+            [unm, ui.morph.value(), unnamed]
+        ])
+        apply([tree_un, unm], rclause)
+        ui.section(_, kids_un) = tree_un
+        kids_un = [card_un, identity_un, use_un, _, _, _, _]
+        card_un = ui.rect(_)
+        identity_un = ui.text(_, @db.label_of(unnamed))
+        test.ok(db.datom(unm, ui.morph.view(), color.theme()))
     end
 )
 
@@ -4476,6 +4503,34 @@ color.theme.slots(
             [color.tone(), color.rgba(7, 8, 9, 1.0), "to", 76.0, 22.0, color.foreground()]
             [color.foreground(), color.rgba(10, 11, 12, 1.0), "fg", 112.0, 22.0, color.background()]
         ]
+    end
+)
+
+// Refs: adr/0002-color-and-patterns.md (ADR-0002); adr/0100-screen-theme.md (ADR-0100)
+//   adr/0214-the-theme-constructor.md (ADR-0214)
+color.theme.default(
+    db.id("01a2b00a-0000-7000-8000-0000000000d1")
+    db.doc([
+        text.para([
+            "The compositor's default palette as data: the light theme ADR-0002 names -- white background, yellow tint, indigo tone, black foreground -- the effective theme when a screen carries no ",
+            text.link(ui.screen.theme()),
+            " datom (ADR-0100). The theme-duplicate constructor falls back to it, so an absent-theme screen duplicates the palette it is actually painted with; undoing a ",
+            text.link(ui.screen.set_theme()),
+            " on an absent-theme screen restores the same effective theme."
+        ])
+    ])
+    db.schema(color.theme())
+    color.background(color.rgba(255, 255, 255, 1.0))
+    color.tint(color.rgba(255, 255, 0, 1.0))
+    color.tone(color.rgba(75, 75, 130, 1.0))
+    color.foreground(color.rgba(0, 0, 0, 1.0))
+
+    test()::
+        test.ok(db.datom(color.theme.default(), db.schema(), color.theme()))
+        test.ok(db.datom(color.theme.default(), color.background(), color.rgba(255, 255, 255, 1.0)))
+        test.ok(db.datom(color.theme.default(), color.tint(), color.rgba(255, 255, 0, 1.0)))
+        test.ok(db.datom(color.theme.default(), color.tone(), color.rgba(75, 75, 130, 1.0)))
+        test.ok(db.datom(color.theme.default(), color.foreground(), color.rgba(0, 0, 0, 1.0)))
     end
 )
 
@@ -5555,7 +5610,11 @@ db.create(
             text.link(ui.morph.create()),
             " writer -- the five asserts, the size and extra data as params, the selection, and the mode handoff -- factored once (",
             text.link("adr/0180-the-standard-create-writer.md", ["ADR-0180"]),
-            "), each constructor keeping only its cascade arithmetic."
+            "), and composes it through the demo-level ",
+            text.code("demo.create.mount"),
+            " skeleton, which also owns the family cascade arithmetic so a constructor keeps only its value, view, params, and family list (",
+            text.link("adr/0218-the-pattern-constructor.md", ["ADR-0218"]),
+            ")."
         ])
         text.para([
             "The registry is data, read by its consumers: the enumeration is the EAVT scan over ",
@@ -20583,7 +20642,11 @@ ui.morph.create(
         text.para([
             "Position is the caller's obligation: the writer does not default pt. The constructors' cascade (",
             text.code("origin + 12 + 20·n"),
-            ", n a family count) is chrome aesthetics and demo knowledge, so it stays in each constructor. Assert-only, like spawn: plain asserts, no retracts, a non-fresh id a constraint-one rejection, loud and correct. The batch is pure and ",
+            ", n a family count) is chrome aesthetics and demo knowledge, so its shared home is the demo-level ",
+            text.code("demo.create.mount"),
+            " skeleton rather than this writer (",
+            text.link("adr/0218-the-pattern-constructor.md", ["ADR-0218"]),
+            "). Assert-only, like spawn: plain asserts, no retracts, a non-fresh id a constraint-one rejection, loud and correct. The batch is pure and ",
             text.code("apply"),
             "-composable -- a constructor reads the command's clause and applies it around its own computed geometry (the ",
             text.code("demo.morph.pickup"),

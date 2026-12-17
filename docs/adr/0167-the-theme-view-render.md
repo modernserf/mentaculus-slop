@@ -35,3 +35,7 @@ Two details force a decision rather than a convention:
 - A short frame clips the swatch row rather than reflowing it. The gallery's morphs are seeded large enough; a resized morph is the owner's business, exactly as every other view's frame is.
 - The foreground label's inverted inline map is a second spelling of `headline.small`'s face and size. Restyling the entity moves the identity line and three labels; the fourth follows only if its face/size are edited too — accepted to keep the contrast rule local and visible.
 - No screen golden moves: the gallery board is off-screen at boot and the graphics board is not a golden.
+
+## Amendment (2026-12-16, the theme constructor)
+
+[ADR-0214](0214-the-theme-constructor.md) widens the identity line's read from `db.datom(theme, db.ident(), name)` to `db.label_of(name, theme)` — stored `db.label`, else `db.ident`, else the rendered value — so a slots-only duplicate minted by `demo.morph.new.color.theme` (no `db.ident`, no `db.label`) still renders its swatches instead of failing the render clause. Named themes render byte-identically; the card, geometry, contrast rule, and `use` button are unchanged.

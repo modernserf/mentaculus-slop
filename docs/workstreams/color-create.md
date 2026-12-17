@@ -56,4 +56,4 @@ Phase 2 then exercises the registry's form-less flow against a product that is _
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 - **Merge-order note**: the `pattern` workstream's create slice consumes the skeleton this workstream promotes; if both are open at merge time, land this one first.
 
-Status: triaged; awaiting sandbox handoff.
+Status: merged into main on 2026-12-16.
