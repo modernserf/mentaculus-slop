@@ -298,6 +298,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#b49094bc4d8e — Undo and redo shortcut targeting over the command log](backlog/b49094bc4d8e-undo-shortcut-targeting.md)
 - [#0f6ca5b1ed9e — Undo grouping: coalescing related transactions](backlog/0f6ca5b1ed9e-undo-effect-grouping.md)
 - [#3a4195f91b4b — Read-then-retract-or-assert batch helper](backlog/3a4195f91b4b-read-then-set-batch-sugar.md)
+- [#8b865df6910d — The db.query create-and-edit surface (the stored-query editor)](backlog/8b865df6910d-db-query-editor.md)
 
 ### Decided, not built
 
