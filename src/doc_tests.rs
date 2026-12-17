@@ -1352,11 +1352,12 @@ fn glossary_entry_count() {
     let data = std::fs::read_to_string(GLOSSARY_PATH).expect("can read docs/glossary.mnt");
     let entries = crate::validator::parse_entries(&data)
         .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
-    // ADR-0225 added ui.step and ui.section.step (the step phase); update
-    // this pin deliberately with any vocabulary growth.
+    // ADR-0225 added ui.step and ui.section.step (the step phase); ADR-0226
+    // added bitmap.encoding.theme2. Update this pin deliberately with any
+    // vocabulary growth.
     assert_eq!(
         entries.len(),
-        759,
+        760,
         "glossary entry count changed; update this test deliberately"
     );
 }

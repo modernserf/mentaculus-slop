@@ -277,6 +277,10 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0223 — The match-3 model — the board value, the pure derive roster, the seed discipline, and the two commands](adr/0223-the-match3-model.md)
 - [0224 — The match-3 view — the punned board, the shared geometry, gap-click swaps, the overlay, the tileset picker, the games board, and the constructor](adr/0224-the-match3-view.md)
 - [0225 — The ephemeral step phase — `ui.step`/`ui.section.step`, frame-child content selection, the per-section nonce-latched browser clock, dirty bands, reduced motion, and the match-3 playback](adr/0225-the-ephemeral-step-phase.md)
+- [0226 — The theme2 encoding — a 2-bit theme-slot-index bitmap resolved at draw time](adr/0226-theme2-encoding.md)
+- [0227 — The bitmap editor's declared params and inspector controls — the four params, encoding-split ink, the section's color/zoom/tool controls, EXT, and the board button retirement](adr/0227-bitmap-editor-params-and-controls.md)
+- [0228 — The palette entity and the swatch-grid view — an ordered rgba8 list plus stored query, declared rows/target params, and the shared cell geometry](adr/0228-the-palette-entity-and-grid.md)
+- [0229 — The palette mount and one-stamp pick — demo.palette.open, the mode handoff, and the ui.view.param.set pick through ui.picker.run](adr/0229-the-palette-mount-and-pick.md)
 
 ## Backlog
 
@@ -309,6 +313,9 @@ The backlog is the single home for work not yet done — both undecided question
 - [#3a4195f91b4b — Read-then-retract-or-assert batch helper](backlog/3a4195f91b4b-read-then-set-batch-sugar.md)
 - [#8b865df6910d — The db.query create-and-edit surface (the stored-query editor)](backlog/8b865df6910d-db-query-editor.md)
 - [#7ebf5c6409b2 — Command-button entropy: a seeded deal button](backlog/7ebf5c6409b2-command-button-entropy.md)
+- [#a6e571bd7d5f — Bitmap editor brush size](backlog/a6e571bd7d5f-bitmap-editor-brush-size.md)
+- [#9a259913ecde — Bitmap editor brush pattern](backlog/9a259913ecde-bitmap-editor-brush-pattern.md)
+- [#53ca7e9d13d1 — Bitmap editor eyedropper](backlog/53ca7e9d13d1-bitmap-eyedropper.md)
 
 ### Decided, not built
 
@@ -339,6 +346,8 @@ The backlog is the single home for work not yet done — both undecided question
 - [#e7bcceeafbdd — Tear-off refinements: source-sized ghost and spawn, screen-layer tear-off landing](backlog/e7bcceeafbdd-tear-off-source-and-screen.md)
 - [#bd45163454d5 — In-view undo conflict resolution and dangling-reference hints](backlog/bd45163454d5-undo-resolution-surface.md)
 - [#45a7b437cf9d — Promote the morph close command to standard vocabulary](backlog/45a7b437cf9d-morph-close-command.md)
+- [#a9db5b59d14c — The bitmap resize form and bitmap.blit content transforms](backlog/a9db5b59d14c-bitmap-resize-form.md)
+- [#3a91096fcdc6 — Palette authoring and swappable rgba8 palettes](backlog/3a91096fcdc6-palette-authoring.md)
 
 ### Dormant — reopen on trigger
 
@@ -362,3 +371,4 @@ The backlog is the single home for work not yet done — both undecided question
 - [#a2695c2ecee2 — Multiple and clipped surface shadows](backlog/a2695c2ecee2-surface-shadow-shapes.md)
 - [#e6748924f773 — Scheduler clone costs beyond the shared task view](backlog/e6748924f773-scheduler-clone-costs.md)
 - [#3ca875db9c8b — Session roster and picker: reopen a session](backlog/3ca875db9c8b-session-roster-picker.md)
+- [#f82f7013b200 — Promote demo.editor.bitmap to a standard bitmap.editor view](backlog/f82f7013b200-bitmap-editor-promotion.md)

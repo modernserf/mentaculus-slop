@@ -180,6 +180,9 @@ pub fn load_glossary_text(m: &mut Machine, text: &str, force: bool) -> Result<bo
         // read: a log predating them re-lands so the theme duplicate's
         // absent-screen fallback resolves and an unnamed duplicate renders.
         && id(m, "color.theme.default").is_ok()
+        // ADR-0226's theme2 encoding case: a log predating it re-lands so
+        // the third encoding case resolves in vocabulary and rendering.
+        && id(m, "bitmap.encoding.theme2").is_ok()
     {
         return Ok(false);
     }
@@ -313,6 +316,19 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
     // demo definitions once so the match-3 view's frame sections arrive,
     // and the tagged-click helper re-lands the real-delivery handle fix.
     if id(m, "demo.match3.frame_section").is_err() || id(m, "demo.match3.click_point").is_err() {
+        return false;
+    }
+    // ADR-0227/0228's bitmap-editor controls and palette: a log seeded
+    // before them re-lands the demo definitions once so the declared params,
+    // the inspector section, and the palette grid arrive.
+    if id(m, "demo.bitmap.editor.slot").is_err()
+        || id(m, "demo.bitmap.editor.color").is_err()
+        || id(m, "demo.palette").is_err()
+        || id(m, "demo.palette.swatches").is_err()
+        || id(m, "demo.palette.pick").is_err()
+        || id(m, "demo.form.bitmap.encoding.open").is_err()
+        || id(m, "demo.form.bitmap.encoding.set").is_err()
+    {
         return false;
     }
     // ADR-0185's song gallery: a log seeded before the cue-form song re-lands
@@ -7505,6 +7521,258 @@ mod demo_boot_tests {
         assert!(
             !load_demo_text(&mut forked, &demo, false).expect("fork skips"),
             "a forked log skips the seed"
+        );
+    }
+
+    /// Finds a tagged section in the compositor tree, returning its id and
+    /// absolute canvas-plane bounds (the local half of the tag locator over
+    /// the real emitted log).
+    fn tagged_bounds(
+        comp: &Compositor,
+        id: render::Id,
+        tag: &str,
+        ox: f64,
+        oy: f64,
+    ) -> Option<(render::Id, f64, f64, f64, f64)> {
+        let sec = comp.section(id)?;
+        let x = ox + sec.position.x;
+        let y = oy + sec.position.y;
+        if sec.tag.as_deref() == Some(tag) {
+            return Some((id, x, y, sec.size.w, sec.size.h));
+        }
+        for child in &sec.children {
+            if let Some(found) = tagged_bounds(comp, *child, tag, x, y) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    /// Routes one press/release at a canvas point through the compositor and
+    /// delivers every produced event through the driver's real delivery path.
+    fn route_click(comp: &mut Compositor, d: &mut Driver, at: render::Point) {
+        let _ = comp.take_events();
+        let hit = comp.pointer_down(at);
+        assert!(
+            hit.is_some(),
+            "the press at {at:?} hits a capturing section"
+        );
+        comp.pointer_up(at);
+        for ev in comp.take_events() {
+            d.deliver(&ev)
+                .unwrap_or_else(|e| panic!("delivery failed: {e}"));
+        }
+    }
+
+    fn render_into(d: &mut Driver, comp: &mut Compositor) {
+        let msgs = d.render().expect("render");
+        comp.apply_log(&msgs);
+    }
+
+    fn set_editor_bitmap(
+        d: &mut Driver,
+        editor: uuid::Uuid,
+        encoding: &str,
+        width: i64,
+        height: i64,
+        data: Vec<u8>,
+    ) {
+        let bmp = uuid::Uuid::now_v7();
+        let size_id = id(&d.machine, "bitmap.size").expect("bitmap.size");
+        let enc_id = id(&d.machine, "bitmap.encoding").expect("bitmap.encoding");
+        let data_id = id(&d.machine, "bitmap.data").expect("bitmap.data");
+        let enc_case = id(&d.machine, encoding).expect("encoding case");
+        let val_attr = id(&d.machine, "ui.morph.value").expect("ui.morph.value");
+        let old = d
+            .machine
+            .checkout
+            .attr_values(editor, val_attr)
+            .into_iter()
+            .next();
+        let mut batch = vec![
+            (
+                crate::db::Op::Assert,
+                bmp,
+                size_id,
+                Value::box_(size_id, vec![Value::int(width), Value::int(height)]),
+            ),
+            (
+                crate::db::Op::Assert,
+                bmp,
+                enc_id,
+                Value::box_(enc_case, Vec::new()),
+            ),
+            (crate::db::Op::Assert, bmp, data_id, Value::bytes(data)),
+        ];
+        if let Some(old) = old {
+            batch.push((crate::db::Op::Retract, editor, val_attr, old));
+        }
+        batch.push((
+            crate::db::Op::Assert,
+            editor,
+            val_attr,
+            Value::box_(bmp, Vec::new()),
+        ));
+        d.machine
+            .transact(batch, Value::string("bitmap editor driver test".into()))
+            .expect("the editor's bitmap value commits");
+    }
+
+    #[test]
+    fn bitmap_editor_controls_and_palette_deliver_through_the_compositor() {
+        // ADR-0227/0229's delivery-path probe: a real template machine, the
+        // graphics board presented, the editor selected, and every gesture
+        // routed through the compositor's hit-test/retarget and the driver's
+        // delivery into the inspector extension and the palette view.
+        let mut d = driver();
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let graphics = id(&d.machine, "demo.board.graphics").expect("graphics board");
+        let editor = id(&d.machine, "demo.morph.graphics.bitmap.editor").expect("editor morph");
+        present_board(&mut d, &ids, screen, graphics, "bitmap editor driver test")
+            .expect("present the graphics board");
+        let selected_attr = id(&d.machine, "ui.screen.selected").expect("ui.screen.selected");
+        d.machine
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    screen,
+                    selected_attr,
+                    Value::box_(editor, Vec::new()),
+                )],
+                Value::string("select the bitmap editor".into()),
+            )
+            .expect("selection commits");
+        let mut comp = Compositor::new();
+        render_into(&mut d, &mut comp);
+
+        // mono1 default controls: zoom out stepper through the routed click.
+        let (_, x, y, w, h) =
+            tagged_bounds(&comp, d.root_id().expect("root"), "zoom out", 0.0, 0.0)
+                .expect("the inspector paints the zoom-out button");
+        route_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(x + w / 2.0, y + h / 2.0),
+        );
+        render_into(&mut d, &mut comp);
+        let scale_attr = id(&d.machine, "demo.bitmap.editor.scale").expect("scale attr");
+        let scale = d
+            .machine
+            .checkout
+            .attr_values(editor, scale_attr)
+            .into_iter()
+            .next();
+        assert_eq!(scale, Some(Value::int(4)), "zoom out halves the default 8");
+
+        // theme2: the symbolic strip's untagged click hit-tests the slot.
+        set_editor_bitmap(&mut d, editor, "bitmap.encoding.theme2", 4, 1, vec![0]);
+        render_into(&mut d, &mut comp);
+        let (_, mx, my, _, _) = tagged_bounds(
+            &comp,
+            d.root_id().expect("root"),
+            "extension mount",
+            0.0,
+            0.0,
+        )
+        .expect("the extension mounts under the selected editor");
+        // slot 2 swatch: local (68, 20) size 24×24
+        route_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(mx + 68.0 + 12.0, my + 20.0 + 12.0),
+        );
+        render_into(&mut d, &mut comp);
+        let slot_attr = id(&d.machine, "demo.bitmap.editor.slot").expect("slot attr");
+        let slot = d
+            .machine
+            .checkout
+            .attr_values(editor, slot_attr)
+            .into_iter()
+            .next();
+        assert_eq!(slot, Some(Value::int(2)), "the strip click writes slot 2");
+
+        // rgba8: the palette launch button mounts the grid palette selected;
+        // a routed swatch click picks its color into the editor's param.
+        set_editor_bitmap(&mut d, editor, "bitmap.encoding.rgba8", 2, 1, vec![0; 8]);
+        render_into(&mut d, &mut comp);
+        let (_, px, py, pw, ph) =
+            tagged_bounds(&comp, d.root_id().expect("root"), "palette", 0.0, 0.0)
+                .expect("the rgba8 section paints the palette launch");
+        route_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(px + pw / 2.0, py + ph / 2.0),
+        );
+        render_into(&mut d, &mut comp);
+        let target_attr = id(&d.machine, "demo.palette.target").expect("palette target");
+        let palette = d
+            .machine
+            .checkout
+            .entities_with(target_attr)
+            .into_iter()
+            .find(|e| {
+                d.machine
+                    .checkout
+                    .attr_values(*e, target_attr)
+                    .into_iter()
+                    .next()
+                    .map(|v| ref_of(&v))
+                    == Some(editor)
+            })
+            .expect("the palette morph mounts with the editor as target");
+        // the palette sits at (12, 12); swatch 1 is at local (36, 8), 24×24.
+        route_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(12.0 + 36.0 + 12.0, 12.0 + 8.0 + 12.0),
+        );
+        render_into(&mut d, &mut comp);
+        let color_attr = id(&d.machine, "demo.bitmap.editor.color").expect("color attr");
+        let rgba_id = id(&d.machine, "color.rgba").expect("color.rgba");
+        let expected = Value::box_(
+            rgba_id,
+            vec![
+                Value::int(64),
+                Value::int(64),
+                Value::int(64),
+                Value::float(1.0),
+            ],
+        );
+        let color = d
+            .machine
+            .checkout
+            .attr_values(editor, color_attr)
+            .into_iter()
+            .next();
+        assert_eq!(color, Some(expected), "the palette pick writes the color");
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(palette, ids.morph_view)
+                .is_empty(),
+            "the pick closes the palette morph"
+        );
+        let editor_frame = *d
+            .frame_of
+            .get(&editor)
+            .expect("the editor frame survives the palette close");
+        assert_eq!(
+            comp.focus(),
+            Some(editor_frame),
+            "the pick returns focus to the editor"
+        );
+        let selected = d
+            .machine
+            .checkout
+            .attr_values(screen, selected_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v));
+        assert_eq!(
+            selected,
+            Some(editor),
+            "the pick returns the selection to the editor"
         );
     }
 

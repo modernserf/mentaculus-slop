@@ -303,6 +303,13 @@ pub enum BitmapEncoding {
     /// background slot and 1 to the foreground slot at draw time (ADR-0002),
     /// so theme changes recolor every mono1 bitmap free.
     Mono1,
+    /// 2 bits per pixel, the int 0–3 indexing the current theme's four
+    /// slots in `color.theme.slots` order: 0 = background, 1 = tint,
+    /// 2 = tone, 3 = foreground (ADR-0226). Row-major, top-left, stride =
+    /// ceil(width / 4), MSB-first (pixel 0 of a row is bits 7–6 of byte 0),
+    /// pad bits 0. Fully opaque; every slot resolves at draw time so a theme
+    /// switch recolors the bitmap free.
+    Theme2,
     /// 4 bytes per pixel, R, G, B, A in that order — straight alpha,
     /// composited source-over at paint with rounded 8-bit arithmetic.
     Rgba8,

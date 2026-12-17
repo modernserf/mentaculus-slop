@@ -4105,6 +4105,7 @@ fn glossary_ident(m: &Machine, name: &str) -> Result<uuid::Uuid, Flow> {
 fn bitmap_encoding_of(m: &Machine, v: &Value) -> Result<(uuid::Uuid, usize), Flow> {
     let mono1 = glossary_ident(m, "bitmap.encoding.mono1")?;
     let rgba8 = glossary_ident(m, "bitmap.encoding.rgba8")?;
+    let theme2 = glossary_ident(m, "bitmap.encoding.theme2")?;
     let (id, items) = match &*v.0 {
         ValueData::Box { id, items } => (*id, items),
         _ => return Err(Flow::Throw(type_mismatch("bitmap.encoding", v.type_name()))),
@@ -4114,6 +4115,7 @@ fn bitmap_encoding_of(m: &Machine, v: &Value) -> Result<(uuid::Uuid, usize), Flo
     }
     match id {
         h if h == mono1 => Ok((h, 1)),
+        h if h == theme2 => Ok((h, 2)),
         h if h == rgba8 => Ok((h, 32)),
         _ => Err(Flow::Throw(type_mismatch("bitmap.encoding", "box"))),
     }
@@ -4303,10 +4305,18 @@ pub fn bitmap_get(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
         Ok(id) => id,
         Err(f) => return f,
     };
+    let theme2 = match glossary_ident(m, "bitmap.encoding.theme2") {
+        Ok(id) => id,
+        Err(f) => return f,
+    };
     let pixel = if case == mono1 {
         let stride = bitmap_stride(w, 1);
         let bit = (data[y * stride + x / 8] >> (7 - x % 8)) & 1;
         Value::int(bit as i64)
+    } else if case == theme2 {
+        let stride = bitmap_stride(w, 2);
+        let cell = (data[y * stride + x / 4] >> (6 - 2 * (x % 4))) & 0b11;
+        Value::int(cell as i64)
     } else {
         let o = 4 * (y * w + x);
         Value::list(vec![
@@ -4356,6 +4366,10 @@ pub fn bitmap_put(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
         Ok(id) => id,
         Err(f) => return f,
     };
+    let theme2 = match glossary_ident(m, "bitmap.encoding.theme2") {
+        Ok(id) => id,
+        Err(f) => return f,
+    };
     let mut out = data;
     if case == mono1 {
         let v = match bitmap_int_operand(m, &args[5]) {
@@ -4380,6 +4394,26 @@ pub fn bitmap_put(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
             } else {
                 out[bi] & !mask
             };
+        }
+    } else if case == theme2 {
+        let v = match bitmap_int_operand(m, &args[5]) {
+            Ok(i) if (0..=3).contains(&i) => i as u8,
+            Ok(_) => return Flow::Throw(type_mismatch("0-3", "int")),
+            Err(f) => return f,
+        };
+        let stride = bitmap_stride(w, 2);
+        for pixel in pixels.iter() {
+            let (x, y) = match bitmap_pixel_of(m, pixel) {
+                Ok(p) => p,
+                Err(f) => return f,
+            };
+            if x >= w || y >= h {
+                return Flow::Fail;
+            }
+            let bi = y * stride + x / 4;
+            let shift = 6 - 2 * (x % 4);
+            let mask = 0b11u8 << shift;
+            out[bi] = (out[bi] & !mask) | (v << shift);
         }
     } else {
         let channels = match bitmap_channels_operand(m, &args[5]) {
@@ -4465,6 +4499,10 @@ pub fn bitmap_set(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
         Ok(id) => id,
         Err(f) => return f,
     };
+    let theme2 = match glossary_ident(m, "bitmap.encoding.theme2") {
+        Ok(id) => id,
+        Err(f) => return f,
+    };
     let mut out = data;
     if case == mono1 {
         let v = match bitmap_int_operand(m, &args[4]) {
@@ -4480,6 +4518,16 @@ pub fn bitmap_set(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow 
         } else {
             out[bi] & !mask
         };
+    } else if case == theme2 {
+        let v = match bitmap_int_operand(m, &args[4]) {
+            Ok(i) if (0..=3).contains(&i) => i as u8,
+            Ok(_) => return Flow::Throw(type_mismatch("0-3", "int")),
+            Err(f) => return f,
+        };
+        let bi = y * bitmap_stride(w, 2) + x / 4;
+        let shift = 6 - 2 * (x % 4);
+        let mask = 0b11u8 << shift;
+        out[bi] = (out[bi] & !mask) | (v << shift);
     } else {
         let channels = match bitmap_channels_operand(m, &args[4]) {
             Ok(px) => px,
@@ -4536,6 +4584,10 @@ pub fn bitmap_fill(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
         Ok(id) => id,
         Err(f) => return f,
     };
+    let theme2 = match glossary_ident(m, "bitmap.encoding.theme2") {
+        Ok(id) => id,
+        Err(f) => return f,
+    };
     let data = if case == mono1 {
         let v = match bitmap_int_operand(m, &args[3]) {
             Ok(0) => 0u8,
@@ -4550,6 +4602,30 @@ pub fn bitmap_fill(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow
         let mut row = vec![if v == 1 { 0xFF } else { 0x00 }; full];
         if rem > 0 {
             row.push(if v == 1 { 0xFFu8 << (8 - rem) } else { 0x00 });
+        }
+        let mut out = Vec::with_capacity(total);
+        for _ in 0..h {
+            out.extend_from_slice(&row);
+        }
+        out
+    } else if case == theme2 {
+        let v = match bitmap_int_operand(m, &args[3]) {
+            Ok(i) if (0..=3).contains(&i) => i as u8,
+            Ok(_) => return Flow::Throw(type_mismatch("0-3", "int")),
+            Err(f) => return f,
+        };
+        // One uniform row, then h copies: four cells per full byte, the
+        // tail byte only the row's width cells (pad bits read 0).
+        let full = w / 4;
+        let rem = w % 4;
+        let fill = v | (v << 2) | (v << 4) | (v << 6);
+        let mut row = vec![fill; full];
+        if rem > 0 {
+            let mut tail = 0u8;
+            for j in 0..rem {
+                tail |= v << (6 - 2 * j);
+            }
+            row.push(tail);
         }
         let mut out = Vec::with_capacity(total);
         for _ in 0..h {
@@ -4838,11 +4914,17 @@ fn bitmap_blit_run(m: &mut Machine, args: &[Term], mode: BlitMode) -> Flow {
         Ok(id) => id,
         Err(f) => return f,
     };
+    let theme2 = match glossary_ident(m, "bitmap.encoding.theme2") {
+        Ok(id) => id,
+        Err(f) => return f,
+    };
     if mode != BlitMode::Copy && case != mono1 {
         return Flow::Throw(type_mismatch(
             "bitmap.encoding.mono1",
             if case == rgba8 {
                 "bitmap.encoding.rgba8"
+            } else if case == theme2 {
+                "bitmap.encoding.theme2"
             } else {
                 "bitmap.encoding"
             },
@@ -4947,6 +5029,16 @@ fn bitmap_blit_run(m: &mut Machine, args: &[Term], mode: BlitMode) -> Flow {
                     BlitMode::Bic if bit == 1 => ddata[di] & !mask,
                     _ => ddata[di],
                 };
+            } else if case == theme2 {
+                // The 2-bit sibling of the mono1 replace: the slot index
+                // byte-copies with clipping, background included.
+                let (sxu, syu) = (sxp as usize, syp as usize);
+                let (xu, yu) = (x as usize, y as usize);
+                let cell = (sdata[syu * sstride + sxu / 4] >> (6 - 2 * (sxu % 4))) & 0b11;
+                let di = yu * dstride + xu / 4;
+                let shift = 6 - 2 * (xu % 4);
+                let mask = 0b11u8 << shift;
+                ddata[di] = (ddata[di] & !mask) | (cell << shift);
             } else if mode == BlitMode::Copy {
                 let so = (syp as usize * sw + sxp as usize) * 4;
                 let doo = (y as usize * dw + x as usize) * 4;

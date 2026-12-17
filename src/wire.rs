@@ -480,6 +480,22 @@ mod tests {
     }
 
     #[test]
+    fn theme2_bitmap_encoding_round_trips() {
+        // ADR-0226: the theme2 wire case is a plain enum variant.
+        let bm = crate::render::scene::Bitmap {
+            width: 5,
+            height: 1,
+            encoding: crate::render::scene::BitmapEncoding::Theme2,
+            data: vec![0xAA, 0x80],
+        };
+        let json = serde_json::to_string(&bm).expect("bitmap serializes");
+        assert!(json.contains("\"Theme2\""), "wire names the case: {json}");
+        let back: crate::render::scene::Bitmap =
+            serde_json::from_str(&json).expect("bitmap parses");
+        assert_eq!(back, bm);
+    }
+
+    #[test]
     fn json_rejects_garbage_loudly() {
         assert!(messages_from_json("{\"nope\":true}").is_err());
         assert!(events_from_json("[{\"section\":1,\"kind\":{\"Nope\":[]}}]").is_err());

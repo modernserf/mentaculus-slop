@@ -564,7 +564,9 @@ bitmap.encoding(
             text.code("db.attr.type"),
             " names the enum-type schema declared on the same entity. A value is a 0-item case box; the case's db.doc pins the packing contract its bytes follow. The cases: ",
             text.code("bitmap.encoding.mono1()"),
-            " and ",
+            ", ",
+            text.code("bitmap.encoding.theme2()"),
+            ", and ",
             text.code("bitmap.encoding.rgba8()"),
             "; indexed and grayscale cases join when consumers appear."
         ])
@@ -597,6 +599,7 @@ bitmap.encoding.mono1(
             " is the int 0 or 1."
         ])
     ])
+    db.label("mono1")
     db.schema(bitmap.encoding())
 )
 
@@ -618,7 +621,104 @@ bitmap.encoding.rgba8(
             " reading is the caller's one-line conversion."
         ])
     ])
+    db.label("rgba8")
     db.schema(bitmap.encoding())
+)
+
+// Refs: adr/0226-theme2-encoding.md (ADR-0226)
+bitmap.encoding.theme2(
+    db.id("01a28612-4797-7750-8e09-edba8712c228")
+    db.doc([
+        text.para([
+            "The theme-mapped 2-bit encoding: ",
+            text.code("theme2"),
+            " -- two bits per pixel, the pixel unit the int 0-3 indexing the current theme's four ",
+            text.code("color.theme.slots"),
+            " order: 0 = ",
+            text.code("color.background()"),
+            ", 1 = ",
+            text.code("color.tint()"),
+            ", 2 = ",
+            text.code("color.tone()"),
+            ", 3 = ",
+            text.code("color.foreground()"),
+            ". The packing is the one pixel-grid convention at 2 bpp: row-major from the top-left, stride = ceil(width × 2 / 8) = ceil(width / 4), MSB-first -- pixel 0 of a row is bits 7-6 of byte 0 -- pad bits 0, length exactly stride × height."
+        ])
+        text.para([
+            "No colors are stored: all four slots resolve against the current theme at paint time, so a theme switch recolors every theme2 bitmap free. Unresolved slots take the slot-color rule (warn and skip the bitmap). Theme2 is fully opaque -- its floor is the background slot, not ",
+            text.code("color.transparent()"),
+            " -- and a missing-byte read maps to cell 0 (the background slot), mono1's out-of-range-reads-draw-paper posture. The pixel unit for ",
+            text.code("bitmap.get"),
+            ", ",
+            text.code("bitmap.set"),
+            ", ",
+            text.code("bitmap.put"),
+            " and ",
+            text.code("bitmap.fill"),
+            " is the int 0-3; an out-of-range value throws ",
+            text.code("db.error.type_mismatch"),
+            ". ",
+            text.code("bitmap.blit"),
+            " byte-copies theme2 to theme2 (slot indices, background included); the ",
+            text.code("bitmap.blit.or"),
+            "/",
+            text.code("bitmap.blit.xor"),
+            "/",
+            text.code("bitmap.blit.bic"),
+            " bit-op siblings are mono1-only and throw on theme2. The palette is the theme -- fixed at four entries, owned by the screen, never stored on the bitmap; no ",
+            text.code("bitmap.palette"),
+            " attr joins."
+        ])
+    ])
+    db.label("theme2")
+    db.schema(bitmap.encoding())
+
+    test()::
+        // packing: width 5 -> stride ceil(10/8) = 2, pad bits 0
+        bitmap.fill(five, bitmap.size(5, 1), bitmap.encoding.theme2(), 2)
+        test.eq(five, $AA_80)
+        bitmap.fill(twobyfour, bitmap.size(4, 2), bitmap.encoding.theme2(), 3)
+        test.eq(twobyfour, $FF_FF)
+        bitmap.of(gate, bitmap.size(5, 1), bitmap.encoding.theme2(), $AA_80)
+        test.eq(gate, $AA_80)
+        catch(db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bitmap.data of length 2"), test.eq(got1, "bytes of length 1") end,
+            [bitmap.of(probe1, bitmap.size(5, 1), bitmap.encoding.theme2(), $AA)])
+        uuid.now(canvas)
+        db.transact(_, [
+            [canvas, bitmap.size(), bitmap.size(5, 1)]
+            [canvas, bitmap.encoding(), bitmap.encoding.theme2()]
+            [canvas, bitmap.data(), $1B_00]
+        ])
+        bitmap.get(c0, canvas, 0, 0)
+        test.eq(c0, 0)
+        bitmap.get(c1, canvas, 1, 0)
+        test.eq(c1, 1)
+        bitmap.get(c2, canvas, 2, 0)
+        test.eq(c2, 2)
+        bitmap.get(c3, canvas, 3, 0)
+        test.eq(c3, 3)
+        bitmap.get(c4, canvas, 4, 0)
+        test.eq(c4, 0)
+        bitmap.set(set4, canvas, 4, 0, 1)
+        test.eq(set4, $1B_40)
+        bitmap.put(put2, bitmap.size(5, 1), bitmap.encoding.theme2(), $00_00, [bitmap.position(1, 0), bitmap.position(3, 0)], 2)
+        test.eq(put2, $22_00)
+        bitmap.put(same, bitmap.size(5, 1), bitmap.encoding.theme2(), $1B_00, [], 1)
+        test.eq(same, $1B_00)
+        test.fail(bitmap.put(_x, bitmap.size(5, 1), bitmap.encoding.theme2(), $1B_00, [bitmap.position(9, 9)], 1))
+        catch(db.error.type_mismatch(exp2, got2):: test.eq(exp2, "0-3"), test.eq(got2, "int") end,
+            [bitmap.fill(probe2, bitmap.size(5, 1), bitmap.encoding.theme2(), 4)])
+        catch(db.error.type_mismatch(exp3, got3):: test.eq(exp3, "0-3"), test.eq(got3, "int") end,
+            [bitmap.put(probe3, bitmap.size(5, 1), bitmap.encoding.theme2(), $1B_00, [bitmap.position(0, 0)], 7)])
+        catch(db.error.type_mismatch(exp4, got4):: test.eq(exp4, "0-3"), test.eq(got4, "int") end,
+            [bitmap.set(probe4, canvas, 0, 0, 7)])
+        // the plain blit copies slot indices with clipping; the bit-op
+        // siblings stay mono1-only
+        bitmap.blit(copied, bitmap.size(4, 1), bitmap.encoding.theme2(), $1B , bitmap.size(4, 1), $00, bitmap.position(2, 0), bitmap.position(6, 1), bitmap.position(0, 0))
+        test.eq(copied, $B0)
+        catch(db.error.type_mismatch(exp5, got5):: test.eq(exp5, "bitmap.encoding.mono1"), test.eq(got5, "bitmap.encoding.theme2") end,
+            [bitmap.blit.or(probe5, bitmap.size(4, 1), bitmap.encoding.theme2(), $1B, bitmap.size(4, 1), $00, bitmap.position(0, 0), bitmap.position(4, 1), bitmap.position(0, 0))])
+    end
 )
 
 // Refs: adr/0075-bitmap-values.md (ADR-0075); adr/0119-bitmap-position.md (ADR-0119)

@@ -507,7 +507,10 @@ impl<'a> Painter<'a> {
     /// background, 1 → foreground; without a theme the slot-color rule —
     /// warn and skip) and paints opaque, paper first; its out-of-range bit
     /// reads draw paper (ADR-0075 decision 2's render tolerance — a
-    /// malformed store degrades, never blanks). rgba8 composites source-over
+    /// malformed store degrades, never blanks). theme2 resolves all four
+    /// theme slots at draw time (cell 0–3 → background/tint/tone/foreground),
+    /// paints fully opaque, overwrites like mono1, and a missing-byte read
+    /// maps to cell 0 → background (ADR-0226). rgba8 composites source-over
     /// with rounded 8-bit arithmetic; out-of-range pixels skip.
     pub fn paint_bitmap(&mut self, position: Point, scale: u32, bitmap: &Bitmap) {
         let zoom = self.scale as usize * scale.max(1) as usize;
@@ -517,21 +520,38 @@ impl<'a> Painter<'a> {
         let clip = self.clip;
         let (w, h) = (self.fb.width as i64, self.fb.height as i64);
         let (bw, bh) = (bitmap.width as usize, bitmap.height as usize);
-        let (paper, ink) = match bitmap.encoding {
-            BitmapEncoding::Mono1 => {
-                match (
-                    self.resolve(Color::Background, "bitmap paper"),
-                    self.resolve(Color::Foreground, "bitmap ink"),
-                ) {
-                    (Some(paper), Some(ink)) => (Some(paper), Some(ink)),
-                    _ => (None, None), // resolution warned; skip the bitmap
+        // Resolve the theme-dependent palettes once, before the pixel walk:
+        // an unresolved slot takes the slot-color rule (warn and skip the
+        // bitmap).
+        let mono_palette = match bitmap.encoding {
+            BitmapEncoding::Mono1 => match (
+                self.resolve(Color::Background, "bitmap paper"),
+                self.resolve(Color::Foreground, "bitmap ink"),
+            ) {
+                (Some(paper), Some(ink)) => Some((paper, ink)),
+                _ => return, // resolution warned; skip the bitmap
+            },
+            _ => None,
+        };
+        let theme_palette = match bitmap.encoding {
+            BitmapEncoding::Theme2 => {
+                let slots = [
+                    self.resolve(Color::Background, "bitmap background"),
+                    self.resolve(Color::Tint, "bitmap tint"),
+                    self.resolve(Color::Tone, "bitmap tone"),
+                    self.resolve(Color::Foreground, "bitmap foreground"),
+                ];
+                match slots {
+                    [Some(bg), Some(ti), Some(to), Some(fg)] => Some([bg, ti, to, fg]),
+                    _ => return, // resolution warned; skip the bitmap
                 }
             }
-            BitmapEncoding::Rgba8 => (None, None),
+            _ => None,
         };
         let stride =
             (bw * match bitmap.encoding {
                 BitmapEncoding::Mono1 => 1,
+                BitmapEncoding::Theme2 => 2,
                 BitmapEncoding::Rgba8 => 32,
             } + 7)
                 / 8;
@@ -544,11 +564,17 @@ impl<'a> Painter<'a> {
                             Some(byte) => (byte >> (7 - ix % 8)) & 1,
                             None => 0, // out-of-range reads draw paper
                         };
-                        match (bit, paper, ink) {
-                            (1, _, Some(ink)) => ink,
-                            (_, Some(paper), _) => paper,
-                            _ => continue, // unresolved theme: warned above
-                        }
+                        let (paper, ink) = mono_palette.expect("resolved above");
+                        if bit == 1 { ink } else { paper }
+                    }
+                    BitmapEncoding::Theme2 => {
+                        let bi = iy * stride + ix / 4;
+                        let cell = match bitmap.data.get(bi) {
+                            Some(byte) => (byte >> (6 - 2 * (ix % 4))) & 0b11,
+                            None => 0, // missing-byte reads draw the bg slot
+                        };
+                        let slots = theme_palette.expect("resolved above");
+                        slots[cell as usize]
                     }
                     BitmapEncoding::Rgba8 => {
                         let o = (iy * bw + ix) * 4;
@@ -569,7 +595,10 @@ impl<'a> Painter<'a> {
                         let cx = (iu as f64 + 0.5) / self.scale as f64;
                         let cy = (ju as f64 + 0.5) / self.scale as f64;
                         if clip.contains(cx, cy) {
-                            if bitmap.encoding == BitmapEncoding::Mono1 {
+                            if matches!(
+                                bitmap.encoding,
+                                BitmapEncoding::Mono1 | BitmapEncoding::Theme2
+                            ) {
                                 // opaque: overwrite (theme slots are opaque)
                                 self.fb.set(
                                     iu,
@@ -1334,6 +1363,90 @@ mod tests {
                 .copied()
                 .all(|(i, j)| (6..10).contains(&i) && (2..6).contains(&j))
         );
+    }
+
+    #[test]
+    fn theme2_resolves_four_slots_and_recolors_on_theme_switch() {
+        // 1x4 theme2 row: cells 0,1,2,3 packed MSB-first into 0x1B.
+        let bm = Bitmap {
+            width: 4,
+            height: 1,
+            encoding: BitmapEncoding::Theme2,
+            data: vec![0b00_01_10_11],
+        };
+        let classic = Theme::classic();
+        let classic_slots = [
+            classic.background,
+            classic.tint,
+            classic.tone,
+            classic.foreground,
+        ];
+        let mut fb = Framebuffer::new(4, 1);
+        let mut warns = Vec::new();
+        {
+            let mut p = painter(&mut fb, 1, &mut warns);
+            p.theme = Some(classic);
+            p.paint_bitmap(Point::new(0.0, 0.0), 1, &bm);
+        }
+        assert!(warns.is_empty(), "theme2 paints warning-free: {warns:?}");
+        for (i, slot) in classic_slots.iter().enumerate() {
+            assert_eq!(
+                fb.pixel(i as u32, 0),
+                Some([slot.r, slot.g, slot.b, (slot.a * 255.0).round() as u8]),
+                "cell {i} is the {} slot",
+                ["bg", "ti", "to", "fg"][i]
+            );
+        }
+        // The same bytes against another theme recolor at paint time.
+        let other = Theme {
+            background: Rgba::new(1, 2, 3, 1.0),
+            tint: Rgba::new(4, 4, 4, 1.0),
+            tone: Rgba::new(5, 5, 5, 1.0),
+            foreground: Rgba::new(6, 6, 6, 1.0),
+        };
+        let other_slots = [other.background, other.tint, other.tone, other.foreground];
+        let mut fb2 = Framebuffer::new(4, 1);
+        let mut warns2 = Vec::new();
+        {
+            let mut p = painter(&mut fb2, 1, &mut warns2);
+            p.theme = Some(other);
+            p.paint_bitmap(Point::new(0.0, 0.0), 1, &bm);
+        }
+        for (i, slot) in other_slots.iter().enumerate() {
+            assert_eq!(
+                fb2.pixel(i as u32, 0),
+                Some([slot.r, slot.g, slot.b, (slot.a * 255.0).round() as u8])
+            );
+        }
+        // Missing bytes map to cell 0 -> the background slot (tolerance).
+        let short = Bitmap {
+            width: 4,
+            height: 1,
+            encoding: BitmapEncoding::Theme2,
+            data: Vec::new(),
+        };
+        let mut fb3 = Framebuffer::new(4, 1);
+        let mut warns3 = Vec::new();
+        {
+            let mut p = painter(&mut fb3, 1, &mut warns3);
+            p.theme = Some(classic);
+            p.paint_bitmap(Point::new(0.0, 0.0), 1, &short);
+        }
+        let bg = classic.background;
+        let want = [bg.r, bg.g, bg.b, (bg.a * 255.0).round() as u8];
+        for i in 0..4 {
+            assert_eq!(fb3.pixel(i, 0), Some(want));
+        }
+        // No theme: the slot-color rule warns and skips the bitmap.
+        let mut fb4 = Framebuffer::new(4, 1);
+        let mut warns4 = Vec::new();
+        {
+            let mut p = painter(&mut fb4, 1, &mut warns4);
+            p.theme = None;
+            p.paint_bitmap(Point::new(0.0, 0.0), 1, &bm);
+        }
+        assert!(!warns4.is_empty(), "unresolved slots warn");
+        assert_eq!(fb4.pixel(0, 0), Some([0, 0, 0, 0]), "bitmap skipped");
     }
 
     #[test]

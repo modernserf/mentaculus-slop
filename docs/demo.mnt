@@ -2522,9 +2522,7 @@ demo.form.bitmap(
             text.code("ui.field.*"),
             " walks, one ",
             text.link(demo.form.bitmap.edit()),
-            " command per keystroke; the encoding row one toggle button whose click executes ",
-            text.link(demo.form.bitmap.flip()),
-            " (the tool-toggle discipline: the state change is itself a stamped command). The defaults carry the suggested document -- 32 x 32, ",
+            " command per keystroke; the encoding row one button whose click opens a standard picker menu over the three encoding cases, its pick writing the param through a stamped command. The defaults carry the suggested document -- 32 x 32, ",
             text.code("bitmap.encoding.mono1()"),
             " -- spelled as the select-all reading (caret at end, anchor at start), so the first keystroke replaces the suggestion and an untouched form submits the defaults. The bar: cancel (the ordinary morph close) and create, whose click executes ",
             text.link(demo.morph.new.bitmap.commit()),
@@ -2583,7 +2581,11 @@ demo.form.bitmap(
         ui.view.param.of(enc, morph, demo.form.bitmap.encoding())
         try enc = bitmap.encoding.mono1()
         then ename = "mono1"
-        else ename = "rgba8"
+        else
+            try enc = bitmap.encoding.theme2()
+            then ename = "theme2"
+            else ename = "rgba8"
+            end
         end
         ui.button.mini(enc_sec, {
             ui.button.position() => point(64.0, 51.0)
@@ -2676,7 +2678,10 @@ demo.form.bitmap(
 
     ui.view.handle(morph, event)::
         try event = ui.event.click(_, "encoding")
-        then db.command.execute(_, demo.form.bitmap.flip(morph))
+        then
+            uuid.now(menu)
+            box(cmd, demo.form.bitmap.encoding.open(), [morph, menu])
+            db.command.execute(_, cmd)
         else try event = ui.event.click(_, "create")
              then
                  uuid.now(bmp)
@@ -2767,8 +2772,12 @@ demo.form.bitmap(
         test.deliver(f, ui.event.key("4", {}))
         test.ok(db.datom(demo.form.bitmap.height(f, ["64", _, _])))
         test.ok(db.datom(demo.form.bitmap.focus(f, 1)))
-        // the encoding flip: the click stores the other encoding, stamped
+        // the encoding picker: the click opens the three-row menu; picking
+        // rgba8 (row 1 in id order mono1, rgba8, theme2) writes the param
         test.deliver(f, ui.event.click(point(100.0, 60.0), "encoding"))
+        db.datom(ui.screen.selected(s, menu))
+        test.ok(db.datom(ui.morph.view(menu, ui.picker())))
+        test.deliver(menu, ui.event.click(point(100.0, 25.0)))
         test.ok(db.datom(demo.form.bitmap.encoding(f, bitmap.encoding.rgba8())))
         // the create button: submit-as-execute -- one stamped transaction
         // minting the bitmap and transforming the form in place
@@ -2786,6 +2795,31 @@ demo.form.bitmap(
         // the edit state stays as dormant extra data: undo of the submit
         // restores the form with the typed state
         test.ok(db.datom(demo.form.bitmap.width(f, [nb, nc, na])))
+    end
+
+    test("the encoding picker selects theme2 and the commit fills theme2 blank")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(f)
+        uuid.now(bmp)
+        db.transact(_, [
+            [f, ui.morph.view(), demo.form.bitmap()]
+            [f, ui.morph.size(), size(260.0, 104.0)]
+            [f, ui.morph.parent(), s]
+            [f, ui.morph.value(), []]
+            [s, ui.screen.selected(), f]
+        ])
+        test.deliver(f, ui.event.click(point(100.0, 60.0), "encoding"))
+        db.datom(ui.screen.selected(s, menu))
+        test.ok(db.datom(ui.morph.view(menu, ui.picker())))
+        test.ok(db.datom(ui.morph.size(menu, size(200.0, 50.0))))
+        // row 2 in id order mono1, rgba8, theme2
+        test.deliver(menu, ui.event.click(point(100.0, 39.0)))
+        test.ok(db.datom(demo.form.bitmap.encoding(f, bitmap.encoding.theme2())))
+        test.fail(db.datom(ui.morph.view(menu, _)))
+        db.command.execute(_, demo.morph.new.bitmap.commit(f, bmp))
+        test.ok(db.datom(bitmap.encoding(bmp, bitmap.encoding.theme2())))
+        bitmap.fill(expect, bitmap.size(32, 32), bitmap.encoding.theme2(), 0)
+        test.ok(db.datom(bitmap.data(bmp, expect)))
     end
 
     test("an invalid buffer records the error and the form stands")::
@@ -2889,11 +2923,17 @@ demo.form.bitmap.encoding(
             text.code("bitmap.encoding.mono1()"),
             " (",
             text.link(ui.view.param()),
-            "). An enum, not text: a text field for a two-value format invites unparseable states the submit would then reject, and the demo's established enum control is the tool toggle -- the encoding row renders one button labeled with the current value, its click executing ",
-            text.link(demo.form.bitmap.flip()),
-            ", which reads through ",
-            text.link(ui.view.param.of()),
-            " and writes the other (the first flip pins the default into stored state)."
+            "). An enum, not text: the encoding row renders one button labeled with the current value, its click opening a standard ",
+            text.link(ui.picker()),
+            " menu over all three cases (",
+            text.link(demo.form.bitmap.encodings()),
+            ") through ",
+            text.link(demo.form.bitmap.encoding.open()),
+            "; the row pick writes the param through ",
+            text.link(demo.form.bitmap.encoding.set()),
+            " and ",
+            text.link(ui.picker.run()),
+            ", so every encoding -- mono1, rgba8, and theme2 -- is selectable and each pick is one stamped, undoable transaction."
         ])
     ])
     db.schema(db.attr())
@@ -3225,58 +3265,153 @@ demo.form.bitmap.edit(
     end
 )
 
-// Refs: adr/0138-the-creation-form.md (ADR-0138)
-//   adr/0075-bitmap-values.md (ADR-0075, the tool-toggle discipline)
-demo.form.bitmap.flip(
-    db.id("01a2700a-0000-7000-8000-0000000000dc")
+// The encoding picker's row query: the three encoding cases in id order
+// (mono1, rgba8, theme2), labelled through the cases' db.label attrs.
+// Refs: adr/0138-the-creation-form.md (ADR-0138); adr/0210-the-standard-picker-view.md (ADR-0210)
+demo.form.bitmap.encodings(
+    db.id("35424f9e-5a40-48ae-949c-c378a33e2a8f")
     db.doc([
         text.para([
-            "The encoding toggle: the button command flipping the form's ",
-            text.link(demo.form.bitmap.encoding()),
-            " between ",
-            text.code("bitmap.encoding.mono1()"),
-            " and ",
-            text.code("bitmap.encoding.rgba8()"),
-            " -- reading the current value through ",
-            text.link(ui.view.param.of()),
-            " (so the first flip pins the declared default into stored state) and writing the other retract-carried. The ",
-            text.code("demo.bitmap.editor.toggle"),
-            " shape: the state change is itself a command, stored, stamped, and undoable with every keystroke beside it."
+            "The encoding picker's row query: ",
+            text.code("demo.form.bitmap.encodings(cands)"),
+            " -- the EAVT scan over ",
+            text.code("db.schema(_, bitmap.encoding())"),
+            ", enumerating every case in id order (mono1, rgba8, theme2; the cases carry db.labels for the picker's fallback). The same entity is a stored query member: ",
+            text.code("demo.form.bitmap.encodings()"),
+            " heads the picker's unchanged-condition rows query, its ",
+            text.code("db.query.rows"),
+            " clause enumerating the same rows in the same order."
+        ])
+    ])
+    db.schema(predicate())
+    db.schema(db.query())
+    db.shape([])
+
+    [cands]::
+        cands = [c for db.datom(db.schema(c, bitmap.encoding()))]
+    end
+
+    db.query.rows(row)::
+        demo.form.bitmap.encodings(cands)
+        list.member(row, cands)
+    end
+
+    test()::
+        demo.form.bitmap.encodings(cands)
+        test.eq([bitmap.encoding.mono1(), bitmap.encoding.rgba8(), bitmap.encoding.theme2()], cands)
+    end
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138); adr/0210-the-standard-picker-view.md (ADR-0210)
+//   adr/0211-picker-mount-and-one-stamp-picks.md (ADR-0211)
+demo.form.bitmap.encoding.open(
+    db.id("8ffe0410-c63b-4d95-bb56-d0eaf5d29fab")
+    db.doc([
+        text.para([
+            "Open the encoding picker: ",
+            text.code("demo.form.bitmap.encoding.open(form, menu)"),
+            " -- the new-document form mounts a standard ",
+            text.link(ui.picker()),
+            " menu on the form's presenting screen through the shared ",
+            text.link(ui.picker.mount()),
+            " walk: subject the form, width 200, rows ",
+            text.link(demo.form.bitmap.encodings()),
+            " (the three encoding cases, labelled through their db.label attrs), and the pick command ",
+            text.link(demo.form.bitmap.encoding.set()),
+            " as the select config. The menu is a regular morph -- selected with the mode handoff riding so its rows receive clicks -- and closes on the pick in one stamped transaction. The fresh menu id is minted at the gesture (uuid.now is an effect and the batch is pure)."
         ])
     ])
     db.schema(db.command())
-    db.shape([ui.morph()])
+    db.shape([ui.morph(), ui.morph()])
 
-    db.command.batch(batch, morph)::
-        ui.view.param.of(enc, morph, demo.form.bitmap.encoding())
-        try enc = bitmap.encoding.mono1()
-        then next = bitmap.encoding.rgba8()
-        else next = bitmap.encoding.mono1()
-        end
-        try db.datom(demo.form.bitmap.encoding(morph, old))
-        then try old = next
-             then batch = []
-             else batch = [
-                 [db.op.retract(), morph, demo.form.bitmap.encoding(), old]
-                 [db.op.assert(), morph, demo.form.bitmap.encoding(), next]
-             ]
-             end
-        else batch = [[db.op.assert(), morph, demo.form.bitmap.encoding(), next]]
+    db.command.batch(batch, form, menu)::
+        db.datom(ui.morph.parent(form, screen))
+        config = [[ui.picker.select(), demo.form.bitmap.encoding.set()]]
+        ui.picker.mount(batch, menu, screen, form, 200.0, demo.form.bitmap.encodings(), config)
+    end
+
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(form)
+        uuid.now(menu)
+        db.transact(_, [
+            [form, ui.morph.view(), demo.form.bitmap()]
+            [form, ui.morph.position(), point(10.0, 20.0)]
+            [form, ui.morph.size(), size(260.0, 104.0)]
+            [form, ui.morph.parent(), s]
+            [s, ui.screen.mode(), ui.screen.mode.select()]
+        ])
+        db.command.execute(_, demo.form.bitmap.encoding.open(form, menu))
+        test.ok(db.datom(ui.morph.view(menu, ui.picker())))
+        test.ok(db.datom(ui.morph.value(menu, form)))
+        test.ok(db.datom(ui.morph.parent(menu, s)))
+        test.ok(db.datom(ui.morph.position(menu, point(12.0, 12.0))))
+        test.ok(db.datom(ui.morph.size(menu, size(200.0, 50.0))))
+        test.ok(db.datom(ui.picker.rows(menu, demo.form.bitmap.encodings())))
+        test.ok(db.datom(ui.picker.select(menu, demo.form.bitmap.encoding.set())))
+        test.ok(db.datom(ui.screen.selected(s, menu)))
+        test.fail(db.datom(ui.screen.mode(s, _)))
+    end
+)
+
+// Refs: adr/0138-the-creation-form.md (ADR-0138); adr/0211-picker-mount-and-one-stamp-picks.md (ADR-0211)
+demo.form.bitmap.encoding.set(
+    db.id("defef138-7dcf-4542-8f72-6b583dbaf27b")
+    db.doc([
+        text.para([
+            "The encoding pick: ",
+            text.code("demo.form.bitmap.encoding.set(menu, enc)"),
+            " -- the picker's row click, built by ",
+            text.link(ui.picker.command()),
+            " with the picker prepended and the chosen case appended (the select-config shape [ui.morph(), bitmap.encoding()]). The batch reads the picker's subject (the form morph) and performs the declaration-guarded ",
+            text.link(ui.view.param.set()),
+            " write -- setting ",
+            text.link(demo.form.bitmap.encoding()),
+            " through the no-op-suppressed retract/assert pair; ",
+            text.link(ui.picker.run()),
+            " supplies the close walk and the one-stamp transaction, so undo restores the form's previous encoding and the open menu."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), bitmap.encoding()])
+
+    db.command.batch(batch, picker, enc)::
+        db.datom(ui.morph.view(picker, ui.picker()))
+        db.datom(ui.morph.value(picker, form))
+        db.datom(ui.morph.view(form, view))
+        db.datom(ui.view.param(view, decl))
+        box(decl, _, items)
+        list.member(demo.form.bitmap.encoding(), items)
+        try db.datom(demo.form.bitmap.encoding(form, old))
+        then
+            try old = enc
+            then batch = []
+            else batch = [
+                [db.op.retract(), form, demo.form.bitmap.encoding(), old]
+                [db.op.assert(), form, demo.form.bitmap.encoding(), enc]
+            ]
+            end
+        else batch = [[db.op.assert(), form, demo.form.bitmap.encoding(), enc]]
         end
     end
 
     test()::
-        uuid.now(m)
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(form)
+        uuid.now(menu)
         db.transact(_, [
-            [m, ui.morph.view(), demo.form.bitmap()]
-            [m, ui.morph.size(), size(260.0, 104.0)]
-            [m, ui.morph.value(), []]
+            [form, ui.morph.view(), demo.form.bitmap()]
+            [form, ui.morph.position(), point(10.0, 20.0)]
+            [form, ui.morph.size(), size(260.0, 104.0)]
+            [form, ui.morph.parent(), s]
+            [menu, ui.morph.view(), ui.picker()]
+            [menu, ui.morph.value(), form]
+            [menu, ui.morph.parent(), s]
+            [s, ui.screen.selected(), menu]
         ])
-        // the default is absent: the first flip reads it and pins the other
-        db.command.execute(_, demo.form.bitmap.flip(m))
-        test.ok(db.datom(demo.form.bitmap.encoding(m, bitmap.encoding.rgba8())))
-        db.command.execute(_, demo.form.bitmap.flip(m))
-        test.ok(db.datom(demo.form.bitmap.encoding(m, bitmap.encoding.mono1())))
+        ui.picker.run(menu, demo.form.bitmap.encoding.set(menu, bitmap.encoding.theme2()))
+        test.ok(db.datom(demo.form.bitmap.encoding(form, bitmap.encoding.theme2())))
+        test.fail(db.datom(ui.morph.view(menu, _)))
     end
 )
 
@@ -3296,7 +3431,7 @@ demo.morph.new.bitmap.commit(
             text.code("bitmap.size"),
             ", the chosen encoding, ",
             text.code("bitmap.fill"),
-            "'s blank data (mono1 fills 0, rgba8 ",
+            "'s blank data (mono1 and theme2 fill 0, rgba8 ",
             text.code("[0, 0, 0, 0]"),
             ") -- and transforms the form morph in place: view and ",
             text.code("[]"),
@@ -3326,9 +3461,9 @@ demo.morph.new.bitmap.commit(
         ui.view.param.of(enc, form, demo.form.bitmap.encoding())
         try demo.form.bitmap.valid(w, wb), demo.form.bitmap.valid(h, hb)
         then
-            try enc = bitmap.encoding.mono1()
-            then fill = 0
-            else fill = [0, 0, 0, 0]
+            try enc = bitmap.encoding.rgba8()
+            then fill = [0, 0, 0, 0]
+            else fill = 0
             end
             bitmap.fill(data, bitmap.size(w, h), enc, fill)
             db.datom(ui.morph.size(form, size(ow, oh)))
@@ -3425,9 +3560,15 @@ demo.morph.new.bitmap.commit(
         uuid.now(f2)
         uuid.now(bmp2)
         db.command.execute(_, demo.morph.new.bitmap.open(s, f2))
-        db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
+        db.transact(_, [
+            [s, ui.screen.mode(), ui.screen.mode.select()]
+            [f2, demo.form.bitmap.encoding(), bitmap.encoding.theme2()]
+        ])
         db.command.execute(_, demo.morph.new.bitmap.commit(f2, bmp2))
         test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(bitmap.encoding(bmp2, bitmap.encoding.theme2())))
+        bitmap.fill(expect2, bitmap.size(32, 32), bitmap.encoding.theme2(), 0)
+        test.ok(db.datom(bitmap.data(bmp2, expect2)))
         // the invalid branch: the recorded error, the grown frame, the form
         uuid.now(f3)
         uuid.now(bmp3)
@@ -9418,7 +9559,7 @@ demo.morph.graphics.gallery.values(
 //
 // A 32×32 mono1 specimen, the pencil view painting through the log (one
 // demo.bitmap.paint command per newly-inked pixel, Bresenham-connected
-// across coalesced moves), the ink/eraser toggle, and a read-only
+// across coalesced moves), the inspector tools, and a read-only
 // bitmap morph beside it.
 
 // Refs: adr/0075-bitmap-values.md (ADR-0075)
@@ -9466,11 +9607,14 @@ demo.bitmap.editor.tool.ink(
     db.id("01a242ba-0fa9-7197-b59b-61b5fb1c9241")
     db.doc([
         text.para([
-            "The pencil: strokes paint 1 -- bit 1 is ink (",
-            text.code("bitmap.encoding.mono1()"),
-            "'s polarity)."
+            "The pencil: strokes paint the encoding's ink value -- mono1 1 (bit 1 is ink), theme2 the selected slot (" ,
+            text.code("demo.bitmap.editor.slot"),
+            "), rgba8 the selected color (",
+            text.code("demo.bitmap.editor.color"),
+            ")."
         ])
     ])
+    db.label("ink")
     db.schema(demo.bitmap.editor.tool())
 )
 
@@ -9478,9 +9622,12 @@ demo.bitmap.editor.tool.eraser(
     db.id("01a242ba-0fa9-7197-b59b-61b6e78cd58e")
     db.doc([
         text.para([
-            "The eraser: strokes paint 0. The pencil's mirror -- the MVP's second tool value, not a second tool."
+            "The eraser: strokes paint the encoding's paper -- mono1 0, theme2 slot 0 (the background slot), rgba8 ",
+            text.code("[0, 0, 0, 0]"),
+            ". The pencil's mirror -- the second tool value, not a second tool."
         ])
     ])
+    db.label("eraser")
     db.schema(demo.bitmap.editor.tool())
 )
 
@@ -9498,6 +9645,333 @@ demo.bitmap.editor.last(
     db.attr.type(bitmap.position())
 )
 
+// Refs: adr/0227-bitmap-editor-params-and-controls.md (ADR-0227)
+demo.bitmap.editor.slot(
+    db.id("01a28614-2c23-7799-ad96-d1f707b43054")
+    db.doc([
+        text.para([
+            "The theme2 ink slot: the int 0-3 the ink tool paints, default 3 (foreground). The theme2 color control selects it; ",
+            text.code("demo.bitmap.editor.paint.value"),
+            " reads it through ",
+            text.code("ui.view.param.of"),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0227-bitmap-editor-params-and-controls.md (ADR-0227)
+demo.bitmap.editor.color(
+    db.id("01a28614-2c23-7799-ad96-d1f8c3e76521")
+    db.doc([
+        text.para([
+            "The rgba8 ink color: a ",
+            text.code("color.rgba"),
+            " value defaulting to opaque black -- the color constructor's mint. The rgba8 color control renders it as a swatch and launches the grid palette; the deliver converts its channels to the ",
+            text.code("[r, g, b, a]"),
+            " byte pixel unit."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(color.rgba())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0227-bitmap-editor-params-and-controls.md (ADR-0227)
+demo.bitmap.editor.channels(
+    db.id("01a28614-2c23-7799-ad96-d1f9e7fd9837")
+    db.doc([
+        text.para([
+            "The ",
+            text.code("color.rgba"),
+            " to rgba8 pixel-unit conversion: ",
+            text.code("demo.bitmap.editor.channels(px, c)"),
+            " binds px to ",
+            text.code("[r, g, b, a]"),
+            " with a the alpha channel rounded to a byte (0.0-1.0 mapped to 0-255) -- the ",
+            text.code("bitmap.put"),
+            " value unit for rgba8."
+        ])
+    ])
+    db.schema(predicate())
+
+    [px, c]::
+        box(c, color.rgba(), [r, g, b, a])
+        t = a * 255.0 + 0.5
+        float.floor(ab, t)
+        ord.max(lo, 0, ab)
+        ord.min(hi, 255, lo)
+        px = [r, g, b, hi]
+    end
+
+    test("the rgba8 channel conversion rounds and clamps alpha")::
+        demo.bitmap.editor.channels(px1, color.rgba(10, 20, 30, 1.0))
+        test.eq(px1, [10, 20, 30, 255])
+        demo.bitmap.editor.channels(px2, color.rgba(10, 20, 30, 0.5))
+        test.eq(px2, [10, 20, 30, 128])
+        demo.bitmap.editor.channels(px3, color.rgba(10, 20, 30, 0.0))
+        test.eq(px3, [10, 20, 30, 0])
+    end
+)
+
+// Refs: adr/0227-bitmap-editor-params-and-controls.md (ADR-0227)
+demo.bitmap.editor.paint.value(
+    db.id("01a28614-2c23-7799-ad96-d1fa9b0a900a")
+    db.doc([
+        text.para([
+            "The encoding branch of a stroke: ",
+            text.code("demo.bitmap.editor.paint.value(v, morph, enc, tool)"),
+            " -- mono1 ink 1 / eraser 0; theme2 ink the selected ",
+            text.code("demo.bitmap.editor.slot"),
+            " / eraser 0 (the background slot); rgba8 ink the selected ",
+            text.code("demo.bitmap.editor.color"),
+            " converted through ",
+            text.code("demo.bitmap.editor.channels"),
+            " / eraser ",
+            text.code("[0, 0, 0, 0]"),
+            ". Pure reads; the deliver hands v to ",
+            text.code("demo.bitmap.paint"),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [v, morph, enc, tool]::
+        try tool = demo.bitmap.editor.tool.ink()
+        then
+            try enc = bitmap.encoding.mono1()
+            then v = 1
+            else try enc = bitmap.encoding.theme2()
+                 then
+                     ui.view.param.of(slot, morph, demo.bitmap.editor.slot())
+                     v = slot
+                 else
+                     ui.view.param.of(c, morph, demo.bitmap.editor.color())
+                     demo.bitmap.editor.channels(v, c)
+                 end
+            end
+        else
+            try enc = bitmap.encoding.mono1()
+            then v = 0
+            else try enc = bitmap.encoding.theme2()
+                 then v = 0
+                 else v = [0, 0, 0, 0]
+                 end
+            end
+        end
+    end
+
+    test("the deliver's value branches per encoding and tool")::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.editor.bitmap()]
+            [m, demo.bitmap.editor.slot(), 2]
+            [m, demo.bitmap.editor.color(), color.rgba(10, 20, 30, 0.5)]
+        ])
+        demo.bitmap.editor.paint.value(v1, m, bitmap.encoding.mono1(), demo.bitmap.editor.tool.ink())
+        test.eq(v1, 1)
+        demo.bitmap.editor.paint.value(v2, m, bitmap.encoding.theme2(), demo.bitmap.editor.tool.ink())
+        test.eq(v2, 2)
+        demo.bitmap.editor.paint.value(v3, m, bitmap.encoding.rgba8(), demo.bitmap.editor.tool.ink())
+        test.eq(v3, [10, 20, 30, 128])
+        demo.bitmap.editor.paint.value(e1, m, bitmap.encoding.mono1(), demo.bitmap.editor.tool.eraser())
+        test.eq(e1, 0)
+        demo.bitmap.editor.paint.value(e2, m, bitmap.encoding.theme2(), demo.bitmap.editor.tool.eraser())
+        test.eq(e2, 0)
+        demo.bitmap.editor.paint.value(e3, m, bitmap.encoding.rgba8(), demo.bitmap.editor.tool.eraser())
+        test.eq(e3, [0, 0, 0, 0])
+    end
+)
+
+// Refs: adr/0227-bitmap-editor-params-and-controls.md (ADR-0227)
+demo.bitmap.editor.strip(
+    db.id("01a28614-2c23-7799-ad96-d1fb7cea4389")
+    db.doc([
+        text.para([
+            "The theme2 color strip's shared geometry: ",
+            text.code("demo.bitmap.editor.strip(rows)"),
+            " yields four rows ",
+            text.code("[slot, fill, x, y]"),
+            " in slot order -- 0 background, 1 tint, 2 tone, 3 foreground -- at 28-pixel strides from x 12, y 20, each a 24×24 swatch. Render paints the strip from these rows and the handle hit-tests the same rows (the ",
+            text.code("color.theme.slots"),
+            " shared-walk pattern); the fill values stay symbolic so a theme switch recolors the strip without a re-render."
+        ])
+    ])
+    db.schema(predicate())
+
+    [rows]::
+        rows = [
+            [0, color.background(), 12.0, 20.0]
+            [1, color.tint(), 40.0, 20.0]
+            [2, color.tone(), 68.0, 20.0]
+            [3, color.foreground(), 96.0, 20.0]
+        ]
+    end
+
+    test("the strip rows are the four symbolic theme slots")::
+        demo.bitmap.editor.strip(rows)
+        rows = [
+            [0, color.background(), 12.0, 20.0]
+            [1, color.tint(), 40.0, 20.0]
+            [2, color.tone(), 68.0, 20.0]
+            [3, color.foreground(), 96.0, 20.0]
+        ]
+    end
+)
+
+// Refs: adr/0227-bitmap-editor-params-and-controls.md (ADR-0227)
+demo.bitmap.editor.zoom_down(
+    db.id("01a28614-2c23-7799-ad96-d1fc69b38c9d")
+    db.doc([
+        text.para(["The zoom stepper's decrement: halves clamped at 1."])
+    ])
+    db.schema(predicate())
+    [out, z]::
+        try z > 1
+        then
+            int.div(q, z, 2)
+            ord.max(out, 1, q)
+        else out = 1
+        end
+    end
+    test()::
+        test.eq(@demo.bitmap.editor.zoom_down(8), 4)
+        test.eq(@demo.bitmap.editor.zoom_down(1), 1)
+        test.eq(@demo.bitmap.editor.zoom_down(3), 1)
+    end
+)
+
+// Refs: adr/0227-bitmap-editor-params-and-controls.md (ADR-0227)
+demo.bitmap.editor.zoom_up(
+    db.id("01a28614-2c23-7799-ad96-d1fdaa0c61ec")
+    db.doc([
+        text.para(["The zoom stepper's increment: doubles clamped at 32."])
+    ])
+    db.schema(predicate())
+    [out, z]::
+        try z < 32
+        then
+            n = z * 2
+            ord.min(out, 32, n)
+        else out = 32
+        end
+    end
+    test()::
+        test.eq(@demo.bitmap.editor.zoom_up(8), 16)
+        test.eq(@demo.bitmap.editor.zoom_up(32), 32)
+        test.eq(@demo.bitmap.editor.zoom_up(20), 32)
+    end
+)
+
+// Refs: adr/0146-the-db-command-editor.md (ADR-0146); adr/0227-bitmap-editor-params-and-controls.md (ADR-0227)
+demo.bitmap.editor.tool_rows(
+    db.id("01a28614-2c23-7799-ad96-d1fe60968513")
+    db.doc([
+        text.para([
+            "The tool row-table: ",
+            text.code("demo.bitmap.editor.tool_rows(secs, current, y)"),
+            " yields one 14-logical-pixel band section per ",
+            text.code("demo.bitmap.editor.tool()"),
+            " member (EAVT order) at the running y, the label the member's ",
+            text.code("db.label_of"),
+            " name, the current tool's row carrying the ",
+            text.code("ui.style.selected()"),
+            " highlight, each row capturing ",
+            text.code("{pointer.down, click}"),
+            " and stamping its ",
+            text.code("db.ident"),
+            " name as the tag (the style-picker precedent)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [secs, current, y]::
+        members = [t for db.datom(db.schema(t, demo.bitmap.editor.tool()))]
+        demo.bitmap.editor.tool_rows.walk(secs, members, current, y)
+    end
+
+    test("the tool rows mark the current tool and tag by ident")::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.editor.bitmap()]
+        ])
+        demo.bitmap.editor.tool_rows(secs, demo.bitmap.editor.tool.ink(), 98.0)
+        list.length(2, secs)
+        list.first(first, secs)
+        ui.section(fp, fk) = first
+        map.get(ok(point(12.0, 98.0)), fp, ui.section.position())
+        map.get(ok(size(112.0, 14.0)), fp, ui.section.size())
+        db.datom(demo.bitmap.editor.tool.ink(), db.ident(), ink_tag)
+        map.get(ok(ink_tag), fp, ui.section.tag())
+        list.rest(ftail, fk)
+        list.first(mark, fk)
+        ui.rect(mp) = mark
+        map.get(ok(ui.style.selected()), mp, ui.rect.style())
+    end
+)
+
+demo.bitmap.editor.tool_rows.walk(
+    db.id("01a28614-2c23-7799-ad96-d1ff79daac16")
+    db.doc([
+        text.para([
+            "The tool-row walk behind ",
+            text.link(demo.bitmap.editor.tool_rows()),
+            ": one section per member at the running y, recurse on the tail, append in order."
+        ])
+    ])
+    db.schema(predicate())
+
+    [secs, tools, current, y]::
+        try tools = []
+        then secs = []
+        else
+            list.cons(tools, tool, rest)
+            db.label_of(name, tool)
+            db.datom(tool, db.ident(), tag)
+            try tool = current
+            then
+                mark = ui.rect(
+                    {
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(112.0, 14.0)
+                        ui.rect.style() => ui.style.selected()
+                    }
+                )
+                kids = [mark]
+            else kids = []
+            end
+            list.append(
+                kids1,
+                kids,
+                [
+                    ui.text(
+                        {
+                            ui.text.position() => point(4.0, 1.0)
+                            ui.text.style() => ui.doc.style.body()
+                        },
+                        name
+                    )
+                ]
+            )
+            sec = ui.section(
+                {
+                    ui.section.position() => point(12.0, y)
+                    ui.section.size() => size(112.0, 14.0)
+                    ui.section.capture() => ui.capture(
+                        {ui.event.pointer.down(), ui.event.click()}
+                    )
+                    ui.section.tag() => tag
+                },
+                kids1
+            )
+            demo.bitmap.editor.tool_rows.walk(rest_secs, rest, current, y + 14.0)
+            list.append(secs, [sec], rest_secs)
+        end
+    end
+)
+
 // Refs: adr/0075-bitmap-values.md (ADR-0075 decision 8)
 demo.bitmap.paint(
     db.id("01a242ba-0fa9-7197-b59b-61b82b116db3")
@@ -9505,13 +9979,15 @@ demo.bitmap.paint(
         text.para([
             "The pixel editor's writer: one command per delivered press or move -- ",
             text.code("demo.bitmap.paint(bmp, pixels, v)"),
-            " subject-open, pixels the handler's Bresenham segment. The batch clause reads the current data once and computes the re-packed bytes through ",
+            " subject-open, pixels the handler's Bresenham segment, v the encoding's pixel unit (mono1 int 0/1, theme2 int 0-3, rgba8 the ",
+            text.code("[r, g, b, a]"),
+            " byte list). The batch clause reads the current data once and computes the re-packed bytes through ",
             text.code("bitmap.put"),
             " -- one transaction per stroke fragment, the durability work scaling with strokes, not pixels. The pair is guarded on the value so a segment of already-set pixels contributes an empty batch (the no-op suppression; the pan_screen lesson's guard); any out-of-bounds pixel fails the batch -- the veto is the off-canvas decline."
         ])
     ])
     db.schema(db.command())
-    db.shape([bitmap(), list.of(bitmap.position()), int()])
+    db.shape([bitmap(), list.of(bitmap.position()), value()])
 
     db.command.batch(batch, bmp, pixels, v)::
         db.pull(bmp, [
@@ -9668,14 +10144,14 @@ demo.bitmap.editor.toggle(
     end
 )
 
-// Refs: adr/0002-color-and-patterns.md (ADR-0002)
+// Refs: adr/0002-color-and-patterns.md (ADR-0002); adr/0227-bitmap-editor-params-and-controls.md (ADR-0227)
 demo.bitmap.editor.grid.style(
     db.id("01a242ba-0fa9-7197-b59b-61be80037bb3")
     db.doc([
         text.para([
             "The canvas grid's line style: 1 logical pixel in the theme's tone slot -- visible but recessive under the ink (",
             text.code("color.tone()"),
-            " resolving at draw time)."
+            " resolving at draw time). The editor hides the grid at 1x and 2x zoom, where 1-pixel lines would swamp the cells."
         ])
     ])
     db.schema(ui.line.style())
@@ -9744,13 +10220,11 @@ demo.editor.bitmap.deliver(
     [morph, ev]::
         db.pull(morph, [
             ui.morph.value(bmp)
-            demo.bitmap.editor.scale(s)
-            demo.bitmap.editor.tool(tool)
         ])
-        try tool = demo.bitmap.editor.tool.ink()
-        then v = 1
-        else v = 0
-        end
+        db.datom(bitmap.encoding(bmp, enc))
+        ui.view.param.of(s, morph, demo.bitmap.editor.scale())
+        ui.view.param.of(tool, morph, demo.bitmap.editor.tool())
+        demo.bitmap.editor.paint.value(v, morph, enc, tool)
         // the delivered points are frame-local now (ADR-0111): the canvas's
         // own inset rides the dispatch, canvas-local for the pixel math
         demo.editor.bitmap.canvas.at(point(cx, cy))
@@ -9791,6 +10265,59 @@ demo.editor.bitmap.deliver(
         bitmap.get(mid, demo.icon(), 7, 4)
         test.eq(mid, 1)
     end
+
+    test("the deliver paints theme2 slots and rgba8 colors per encoding")::
+        // theme2: ink paints the selected slot; eraser paints 0
+        uuid.now(b2)
+        uuid.now(m2)
+        db.transact(_, [
+            [b2, bitmap.size(), bitmap.size(4, 1)]
+            [b2, bitmap.encoding(), bitmap.encoding.theme2()]
+            [b2, bitmap.data(), $00]
+            [m2, ui.morph.value(), b2]
+            [m2, ui.morph.view(), demo.editor.bitmap()]
+            [m2, ui.morph.size(), size(264.0, 284.0)]
+            [m2, demo.bitmap.editor.slot(), 2]
+            [m2, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
+        ])
+        // default scale 8; cell (1, 0) center at frame (16, 8)
+        demo.editor.bitmap.deliver(m2, ui.event.pointer.down(point(16.0, 8.0)))
+        bitmap.get(px2, b2, 1, 0)
+        test.eq(px2, 2)
+        demo.editor.bitmap.deliver(m2, ui.event.pointer.up(point(16.0, 8.0)))
+        db.command.execute(
+            _,
+            ui.view.param.set(m2, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.eraser())
+        )
+        demo.editor.bitmap.deliver(m2, ui.event.pointer.down(point(16.0, 8.0)))
+        bitmap.get(px3, b2, 1, 0)
+        test.eq(px3, 0)
+        demo.editor.bitmap.deliver(m2, ui.event.pointer.up(point(16.0, 8.0)))
+        // rgba8: ink paints the converted color, eraser paints transparent
+        uuid.now(b3)
+        uuid.now(m3)
+        db.transact(_, [
+            [b3, bitmap.size(), bitmap.size(2, 1)]
+            [b3, bitmap.encoding(), bitmap.encoding.rgba8()]
+            [b3, bitmap.data(), $00_00_00_00_00_00_00_00]
+            [m3, ui.morph.value(), b3]
+            [m3, ui.morph.view(), demo.editor.bitmap()]
+            [m3, ui.morph.size(), size(264.0, 284.0)]
+            [m3, demo.bitmap.editor.color(), color.rgba(10, 20, 30, 0.5)]
+            [m3, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
+        ])
+        demo.editor.bitmap.deliver(m3, ui.event.pointer.down(point(8.0, 8.0)))
+        bitmap.get(p1, b3, 0, 0)
+        test.eq(p1, [10, 20, 30, 128])
+        demo.editor.bitmap.deliver(m3, ui.event.pointer.up(point(8.0, 8.0)))
+        db.command.execute(
+            _,
+            ui.view.param.set(m3, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.eraser())
+        )
+        demo.editor.bitmap.deliver(m3, ui.event.pointer.down(point(8.0, 8.0)))
+        bitmap.get(p2, b3, 0, 0)
+        test.eq(p2, [0, 0, 0, 0])
+    end
 )
 
 // Refs: adr/0075-bitmap-values.md (ADR-0075 decision 8)
@@ -9800,7 +10327,7 @@ demo.editor.bitmap(
         text.para([
             "The pixel editor's element tree: a canvas section -- the capture set naming press, drag, release -- holding the ",
             text.code("ui.image"),
-            " at the zoom and the drawn pixel grid (a line per cell edge in the recessive tone), the tool label on the band under it. The handle clause dispatches through ",
+            " at the zoom and the drawn pixel grid (a line per cell edge in the recessive tone, hidden at 1x and 2x zoom where the lines would swamp the cells). No tool status line paints under the canvas -- the pane's tool row is the only status. The handle clause dispatches through ",
             text.code("demo.editor.bitmap.deliver"),
             " the reference-field way: the press paints, the drag connects, the release lifts."
         ])
@@ -9813,7 +10340,15 @@ demo.editor.bitmap(
             text.code("demo.editor"),
             " field's shape, the state folded into the morph (the buffer as ",
             text.code("ui.morph.value"),
-            ", the scale/tool/cursor as extra data)."
+            ", the declared scale/tool/slot/color params read through ",
+            text.code("ui.view.param.of"),
+            ", the stroke cursor as extra data). Its own inspector section (",
+            text.code("ui.view.inspector"),
+            ", ",
+            text.code("ui.view.inspector_handle"),
+            ") carries the controls: the encoding-derived color row (mono1 none, theme2 the four-swatch symbolic strip, rgba8 the swatch plus palette launch), the zoom stepper row, and the tool row-table -- every write a ",
+            text.code("ui.view.param.set"),
+            " command."
         ])
         text.para([
             "The editor's element-tree walk beside its dispatch -- the reference field's split: the render clause wraps this spelling, the handle clause the deliver (",
@@ -9822,6 +10357,10 @@ demo.editor.bitmap(
         ])
     ])
     db.schema(ui.view())
+    ui.view.param(ui.view.param(demo.bitmap.editor.scale(), 8))
+    ui.view.param(ui.view.param(demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()))
+    ui.view.param(ui.view.param(demo.bitmap.editor.slot(), 3))
+    ui.view.param(ui.view.param(demo.bitmap.editor.color(), color.rgba(0, 0, 0, 1.0)))
 
     ui.view.handle(morph, event)::
         demo.editor.bitmap.deliver(morph, event)
@@ -9831,35 +10370,34 @@ demo.editor.bitmap(
         db.pull(morph, [
             ui.morph.size(size(fw, fh))
             ui.morph.value(bmp)
-            demo.bitmap.editor.scale(s)
         ])
         db.datom(bitmap.size(bmp, bitmap.size(w, h)))
-        db.datom(demo.bitmap.editor.tool(morph, tool))
-        try tool = demo.bitmap.editor.tool.ink()
-        then label = "ink"
-        else label = "eraser"
-        end
+        ui.view.param.of(s, morph, demo.bitmap.editor.scale())
         cw = w * s * 1.0
         ch = h * s * 1.0
-        vgrid = [
-            ui.line(
-                {
-                    ui.line.style() => demo.bitmap.editor.grid.style()
-                },
-                point(x, 0.0),
-                point(x, ch)
-            ) for range.through(i, 0, w), x = i * s * 1.0
-        ]
-        hgrid = [
-            ui.line(
-                {
-                    ui.line.style() => demo.bitmap.editor.grid.style()
-                },
-                point(0.0, y),
-                point(cw, y)
-            ) for range.through(j, 0, h), y = j * s * 1.0
-        ]
-        list.append(grid, vgrid, hgrid)
+        try s > 2
+        then
+            vgrid = [
+                ui.line(
+                    {
+                        ui.line.style() => demo.bitmap.editor.grid.style()
+                    },
+                    point(x, 0.0),
+                    point(x, ch)
+                ) for range.through(i, 0, w), x = i * s * 1.0
+            ]
+            hgrid = [
+                ui.line(
+                    {
+                        ui.line.style() => demo.bitmap.editor.grid.style()
+                    },
+                    point(0.0, y),
+                    point(cw, y)
+                ) for range.through(j, 0, h), y = j * s * 1.0
+            ]
+            list.append(grid, vgrid, hgrid)
+        else grid = []
+        end
         list.append(kids, [ui.image({
             ui.image.position() => point(0.0, 0.0)
             ui.image.image() => bmp
@@ -9872,13 +10410,6 @@ demo.editor.bitmap(
                 ui.section.size() => size(fw, fh)
             },
             [
-                ui.text(
-                    {
-                        ui.text.position() => point(4.0, ch + 10.0)
-                        ui.text.style() => ui.doc.style.body()
-                    },
-                    label
-                )
                 ui.section(
                     {
                         ui.section.position() => point(cx, cy)
@@ -9891,6 +10422,255 @@ demo.editor.bitmap(
                 )
             ]
         )
+    end
+
+    ui.view.inspector(sec, morph)::
+        db.datom(ui.morph.value(morph, bmp))
+        db.datom(bitmap.encoding(bmp, enc))
+        ui.view.param.of(z, morph, demo.bitmap.editor.scale())
+        ui.view.param.of(tool, morph, demo.bitmap.editor.tool())
+        card = ui.rect({
+            ui.rect.position() => point(0.0, 0.0)
+            ui.rect.size() => size(136.0, 128.0)
+            ui.rect.style() => ui.style.panel()
+            ui.rect.surface() => ok()
+        })
+        try enc = bitmap.encoding.theme2()
+        then
+            ui.view.param.of(current, morph, demo.bitmap.editor.slot())
+            demo.bitmap.editor.strip(rows)
+            swatches = [
+                ui.section(
+                    {
+                        ui.section.position() => point(x, y)
+                        ui.section.size() => size(24.0, 24.0)
+                        ui.section.capture() => ui.capture(
+                            {ui.event.pointer.down(), ui.event.click()}
+                        )
+                    },
+                    [
+                        ui.rect({
+                            ui.rect.position() => point(0.0, 0.0)
+                            ui.rect.size() => size(24.0, 24.0)
+                            ui.rect.style() => {
+                                ui.style.fill_color() => fill
+                                ui.style.stroke_color() => color.foreground()
+                                ui.style.stroke_width() => sw
+                            }
+                        })
+                    ]
+                )
+                for list.member([slot, fill, x, y], rows)
+                , try slot = current
+                  then sw = 2.0
+                  else sw = 1.0
+                  end
+            ]
+            cap = ui.section(
+                {
+                    ui.section.position() => point(12.0, 6.0)
+                    ui.section.size() => size(112.0, 14.0)
+                },
+                [
+                    ui.text(
+                        {
+                            ui.text.position() => point(0.0, 0.0)
+                            ui.text.style() => ui.doc.style.body()
+                        },
+                        "color"
+                    )
+                ]
+            )
+            list.append(color_secs, [cap], swatches)
+            extra_prims = []
+            zy = 48.0
+            zc = 62.0
+            ty = 82.0
+            tr = 98.0
+        else
+            try enc = bitmap.encoding.rgba8()
+            then
+                ui.view.param.of(rgba, morph, demo.bitmap.editor.color())
+                swatch = ui.rect({
+                    ui.rect.position() => point(12.0, 20.0)
+                    ui.rect.size() => size(24.0, 24.0)
+                    ui.rect.style() => {
+                        ui.style.fill_color() => rgba
+                        ui.style.stroke_color() => color.foreground()
+                        ui.style.stroke_width() => 1.0
+                    }
+                })
+                cap = ui.section(
+                    {
+                        ui.section.position() => point(12.0, 6.0)
+                        ui.section.size() => size(112.0, 14.0)
+                    },
+                    [
+                        ui.text(
+                            {
+                                ui.text.position() => point(0.0, 0.0)
+                                ui.text.style() => ui.doc.style.body()
+                            },
+                            "color"
+                        )
+                    ]
+                )
+                ui.button.mini(
+                    btn,
+                    {
+                        ui.button.position() => point(40.0, 23.0)
+                        ui.button.width() => 84.0
+                        ui.button.events() => ui.capture(
+                            {ui.event.pointer.down(), ui.event.click()}
+                        )
+                        ui.button.tag() => "palette"
+                    },
+                    "palette"
+                )
+                extra_prims = [swatch]
+                color_secs = [cap, btn]
+                zy = 48.0
+                zc = 62.0
+                ty = 82.0
+                tr = 98.0
+            else
+                extra_prims = []
+                color_secs = []
+                zy = 10.0
+                zc = 22.0
+                ty = 48.0
+                tr = 60.0
+            end
+        end
+        string.render(zs, z)
+        string.concat(zlabel, zs, "x")
+        zcap = ui.section(
+            {
+                ui.section.position() => point(12.0, zy)
+                ui.section.size() => size(112.0, 14.0)
+            },
+            [
+                ui.text(
+                    {
+                        ui.text.position() => point(0.0, 0.0)
+                        ui.text.style() => ui.doc.style.body()
+                    },
+                    "zoom"
+                )
+            ]
+        )
+        ui.button.mini(
+            zdown,
+            {
+                ui.button.position() => point(12.0, zc)
+                ui.button.width() => 24.0
+                ui.button.events() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+                ui.button.tag() => "zoom out"
+            },
+            "-"
+        )
+        ui.button.mini(
+            zup,
+            {
+                ui.button.position() => point(100.0, zc)
+                ui.button.width() => 24.0
+                ui.button.events() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+                ui.button.tag() => "zoom in"
+            },
+            "+"
+        )
+        zval = ui.section(
+            {
+                ui.section.position() => point(44.0, zc + 2.0)
+                ui.section.size() => size(52.0, 14.0)
+            },
+            [
+                ui.text(
+                    {
+                        ui.text.position() => point(0.0, 1.0)
+                        ui.text.style() => ui.doc.style.body()
+                    },
+                    zlabel
+                )
+            ]
+        )
+        tcap = ui.section(
+            {
+                ui.section.position() => point(12.0, ty)
+                ui.section.size() => size(112.0, 14.0)
+            },
+            [
+                ui.text(
+                    {
+                        ui.text.position() => point(0.0, 0.0)
+                        ui.text.style() => ui.doc.style.body()
+                    },
+                    "tool"
+                )
+            ]
+        )
+        demo.bitmap.editor.tool_rows(tool_secs, tool, tr)
+        list.append(prims, [card], extra_prims)
+        list.append(secs1, color_secs, [zcap, zdown, zval, zup, tcap])
+        list.append(secs2, secs1, tool_secs)
+        list.append(kids, prims, secs2)
+        sec = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(136.0, 128.0)
+            },
+            kids
+        )
+    end
+
+    ui.view.inspector_handle(cmd, morph, event)::
+        db.datom(ui.morph.value(morph, bmp))
+        db.datom(bitmap.encoding(bmp, enc))
+        try event = ui.event.click(_, "zoom out")
+        then
+            ui.view.param.of(z, morph, demo.bitmap.editor.scale())
+            demo.bitmap.editor.zoom_down(z2, z)
+            cmd = ui.view.param.set(morph, demo.bitmap.editor.scale(), z2)
+        else
+            try event = ui.event.click(_, "zoom in")
+            then
+                ui.view.param.of(z, morph, demo.bitmap.editor.scale())
+                demo.bitmap.editor.zoom_up(z2, z)
+                cmd = ui.view.param.set(morph, demo.bitmap.editor.scale(), z2)
+            else
+                try event = ui.event.click(_, "palette")
+                then
+                    enc = bitmap.encoding.rgba8()
+                    uuid.now(menu)
+                    cmd = demo.palette.open(morph, menu)
+                else
+                    try event = ui.event.click(_, tag)
+                    then
+                        db.datom(tool, db.ident(), tag)
+                        db.datom(db.schema(tool, demo.bitmap.editor.tool()))
+                        cmd = ui.view.param.set(morph, demo.bitmap.editor.tool(), tool)
+                    else
+                        try event = ui.event.click(point(px, py))
+                        then
+                            enc = bitmap.encoding.theme2()
+                            ui.view.param.of(current, morph, demo.bitmap.editor.slot())
+                            demo.bitmap.editor.strip(rows)
+                            list.member([slot, _, x, y], rows)
+                            px >= x
+                            px < x + 24.0
+                            py >= y
+                            py < y + 24.0
+                            cmd = ui.view.param.set(morph, demo.bitmap.editor.slot(), slot)
+                        else fail()
+                        end
+                    end
+                end
+            end
+        end
     end
 
     test()::
@@ -9908,6 +10688,650 @@ demo.editor.bitmap(
         map.get(ok(caps), props, ui.section.size())
         test.eq(caps, size(264.0, 284.0))
     end
+
+    test("the render hides the grid at 1x and 2x and omits the tool label")::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.editor.bitmap()]
+            [m, ui.morph.size(), size(264.0, 284.0)]
+            [m, ui.morph.value(), demo.icon()]
+        ])
+        db.datom(ui.view.render(demo.editor.bitmap(), clause))
+        apply([tree, m], clause)
+        ui.section(_, rkids) = tree
+        list.length(1, rkids)
+        list.first(canvas_sec, rkids)
+        ui.section(_, ckids) = canvas_sec
+        // 8x: the image plus 33 + 33 grid lines; no text label
+        list.length(67, ckids)
+        db.transact(_, [[m, demo.bitmap.editor.scale(), 2]])
+        apply([tree2, m], clause)
+        ui.section(_, rkids2) = tree2
+        list.length(1, rkids2)
+        list.first(canvas_sec2, rkids2)
+        ui.section(_, ckids2) = canvas_sec2
+        list.length(1, ckids2)
+        list.first(img2, ckids2)
+        ui.image(_) = img2
+        db.command.execute(_, ui.view.param.set(m, demo.bitmap.editor.scale(), 1))
+        apply([tree3, m], clause)
+        ui.section(_, rkids3) = tree3
+        list.length(1, rkids3)
+        list.first(canvas_sec3, rkids3)
+        ui.section(_, ckids3) = canvas_sec3
+        list.length(1, ckids3)
+        db.command.execute(_, ui.view.param.set(m, demo.bitmap.editor.scale(), 4))
+        apply([tree4, m], clause)
+        ui.section(_, rkids4) = tree4
+        list.length(1, rkids4)
+        list.first(canvas_sec4, rkids4)
+        ui.section(_, ckids4) = canvas_sec4
+        list.length(67, ckids4)
+    end
+
+    test("the inspector section derives from the encoding and handles every control")::
+        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        db.datom(demo.bitmap.editor.tool.ink(), db.ident(), ink_tag)
+        db.datom(demo.bitmap.editor.tool.eraser(), db.ident(), eraser_tag)
+        // mono1: no color control, zoom + tool rows only
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.value(), demo.icon()]
+            [m, ui.morph.view(), demo.editor.bitmap()]
+            [m, ui.morph.position(), point(10.0, 10.0)]
+            [m, ui.morph.size(), size(264.0, 284.0)]
+            [m, ui.morph.parent(), elsewhere]
+        ])
+        db.command.execute(_, ui.screen.select(screen, m))
+        db.datom(ui.view.inspector(demo.editor.bitmap(), iclause))
+        apply([sec0, m], iclause)
+        ui.section(sp0, _) = sec0
+        map.get(ok(size(136.0, 128.0)), sp0, ui.section.size())
+        ui.tree.tags(tags0, sec0)
+        test.eq({"zoom out", "zoom in", ink_tag, eraser_tag}, tags0)
+        // zoom stepper through the extension walk: default 8 -> 4 -> 8
+        demo.inspector.extension(
+            insp, screen, ui.event.click(point(20.0, 208.0 + 70.0), "zoom out")
+        )
+        test.ok(db.datom(demo.bitmap.editor.scale(m, 4)))
+        demo.inspector.extension(
+            insp, screen, ui.event.click(point(110.0, 208.0 + 70.0), "zoom in")
+        )
+        test.ok(db.datom(demo.bitmap.editor.scale(m, 8)))
+        // tool row pick by ident tag
+        demo.inspector.extension(
+            insp, screen, ui.event.click(point(20.0, 208.0 + 105.0), eraser_tag)
+        )
+        test.ok(db.datom(demo.bitmap.editor.tool(m, demo.bitmap.editor.tool.eraser())))
+        // mono1 declines the palette launch (no color control)
+        test.fail(demo.inspector.extension(
+            insp, screen, ui.event.click(point(60.0, 208.0 + 30.0), "palette")
+        ))
+        // theme2: the symbolic four-swatch strip, untagged, hit-tested
+        uuid.now(b2)
+        uuid.now(m2)
+        db.transact(_, [
+            [b2, bitmap.size(), bitmap.size(4, 1)]
+            [b2, bitmap.encoding(), bitmap.encoding.theme2()]
+            [b2, bitmap.data(), $00]
+            [m2, ui.morph.value(), b2]
+            [m2, ui.morph.view(), demo.editor.bitmap()]
+            [m2, ui.morph.position(), point(10.0, 10.0)]
+            [m2, ui.morph.size(), size(264.0, 284.0)]
+            [m2, ui.morph.parent(), elsewhere]
+        ])
+        db.command.execute(_, ui.screen.select(screen, m2))
+        apply([sec1, m2], iclause)
+        ui.tree.tags(tags1, sec1)
+        test.eq({"zoom out", "zoom in", ink_tag, eraser_tag}, tags1)
+        // click the slot-2 swatch (x 68..92, y 20..44)
+        demo.inspector.extension(
+            insp, screen, ui.event.click(point(76.0, 208.0 + 30.0))
+        )
+        test.ok(db.datom(demo.bitmap.editor.slot(m2, 2)))
+        demo.inspector.extension(
+            insp, screen, ui.event.click(point(104.0, 208.0 + 30.0))
+        )
+        test.ok(db.datom(demo.bitmap.editor.slot(m2, 3)))
+        // rgba8: color swatch + palette launch; the palette mounts selected
+        uuid.now(b3)
+        uuid.now(m3)
+        db.transact(_, [
+            [b3, bitmap.size(), bitmap.size(2, 1)]
+            [b3, bitmap.encoding(), bitmap.encoding.rgba8()]
+            [b3, bitmap.data(), $00_00_00_00_00_00_00_00]
+            [m3, ui.morph.value(), b3]
+            [m3, ui.morph.view(), demo.editor.bitmap()]
+            [m3, ui.morph.position(), point(10.0, 10.0)]
+            [m3, ui.morph.size(), size(264.0, 284.0)]
+            [m3, ui.morph.parent(), elsewhere]
+            [screen, ui.screen.mode(), ui.screen.mode.select()]
+        ])
+        db.command.execute(_, ui.screen.select(screen, m3))
+        apply([sec2, m3], iclause)
+        ui.tree.tags(tags2, sec2)
+        test.eq({"zoom out", "zoom in", ink_tag, eraser_tag, "palette"}, tags2)
+        demo.inspector.extension(
+            insp, screen, ui.event.click(point(60.0, 208.0 + 30.0), "palette")
+        )
+        db.datom(pm, demo.palette.target(), m3)
+        test.ok(db.datom(ui.morph.view(pm, demo.palette())))
+        test.ok(db.datom(ui.morph.value(pm, demo.palette.swatches())))
+        test.ok(db.datom(ui.screen.selected(screen, pm)))
+        test.fail(db.datom(ui.screen.mode(screen, _)))
+        // the grid pick writes the editor's color and closes the palette
+        test.deliver(pm, ui.event.click(point(40.0, 10.0)))
+        test.ok(db.datom(demo.bitmap.editor.color(m3, color.rgba(64, 64, 64, 1.0))))
+        test.fail(db.datom(ui.morph.view(pm, _)))
+    end
+)
+
+// -- The bitmap palette: a stored rgba8 palette and its swatch grid. -------
+//
+// A demo-level palette entity (a list of rgba8 values plus a stored query,
+// the picker's config model) and the grid-of-swatches view launched from the
+// rgba8 editor's inspector section. The pick writes the editor's declared
+// param through ui.view.param.set in the one-batch close-then-execute shape.
+
+// Refs: adr/0228-the-palette-entity-and-grid.md (ADR-0228); adr/0229-the-palette-mount-and-pick.md (ADR-0229)
+demo.palette(
+    db.id("01a28615-5de6-769c-9444-c2a922232fc6")
+    db.doc([
+        text.para([
+            "The rgba8 palette: a stored, authorable entity (",
+            text.code("demo.palette()"),
+            ") carrying a list of ",
+            text.code("color.rgba"),
+            " values (",
+            text.link(demo.palette.colors()),
+            ") and its default view -- a grid of swatches laid out on the shared ",
+            text.link(demo.palette.cells()),
+            " geometry. The morph's ",
+            text.code("ui.morph.value"),
+            " is the palette content entity; the declared ",
+            text.link(demo.palette.rows()),
+            " query returns the swatch colors (completed with the palette via ",
+            text.code("ui.picker.query"),
+            "), and the declared ",
+            text.link(demo.palette.target()),
+            " names the editor morph a pick writes. Each swatch tears off as a real ",
+            text.code("color.rgba"),
+            " value under the ",
+            text.link(color()),
+            " view. A pick hit-tests the same cells rows the render paints, builds ",
+            text.link(demo.palette.pick()),
+            " (which expands ",
+            text.code("ui.view.param.set"),
+            " on the target ",
+            text.link(demo.bitmap.editor.color()),
+            ") and runs it through ",
+            text.code("ui.picker.run"),
+            " -- one stamped transaction closing the palette, writing the color, and returning the screen selection to the editor; the successful pick also sends ",
+            text.code("ui.focus(target)"),
+            " so the editor regains keyboard focus."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.attr_required(demo.palette.colors())
+
+    db.schema(ui.view())
+    ui.view.of(demo.palette())
+    ui.view.param(ui.view.param(demo.palette.rows()))
+    ui.view.param(ui.view.param(demo.palette.target()))
+
+    ui.view.render(tree, morph)::
+        db.datom(ui.morph.size(morph, size(w, h)))
+        db.datom(ui.morph.value(morph, pal))
+        ui.view.param.of(rows_q, morph, demo.palette.rows())
+        ui.picker.query(rq, rows_q, pal)
+        db.query.run(colors, rq)
+        demo.palette.cells(cells, colors)
+        swatches = [
+            ui.section(
+                {
+                    ui.section.position() => point(x, y)
+                    ui.section.size() => size(24.0, 24.0)
+                    ui.section.drag() => ui.drag(c, color())
+                },
+                [
+                    ui.rect({
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(24.0, 24.0)
+                        ui.rect.style() => {
+                            ui.style.fill_color() => c
+                            ui.style.stroke_color() => color.foreground()
+                            ui.style.stroke_width() => 1.0
+                        }
+                    })
+                ]
+            )
+            for list.member([c, x, y], cells)
+        ]
+        card = ui.rect({
+            ui.rect.position() => point(0.0, 0.0)
+            ui.rect.size() => size(w, h)
+            ui.rect.style() => ui.style.card()
+        })
+        list.append(kids, [card], swatches)
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.click()}
+                )
+            },
+            kids
+        )
+    end
+
+    ui.view.handle(morph, event)::
+        try event = ui.event.click(point(px, py))
+        then
+            db.datom(ui.morph.value(morph, pal))
+            ui.view.param.of(rows_q, morph, demo.palette.rows())
+            ui.picker.query(rq, rows_q, pal)
+            db.query.run(colors, rq)
+            demo.palette.cells(cells, colors)
+            list.member([c, x, y], cells)
+            px >= x
+            px < x + 24.0
+            py >= y
+            py < y + 24.0
+            ui.view.param.of(target, morph, demo.palette.target())
+            cmd = demo.palette.pick(morph, c)
+            try ui.picker.run(morph, cmd)
+            then ui.focus(target)
+            else ok()
+            end
+        else ok()
+        end
+    end
+
+    test("the palette renders its grid, tears off, and returns the pick to the editor")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(pal)
+        uuid.now(ed)
+        uuid.now(m)
+        db.transact(_, [
+            [pal, db.schema(), demo.palette()]
+            [pal, demo.palette.colors(), [color.rgba(1, 2, 3, 1.0), color.rgba(4, 5, 6, 1.0)]]
+            [ed, ui.morph.view(), demo.editor.bitmap()]
+            [ed, ui.morph.position(), point(10.0, 20.0)]
+            [ed, ui.morph.size(), size(264.0, 284.0)]
+            [ed, ui.morph.parent(), b]
+            [m, ui.morph.view(), demo.palette()]
+            [m, ui.morph.value(), pal]
+            [m, ui.morph.parent(), s]
+            [m, ui.morph.position(), point(12.0, 12.0)]
+            [m, ui.morph.size(), size(124.0, 40.0)]
+            [m, demo.palette.rows(), demo.palette.query()]
+            [m, demo.palette.target(), ed]
+            [s, ui.screen.selected(), m]
+        ])
+        db.datom(ui.view.render(demo.palette(), clause))
+        apply([tree, m], clause)
+        ui.section(props, kids) = tree
+        map.get(ok(cap), props, ui.section.capture())
+        ui.capture(kinds) = cap
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        // the card rect and two swatch sections
+        list.length(3, kids)
+        list.rest(swatches, kids)
+        list.first(sw0, swatches)
+        ui.section(sp, sk) = sw0
+        map.get(ok(point(8.0, 8.0)), sp, ui.section.position())
+        map.get(ok(size(24.0, 24.0)), sp, ui.section.size())
+        map.get(ok(drag), sp, ui.section.drag())
+        ui.drag(dv, dview) = drag
+        test.eq(color.rgba(1, 2, 3, 1.0), dv)
+        test.eq(color(), dview)
+        // a click on the first swatch picks it: the color write, close,
+        // and returned selection land in one stamped transaction
+        test.deliver(m, ui.event.click(point(10.0, 10.0)))
+        test.ok(db.datom(demo.bitmap.editor.color(ed, color.rgba(1, 2, 3, 1.0))))
+        test.ok(db.datom(ui.screen.selected(s, ed)))
+        test.fail(db.datom(ui.morph.view(m, _)))
+        test.fail(db.datom(ui.morph.value(m, _)))
+        test.fail(db.datom(demo.palette.target(m, _)))
+        // one transaction: undo restores the palette and the previous color
+        db.tx.log(txs)
+        list.reverse(rev, txs)
+        list.first(pick_tx, rev)
+        db.command.execute(_, db.tx.undo(pick_tx))
+        test.ok(db.datom(ui.morph.view(m, demo.palette())))
+        test.ok(db.datom(ui.morph.value(m, pal)))
+        test.ok(db.datom(demo.palette.target(m, ed)))
+        test.ok(db.datom(ui.screen.selected(s, m)))
+        test.fail(db.datom(demo.bitmap.editor.color(ed, _)))
+    end
+)
+
+// Refs: adr/0229-the-palette-mount-and-pick.md (ADR-0229)
+demo.palette.pick(
+    db.id("01a28615-5de6-769c-9444-c2b1c2c4f3a1")
+    db.doc([
+        text.para([
+            "The palette pick: ",
+            text.code("demo.palette.pick(menu, color)"),
+            " -- the swatch click's command (the select config's chosen color appended to the picker). The batch reads the target editor from ",
+            text.link(demo.palette.target()),
+            ", performs the declaration-guarded color write ",
+            text.link(ui.view.param.set()),
+            " defines, and restores the screen's selection to the target editor (the close walk's selected-palette retraction composes with the assertion in ",
+            text.link(ui.picker.run()),
+            "). One stamped transaction closes the palette, writes the color, and selects the editor; the view handle sends ",
+            text.code("ui.focus(target)"),
+            " after the successful pick so keyboard focus returns to the editor."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), color.rgba()])
+
+    db.command.batch(batch, picker, color)::
+        db.datom(demo.palette.target(picker, target))
+        ui.screen.of(screen, target)
+        db.datom(ui.morph.view(target, view))
+        db.datom(ui.view.param(view, decl))
+        box(decl, _, items)
+        list.member(demo.bitmap.editor.color(), items)
+        try db.datom(demo.bitmap.editor.color(target, old_c))
+        then
+            try old_c = color
+            then writes = []
+            else writes = [
+                [db.op.retract(), target, demo.bitmap.editor.color(), old_c]
+                [db.op.assert(), target, demo.bitmap.editor.color(), color]
+            ]
+            end
+        else writes = [[db.op.assert(), target, demo.bitmap.editor.color(), color]]
+        end
+        try db.datom(ui.screen.selected(screen, old))
+        then
+            try old = target
+            then sel_writes = []
+            else
+                sel_writes = [
+                    [db.op.retract(), screen, ui.screen.selected(), old]
+                    [db.op.assert(), screen, ui.screen.selected(), target]
+                ]
+            end
+        else sel_writes = [[db.op.assert(), screen, ui.screen.selected(), target]]
+        end
+        list.append(batch, writes, sel_writes)
+    end
+)
+
+// Refs: adr/0228-the-palette-entity-and-grid.md (ADR-0228)
+demo.palette.colors(
+    db.id("01a28615-5de6-769c-9444-c2aa885e5a2d")
+    db.doc([
+        text.para([
+            "A palette entity's swatch list: one datom holding an ordered ",
+            text.code("list.of(color.rgba())"),
+            " -- the authored order is the grid's row-major order, so a palette is one editable unit and a reorder is one attr write. The stored query ",
+            text.link(demo.palette.query()),
+            " walks its members."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(list.of(color.rgba()))
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0228-the-palette-entity-and-grid.md (ADR-0228); adr/0210-the-standard-picker-view.md (ADR-0210)
+demo.palette.rows(
+    db.id("01a28615-5de6-769c-9444-c2ab9ef999c4")
+    db.doc([
+        text.para([
+            "The palette grid's rows config: a stored query value completed with the palette morph's own ",
+            text.code("ui.morph.value"),
+            " through ",
+            text.code("ui.picker.query"),
+            " and run through ",
+            text.code("db.query.run"),
+            " -- the picker's rows config model applied to a grid of swatches. Declared as a ",
+            text.link(ui.view.param()),
+            " in the no-default form."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(db.query())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0228-the-palette-entity-and-grid.md (ADR-0228); adr/0229-the-palette-mount-and-pick.md (ADR-0229)
+demo.palette.target(
+    db.id("01a28615-5de6-769c-9444-c2ac819558b5")
+    db.doc([
+        text.para([
+            "The editor morph a palette pick writes: declared as a no-default ",
+            text.link(ui.view.param()),
+            " on the palette view; the launched palette morph carries the editor selected when its section opened."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.morph())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0228-the-palette-entity-and-grid.md (ADR-0228); adr/0060-stored-queries.md (ADR-0060)
+demo.palette.query(
+    db.id("01a28615-5de6-769c-9444-c2ad8937f98c")
+    db.doc([
+        text.para([
+            "The palette's stored query: ",
+            text.code("demo.palette.query()"),
+            " -- subject-open over a palette content entity, yielding each member of ",
+            text.link(demo.palette.colors()),
+            " in its authored order (the grid's row-major order)."
+        ])
+    ])
+    db.schema(db.query())
+    db.shape([demo.palette()])
+
+    db.query.rows(row, pal)::
+        db.datom(pal, demo.palette.colors(), colors)
+        list.member(row, colors)
+    end
+
+    test()::
+        uuid.now(p)
+        db.transact(_, [
+            [p, db.schema(), demo.palette()]
+            [p, demo.palette.colors(), [color.rgba(1, 2, 3, 1.0), color.rgba(4, 5, 6, 1.0)]]
+        ])
+        ui.picker.query(rq, demo.palette.query(), p)
+        db.query.run(rows, rq)
+        test.eq([color.rgba(1, 2, 3, 1.0), color.rgba(4, 5, 6, 1.0)], rows)
+    end
+)
+
+// Refs: adr/0228-the-palette-entity-and-grid.md (ADR-0228)
+demo.palette.cells(
+    db.id("01a28615-5de6-769c-9444-c2aeafa77c16")
+    db.doc([
+        text.para([
+            "The palette grid's shared geometry: ",
+            text.code("demo.palette.cells(cells, colors)"),
+            " yields ",
+            text.code("[color, x, y]"),
+            " rows row-major, four columns, 24×24 swatches at 4-pixel gaps from the 8-pixel padding (pitch 28) -- render paints from these cells and the handle hit-tests the same cells, so paint and pick cannot drift (the ",
+            text.code("color.theme.slots"),
+            " pattern). Non-color rows are skipped by the type check."
+        ])
+    ])
+    db.schema(predicate())
+
+    [cells, colors]::
+        cells = [
+            [c, x, y]
+            for range.to(i, 0, @list.length(colors))
+            , list.at(c, colors, i)
+            , type.check(color.rgba(), c)
+            , int.div(q, i, 4)
+            , int.mod(col, i, 4)
+            , x = 8.0 + col * 28.0
+            , y = 8.0 + q * 28.0
+        ]
+    end
+
+    test("the grid cells are row-major four-column 28-pixel pitch")::
+        demo.palette.cells(cells, [
+            color.rgba(1, 1, 1, 1.0)
+            color.rgba(2, 2, 2, 1.0)
+            color.rgba(3, 3, 3, 1.0)
+            color.rgba(4, 4, 4, 1.0)
+            color.rgba(5, 5, 5, 1.0)
+        ])
+        cells = [
+            [color.rgba(1, 1, 1, 1.0), 8.0, 8.0]
+            [color.rgba(2, 2, 2, 1.0), 36.0, 8.0]
+            [color.rgba(3, 3, 3, 1.0), 64.0, 8.0]
+            [color.rgba(4, 4, 4, 1.0), 92.0, 8.0]
+            [color.rgba(5, 5, 5, 1.0), 8.0, 36.0]
+        ]
+        // the mount's height for a row count: 12 + rows × 28
+        demo.palette.height(h16, 16)
+        test.eq(h16, 124.0)
+        demo.palette.height(h5, 5)
+        test.eq(h5, 68.0)
+    end
+)
+
+// Refs: adr/0228-the-palette-entity-and-grid.md (ADR-0228)
+demo.palette.height(
+    db.id("01a28615-5de6-769c-9444-c2afe944ff4c")
+    db.doc([
+        text.para([
+            "The grid's height for a swatch count: ",
+            text.code("demo.palette.height(h, n)"),
+            " = 12 + ceil(n / 4) × 28 -- padding 8 top and bottom around 24-pixel rows at 28-pixel pitch."
+        ])
+    ])
+    db.schema(predicate())
+
+    [h, n]::
+        q = @int.div(n + 3, 4)
+        h = 12.0 + q * 28.0
+    end
+)
+
+// Refs: adr/0229-the-palette-mount-and-pick.md (ADR-0229)
+demo.palette.open(
+    db.id("01a28615-5de6-769c-9444-c2b04e0e7776")
+    db.doc([
+        text.para([
+            "The palette launch: ",
+            text.code("demo.palette.open(editor, menu)"),
+            " mounts a fresh palette morph (the menu id minted at the gesture) on the editor's presenting screen -- view ",
+            text.link(demo.palette()),
+            ", value the seeded palette ",
+            text.link(demo.palette.swatches()),
+            ", the query and target config asserted, 124 pixels wide and height fit to the completed query's swatch count, cascading 12 + 20·n from the screen origin over same-view palettes, selecting the menu, and retracting ",
+            text.code("ui.screen.mode"),
+            " (the regular-morph mount handoff; the grid clicks work in browse). The batch is pure; the ids are minted at the gesture."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), ui.morph()])
+
+    db.command.batch(batch, editor, menu)::
+        ui.screen.of(screen, editor)
+        ns = [
+            1
+            for db.datom(ui.morph.parent(em, screen))
+            , db.datom(ui.morph.view(em, demo.palette()))
+        ]
+        list.length(np, ns)
+        db.datom(ui.screen.origin(screen, point(ox, oy)))
+        px = ox + 12.0 + 20.0 * np
+        py = oy + 12.0 + 20.0 * np
+        ui.picker.query(rq, demo.palette.query(), demo.palette.swatches())
+        db.query.run(colors, rq)
+        list.length(nc, colors)
+        demo.palette.height(h, nc)
+        moves = [
+            [db.op.assert(), menu, ui.morph.value(), demo.palette.swatches()]
+            [db.op.assert(), menu, ui.morph.view(), demo.palette()]
+            [db.op.assert(), menu, ui.morph.parent(), screen]
+            [db.op.assert(), menu, ui.morph.position(), point(px, py)]
+            [db.op.assert(), menu, ui.morph.size(), size(124.0, h)]
+            [db.op.assert(), menu, demo.palette.rows(), demo.palette.query()]
+            [db.op.assert(), menu, demo.palette.target(), editor]
+        ]
+        try db.datom(ui.screen.selected(screen, old))
+        then
+            list.append(sel, moves, [
+                [db.op.retract(), screen, ui.screen.selected(), old]
+                [db.op.assert(), screen, ui.screen.selected(), menu]
+            ])
+        else
+            list.append(sel, moves, [[db.op.assert(), screen, ui.screen.selected(), menu]])
+        end
+        try db.datom(ui.screen.mode(screen, old_mode))
+        then list.append(batch, sel, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
+        else batch = sel
+        end
+    end
+
+    test("the launch mounts, fits, selects, and hands off the mode")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(ed)
+        uuid.now(menu)
+        db.transact(_, [
+            [ed, ui.morph.view(), demo.editor.bitmap()]
+            [ed, ui.morph.position(), point(10.0, 20.0)]
+            [ed, ui.morph.size(), size(264.0, 284.0)]
+            [ed, ui.morph.parent(), b]
+            [s, ui.screen.mode(), ui.screen.mode.select()]
+        ])
+        db.command.execute(_, demo.palette.open(ed, menu))
+        test.ok(db.datom(ui.morph.view(menu, demo.palette())))
+        test.ok(db.datom(ui.morph.value(menu, demo.palette.swatches())))
+        test.ok(db.datom(ui.morph.parent(menu, s)))
+        test.ok(db.datom(ui.morph.position(menu, point(12.0, 12.0))))
+        test.ok(db.datom(ui.morph.size(menu, size(124.0, 124.0))))
+        test.ok(db.datom(demo.palette.rows(menu, demo.palette.query())))
+        test.ok(db.datom(demo.palette.target(menu, ed)))
+        test.ok(db.datom(ui.screen.selected(s, menu)))
+        test.fail(db.datom(ui.screen.mode(s, _)))
+        // a second palette cascades from the first and coexists
+        uuid.now(menu2)
+        db.command.execute(_, demo.palette.open(ed, menu2))
+        test.ok(db.datom(ui.morph.position(menu2, point(32.0, 32.0))))
+        test.ok(db.datom(ui.screen.selected(s, menu2)))
+        test.ok(db.datom(ui.morph.view(menu, demo.palette())))
+    end
+)
+
+// Refs: adr/0228-the-palette-entity-and-grid.md (ADR-0228)
+demo.palette.swatches(
+    db.id("01a28615-5de6-769c-9444-c2b1197f6586")
+    db.doc([
+        text.para([
+            "The seeded default palette: sixteen rgba8 swatches in four rows -- grayscale, warm, green/cyan, and cool -- the grid the bitmap editor's rgba8 posture launches."
+        ])
+    ])
+    db.schema(demo.palette())
+    demo.palette.colors([
+        color.rgba(0, 0, 0, 1.0)
+        color.rgba(64, 64, 64, 1.0)
+        color.rgba(128, 128, 128, 1.0)
+        color.rgba(255, 255, 255, 1.0)
+        color.rgba(128, 0, 0, 1.0)
+        color.rgba(255, 0, 0, 1.0)
+        color.rgba(255, 128, 0, 1.0)
+        color.rgba(255, 255, 0, 1.0)
+        color.rgba(0, 96, 0, 1.0)
+        color.rgba(0, 192, 0, 1.0)
+        color.rgba(0, 192, 128, 1.0)
+        color.rgba(0, 255, 255, 1.0)
+        color.rgba(0, 0, 96, 1.0)
+        color.rgba(0, 0, 255, 1.0)
+        color.rgba(128, 0, 255, 1.0)
+        color.rgba(255, 0, 255, 1.0)
+    ])
 )
 
 demo.morph.graphics.bitmap.editor(
@@ -9921,17 +11345,6 @@ demo.morph.graphics.bitmap.editor(
     demo.bitmap.editor.scale(8)
     demo.bitmap.editor.tool(demo.bitmap.editor.tool.ink())
 )
-
-{
-    db.id("01a242ba-0fa9-7197-b59b-61c4e6272bec")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(360.0, 316.0))
-    ui.morph.size(size(96.0, 24.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(demo.bitmap.editor.toggle(demo.morph.graphics.bitmap.editor()))
-    db.label("tool")
-}
 
 demo.morph.graphics.bitmap(
     db.id("01a242ba-0fa9-7197-b59b-61c5d153442f")

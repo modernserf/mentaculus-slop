@@ -857,6 +857,7 @@ impl<'m> Resolver<'m> {
         }
         let encoding = match m.idents.name(&head) {
             Some("bitmap.encoding.mono1") => BitmapEncoding::Mono1,
+            Some("bitmap.encoding.theme2") => BitmapEncoding::Theme2,
             Some("bitmap.encoding.rgba8") => BitmapEncoding::Rgba8,
             _ => {
                 return Err(
@@ -870,6 +871,7 @@ impl<'m> Resolver<'m> {
             .to_vec();
         let need = match encoding {
             BitmapEncoding::Mono1 => (width as usize).div_ceil(8) * height as usize,
+            BitmapEncoding::Theme2 => (width as usize * 2).div_ceil(8) * height as usize,
             BitmapEncoding::Rgba8 => width as usize * height as usize * 4,
         };
         if data.len() != need {
