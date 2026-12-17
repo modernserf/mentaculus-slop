@@ -55,3 +55,4 @@ reserve numbers.
 | 0210-0212 | picker | 2026-12-16 |
 | 0213-0215 | color-create | 2026-12-16 |
 | 0216-0220 | pattern | 2026-12-16 |
+| 0221-0222 | repl-create | 2026-12-16 |
