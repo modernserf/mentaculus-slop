@@ -150,6 +150,26 @@ const MAGIC = Buffer.from([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]);
     throw new Error('reload diverged from the first emission');
   }
   console.log('reload replays identically:', msgs2.length, 'messages');
+
+  // The step phase over the wire and ABI (ADR-0225): a section's step prop
+  // round-trips through JSON, the compositor latches the browser clock and
+  // exposes the rAF gate, and reduced motion pins the final frame. The JSON
+  // deliberately omits the step field on the old section to pin the serde
+  // default for logs recorded before the prop.
+  const comp = bound.compositor();
+  const sec = (extra) =>
+    `{"UpsertSection":{"id":1,"position":{"x":0.0,"y":0.0},"size":{"w":8.0,"h":8.0},"capture":[],"children":[],"caret":null,"tag":null,"pressed":null,"drag":false,"slider":null,"playhead":null${extra}}}`;
+  comp.apply(JSON.stringify([JSON.parse(sec(''))]));
+  comp.apply(JSON.stringify([JSON.parse(sec(',"step":{"nonce":7,"steps":2,"duration_ms":100}'))]));
+  comp.stepPhase(1, 0, 0);
+  if (!comp.stepping()) throw new Error('step phase did not start at frame 0');
+  comp.stepPhase(1, 50, 0);
+  if (!comp.stepping()) throw new Error('step phase stopped mid-frame');
+  comp.stepPhase(1, 100, 0);
+  if (comp.stepping()) throw new Error('step phase did not clamp at the last frame');
+  comp.stepPhase(1, 0, 1);
+  if (comp.stepping()) throw new Error('reduced motion did not pin the final frame');
+  console.log('step phase: wire, clock latch, clamp, and reduced motion');
   console.log('smoke PASS');
 })().catch((e) => {
   console.error('smoke FAIL:', e.message);

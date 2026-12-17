@@ -1082,10 +1082,10 @@ demo.create.constructors(
 
     test()::
         demo.create.constructors(cands)
-        // the seven demo constructors, id order: value, entity, bitmap form,
-        // color, theme duplicate, repl session, pattern form
-        // (ADR-0138, ADR-0213, ADR-0214, ADR-0221, ADR-0218)
-        test.eq([demo.morph.new.value(), demo.morph.new.entity(), demo.morph.new.bitmap.open(), demo.morph.new.color(), demo.morph.new.color.theme(), demo.morph.new.repl.session(), demo.morph.new.pattern.open()], cands)
+        // the eight demo constructors, id order: value, entity, bitmap form,
+        // color, theme duplicate, repl session, match3, pattern form
+        // (ADR-0138, ADR-0213, ADR-0214, ADR-0221, ADR-0224, ADR-0218)
+        test.eq([demo.morph.new.value(), demo.morph.new.entity(), demo.morph.new.bitmap.open(), demo.morph.new.color(), demo.morph.new.color.theme(), demo.morph.new.repl.session(), demo.morph.new.match3(), demo.morph.new.pattern.open()], cands)
         db.query.run(rows, demo.create.constructors())
         test.eq(cands, rows)
     end
@@ -1133,6 +1133,8 @@ demo.create.row_label(
         test.eq("pattern", l5)
         demo.create.row_label(l6, demo.morph.new.repl.session())
         test.eq("repl.session", l6)
+        demo.create.row_label(l7, demo.morph.new.match3())
+        test.eq("demo.match3", l7)
     end
 )
 
@@ -1191,14 +1193,14 @@ demo.morph.new.open(
         // the handoff: the menu's rows must receive clicks
         test.fail(db.datom(ui.screen.mode(s, _)))
         // the size fits the registry: the card's 8-pixel pad over one
-        // 14-pixel band per constructor; the seven-row menu is 200 x 106
-        // (ADR-0221's geometry check, re-verified at seven rows once the
-        // repl constructor landed -- a number, not a redesign)
+        // 14-pixel band per constructor; the eight-row menu is 200 x 120
+        // (ADR-0224's geometry check, re-verified at eight rows once the
+        // match3 constructor landed -- a number, not a redesign)
         db.datom(ui.morph.size(m, size(w, h)))
         demo.create.constructors(cands)
-        test.eq(7, @list.length(cands))
+        test.eq(8, @list.length(cands))
         h = 8.0 + 14.0 * @list.length(cands)
-        test.eq(106.0, h)
+        test.eq(120.0, h)
         test.eq(200.0, w)
         // a second mount cascades and coexists -- the button is just a
         // button, not a toggle
@@ -2378,9 +2380,9 @@ demo.morph.new.repl.session(
             text.code("repl.session()"),
             " and whose row label is its type head through ",
             text.link(demo.create.row_label()),
-            "; no label attr is minted. The registry now lists seven constructors; the seven-row menu is ",
-            text.code("8 + 14 * 7 = 106"),
-            " pixels at width 200 (the repl row sixth, the pattern form seventh), and the review surface is the create flow itself plus the multi-session independence check (no gallery board change)."
+            "; no label attr is minted. The registry now lists eight constructors; the eight-row menu is ",
+            text.code("8 + 14 * 8 = 120"),
+            " pixels at width 200 (the repl row sixth, the match3 constructor seventh, the pattern form eighth), and the review surface is the create flow itself plus the multi-session independence check (no gallery board change)."
         ])
     ])
     db.schema(db.command())
@@ -14963,11 +14965,578 @@ demo.match3(
             text.link(demo.match3.anim()),
             " carries the animation of the last move, absent when settled."
         ])
+        text.para([
+            "The ident is also its own default view (ADR-0093, ADR-0224): a board of 32×32 tiles drawn from the declared ",
+            text.link(demo.match3.tileset()),
+            " param (default ",
+            text.link(demo.match3.tileset.lofi()),
+            "), on a shared geometry walk (",
+            text.link(demo.match3.geometry()),
+            ") -- pitch 36 = 32 tile + 4 gap, an 8-pixel margin, so an 8×8 game mounts at 300×300. A gap click names the adjacent pair and commits ",
+            text.link(demo.match3.swap()),
+            " with a seed rolled in the handle; a cell click does nothing. When ",
+            text.link(demo.match3.moves()),
+            " is empty the deadlock overlay paints over the board and a click on it rolls a seed and commits ",
+            text.link(demo.match3.deal()),
+            ". A mismatched tileset (item count != kind_count) or a malformed board degrades to the empty card."
+        ])
     ])
     db.schema(db.schema())
     db.schema.attr_required(demo.match3.size())
     db.schema.attr_required(demo.match3.kind_count())
     db.schema.attr_required(demo.match3.data())
+
+    db.schema(ui.view())
+    ui.view.of(demo.match3())
+    ui.view.param(ui.view.param(demo.match3.tileset(), demo.match3.tileset.lofi()))
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [
+            ui.morph.size(size(fw, fh))
+            ui.morph.value(val)
+        ])
+        try
+            box(val, game, _)
+            db.datom(game, db.schema(), demo.match3())
+            db.pull(game, [
+                demo.match3.size(sz)
+                demo.match3.kind_count(k)
+                demo.match3.data(data)
+            ])
+            sz = demo.match3.size(w, h)
+            w > 0
+            h > 0
+            k > 0
+            list.length(n, data)
+            n = w * h
+            valid_cells = [
+                v for range.to(i, 0, n), list.at(v, data, i), v >= 0, v < k
+            ]
+            list.length(nc, valid_cells)
+            nc = n
+            ui.view.param.of(ts, morph, demo.match3.tileset())
+            db.datom(ts, demo.match3.tileset.items(), items)
+            list.length(ti, items)
+            ti = k
+            valid_tiles = [
+                b for list.member(b, items),
+                db.datom(b, bitmap.size(), bitmap.size(32, 32))
+            ]
+            list.length(nv, valid_tiles)
+            nv = k
+            demo.match3.geometry(geo, sz)
+            [margin, tile, gap, pitch, bw, bh, tiles, gaps] = geo
+            fw >= bw + 2.0 * margin
+            fh >= bh + 2.0 * margin
+            demo.match3.moves(ms, sz, k, data)
+            try ms = []
+            then dead = 1
+            else dead = 0
+            end
+            tx = (bw - @font.measure("No more moves!", demo.style.match3.overlay_text())) / 2.0
+            ty = (bh - 32.0) / 2.0
+            overlay = ui.section(
+                {
+                    ui.section.position() => point(margin, margin)
+                    ui.section.size() => size(bw, bh)
+                    ui.section.capture() => ui.capture(
+                        {ui.event.pointer.down(), ui.event.click()}
+                    )
+                    ui.section.tag() => "overlay"
+                },
+                [
+                    ui.rect(
+                        {
+                            ui.rect.position() => point(0.0, 0.0)
+                            ui.rect.size() => size(bw, bh)
+                            ui.rect.style() => demo.style.match3.overlay()
+                        }
+                    )
+                    ui.text(
+                        {
+                            ui.text.position() => point(tx, ty)
+                            ui.text.style() => demo.style.match3.overlay_text()
+                        },
+                        "No more moves!"
+                    )
+                ]
+            )
+        then
+            try db.datom(game, demo.match3.anim(), demo.match3.anim(nonce, frames))
+            then
+                list.length(nf, frames)
+                nf > 0
+                frame_ok = [
+                    f for list.member(f, frames),
+                    list.length(fn, f),
+                    fn = n,
+                    vc = [
+                        v for range.to(i, 0, n), list.at(v, f, i), v >= 0, v <= k
+                    ],
+                    list.length(vn, vc),
+                    vn = n
+                ]
+                list.length(nfok, frame_ok)
+                nfok = nf
+                frame_secs = [
+                    sec
+                    for range.to(i, 0, nf),
+                        list.at(f, frames, i),
+                        try i = nf - 1
+                        then last = 1
+                        else last = 0
+                        end,
+                        demo.match3.frame_section(
+                            sec,
+                            geo,
+                            sz,
+                            size(fw, fh),
+                            items,
+                            f,
+                            overlay,
+                            last,
+                            dead
+                        )
+                ]
+                tree = ui.section(
+                    {
+                        ui.section.position() => point(0.0, 0.0)
+                        ui.section.size() => size(fw, fh)
+                        ui.section.capture() => ui.capture(
+                            {ui.event.pointer.down(), ui.event.click()}
+                        )
+                        ui.section.tag() => "board"
+                        ui.section.step() => ui.step(nonce, nf, 120)
+                    },
+                    frame_secs
+                )
+            else
+                imgs = [
+                    ui.image(
+                        {
+                            ui.image.position() => point(px, py)
+                            ui.image.image() => bmp
+                        }
+                    )
+                    for list.member([x, y, px, py], tiles),
+                        list.at(v, data, y * w + x),
+                        list.at(bmp, items, v)
+                ]
+                bg = ui.rect(
+                    {
+                        ui.rect.position() => point(margin, margin)
+                        ui.rect.size() => size(bw, bh)
+                        ui.rect.style() => {
+                            ui.style.fill_color() => color.tint()
+                            ui.style.stroke_color() => color.tone()
+                            ui.style.stroke_width() => 2.0
+                        }
+                    }
+                )
+                list.append(base, [bg], imgs)
+                try dead = 1
+                then list.append(kids, base, [overlay])
+                else kids = base
+                end
+                tree = ui.section(
+                    {
+                        ui.section.position() => point(0.0, 0.0)
+                        ui.section.size() => size(fw, fh)
+                        ui.section.capture() => ui.capture(
+                            {ui.event.pointer.down(), ui.event.click()}
+                        )
+                        ui.section.tag() => "board"
+                    },
+                    kids
+                )
+            end
+        else
+            tree = ui.section(
+                {
+                    ui.section.position() => point(0.0, 0.0)
+                    ui.section.size() => size(fw, fh)
+                },
+                [
+                    ui.rect(
+                        {
+                            ui.rect.position() => point(0.0, 0.0)
+                            ui.rect.size() => size(fw, fh)
+                            ui.rect.style() => ui.style.card()
+                        }
+                    )
+                ]
+            )
+        end
+    end
+
+    ui.view.handle(morph, event)::
+        try demo.match3.click_point(event, px, py)
+        then
+            try
+                db.pull(morph, [ui.morph.value(val)])
+                box(val, game, _)
+                db.datom(game, db.schema(), demo.match3())
+                db.pull(game, [
+                    demo.match3.size(sz)
+                    demo.match3.kind_count(k)
+                    demo.match3.data(data)
+                ])
+                demo.match3.geometry(geo, sz)
+                [margin, tile, gap, pitch, bw, bh, tiles, gaps] = geo
+                px >= margin
+                px < margin + bw
+                py >= margin
+                py < margin + bh
+                demo.match3.moves(ms, sz, k, data)
+            then
+                try ms = []
+                then
+                    try
+                        use(random.in_range(seed, range.to(0, 1000000)))
+                        db.command.execute(_, demo.match3.deal(game, seed))
+                    then ok()
+                    else ok()
+                    end
+                else
+                    try demo.match3.gap_at(pair, geo, point(px, py))
+                    then
+                        [x1, y1, x2, y2] = pair
+                        try
+                            use(random.in_range(seed, range.to(0, 1000000)))
+                            db.command.execute(_, demo.match3.swap(game, seed, x1, y1, x2, y2))
+                        then ok()
+                        else ok()
+                        end
+                    else ok()
+                    end
+                end
+            else ok()
+            end
+        else ok()
+        end
+    end
+
+    ui.view.inspector(sec, morph)::
+        db.datom(ui.morph.value(morph, val))
+        box(val, game, _)
+        db.datom(game, demo.match3.kind_count(), k)
+        ui.view.param.of(current, morph, demo.match3.tileset())
+        presets = [
+            p for
+            db.datom(db.schema(p, demo.match3.tileset())),
+            db.datom(p, demo.match3.tileset.items(), items),
+            list.length(n, items),
+            n = k
+        ]
+        demo.match3.tileset_rows(rows, presets, current, 22.0)
+        caption = ui.section(
+            {
+                ui.section.position() => point(12.0, 10.0)
+                ui.section.size() => size(112.0, 14.0)
+            },
+            [
+                ui.text(
+                    {
+                        ui.text.position() => point(0.0, 0.0)
+                        ui.text.style() => ui.doc.style.body()
+                    },
+                    "tileset"
+                )
+            ]
+        )
+        list.append(kids, [
+            ui.rect({
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(136.0, 128.0)
+                ui.rect.style() => ui.style.panel()
+                ui.rect.surface() => ok()
+            })
+            caption
+        ], rows)
+        sec = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(136.0, 128.0)
+            },
+            kids
+        )
+    end
+
+    ui.view.inspector_handle(cmd, morph, event)::
+        try event = ui.event.click(_, tag)
+        then
+            db.datom(ui.morph.value(morph, val))
+            box(val, game, _)
+            db.datom(game, demo.match3.kind_count(), k)
+            db.datom(ts, db.ident(), tag)
+            db.datom(db.schema(ts, demo.match3.tileset()))
+            db.datom(ts, demo.match3.tileset.items(), items)
+            list.length(n, items)
+            n = k
+            cmd = ui.view.param.set(morph, demo.match3.tileset(), ts)
+        else fail()
+        end
+    end
+
+    test("the view renders tiles on the geometry walk and degrades a mismatched tileset")::
+        uuid.now(g)
+        uuid.now(m)
+        board = [1, 3, 1, 2, 5, 3, 5, 2, 3]
+        sz = demo.match3.size(3, 3)
+        db.transact(_, [
+            [g, db.schema(), demo.match3()]
+            [g, demo.match3.size(), sz]
+            [g, demo.match3.kind_count(), 6]
+            [g, demo.match3.data(), board]
+            [m, ui.morph.view(), demo.match3()]
+            [m, ui.morph.size(), size(120.0, 120.0)]
+            [m, ui.morph.value(), g]
+        ])
+        db.datom(ui.view.render(demo.match3(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(size(120.0, 120.0)), props, ui.section.size())
+        map.get(ok(cap), props, ui.section.capture())
+        ui.capture(kinds) = cap
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        map.get(ok("board"), props, ui.section.tag())
+        list.length(nk, kids)
+        test.eq(10, nk)
+        list.first(bg, kids)
+        ui.rect(bp) = bg
+        map.get(ok(bstyle), bp, ui.rect.style())
+        map.get(ok(tint), bstyle, ui.style.fill_color())
+        test.eq(color.tint(), tint)
+        list.at(img0, kids, 1)
+        ui.image(ip) = img0
+        map.get(ok(pos0), ip, ui.image.position())
+        test.eq(point(8.0, 8.0), pos0)
+        map.get(ok(ref0), ip, ui.image.image())
+        test.eq(demo.match3.tile.square(), ref0)
+        // a tileset whose item count misses kind_count degrades to the card
+        uuid.now(g2)
+        uuid.now(m2)
+        db.transact(_, [
+            [g2, db.schema(), demo.match3()]
+            [g2, demo.match3.size(), sz]
+            [g2, demo.match3.kind_count(), 5]
+            [g2, demo.match3.data(), [0 for range.to(i, 0, 9)]]
+            [m2, ui.morph.view(), demo.match3()]
+            [m2, ui.morph.size(), size(120.0, 120.0)]
+            [m2, ui.morph.value(), g2]
+        ])
+        apply([tree2, m2], rclause)
+        ui.section(p2, k2) = tree2
+        list.length(n2, k2)
+        test.eq(1, n2)
+        list.first(card, k2)
+        ui.rect(cp) = card
+        map.get(ok(cstyle), cp, ui.rect.style())
+        test.eq(ui.style.card(), cstyle)
+        test.fail(map.get(ok(_), p2, ui.section.capture()))
+    end
+
+    test("an anim record grows the board into step frames with the step prop")::
+        uuid.now(g)
+        uuid.now(m)
+        board = [1, 3, 1, 2, 5, 3, 5, 2, 3]
+        f1 = [1, 3, 1, 2, 5, 6, 5, 2, 3]
+        sz = demo.match3.size(3, 3)
+        db.transact(_, [
+            [g, db.schema(), demo.match3()]
+            [g, demo.match3.size(), sz]
+            [g, demo.match3.kind_count(), 6]
+            [g, demo.match3.data(), board]
+            [g, demo.match3.anim(), demo.match3.anim(7, [board, f1, board])]
+            [m, ui.morph.view(), demo.match3()]
+            [m, ui.morph.size(), size(120.0, 120.0)]
+            [m, ui.morph.value(), g]
+        ])
+        db.datom(ui.view.render(demo.match3(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(sv), props, ui.section.step())
+        test.eq(ui.step(7, 3, 120), sv)
+        map.get(ok("board"), props, ui.section.tag())
+        list.length(nk, kids)
+        test.eq(3, nk)
+        list.at(fs0, kids, 0)
+        ui.section(p0, k0) = fs0
+        map.get(ok(size(120.0, 120.0)), p0, ui.section.size())
+        list.length(n0, k0)
+        test.eq(10, n0)
+        list.at(fs1, kids, 1)
+        ui.section(_, k1) = fs1
+        list.length(n1, k1)
+        test.eq(9, n1)
+        // a settled game (no anim datom) keeps the stepless board section
+        uuid.now(g2)
+        uuid.now(m2)
+        db.transact(_, [
+            [g2, db.schema(), demo.match3()]
+            [g2, demo.match3.size(), sz]
+            [g2, demo.match3.kind_count(), 6]
+            [g2, demo.match3.data(), board]
+            [m2, ui.morph.view(), demo.match3()]
+            [m2, ui.morph.size(), size(120.0, 120.0)]
+            [m2, ui.morph.value(), g2]
+        ])
+        apply([tree2, m2], rclause)
+        ui.section(props2, _) = tree2
+        test.fail(map.get(ok(_), props2, ui.section.step()))
+    end
+
+    test("a legal gap click swaps once, an illegal click commits nothing, and undo steps one move")::
+        uuid.now(g)
+        uuid.now(m)
+        sz = demo.match3.size(3, 3)
+        board = [1, 3, 1, 2, 5, 3, 5, 2, 3]
+        db.transact(_, [
+            [g, db.schema(), demo.match3()]
+            [g, demo.match3.size(), sz]
+            [g, demo.match3.kind_count(), 6]
+            [g, demo.match3.data(), board]
+            [m, ui.morph.view(), demo.match3()]
+            [m, ui.morph.size(), size(120.0, 120.0)]
+            [m, ui.morph.value(), g]
+        ])
+        [x1, y1, x2, y2] = [1, 0, 2, 0]
+        test.ok(demo.match3.swap_creates(sz, 6, board, x1, y1, x2, y2))
+        demo.match3.geometry(geo, sz)
+        [_, _, _, _, _, _, _, gaps] = geo
+        list.member([x1, y1, x2, y2, gx, gy, gw, gh], gaps)
+        db.tx.log(txs0)
+        db.datom(ui.view.handle(demo.match3(), hclause))
+        apply([m, ui.event.click(point(gx + gw / 2.0, gy + gh / 2.0), "board")], hclause)
+        db.tx.log(txs1)
+        list.length(n0, txs0)
+        list.length(n1, txs1)
+        test.eq(n0 + 1, n1)
+        db.datom(tx, db.tx.command(), demo.match3.swap(g, seed, x1, y1, x2, y2))
+        demo.match3.swapped(s2, sz, board, x1, y1, x2, y2)
+        demo.match3.cascade([settled, frames], sz, 6, seed, s2)
+        test.ok(db.datom(demo.match3.data(g, settled)))
+        test.ok(db.datom(demo.match3.anim(g, demo.match3.anim(seed, frames))))
+        db.command.execute(_, db.tx.undo(tx))
+        test.ok(db.datom(demo.match3.data(g, board)))
+        test.fail(db.datom(demo.match3.anim(g, _)))
+        // illegal gap click and cell click commit nothing
+        uuid.now(g2)
+        uuid.now(m2)
+        db.transact(_, [
+            [g2, db.schema(), demo.match3()]
+            [g2, demo.match3.size(), sz]
+            [g2, demo.match3.kind_count(), 6]
+            [g2, demo.match3.data(), board]
+            [m2, ui.morph.view(), demo.match3()]
+            [m2, ui.morph.size(), size(120.0, 120.0)]
+            [m2, ui.morph.value(), g2]
+        ])
+        test.fail(demo.match3.swap_creates(sz, 6, board, 0, 0, 1, 0))
+        list.member([0, 0, 1, 0, gx2, gy2, gw2, gh2], gaps)
+        db.tx.log(before)
+        db.datom(ui.view.handle(demo.match3(), hclause))
+        apply([m2, ui.event.click(point(gx2 + gw2 / 2.0, gy2 + gh2 / 2.0), "board")], hclause)
+        apply([m2, ui.event.click(point(20.0, 20.0))], hclause)
+        db.tx.log(after)
+        list.length(nb, before)
+        list.length(na, after)
+        test.eq(nb, na)
+        test.ok(db.datom(demo.match3.data(g2, board)))
+        test.fail(db.datom(demo.match3.anim(g2, _)))
+    end
+
+    test("a deadlocked board renders the overlay and a click re-deals")::
+        uuid.now(g)
+        uuid.now(m)
+        sz = demo.match3.size(3, 3)
+        dead = [3, 5, 4, 2, 4, 3, 4, 2, 0]
+        db.transact(_, [
+            [g, db.schema(), demo.match3()]
+            [g, demo.match3.size(), sz]
+            [g, demo.match3.kind_count(), 6]
+            [g, demo.match3.data(), dead]
+            [m, ui.morph.view(), demo.match3()]
+            [m, ui.morph.size(), size(120.0, 120.0)]
+            [m, ui.morph.value(), g]
+        ])
+        db.datom(ui.view.render(demo.match3(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        list.length(nk, kids)
+        test.eq(11, nk)
+        ui.tree.tagged(ov, tree, "overlay")
+        ui.section(_, ovkids) = ov
+        list.first(orect, ovkids)
+        ui.rect(op) = orect
+        map.get(ok(ost), op, ui.rect.style())
+        test.eq(demo.style.match3.overlay(), ost)
+        list.at(txt, ovkids, 1)
+        ui.text(_, "No more moves!") = txt
+        db.tx.log(txs0)
+        db.datom(ui.view.handle(demo.match3(), hclause))
+        apply([m, ui.event.click(point(60.0, 60.0), "overlay")], hclause)
+        db.tx.log(txs1)
+        list.length(n0, txs0)
+        list.length(n1, txs1)
+        test.eq(n0 + 1, n1)
+        db.datom(tx, db.tx.command(), demo.match3.deal(g, seed))
+        demo.match3.deal_board(expected, sz, 6, seed)
+        test.ok(db.datom(demo.match3.data(g, expected)))
+        test.fail(db.datom(demo.match3.anim(g, _)))
+    end
+
+    test("the inspector renders matching tileset rows and picks through param.set")::
+        uuid.now(g)
+        uuid.now(m)
+        sz = demo.match3.size(3, 3)
+        db.transact(_, [
+            [g, db.schema(), demo.match3()]
+            [g, demo.match3.size(), sz]
+            [g, demo.match3.kind_count(), 6]
+            [g, demo.match3.data(), [0, 1, 2, 3, 4, 5, 0, 1, 2]]
+            [m, ui.morph.view(), demo.match3()]
+            [m, ui.morph.size(), size(120.0, 120.0)]
+            [m, ui.morph.value(), g]
+        ])
+        uuid.now(alt)
+        uuid.now(short)
+        six = [
+            demo.match3.tile.circle()
+            demo.match3.tile.square()
+            demo.match3.tile.triangle()
+            demo.match3.tile.x()
+            demo.match3.tile.diamond()
+            demo.match3.tile.plus()
+        ]
+        db.transact(_, [
+            [alt, db.schema(), demo.match3.tileset()]
+            [alt, demo.match3.tileset.items(), six]
+            [alt, db.ident(), "alt"]
+            [short, db.schema(), demo.match3.tileset()]
+            [short, demo.match3.tileset.items(), [demo.match3.tile.circle(), demo.match3.tile.square()]]
+            [short, db.ident(), "short"]
+        ])
+        db.datom(ui.view.inspector(demo.match3(), iclause))
+        apply([sec, m], iclause)
+        ui.section(sp, sk) = sec
+        map.get(ok(size(136.0, 128.0)), sp, ui.section.size())
+        ui.tree.tags(tags, sec)
+        db.datom(demo.match3.tileset.lofi(), db.ident(), lofi_name)
+        test.eq({lofi_name, "alt"}, tags)
+        db.datom(ui.view.inspector_handle(demo.match3(), hclause))
+        apply([cmd, m, ui.event.click(point(60.0, 30.0), "alt")], hclause)
+        test.eq(ui.view.param.set(m, demo.match3.tileset(), alt), cmd)
+        db.command.execute(_, cmd)
+        test.ok(db.datom(m, demo.match3.tileset(), alt))
+        test.fail(apply([_, m, ui.event.click(point(60.0, 30.0), "short")], hclause))
+        // the pick re-renders with the current row marked
+        apply([sec2, m], iclause)
+        ui.tree.tagged(row2, sec2, "alt")
+        ui.section(_, rkids) = row2
+        list.first(mark2, rkids)
+        ui.rect(_) = mark2
+    end
 )
 
 // Refs: adr/0223-the-match3-model.md (ADR-0223)
@@ -15904,26 +16473,30 @@ demo.match3.swap(
         list.first(_, ms)
         demo.match3.cascade(result, size, k, seed, s2)
         [settled, frames] = result
+        try data = settled
+        then data_moves = []
+        else
+            data_moves = [
+                [db.op.retract(), game, demo.match3.data(), data]
+                [db.op.assert(), game, demo.match3.data(), settled]
+            ]
+        end
         try db.datom(demo.match3.anim(game, old_anim))
         then
-            anim_moves = [
-                [db.op.retract(), game, demo.match3.anim(), old_anim]
-                [db.op.assert(), game, demo.match3.anim(), demo.match3.anim(seed, frames)]
-            ]
+            try old_anim = demo.match3.anim(seed, frames)
+            then anim_moves = []
+            else
+                anim_moves = [
+                    [db.op.retract(), game, demo.match3.anim(), old_anim]
+                    [db.op.assert(), game, demo.match3.anim(), demo.match3.anim(seed, frames)]
+                ]
+            end
         else
             anim_moves = [
                 [db.op.assert(), game, demo.match3.anim(), demo.match3.anim(seed, frames)]
             ]
         end
-        list.append(
-            data_moves,
-            [
-                [db.op.retract(), game, demo.match3.data(), data]
-                [db.op.assert(), game, demo.match3.data(), settled]
-            ],
-            anim_moves
-        )
-        batch = data_moves
+        list.append(batch, data_moves, anim_moves)
     end
 
     test("a legal swap writes the settled board and anim; undo restores both")::
@@ -16013,7 +16586,7 @@ demo.match3.deal(
             text.link(demo.match3.deal_board()),
             "'s match-free, move-bearing board for seed and retracts any standing ",
             text.link(demo.match3.anim()),
-            " (a fresh board is settled). One transaction, undo restores the old board and old animation record; the seed is the handle's fresh roll (entropy never enters the batch)."
+            " (a fresh board is settled). A deal that reproduces the standing board suppresses the data retract/assert pair (the no-op suppression: a same-EAV pair would net to absence and strand requiredness). One transaction, undo restores the old board and old animation record; the seed is the handle's fresh roll (entropy never enters the batch)."
         ])
     ])
     db.schema(db.command())
@@ -16026,18 +16599,19 @@ demo.match3.deal(
             demo.match3.data(old)
         ])
         demo.match3.deal_board(new_data, size, k, seed)
+        try old = new_data
+        then data_moves = []
+        else
+            data_moves = [
+                [db.op.retract(), game, demo.match3.data(), old]
+                [db.op.assert(), game, demo.match3.data(), new_data]
+            ]
+        end
         try db.datom(demo.match3.anim(game, old_anim))
         then anim_moves = [[db.op.retract(), game, demo.match3.anim(), old_anim]]
         else anim_moves = []
         end
-        list.append(
-            batch,
-            [
-                [db.op.retract(), game, demo.match3.data(), old]
-                [db.op.assert(), game, demo.match3.data(), new_data]
-            ],
-            anim_moves
-        )
+        list.append(batch, data_moves, anim_moves)
     end
 
     test("deal replaces the board, clears anim, and undoes in one step")::
@@ -16059,6 +16633,22 @@ demo.match3.deal(
         db.command.execute(_, db.tx.undo(tx))
         test.ok(db.datom(demo.match3.data(g, [0, 1, 2, 3, 4, 5, 0, 1, 2])))
         test.ok(db.datom(demo.match3.anim(g, old_anim)))
+    end
+
+    test("re-dealing the same board is a no-op, not a retract/assert strand")::
+        uuid.now(g)
+        demo.match3.deal_board(board, demo.match3.size(3, 3), 6, 7)
+        db.transact(_, [
+            [g, db.schema(), demo.match3()]
+            [g, demo.match3.size(), demo.match3.size(3, 3)]
+            [g, demo.match3.kind_count(), 6]
+            [g, demo.match3.data(), board]
+        ])
+        // the same-value write suppresses the retract/assert pair: a pair
+        // would net to absence and trip db.schema.attr_required
+        db.command.execute(_, demo.match3.deal(g, 7))
+        test.ok(db.datom(demo.match3.data(g, board)))
+        test.fail(db.datom(demo.match3.anim(g, _)))
     end
 )
 
@@ -16100,5 +16690,632 @@ demo.match3.opening(
         test.eq([], ms)
         demo.match3.moves(mv, size, k, data)
         list.first(_, mv)
+    end
+)
+
+// -- The match-3 view (ADR-0224) -------------------------------------------
+//
+// The punned view over demo.match3: a board of 32x32 mono1 tile bitmaps on
+// one shared geometry walk (pitch 36 = 32 tile + 4 gap, 8-pixel margin), a
+// gap-click swap handle rolling its seed in the effect clause, a deadlock
+// overlay that re-deals on click, the tileset param and its inspector
+// picker, the games board, and the registry constructor dealing the
+// authored opening.
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.match3.tileset(
+    db.id("38e6d8de-889b-49ab-99bc-318365a2a51d")
+    db.doc([
+        text.para([
+            "A match-3 tileset: a schema entity of 32×32 bitmaps, ",
+            text.code("demo.match3.tileset.items"),
+            " a list of one bitmap per kind in kind order. The ident is also the declared view param attr (",
+            text.link(demo.match3()),
+            "'s ",
+            text.code("ui.view.param(ui.view.param(demo.match3.tileset(), demo.match3.tileset.lofi()))"),
+            ") whose value is a member tileset entity; the inspector's picker filters candidates to tilesets whose item count equals the game's ",
+            text.link(demo.match3.kind_count()),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.schema(db.schema())
+    db.attr.type(demo.match3.tileset())
+    db.constraint(db.constraint.one())
+    db.schema.attr_required(demo.match3.tileset.items())
+
+    test()::
+        db.datom(demo.match3.tileset.lofi(), demo.match3.tileset.items(), items)
+        list.length(n, items)
+        test.eq(6, n)
+        valid = [
+            b for list.member(b, items),
+            db.datom(b, bitmap.size(), bitmap.size(32, 32)),
+            db.datom(b, bitmap.encoding(), bitmap.encoding.mono1())
+        ]
+        list.length(nv, valid)
+        test.eq(6, nv)
+        uuid.now(t)
+        db.transact(_, [
+            [t, db.schema(), demo.match3.tileset()]
+            [t, demo.match3.tileset.items(), items]
+        ])
+        test.ok(db.datom(t, db.schema(), demo.match3.tileset()))
+    end
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.match3.tileset.items(
+    db.id("a2ecc2e2-ba44-4130-84f1-4be9d2e3e71a")
+    db.doc([
+        text.para([
+            "The tileset payload: a list of bitmap entity refs in kind order, one 32×32 mono1 bitmap per kind. Required on ",
+            text.link(demo.match3.tileset()),
+            "; the render degrades to the empty card when its length does not equal the game's kind count or an item is not a 32×32 bitmap."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(list.of(bitmap()))
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.match3.tile.circle(
+    db.id("560e9519-9c4b-4ed1-9396-14dcd702c597")
+    db.schema(bitmap())
+    bitmap.size(bitmap.size(32, 32))
+    bitmap.encoding(bitmap.encoding.mono1())
+    bitmap.data($000000000000000000000000000FF000003FFC0000FFFF0001FFFF8003F81FC007E007E007C003E00F8001F00F0000F01F0000F81E0000781E0000781E0000781E0000781E0000781E0000781F0000F80F0000F00F8001F007C003E007E007E003F81FC001FFFF8000FFFF00003FFC00000FF000000000000000000000000000)
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.match3.tile.square(
+    db.id("fda44a92-d456-4d4c-b1ca-e93ea229a099")
+    db.schema(bitmap())
+    bitmap.size(bitmap.size(32, 32))
+    bitmap.encoding(bitmap.encoding.mono1())
+    bitmap.data($000000000000000000000000000000000FFFFFF00FFFFFF00FFFFFF00FFFFFF00F0000F00F0000F00F0000F00F0000F00F0000F00F0000F00F0000F00F0000F00F0000F00F0000F00F0000F00F0000F00F0000F00F0000F00F0000F00F0000F00FFFFFF00FFFFFF00FFFFFF00FFFFFF000000000000000000000000000000000)
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.match3.tile.triangle(
+    db.id("f49955d8-9076-4a3b-adf7-b646dc2f770e")
+    db.schema(bitmap())
+    bitmap.size(bitmap.size(32, 32))
+    bitmap.encoding(bitmap.encoding.mono1())
+    bitmap.data($000000000000000000000000000000000000000000018000000180000003C0000003C0000007E0000007F000000F7000000E7800001E3800001C3C00003C1C0000381E0000780E0000700F0000F0070000E0038001E0038001C001C003C001E0038000E007FFFFF007FFFFF00FFFFFF800000000000000000000000000000000)
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.match3.tile.x(
+    db.id("62646f17-d635-4ddd-b6ea-e2ac8c8cf0a3")
+    db.schema(bitmap())
+    bitmap.size(bitmap.size(32, 32))
+    bitmap.encoding(bitmap.encoding.mono1())
+    bitmap.data($000000000000000000000000000000000F0000F00F8001F00FC003F00FE007F007F00FE003F81FC001FC3F8000FE7F00007FFE00003FFC00001FF800000FF000000FF000001FF800003FFC00007FFE0000FE7F0001FC3F8003F81FC007F00FE00FE007F00FC003F00F8001F00F0000F000000000000000000000000000000000)
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.match3.tile.diamond(
+    db.id("469c1edf-49c5-4bbe-9de7-fc37d540adf3")
+    db.schema(bitmap())
+    bitmap.size(bitmap.size(32, 32))
+    bitmap.encoding(bitmap.encoding.mono1())
+    bitmap.data($000000000000000000000000000180000003C0000007E000000FF000001FF800003E7C00007C3E0000F81F0001F00F8003E007C007C003E00F8001F01F0000F81F0000F80F8001F007C003E003E007C001F00F8000F81F00007C3E00003E7C00001FF800000FF0000007E0000003C00000018000000000000000000000000000)
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.match3.tile.plus(
+    db.id("9b8622cd-87e0-4bad-83ff-37687e4f3958")
+    db.schema(bitmap())
+    bitmap.size(bitmap.size(32, 32))
+    bitmap.encoding(bitmap.encoding.mono1())
+    bitmap.data($000000000000000000000000000000000003C0000003C0000003C0000003C0000003C0000003C0000003C0000003C0000003C0000003C0000FFFFFF00FFFFFF00FFFFFF00FFFFFF00003C0000003C0000003C0000003C0000003C0000003C0000003C0000003C0000003C0000003C00000000000000000000000000000000000)
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.match3.tileset.lofi(
+    db.id("15611791-c72b-4e9a-aefa-4a3cacaab28a")
+    db.doc([
+        text.para([
+            "The lo-fi match-3 tileset: six 32×32 mono1 bitmaps in kind order -- circle, square, triangle, x, diamond, + -- the default for ",
+            text.link(demo.match3()),
+            " and the only authored tileset. The shapes are distinct silhouettes so kind reads without color; mono1 paper and ink resolve against the theme at paint time."
+        ])
+    ])
+    db.schema(demo.match3.tileset())
+    demo.match3.tileset.items([
+        demo.match3.tile.circle()
+        demo.match3.tile.square()
+        demo.match3.tile.triangle()
+        demo.match3.tile.x()
+        demo.match3.tile.diamond()
+        demo.match3.tile.plus()
+    ])
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.style.match3.overlay(
+    db.id("7d72d427-7a5d-4e24-b774-81064bce1ae4")
+    db.doc([
+        text.para([
+            "The match-3 deadlock overlay's card: a white fill masked by the 50% dither (",
+            text.link(demo.pattern.gray50()),
+            ") -- the chrome-shadow dither trick in white, painted over the board when no swap produces a match. No stroke."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.rgba(255, 255, 255, 1.0))
+    ui.style.fill_pattern(demo.pattern.gray50())
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.style.match3.overlay_text(
+    db.id("3990fb26-8ae0-434f-9820-7eca762df9f0")
+    db.doc([
+        text.para([
+            "The match-3 deadlock overlay's headline style: the headline family's large cut at its native 1× (32px) in the theme's foreground slot -- the \"No more moves!\" line."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face(font.headline.large())
+    ui.style.font_size(32.0)
+    ui.style.text_color(color.foreground())
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.match3.click_point(
+    db.id("6e47f71d-b952-4c1b-b4ea-ae7d02f95c90")
+    db.doc([
+        text.para([
+            "The match-3 handle's click match: ",
+            text.code("demo.match3.click_point(event, px, py)"),
+            " binds the frame-local point of either click shape the delivery path produces -- the untagged ",
+            text.code("ui.event.click(point(px, py))"),
+            " and the tagged ",
+            text.code("ui.event.click(point(px, py), tag)"),
+            " the tagged board and overlay sections receive on real clicks. Other events fail."
+        ])
+    ])
+    db.schema(predicate())
+
+    [event, px, py]::
+        try event = ui.event.click(point(px, py))
+        then ok()
+        else event = ui.event.click(point(px, py), _)
+        end
+    end
+
+    test()::
+        demo.match3.click_point(ui.event.click(point(12.0, 34.0)), px1, py1)
+        test.eq(12.0, px1)
+        test.eq(34.0, py1)
+        demo.match3.click_point(ui.event.click(point(56.0, 78.0), "board"), px2, py2)
+        test.eq(56.0, px2)
+        test.eq(78.0, py2)
+        test.fail(demo.match3.click_point(ui.event.key("a", {}), _, _))
+    end
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.match3.geometry(
+    db.id("c9a36308-a723-4649-bd2e-b764595c88ba")
+    db.doc([
+        text.para([
+            "The match-3 view's one shared geometry walk: ",
+            text.code("demo.match3.geometry(out, size)"),
+            " binds out to ",
+            text.code("[margin, tile, gap, pitch, bw, bh, tiles, gaps]"),
+            " -- margin 8, tile 32, gap 4, pitch 36, board extent bw × bh (w · pitch − gap), tile placements ",
+            text.code("[x, y, px, py]"),
+            " frame-local, and internal gap strips ",
+            text.code("[x1, y1, x2, y2, gx, gy, gw, gh]"),
+            " naming the adjacent cell pair each strip swaps. Render paints the tiles from the walk and the handle hit-tests the gaps from the same walk (the ",
+            text.link(color.theme.slots()),
+            " precedent: hit-testing welded to paint)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, size]::
+        size = demo.match3.size(w, h)
+        margin = 8.0
+        tile = 32.0
+        gap = 4.0
+        pitch = 36.0
+        bw = w * pitch - gap
+        bh = h * pitch - gap
+        tiles = [
+            [x, y, margin + x * pitch, margin + y * pitch]
+            for range.to(y, 0, h), range.to(x, 0, w)
+        ]
+        hgaps = [
+            [x, y, x + 1, y, margin + x * pitch + tile, margin + y * pitch, gap, tile]
+            for range.to(y, 0, h), range.to(x, 0, w), x2 = x + 1, x2 < w
+        ]
+        vgaps = [
+            [x, y, x, y + 1, margin + x * pitch, margin + y * pitch + tile, tile, gap]
+            for range.to(y, 0, h), y2 = y + 1, y2 < h, range.to(x, 0, w)
+        ]
+        list.append(gaps, hgaps, vgaps)
+        out = [margin, tile, gap, pitch, bw, bh, tiles, gaps]
+    end
+
+    test()::
+        demo.match3.geometry(geo, demo.match3.size(2, 2))
+        [margin, tile, gap, pitch, bw, bh, tiles, gaps] = geo
+        test.eq(8.0, margin)
+        test.eq(32.0, tile)
+        test.eq(4.0, gap)
+        test.eq(36.0, pitch)
+        test.eq(68.0, bw)
+        test.eq(68.0, bh)
+        list.length(nt, tiles)
+        test.eq(4, nt)
+        list.first(t0, tiles)
+        test.eq([0, 0, 8.0, 8.0], t0)
+        list.at(t1, tiles, 1)
+        test.eq([1, 0, 44.0, 8.0], t1)
+        list.length(ng, gaps)
+        test.eq(4, ng)
+        list.first(g0, gaps)
+        test.eq([0, 0, 1, 0, 40.0, 8.0, 4.0, 32.0], g0)
+        list.at(g2, gaps, 2)
+        test.eq([0, 0, 0, 1, 8.0, 40.0, 32.0, 4.0], g2)
+        // a gap center names the adjacent pair; a tile center and a gap
+        // corner decline
+        demo.match3.gap_at(p0, geo, point(42.0, 20.0))
+        test.eq([0, 0, 1, 0], p0)
+        demo.match3.gap_at(p1, geo, point(20.0, 42.0))
+        test.eq([0, 0, 0, 1], p1)
+        test.fail(demo.match3.gap_at(_, geo, point(20.0, 20.0)))
+        test.fail(demo.match3.gap_at(_, geo, point(40.0, 40.0)))
+    end
+)
+
+// Refs: adr/0225-the-ephemeral-step-phase.md (ADR-0225)
+demo.match3.frame_section(
+    db.id("a545ed70-dbf4-47de-911f-c353239d8dc4")
+    db.doc([
+        text.para([
+            "One animation frame section of the match-3 view's step phase: ",
+            text.code("demo.match3.frame_section(out, geo, size, fsize, items, frame, overlay, last, dead)"),
+            " wraps the frame's backdrop and tile images (empty cells k paint no image) in a child section at the morph's frame size. The last frame carries the deadlock overlay when dead is 1. The board container's ",
+            text.link(ui.section.step()),
+            " prop makes these child sections the playback frames, painted one at a time."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, geo, size, fsize, items, frame, overlay, last, dead]::
+        size = demo.match3.size(w, h)
+        [margin, tile, gap, pitch, bw, bh, tiles, gaps] = geo
+        list.length(k, items)
+        imgs = [
+            ui.image(
+                {
+                    ui.image.position() => point(px, py)
+                    ui.image.image() => bmp
+                }
+            )
+            for list.member([x, y, px, py], tiles),
+                list.at(v, frame, y * w + x),
+                v >= 0,
+                v < k,
+                list.at(bmp, items, v)
+        ]
+        bg = ui.rect(
+            {
+                ui.rect.position() => point(margin, margin)
+                ui.rect.size() => size(bw, bh)
+                ui.rect.style() => {
+                    ui.style.fill_color() => color.tint()
+                    ui.style.stroke_color() => color.tone()
+                    ui.style.stroke_width() => 2.0
+                }
+            }
+        )
+        list.append(base, [bg], imgs)
+        try last = 1
+        then
+            try dead = 1
+            then list.append(kids, base, [overlay])
+            else kids = base
+            end
+        else kids = base
+        end
+        out = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => fsize
+            },
+            kids
+        )
+    end
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.match3.gap_at(
+    db.id("2af32458-a2db-413a-aedd-3288f7531a9e")
+    db.doc([
+        text.para([
+            "Gap hit-test: ",
+            text.code("demo.match3.gap_at(pair, geo, point(px, py))"),
+            " binds pair to the ",
+            text.code("[x1, y1, x2, y2]"),
+            " adjacent cells of the internal gap strip containing the frame-local point, reading the ",
+            text.link(demo.match3.geometry()),
+            " walk's margin, tile, gap, and pitch arithmetic. A tile click, a gap corner, or a point outside the board fails -- cells do nothing in v1 and corners name no pair."
+        ])
+    ])
+    db.schema(predicate())
+
+    [pair, geo, point(px, py)]::
+        [margin, tile, gap, pitch, bw, bh, tiles, gaps] = geo
+        bx = px - margin
+        by = py - margin
+        bx >= 0.0
+        bx < bw
+        by >= 0.0
+        by < bh
+        float.floor(cx, bx / pitch)
+        float.floor(cy, by / pitch)
+        fx = bx - cx * pitch
+        fy = by - cy * pitch
+        try
+            fx >= tile
+            fy < tile
+        then
+            pair = [cx, cy, cx + 1, cy]
+        else
+            fy >= tile
+            fx < tile
+            pair = [cx, cy, cx, cy + 1]
+        end
+    end
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.match3.tileset_rows(
+    db.id("5d83740d-7e2f-4575-8277-cd5b2206d6a2")
+    db.doc([
+        text.para([
+            "The tileset picker's row walk: ",
+            text.code("demo.match3.tileset_rows(secs, tilesets, current, y)"),
+            " -- one 16-logical-pixel band section per matching tileset at the running y, the label the tileset head's ",
+            text.link(db.ident()),
+            " name (the picker fallback convention), the current tileset's row carrying the ",
+            text.link(ui.style.selected()),
+            " highlight under its text. Each row captures ",
+            text.code("{pointer.down, click}"),
+            " and stamps its ident name as the tag, the tagged-dispatch control the inspector handle resolves against the roster."
+        ])
+    ])
+    db.schema(predicate())
+
+    [secs, presets, current, y]::
+        try presets = []
+        then secs = []
+        else
+            list.cons(presets, preset, rest)
+            try db.datom(preset, db.ident(), name)
+            then ok()
+            else string.render(name, preset())
+            end
+            try preset = current
+            then
+                mark = ui.rect(
+                    {
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(112.0, 16.0)
+                        ui.rect.style() => ui.style.selected()
+                    }
+                )
+                kids = [mark]
+            else kids = []
+            end
+            list.append(
+                kids1,
+                kids,
+                [
+                    ui.text(
+                        {
+                            ui.text.position() => point(4.0, 1.0)
+                            ui.text.style() => ui.doc.style.body()
+                        },
+                        name
+                    )
+                ]
+            )
+            sec = ui.section(
+                {
+                    ui.section.position() => point(12.0, y)
+                    ui.section.size() => size(112.0, 16.0)
+                    ui.section.capture() => ui.capture(
+                        {ui.event.pointer.down(), ui.event.click()}
+                    )
+                    ui.section.tag() => name
+                },
+                kids1
+            )
+            demo.match3.tileset_rows(rest_secs, rest, current, y + 16.0)
+            list.append(secs, [sec], rest_secs)
+        end
+    end
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.match3.game(
+    db.id("7c393ac7-06b7-4a66-a4d6-74f26b04e7b2")
+    db.doc([
+        text.para([
+            "The games board's mutable play instance: a ",
+            text.link(demo.match3()),
+            " game seeded with the authored ",
+            text.link(demo.match3.opening()),
+            " attrs. Kept separate from the opening entity so play never mutates the canonical opening the registry constructor copies; the overlay's click re-deals this instance with a fresh seed."
+        ])
+    ])
+    db.schema(demo.match3())
+    demo.match3.size(demo.match3.size(8, 8))
+    demo.match3.kind_count(6)
+    demo.match3.data([
+        0, 2, 3, 5, 2, 5, 4, 2
+        5, 1, 5, 5, 2, 5, 4, 1
+        4, 0, 2, 3, 3, 4, 2, 4
+        3, 4, 0, 1, 0, 3, 3, 2
+        3, 2, 0, 5, 1, 4, 3, 3
+        2, 2, 1, 2, 2, 3, 2, 5
+        2, 0, 4, 5, 3, 3, 0, 5
+        0, 2, 5, 3, 3, 2, 4, 3
+    ])
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.board.games(
+    db.id("ff252c8c-9b41-40a9-b98e-bd5e1dd11e94")
+    db.schema(ui.board())
+    db.label("games")
+    test.screenshot("docs/screenshots/demo.board.games.png")
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.morph.games.match3(
+    db.id("8cd37b9e-fff5-45eb-9237-a82b41512f92")
+    db.schema(ui.morph())
+    test.screenshot("docs/screenshots/demo.morph.games.match3.png")
+    ui.morph.view(demo.match3())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(300.0, 300.0))
+    ui.morph.parent(demo.board.games())
+    ui.morph.value(demo.match3.game())
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.morph.games.deal(
+    db.id("aed27a64-39d9-43d9-a380-1f34f73a3e2a")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(348.0, 24.0))
+    ui.morph.size(size(96.0, 30.0))
+    ui.morph.parent(demo.board.games())
+    ui.morph.value(demo.match3.deal(demo.match3.game(), 0))
+    db.label("deal")
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.morph.home.link.games(
+    db.id("f462df04-24ed-42d2-8934-6f632fd507e8")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(688.0, 68.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.games(), {}))
+    db.label("games")
+)
+
+// Refs: adr/0224-the-match3-view.md (ADR-0224)
+demo.morph.new.match3(
+    db.id("803f27fe-ec28-4cd8-a299-ba1ce2b45b4f")
+    db.doc([
+        text.para([
+            "Create a match-3 game: ",
+            text.code("demo.morph.new.match3(screen, game, new)"),
+            " -- the degenerate no-form constructor: one command mints a fresh game entity carrying the authored ",
+            text.link(demo.match3.opening()),
+            " attrs (",
+            text.link(demo.match3.size()),
+            ", ",
+            text.link(demo.match3.kind_count()),
+            ", ",
+            text.link(demo.match3.data()),
+            "; no anim -- a fresh game is settled) and mounts the punned ",
+            text.link(demo.match3()),
+            " view over it in its 300×300 frame, selected with ",
+            text.link(ui.screen.mode()),
+            " retracted. The writes ride the shared ",
+            text.link(demo.create.mount()),
+            " skeleton around the standard ",
+            text.link(ui.morph.create()),
+            " writer; both fresh ids are minted at the gesture (product first, then morph) and the batch clause stays pure."
+        ])
+        text.para([
+            "The registration: a ",
+            text.link(db.create()),
+            " member whose ",
+            text.link(db.create.type()),
+            " names the product ",
+            text.code("demo.match3()"),
+            " and whose row label is its type head through ",
+            text.link(demo.create.row_label()),
+            "; no label attr is minted. The registry now lists eight constructors; the eight-row menu is ",
+            text.code("8 + 14 * 8 = 120"),
+            " pixels at width 200 (the match3 row seventh, the pattern form eighth), and the constructor deals the curated opening rather than a random board because the registry machinery mints ids only -- randomness lives in the view's overlay re-deal and in ",
+            text.link(demo.match3.deal()),
+            "."
+        ])
+    ])
+    db.schema(db.command())
+    db.schema(db.create())
+    db.create.type(demo.match3())
+    db.shape([ui.screen(), demo.match3(), ui.morph()])
+
+    db.command.batch(batch, screen, game, new)::
+        db.pull(demo.match3.opening(), [
+            demo.match3.size(sz)
+            demo.match3.kind_count(k)
+            demo.match3.data(data)
+        ])
+        game_moves = [
+            [db.op.assert(), game, db.schema(), demo.match3()]
+            [db.op.assert(), game, demo.match3.size(), sz]
+            [db.op.assert(), game, demo.match3.kind_count(), k]
+            [db.op.assert(), game, demo.match3.data(), data]
+        ]
+        params = [[ui.morph.size(), size(300.0, 300.0)]]
+        demo.create.mount(mounted, new, game, demo.match3(), screen, params, [demo.match3()])
+        list.append(batch, game_moves, mounted)
+    end
+
+    test("the constructor mints the opening attrs, mounts the punned view, and undoes in one step")::
+        test.ok(db.datom(db.schema(demo.morph.new.match3(), db.create())))
+        test.ok(db.datom(db.create.type(demo.morph.new.match3(), demo.match3())))
+        test.screen(s, b, 400.0, 360.0)
+        db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
+        uuid.now(game)
+        uuid.now(n)
+        db.command.execute(tx, demo.morph.new.match3(s, game, n))
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(demo.morph.new.match3(s, game, n), stamp)
+        db.pull(demo.match3.opening(), [
+            demo.match3.size(sz)
+            demo.match3.kind_count(k)
+            demo.match3.data(data)
+        ])
+        test.ok(db.datom(game, db.schema(), demo.match3()))
+        test.ok(db.datom(game, demo.match3.size(), sz))
+        test.ok(db.datom(game, demo.match3.kind_count(), k))
+        test.ok(db.datom(game, demo.match3.data(), data))
+        test.fail(db.datom(game, demo.match3.anim(), _))
+        test.ok(db.datom(ui.morph.value(n, game)))
+        test.ok(db.datom(ui.morph.view(n, demo.match3())))
+        test.ok(db.datom(ui.morph.parent(n, s)))
+        test.ok(db.datom(ui.morph.size(n, size(300.0, 300.0))))
+        test.ok(db.datom(ui.screen.selected(s, n)))
+        test.fail(db.datom(ui.screen.mode(s, _)))
+        // the cascade: a second game mounts 20 logical pixels down-right
+        uuid.now(game2)
+        uuid.now(n2)
+        db.command.execute(_, demo.morph.new.match3(s, game2, n2))
+        db.datom(ui.morph.position(n2, point(p2x, p2y)))
+        db.datom(ui.morph.position(n, point(p1x, p1y)))
+        test.eq(p2x, p1x + 20.0)
+        test.eq(p2y, p1y + 20.0)
+        // one undo removes the game and the mounted view
+        db.command.execute(_, db.tx.undo(tx))
+        test.fail(db.datom(n, ui.morph.view(), _))
+        test.fail(db.datom(game, db.schema(), _))
+        test.fail(db.datom(game, demo.match3.data(), _))
     end
 )

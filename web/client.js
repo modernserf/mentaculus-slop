@@ -344,6 +344,7 @@ function applyBatch(json) {
 function paint() {
   if (!comp) return;
   updatePlayhead();
+  updateStepPhase();
   const t0 = performance.now();
   const w = comp.sectionW(root);
   const h = comp.sectionH(root);
@@ -376,6 +377,7 @@ function paint() {
       h: canvas.height,
       ghost: drag.active,
     });
+    scheduleStepFrame();
     return;
   }
   const fbw = dv.getUint32(4, true);
@@ -424,6 +426,7 @@ function paint() {
     renderStatus();
     if (firstPaint) window.__mentaculusReady = true; // the harness's readiness probe
   }
+  scheduleStepFrame();
 }
 
 /// The client's reproducible cache plus its browser-local gesture state,
@@ -440,6 +443,10 @@ function dropClient() {
   transport = null;
   nextFrom = 0;
   stopTransportLoop();
+  if (stepRaf) {
+    cancelAnimationFrame(stepRaf);
+    stepRaf = 0;
+  }
   cancelVoices();
   plane = 0n;
   embeds = new Map();
@@ -994,6 +1001,39 @@ function updatePlayhead() {
   } else {
     comp.playhead(0, 0);
   }
+}
+
+/// The declared ephemeral step phase (ADR-0225): the browser's clock for
+/// `ui.section.step`-stamped containers. The compositor latches each
+/// section's clock at first paint of a new nonce; the browser passes its
+/// current time and reduced-motion preference before every paint, so a
+/// re-render never restarts playback and a second window replays from its
+/// own first paint until both settle on the last frame.
+let stepRaf = 0;
+const reducedMotionQuery =
+  typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)')
+    : null;
+
+function updateStepPhase() {
+  if (!comp) return;
+  const reduced = !!(reducedMotionQuery && reducedMotionQuery.matches);
+  comp.stepPhase(1, performance.now(), reduced);
+}
+
+/// The step phase's per-frame repaint: the loop only ticks while some
+/// step-stamped section still has frames to play (the compositor's
+/// `stepping` gate is false at the last frame, under reduced motion, and on
+/// the reference/static path). `paint()` sets the clock before painting, so
+/// the changed frame's section band notes dirty and the incremental blit
+/// follows it.
+function scheduleStepFrame() {
+  if (stepRaf) return;
+  if (!comp || !comp.stepping()) return;
+  stepRaf = requestAnimationFrame(() => {
+    stepRaf = 0;
+    paint();
+  });
 }
 
 // A closing window tells the worker, so the audio owner can hand off instead

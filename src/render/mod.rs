@@ -47,7 +47,7 @@ pub mod scene;
 pub use raster::{Framebuffer, Painter};
 pub use scene::{
     Bitmap, BitmapEncoding, Color, DrawOp, Event, EventKind, FaceGlyph, FaceRes, Id, Message,
-    Pattern, Playhead, Point, Rect, Section, Size, Slider, Style, Theme,
+    Pattern, Playhead, Point, Rect, Section, Size, Slider, Step, Style, Theme,
 };
 
 /// The select-mode resize ring's stroke width, in logical pixels (ADR-0074).
@@ -250,6 +250,22 @@ pub struct Compositor {
     /// sets it before painting. `None` = the scene's static origin (the
     /// golden's posture, and a paused transport's).
     playhead_phase: Option<f64>,
+    /// The step phase's clock — a **browser paint parameter**, never scene
+    /// state (the declared ephemeral-phase tier ADR-0225): the browser's
+    /// current time in milliseconds, set before each paint. `None` = the
+    /// static final frame (the golden's posture and the reference path).
+    step_clock: Option<f64>,
+    /// The browser's `prefers-reduced-motion: reduce` state (ADR-0225): the
+    /// static final frame, no clock elapsed.
+    step_reduced: bool,
+    /// Per-section step latch (ADR-0225): `(nonce, first-seen clock ms)`.
+    /// The latch rides at first paint of a new nonce, so a re-render with the
+    /// same nonce does not restart playback; a changed nonce relatches, and a
+    /// section that loses its step prop drops its entry.
+    step_latches: HashMap<Id, (i64, f64)>,
+    /// Per-section currently visible step index (ADR-0225), the paint walk's
+    /// frame child selection and the browser's `stepping` gate.
+    step_indices: HashMap<Id, i64>,
     /// The live pointer position (world coordinates, ADR-0139's subject
     /// walk): the press granted it, grabbed moves update it, and the
     /// pressed-subject walk reads it — the TrackControl posture, the hilite
@@ -1110,6 +1126,124 @@ impl Compositor {
         self.playhead_phase
     }
 
+    /// Sets the step phase's clock (ADR-0225) — the browser's current time in
+    /// milliseconds plus its reduced-motion preference, paint-time parameters
+    /// exactly like the playhead's phase. First sight of a section's new
+    /// nonce latches the clock; a changed visible step notes the section's
+    /// band dirty so the incremental blit follows the frame change (the
+    /// playhead's moved-bands discipline). `now = None` is the static final
+    /// frame (the golden/reference path); non-finite times read as `None`.
+    #[cfg_attr(not(test), allow(dead_code))] // the JS compositor's per-frame call
+    pub fn set_step_phase(&mut self, now: Option<f64>, reduced: bool) {
+        self.step_clock = now.filter(|n| n.is_finite());
+        self.step_reduced = reduced;
+        self.refresh_steps();
+    }
+
+    #[cfg(test)]
+    /// The visible step index for a section, for the tests.
+    pub fn step_index(&self, id: Id) -> Option<i64> {
+        self.step_indices.get(&id).copied()
+    }
+
+    /// Whether any step-stamped section still has frames to play at the
+    /// current paint clock — the browser's rAF loop gate (ADR-0225). False
+    /// for the static path (no clock), reduced motion, and every section
+    /// clamped at its last frame.
+    #[cfg_attr(not(test), allow(dead_code))] // the JS compositor's per-frame call
+    pub fn step_stepping(&mut self) -> bool {
+        if self.step_clock.is_none() || self.step_reduced {
+            return false;
+        }
+        self.refresh_steps();
+        let ids: Vec<(Id, Step)> = self
+            .sections
+            .iter()
+            .filter_map(|(id, s)| s.step.map(|step| (*id, step)))
+            .collect();
+        ids.iter().any(|(id, step)| {
+            self.step_indices.get(id).copied().unwrap_or(step.steps - 1) < step.steps - 1
+        })
+    }
+
+    /// Recomputes every step-stamped section's visible index from the paint
+    /// clock and its latch (ADR-0225), noting the section's band dirty when
+    /// the visible frame changed. Latches are per section id and nonce: a
+    /// first paint of a new nonce starts the clock, a re-render with the same
+    /// nonce keeps it, and a changed/removed step prop prunes the old entry.
+    fn refresh_steps(&mut self) {
+        let entries: Vec<(Id, Step)> = self
+            .sections
+            .iter()
+            .filter_map(|(id, s)| s.step.map(|step| (*id, step)))
+            .collect();
+        let now = self.step_clock;
+        let reduced = self.step_reduced;
+        let mut keep = HashSet::with_capacity(entries.len());
+        for (id, step) in entries {
+            keep.insert(id);
+            let new = match now {
+                Some(now) => {
+                    let t0 = match self.step_latches.get(&id) {
+                        Some((nonce, t0)) if *nonce == step.nonce => *t0,
+                        _ => {
+                            self.step_latches.insert(id, (step.nonce, now));
+                            now
+                        }
+                    };
+                    if reduced {
+                        step.steps - 1
+                    } else {
+                        let dur = step.duration_ms.max(1) as f64;
+                        let elapsed = (now - t0).max(0.0);
+                        (elapsed / dur).floor().clamp(0.0, (step.steps - 1) as f64) as i64
+                    }
+                }
+                None => step.steps - 1,
+            };
+            let old = self.step_indices.insert(id, new);
+            if old != Some(new) {
+                if let Some(band) = self.step_band(id) {
+                    self.note_dirty(band);
+                }
+            }
+        }
+        self.step_latches.retain(|id, _| keep.contains(id));
+        self.step_indices.retain(|id, _| keep.contains(id));
+    }
+
+    /// A step-stamped section's paint band (pan-aware, like the playhead's
+    /// bars): the whole section, since a frame change swaps its child
+    /// content within the section's own bounds.
+    fn step_band(&self, id: Id) -> Option<raster::PlaneRect> {
+        let abs = self.absolute_bounds(id)?;
+        let pan = self.gesture_pan_sum(id);
+        Some(raster::PlaneRect {
+            x0: abs.x0 + pan.x,
+            y0: abs.y0 + pan.y,
+            x1: abs.x1 + pan.x,
+            y1: abs.y1 + pan.y,
+        })
+    }
+
+    /// Which child section of a step-stamped container is the visible frame
+    /// (ADR-0225): the section's child sections are its frames in order, the
+    /// current step index clamped at the last child. `None` when the section
+    /// carries no step prop (paint every child as usual) or has no children.
+    fn step_child_index(&self, section: &Section) -> Option<usize> {
+        let step = section.step?;
+        if section.children.is_empty() {
+            return None;
+        }
+        let idx = self
+            .step_indices
+            .get(&section.id)
+            .copied()
+            .unwrap_or(step.steps - 1);
+        let idx = idx.clamp(0, step.steps.saturating_sub(1).max(0));
+        Some((idx as usize).min(section.children.len() - 1))
+    }
+
     /// The playhead bars' bands at a given phase — every section carrying a
     /// `ui.section.playhead` prop, at `phase / frames` across its own width,
     /// translated by its root position and any ancestor pan.
@@ -1634,6 +1768,7 @@ impl Compositor {
     /// section: the exact frames [`Compositor::paint_section`] walks, so a
     /// hit-test honors the same clip a paint would.
     fn flatten(&mut self) -> Vec<FlatSection> {
+        self.refresh_steps();
         let children: HashSet<Id> = self
             .sections
             .values()
@@ -1699,8 +1834,16 @@ impl Compositor {
             bounds,
             ancestor_clip: clip,
         });
-        for child in &section.children {
-            self.flatten_section(*child, Some(id), pos, inner, out, visited);
+        if section.step.is_some() {
+            if let Some(idx) = self.step_child_index(&section) {
+                if let Some(&child) = section.children.get(idx) {
+                    self.flatten_section(child, Some(id), pos, inner, out, visited);
+                }
+            }
+        } else {
+            for child in &section.children {
+                self.flatten_section(*child, Some(id), pos, inner, out, visited);
+            }
         }
     }
 
@@ -1786,6 +1929,7 @@ impl Compositor {
     /// incrementally through [`Compositor::paint_delta`]. Does not touch
     /// the dirty accumulator or the backing store.
     pub fn paint(&mut self, canvas: Size, scale: u32) -> Framebuffer {
+        self.refresh_steps();
         let mut fb = Framebuffer::new(
             (canvas.w * scale as f64).round() as u32,
             (canvas.h * scale as f64).round() as u32,
@@ -1810,6 +1954,7 @@ impl Compositor {
     /// full repaint byte for byte (pinned by test). Zero dirty rects costs
     /// nothing: no raster walk, no report, the caller skips the blit.
     pub fn paint_delta(&mut self, canvas: Size, scale: u32) -> PaintDelta {
+        self.refresh_steps();
         let fw = (canvas.w * scale as f64).round() as u32;
         let fh = (canvas.h * scale as f64).round() as u32;
         let rebuild = !self
@@ -2183,8 +2328,16 @@ impl Compositor {
                 painter.draw(&op, &self.resources);
             }
         }
-        for child in &section.children {
-            self.paint_section(fb, *child, pos, clip, scale, visited, restrict, pressed);
+        if section.step.is_some() {
+            if let Some(idx) = self.step_child_index(&section) {
+                if let Some(&child) = section.children.get(idx) {
+                    self.paint_section(fb, child, pos, clip, scale, visited, restrict, pressed);
+                }
+            }
+        } else {
+            for child in &section.children {
+                self.paint_section(fb, *child, pos, clip, scale, visited, restrict, pressed);
+            }
         }
         // ADR-0053 decision 4: the focused section's caret — position from
         // the section's prop (scene state, in the log), visibility gated on
@@ -2437,6 +2590,7 @@ fn fixture_log() -> Vec<Message> {
         children: vec![card],
         caret: None,
         playhead: None,
+        step: None,
         tag: None,
         pressed: None,
         drag: false,
@@ -2450,6 +2604,7 @@ fn fixture_log() -> Vec<Message> {
         children: vec![content],
         caret: None,
         playhead: None,
+        step: None,
         tag: None,
         pressed: None,
         drag: false,
@@ -2463,6 +2618,7 @@ fn fixture_log() -> Vec<Message> {
         children: vec![],
         caret: None,
         playhead: None,
+        step: None,
         tag: None,
         pressed: None,
         drag: false,
@@ -2614,6 +2770,7 @@ mod tests {
                 children: vec![CARD],
                 caret: None,
                 playhead: None,
+                step: None,
                 tag: None,
                 pressed: None,
                 drag: false,
@@ -2636,6 +2793,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2677,6 +2835,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2713,6 +2872,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2731,6 +2891,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2768,6 +2929,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2853,6 +3015,7 @@ mod tests {
             children: vec![2],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2866,6 +3029,7 @@ mod tests {
             children: vec![3],
             caret: None,
             playhead: None,
+            step: None,
             tag: Some("r".into()),
             pressed: None,
             drag: false,
@@ -2879,6 +3043,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2951,6 +3116,7 @@ mod tests {
             children: children.to_vec(),
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2969,6 +3135,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: true,
@@ -3020,6 +3187,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3115,6 +3283,7 @@ mod tests {
                 children: children.to_vec(),
                 caret: None,
                 playhead: None,
+                step: None,
                 tag: None,
                 pressed: None,
                 drag: false,
@@ -3271,6 +3440,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3308,6 +3478,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3404,6 +3575,7 @@ mod tests {
             children: vec![CARD, BADGE],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3417,6 +3589,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3430,6 +3603,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3466,6 +3640,7 @@ mod tests {
             children: vec![BADGE],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3484,6 +3659,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3515,6 +3691,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3535,6 +3712,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3561,6 +3739,7 @@ mod tests {
             children: vec![BADGE],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3574,6 +3753,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3617,6 +3797,7 @@ mod tests {
             children: vec![99],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3655,6 +3836,7 @@ mod tests {
             children: vec![BADGE],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3701,6 +3883,7 @@ mod tests {
             children: vec![2],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3714,6 +3897,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed,
             drag: false,
@@ -3836,6 +4020,7 @@ mod tests {
             children: vec![3],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3849,6 +4034,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: Some(PressedChrome {
                 card: 11,
@@ -3947,6 +4133,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4002,6 +4189,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4015,6 +4203,7 @@ mod tests {
             children: vec![2, 3],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4081,6 +4270,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4100,6 +4290,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4125,6 +4316,7 @@ mod tests {
             children: vec![2],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4138,6 +4330,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4203,6 +4396,7 @@ mod tests {
             children: vec![2, 3, 4],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4220,6 +4414,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: tag.map(str::to_string),
             pressed: None,
             drag: false,
@@ -4452,6 +4647,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4509,6 +4705,7 @@ mod tests {
             children: vec![2, 5],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4523,6 +4720,7 @@ mod tests {
             children: vec![3],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4537,6 +4735,7 @@ mod tests {
             children: vec![4],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4551,6 +4750,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4565,6 +4765,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4615,6 +4816,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4705,6 +4907,7 @@ mod tests {
             drag: false,
             slider: None,
             playhead: None,
+            step: None,
         };
         comp.apply(&Message::UpsertSection(frame.clone()));
         let chrome = Section {
@@ -4715,6 +4918,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4809,6 +5013,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4842,6 +5047,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4870,6 +5076,7 @@ mod tests {
             children: vec![CARD, BADGE],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4893,6 +5100,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4931,6 +5139,7 @@ mod tests {
             drag: false,
             slider: None,
             playhead: None,
+            step: None,
         }));
         comp.apply(&Message::SetFocus(Some(CARD)));
         check_delta(&mut comp, canvas, "focus + caret");
@@ -4959,6 +5168,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -5007,6 +5217,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -5026,6 +5237,142 @@ mod tests {
         // And still exact.
         let full = comp.paint(canvas, 3);
         assert_eq!(comp.backing().unwrap().data, full.data);
+    }
+
+    #[test]
+    fn step_phase_selects_frames_latches_nonces_and_notes_bands() {
+        let canvas = Size::new(20.0, 20.0);
+        let (mut comp, _) = setup(20.0);
+        let frame = |id: Id, _style: Id| Section {
+            id,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec![],
+            children: vec![],
+            caret: None,
+            playhead: None,
+            step: None,
+            tag: None,
+            pressed: None,
+            drag: false,
+            slider: None,
+        };
+        comp.apply(&Message::UpsertSection(Section {
+            id: CARD,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec![],
+            children: vec![BADGE, 4],
+            caret: None,
+            playhead: None,
+            step: Some(Step {
+                nonce: 7,
+                steps: 2,
+                duration_ms: 100,
+            }),
+            tag: None,
+            pressed: None,
+            drag: false,
+            slider: None,
+        }));
+        comp.apply(&Message::UpsertSection(frame(BADGE, 10)));
+        comp.apply(&Message::Draw {
+            section: BADGE,
+            ops: vec![rect_op(10, 0.0, 0.0, 20.0, 20.0)],
+        });
+        comp.apply(&Message::UpsertSection(frame(4, 11)));
+        comp.apply(&Message::Draw {
+            section: 4,
+            ops: vec![rect_op(11, 0.0, 0.0, 20.0, 20.0)],
+        });
+
+        // Static reference posture: the final frame (child 4, blue) paints
+        // and only it is in the visible tree.
+        let fb = comp.paint(canvas, 1);
+        assert_eq!(fb.pixel(0, 0), Some([0, 0, 255, 255]));
+        assert_eq!(comp.paint_order(), vec![SCREEN, CARD, 4]);
+        assert!(!comp.step_stepping());
+
+        // First paint of the nonce latches the browser clock at t=0: frame 0
+        // (red) is selected, child 4 is hidden from paint and hit-testing.
+        comp.set_step_phase(Some(0.0), false);
+        assert_eq!(comp.step_index(CARD), Some(0));
+        assert!(comp.step_stepping());
+        let fb = comp.paint(canvas, 1);
+        assert_eq!(fb.pixel(0, 0), Some([255, 0, 0, 255]));
+        assert_eq!(comp.paint_order(), vec![SCREEN, CARD, BADGE]);
+
+        // The incremental blit follows the moved frame band: full paint
+        // first, then the step phase transition notes the section dirty.
+        comp.paint_delta(canvas, 1);
+        assert!(comp.paint_delta(canvas, 1).rects.is_empty());
+        comp.set_step_phase(Some(50.0), false);
+        assert_eq!(comp.step_index(CARD), Some(0), "mid-step stays frame 0");
+        assert!(comp.paint_delta(canvas, 1).rects.is_empty());
+        comp.set_step_phase(Some(100.0), false);
+        assert_eq!(comp.step_index(CARD), Some(1), "100ms advances to frame 1");
+        assert!(!comp.step_stepping(), "the last frame stops the clock loop");
+        assert!(!comp.paint_delta(canvas, 1).rects.is_empty());
+        assert_eq!(comp.backing().unwrap().pixel(0, 0), Some([0, 0, 255, 255]));
+        let full = comp.paint(canvas, 1);
+        assert_eq!(comp.backing().unwrap().data, full.data);
+        // Clamped at the last frame; no further ticks dirty anything.
+        comp.set_step_phase(Some(9999.0), false);
+        assert_eq!(comp.step_index(CARD), Some(1));
+        assert!(comp.paint_delta(canvas, 1).rects.is_empty());
+
+        // A new nonce relatches at the clock's current time (replaying from
+        // frame 0); an upsert of the same nonce does not restart it.
+        comp.apply(&Message::UpsertSection(Section {
+            id: CARD,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec![],
+            children: vec![BADGE, 4],
+            caret: None,
+            playhead: None,
+            step: Some(Step {
+                nonce: 8,
+                steps: 2,
+                duration_ms: 100,
+            }),
+            tag: None,
+            pressed: None,
+            drag: false,
+            slider: None,
+        }));
+        comp.set_step_phase(Some(100.0), false);
+        assert_eq!(comp.step_index(CARD), Some(0), "new nonce latches at 100");
+        assert!(comp.step_stepping());
+        comp.apply(&Message::UpsertSection(Section {
+            id: CARD,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec![],
+            children: vec![BADGE, 4],
+            caret: None,
+            playhead: None,
+            step: Some(Step {
+                nonce: 8,
+                steps: 2,
+                duration_ms: 100,
+            }),
+            tag: None,
+            pressed: None,
+            drag: false,
+            slider: None,
+        }));
+        comp.set_step_phase(Some(150.0), false);
+        assert_eq!(comp.step_index(CARD), Some(0), "same nonce keeps its latch");
+        comp.set_step_phase(Some(200.0), false);
+        assert_eq!(comp.step_index(CARD), Some(1));
+
+        // Reduced motion pins the final frame with no clock loop.
+        comp.set_step_phase(Some(0.0), true);
+        assert_eq!(comp.step_index(CARD), Some(1));
+        assert!(!comp.step_stepping());
+        let fb = comp.paint(canvas, 1);
+        assert_eq!(fb.pixel(0, 0), Some([0, 0, 255, 255]));
     }
 }
 // -------------------------------------------------------------------

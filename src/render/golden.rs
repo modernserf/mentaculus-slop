@@ -94,6 +94,7 @@ mod tests {
             children: vec![],
             caret: None,
             playhead: None,
+            step: None,
             tag: None,
             pressed: None,
             drag: false,

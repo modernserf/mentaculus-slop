@@ -29338,6 +29338,46 @@ ui.section.playhead(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0225-the-ephemeral-step-phase.md (ADR-0225)
+ui.step(
+    db.id("3261b841-56e4-4eef-90ef-42d3a8c9c236")
+    db.doc([
+        text.para([
+            "The step phase's declaration value: ",
+            text.code("ui.step(nonce, steps, duration_ms)"),
+            " -- the animation nonce naming the playback instance, the number of step (frame) children the stamped section carries in order, and the per-step duration in milliseconds. The ",
+            text.link(ui.section.step()),
+            " prop carries it. The value is the scene's half of the declared ephemeral phase: it declares the frame count and duration and never the active step, because the step is the browser's own clock and can never be read back."
+        ])
+    ])
+    db.shape([int(), int(), int()])
+
+    test()::
+        test.ok(type.check(ui.step(), ui.step(7, 4, 120)))
+        test.fail(type.check(ui.step(), [7, 4, 120]))
+        test.fail(type.check(ui.step(), ui.step(7, 4)))
+    end
+)
+
+// Refs: adr/0225-the-ephemeral-step-phase.md (ADR-0225)
+ui.section.step(
+    db.id("4e55b755-8e79-4337-b04e-96942013403d")
+    db.doc([
+        text.para([
+            "The step-phase declaration on a ",
+            text.link(ui.section()),
+            ": a ",
+            text.link(ui.step()),
+            " value. Presence marks the section whose child sections are animation frames in order: the compositor paints only the child at the active step (clamped at the last frame), the active step a browser paint parameter latched per (section, nonce) at first paint, and the change notes the section's band dirty so the incremental blit follows the frame. The static posture (a golden, the reference compositor, and ",
+            text.code("prefers-reduced-motion"),
+            ") paints the final frame. It is the third member of the declared ephemeral-phase tier: time-valued, never read back, never routed on, and reset by the next render."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.step())
+    db.constraint(db.constraint.one())
+)
+
 // Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
 ui.event.slid(
     db.id("f67ec2af-6911-4535-88b8-0a1f21451f11")

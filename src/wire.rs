@@ -332,6 +332,11 @@ mod tests {
                 children: vec![child],
                 caret: None,
                 playhead: None,
+                step: Some(crate::render::scene::Step {
+                    nonce: 7,
+                    steps: 3,
+                    duration_ms: 120,
+                }),
                 tag: None,
                 pressed: None,
                 drag: false,
@@ -356,6 +361,7 @@ mod tests {
                 drag: false,
                 slider: None,
                 playhead: None,
+                step: None,
             }),
             Message::ReorderChildren {
                 parent: 1,
@@ -441,6 +447,14 @@ mod tests {
         let json = messages_json(&msgs);
         let back = messages_from_json(&json).expect("roundtrip parses");
         assert_eq!(back, msgs);
+        // ADR-0225 wire compatibility: a section recorded before the step
+        // prop replays stepless (serde default).
+        let old = r#"{"UpsertSection":{"id":1,"position":{"x":0.0,"y":0.0},"size":{"w":8.0,"h":8.0},"capture":[],"children":[],"caret":null,"tag":null,"pressed":null,"drag":false,"slider":null,"playhead":null}}"#;
+        let parsed = messages_from_json(&format!("[{old}]")).expect("old section parses");
+        match &parsed[0] {
+            Message::UpsertSection(section) => assert_eq!(section.step, None),
+            other => panic!("expected an upsert, got {other:?}"),
+        }
     }
 
     #[test]

@@ -368,6 +368,12 @@ pub(crate) struct ShadowSection {
     /// protocol-final content like the tag (a mapping-only change is one
     /// upsert). The phase is browser-local and never rides this.
     pub(crate) playhead: Option<crate::render::scene::Playhead>,
+    /// The step phase's declaration (ADR-0225): presence of the
+    /// `ui.section.step` prop, decoded to its nonce, step count, and
+    /// per-step duration — protocol-final content like the tag (a
+    /// declaration-only change is one upsert). The active step is
+    /// browser-local and never rides this.
+    pub(crate) step: Option<crate::render::scene::Step>,
     /// Root-only (`ui.section.theme`): resolved slots; refreshed like any
     /// resource, riding `SetTheme`.
     pub(crate) theme: Option<ShadowRes>,
@@ -603,6 +609,14 @@ impl<'m> Resolver<'m> {
             Some(v) => Some(crate::emit::playhead_of(m, &v, "ui.section.playhead")?),
             None => None,
         };
+        // ADR-0225: the step phase's declaration rides the props as
+        // ui.section.step — a ui.step(nonce, steps, duration_ms) value.
+        // Absent = no step phase, the default; the active step is
+        // browser-local paint state and its frames are the child sections.
+        let step = match prop(m, &props, "ui.section.step")? {
+            Some(v) => Some(crate::emit::step_of(m, &v, "ui.section.step")?),
+            None => None,
+        };
         let children = list_of(&items[1], "ui.section children")?;
         let mut out = ShadowSection {
             id: 0,
@@ -615,6 +629,7 @@ impl<'m> Resolver<'m> {
             drag,
             slider,
             playhead,
+            step,
             theme: None,
             children: Vec::with_capacity(children.len()),
         };
@@ -1452,6 +1467,7 @@ impl<'a> Walk<'a> {
                     || new.drag != p.drag
                     || new.slider != p.slider
                     || new.playhead != p.playhead
+                    || new.step != p.step
             }
             None => true,
         };
@@ -1480,6 +1496,7 @@ impl<'a> Walk<'a> {
                     .slider
                     .map(|(min, max)| crate::render::scene::Slider { min, max }),
                 playhead: new.playhead,
+                step: new.step,
             }));
         } else if reorder {
             self.msgs.push(Message::ReorderChildren {

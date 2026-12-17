@@ -275,6 +275,8 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0218 — The pattern constructor — the two-field form, the shared `demo.create.mount` skeleton, the bounded square size, the blank product, and the in-place transform to the editor](adr/0218-the-pattern-constructor.md)
 - [0221 — The REPL session constructor — `demo.morph.new.repl.session`'s `demo.repl.session` blank pin, the punned-view mount, the seven-row menu geometry, and the multi-session review surface](adr/0221-the-repl-session-constructor.md)
 - [0223 — The match-3 model — the board value, the pure derive roster, the seed discipline, and the two commands](adr/0223-the-match3-model.md)
+- [0224 — The match-3 view — the punned board, the shared geometry, gap-click swaps, the overlay, the tileset picker, the games board, and the constructor](adr/0224-the-match3-view.md)
+- [0225 — The ephemeral step phase — `ui.step`/`ui.section.step`, frame-child content selection, the per-section nonce-latched browser clock, dirty bands, reduced motion, and the match-3 playback](adr/0225-the-ephemeral-step-phase.md)
 
 ## Backlog
 
@@ -306,6 +308,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#0f6ca5b1ed9e — Undo grouping: coalescing related transactions](backlog/0f6ca5b1ed9e-undo-effect-grouping.md)
 - [#3a4195f91b4b — Read-then-retract-or-assert batch helper](backlog/3a4195f91b4b-read-then-set-batch-sugar.md)
 - [#8b865df6910d — The db.query create-and-edit surface (the stored-query editor)](backlog/8b865df6910d-db-query-editor.md)
+- [#7ebf5c6409b2 — Command-button entropy: a seeded deal button](backlog/7ebf5c6409b2-command-button-entropy.md)
 
 ### Decided, not built
 

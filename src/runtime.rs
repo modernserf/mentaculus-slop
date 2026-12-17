@@ -169,6 +169,9 @@ pub fn load_glossary_text(m: &mut Machine, text: &str, force: bool) -> Result<bo
         // re-lands so the scheduler and the playhead prop resolve.
         && id(m, "song.plan").is_ok()
         && id(m, "ui.playhead").is_ok()
+        // ADR-0225's step-phase vocabulary: a log predating it re-lands so
+        // the section prop and its frame selection resolve.
+        && id(m, "ui.step").is_ok()
         // ADR-0189's universal display label: a log predating db.label (and
         // still carrying the retired demo.board.label/db.command.label attrs)
         // re-lands so the display helpers resolve.
@@ -293,8 +296,23 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
         return false;
     }
     // ADR-0221's REPL session constructor: a log seeded before it re-lands
-    // the demo definitions once so the seven-row create menu lists it.
+    // the demo definitions once so the eight-row create menu lists it.
     if id(m, "demo.morph.new.repl.session").is_err() {
+        return false;
+    }
+    // ADR-0224's match-3 view: a log seeded before it re-lands the demo
+    // definitions once so the punned view, tileset, games board, and
+    // registry constructor arrive.
+    if id(m, "demo.match3.tileset").is_err()
+        || id(m, "demo.morph.new.match3").is_err()
+        || id(m, "demo.board.games").is_err()
+    {
+        return false;
+    }
+    // ADR-0225's step-phase playback: a log seeded before it re-lands the
+    // demo definitions once so the match-3 view's frame sections arrive,
+    // and the tagged-click helper re-lands the real-delivery handle fix.
+    if id(m, "demo.match3.frame_section").is_err() || id(m, "demo.match3.click_point").is_err() {
         return false;
     }
     // ADR-0185's song gallery: a log seeded before the cue-form song re-lands
@@ -3151,7 +3169,7 @@ fn subtree_captures(
 /// The home board's launch buttons, in the boards' definition order in
 /// demo.mnt (the labels are the boards' `db.label`s): the showcase
 /// boards first, the gallery boards after.
-const HOME_LINKS: [&str; 20] = [
+const HOME_LINKS: [&str; 21] = [
     "demo.morph.home.link.text",
     "demo.morph.home.link.graphics",
     "demo.morph.home.link.buttons",
@@ -3172,6 +3190,7 @@ const HOME_LINKS: [&str; 20] = [
     "demo.morph.home.link.styles",
     "demo.morph.home.link.themes",
     "demo.morph.home.link.sound",
+    "demo.morph.home.link.games",
 ];
 
 /// a session whose demo data predates the file has its own entities under

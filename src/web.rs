@@ -1369,6 +1369,40 @@ pub unsafe extern "C" fn ment_compositor_playhead(c: *mut WebCompositor, on: u32
     })
 }
 
+/// The step phase's clock (ADR-0225): the browser's current time in
+/// milliseconds and its reduced-motion preference, applied to every
+/// `ui.section.step`-stamped container before the next paint. `on = 0`
+/// clears the clock and pins the scene's static final frame (the golden and
+/// reference path); `reduced != 0` pins the final frame without latching.
+/// The step is browser-local time, never in the log; the paint path records
+/// the changed frame's section band dirty so the incremental blit follows.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_step_phase(
+    c: *mut WebCompositor,
+    on: u32,
+    now_ms: f64,
+    reduced: u32,
+) {
+    with_comp(c, |wc| {
+        wc.comp
+            .set_step_phase((on != 0).then_some(now_ms), reduced != 0);
+    })
+}
+
+/// Whether any step-stamped section still has frames to play at the current
+/// paint clock (ADR-0225) — the browser rAF loop's gate. 1 while stepping, 0
+/// at the last frame, under reduced motion, or on the static path.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_stepping(c: *mut WebCompositor) -> u32 {
+    with_comp(c, |wc| wc.comp.step_stepping() as u32)
+}
+
 /// The press's resize opt-in (ADR-0074): the grabbed section itself
 /// capturing `ui.event.resized` — the select-mode ring. Returns the gesture
 /// subject (the walk names the ring itself), 0 when the press is not a

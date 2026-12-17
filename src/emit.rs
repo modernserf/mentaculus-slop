@@ -363,6 +363,38 @@ pub(crate) fn playhead_of(
     Ok(crate::render::scene::Playhead { origin, frames })
 }
 
+/// The step-phase declaration (ADR-0225): `ui.section.step` carries a
+/// `ui.step(nonce, steps, duration_ms)` value — the animation nonce, the step
+/// (frame) count, and the per-step duration in milliseconds. The active step
+/// is a browser-local paint parameter, so the scene declares the clock scale
+/// and frame count, never the position.
+pub(crate) fn step_of(
+    m: &Machine,
+    v: &Value,
+    what: &str,
+) -> Result<crate::render::scene::Step, String> {
+    let (id, items) = box_parts(v)?;
+    if id != ident_of(m, "ui.step")? || items.len() != 3 {
+        return Err(format!(
+            "{what}: expected a ui.step(nonce, steps, duration_ms) value"
+        ));
+    }
+    let nonce = int_of(&items[0], what)?;
+    let steps = int_of(&items[1], what)?;
+    let duration_ms = int_of(&items[2], what)?;
+    if steps < 1 {
+        return Err(format!("{what}: steps must be positive"));
+    }
+    if duration_ms < 1 {
+        return Err(format!("{what}: duration_ms must be positive"));
+    }
+    Ok(crate::render::scene::Step {
+        nonce,
+        steps,
+        duration_ms,
+    })
+}
+
 /// The pixel dims value — the punned `bitmap.size(w, h)` box (ADR-0131; the
 /// canonical spelling) or the legacy two-int list the bare-attr data may
 /// still hold — `bitmap.size`, `pattern.size`.
@@ -825,7 +857,9 @@ mod tests {
                 "docs/screenshots/demo.board.gallery.theme.png",
                 "docs/screenshots/demo.board.gallery.value.png",
                 "docs/screenshots/demo.board.gallery.views.png",
+                "docs/screenshots/demo.board.games.png",
                 "docs/screenshots/demo.board.slideshow.png",
+                "docs/screenshots/demo.morph.games.match3.png",
                 "docs/screenshots/demo.morph.graphics.gallery.png",
                 "docs/screenshots/demo.morph.graphics.pattern.editor.png",
                 "docs/screenshots/demo.morph.graphics.pattern.form.png",
@@ -860,7 +894,9 @@ mod tests {
             ("demo.board.gallery.theme", Carrier::Board),
             ("demo.board.gallery.value", Carrier::Board),
             ("demo.board.gallery.views", Carrier::Board),
+            ("demo.board.games", Carrier::Board),
             ("demo.board.slideshow", Carrier::Board),
+            ("demo.morph.games.match3", Carrier::Morph),
             ("demo.morph.graphics.gallery", Carrier::Morph),
             ("demo.morph.graphics.pattern.editor", Carrier::Morph),
             ("demo.morph.graphics.pattern.form", Carrier::Morph),

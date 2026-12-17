@@ -68,4 +68,4 @@ The demo has value-schema families that pun as their own views (`bitmap`, `color
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 - No known merge-order dependency on other open workstreams.
 
-Status: open — slice 1 landed (ADR-0223); awaiting human review before slice 2.
+Status: merged into main on 2026-12-17.

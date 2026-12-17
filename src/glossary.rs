@@ -3538,8 +3538,10 @@ splat.param(
             counts.checkout_clones <= counts.snapshots + counts.writes + 64,
             "fork/checkpoint paths deep-cloned the checkout (expected only snapshots, own writes, and load setup, with small headroom): {counts:?}"
         );
+        // ADR-0224: the match-3 view/tileset/constructor test attrs moved the
+        // measured envelope to ~100.6k; the budget carries 10% headroom.
         assert!(
-            counts.solver_steps <= 100_000,
+            counts.solver_steps <= 110_000,
             "the glossary test attrs exceeded their step budget: {counts:?}"
         );
         assert!(!outcomes.is_empty(), "the glossary carries no test attrs");

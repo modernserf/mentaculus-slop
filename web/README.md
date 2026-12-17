@@ -35,16 +35,16 @@ remain the staleness remedies.
 
 ## Layout
 
-| File                 | Role                                                                                                                                                                                                                                                   |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `mentaculus-wasm.js` | The shared loader: one module, two instantiations (worker session, window compositor)                                                                                                                                                                  |
-| `worker.js`          | The SharedWorker host: substrate bindings, machine session, ports, catch-up, broadcast                                                                                                                                                                 |
-| `client.js`          | The window: canvas paint, pointer/keyboard capture → wire events                                                                                                                                                                                       |
-| `index.html`         | The page                                                                                                                                                                                                                                               |
-| `serve.py`           | Static server with the right MIME + no-cache headers; maps `/docs/*.mnt` onto the repo's docs (the boot sources, ADR-0088)                                                                                                                             |
-| `build.sh`           | Builds `mentaculus_core.wasm` from the Rust lib                                                                                                                                                                                                        |
-| `smoke-node.cjs`     | The wasm build's first gate: boot/deliver/replay in node, no browser                                                                                                                                                                                   |
-| `e2e/`               | The end-to-end probes (Playwright): isolated runs — one server, one browser context (a fresh substrate) each — covering the editor input loop, multi-window, scroll gestures, reload/reset, and the web REPL loop including its define flow (ADR-0063) |
+| File                 | Role                                                                                                                                                                                                                                                                                     |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mentaculus-wasm.js` | The shared loader: one module, two instantiations (worker session, window compositor)                                                                                                                                                                                                    |
+| `worker.js`          | The SharedWorker host: substrate bindings, machine session, ports, catch-up, broadcast                                                                                                                                                                                                   |
+| `client.js`          | The window: canvas paint, pointer/keyboard capture → wire events                                                                                                                                                                                                                         |
+| `index.html`         | The page                                                                                                                                                                                                                                                                                 |
+| `serve.py`           | Static server with the right MIME + no-cache headers; maps `/docs/*.mnt` onto the repo's docs (the boot sources, ADR-0088)                                                                                                                                                               |
+| `build.sh`           | Builds `mentaculus_core.wasm` from the Rust lib                                                                                                                                                                                                                                          |
+| `smoke-node.cjs`     | The wasm build's first gate: boot/deliver/replay in node, no browser                                                                                                                                                                                                                     |
+| `e2e/`               | The end-to-end probes (Playwright): isolated runs — one server, one browser context (a fresh substrate) each — covering the editor input loop, multi-window, scroll gestures, reload/reset, the web REPL loop including its define flow (ADR-0063), and match-3 step playback (ADR-0225) |
 
 ## Architecture notes
 
@@ -97,7 +97,13 @@ remain the staleness remedies.
   posts it on owner election, so a reload or a handoff learns what to play.
   The playhead is the browser's: the scene declares
   `ui.section.playhead(ui.playhead(origin, frames))` and the client sets the
-  phase through `ment_compositor_playhead` before each paint.
+  phase through `ment_compositor_playhead` before each paint. The step phase
+  (ADR-0225) is the third declared ephemeral phase: `ui.section.step`
+  declares `ui.step(nonce, steps, duration_ms)` with frame child sections,
+  the compositor latches the browser clock per (section, nonce) through
+  `ment_compositor_step_phase`, selects the visible frame, and exposes
+  `ment_compositor_stepping` for the client's rAF loop; reduced motion and
+  the reference path paint the static final frame.
 - **Conformance by construction**: each window instantiates the same Rust
   rasterizer the goldens pin (`src/render/`), so browser painting matches
   `render-demo`'s bytes by construction.
@@ -106,7 +112,7 @@ remain the staleness remedies.
   config raises the wasm stack to 32 MB. Load-bearing; do not remove.
 - **Vocabulary evolution (dev-phase posture)**: the glossary's freshness
   probe names the current vocabulary's newest requirement
-  (`ui.playhead` today), so a log recorded by an older core re-lands the
+  (`ui.step` today), so a log recorded by an older core re-lands the
   source on boot; `repair_screen` then defaults newly required
   screen attrs (a recorded frame — it runs once and replays
   deterministically). Repaired sessions keep their data but predate the
@@ -188,6 +194,7 @@ rows:
 - `persistence.cjs`: wheel pans the board · reload replays the stored log — pan included · restart disables controls and shows its phase · restart settles back to the live verdict and re-enables controls · restart worker respawns over the same log (pan survives) · reset disables controls and shows its phase · reset settles back to the live verdict and re-enables controls · reset boots a fresh timeline (the original canvas, fresh log)
 - `migration.cjs`: fresh v2 boot stores per-unit records (magic first) · v1 shape seeded (one whole-blob record) · migrated replay matches the fresh boot canvas · post-migration shape: v2 records, the logs store gone · probe threw
 - `repl.cjs`: repl: click → type → enter → the transcript commits · repl entries commit as database state; window 2 converges · repl: enter-again walks the parked stream to fail() · repl fail() converges across windows · repl: a definition buffer defines through the command flow · repl: the defined predicate dispatches and prints · repl define + call converge across windows
+- `match3.cjs`: a gap click commits and the cascade plays through frames · playback settles on the changed final frame · a second window replays and converges on the settled frame
 - `repaint.cjs`: boot paints · gallery present: deliver + paint · drag commits land · probe threw
 
 The SharedWorker's console messages do not surface in every headless harness

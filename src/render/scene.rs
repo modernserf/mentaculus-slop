@@ -459,6 +459,14 @@ pub struct Section {
     /// the prop replay as headless.
     #[serde(default)]
     pub playhead: Option<Playhead>,
+    /// The step phase's declaration (ADR-0225): presence of the
+    /// `ui.section.step` prop — the animation nonce, the step count, and the
+    /// per-step duration in milliseconds. The active step is a browser paint
+    /// parameter (the declared ephemeral-phase tier), and the section's
+    /// child sections are its frames in order. `serde(default)` so persisted
+    /// logs from before the prop replay as stepless.
+    #[serde(default)]
+    pub step: Option<Step>,
 }
 
 /// A section's playhead mapping (ADR-0183/0185): the frame the static bar
@@ -469,6 +477,18 @@ pub struct Section {
 pub struct Playhead {
     pub origin: i64,
     pub frames: i64,
+}
+
+/// A section's step-phase declaration (ADR-0225): the nonce naming the
+/// animation instance, the number of frame children (`steps`), and the
+/// per-step duration in milliseconds. The browser latches its own clock per
+/// (section, nonce) at first paint, computes the active step, and paints only
+/// that child frame; the step is time, never part of the scene.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Step {
+    pub nonce: i64,
+    pub steps: i64,
+    pub duration_ms: i64,
 }
 
 impl Section {
