@@ -2146,7 +2146,6 @@ pub(crate) fn fixture_machine() -> crate::interp::machine::Machine {
 #[cfg(test)]
 pub(crate) mod test_runner {
     use super::load_machine_with;
-    use crate::interp::machine::Machine;
     use crate::interp::printer;
 
     /// One glossary test's outcome. `entity` is the tested entry's
@@ -2707,7 +2706,7 @@ dbl(
         )
     }
 
-    fn anon_entity(db: &Db) -> uuid::Uuid {
+    fn anon_entity() -> uuid::Uuid {
         uuid::Uuid::parse_str(ANON_ENTRY_ID).unwrap()
     }
 
@@ -2722,7 +2721,7 @@ dbl(
         );
         assert_eq!(summary.entities_anonymous, 1);
         assert_eq!(summary.entities_minted, 3);
-        let e = anon_entity(&db);
+        let e = anon_entity();
         let db_ident = crate::idents::DB_IDENT;
         assert!(
             db.attr_values(e, db_ident).is_empty(),
@@ -2760,7 +2759,7 @@ dbl(
         let edited = format!("{ANON_BASE}{}", anon_entry("version two"));
         let third = load(&mut db, &edited);
         assert_eq!(third.datoms_inserted, 2, "one retract + one assert");
-        let e = anon_entity(&db);
+        let e = anon_entity();
         let db_doc = id_of(&db, "db.doc");
         assert_eq!(
             db.attr_values(e, db_doc),
@@ -2786,7 +2785,7 @@ dbl(
         );
         let mut db = Db::new();
         load(&mut db, &text);
-        let e = anon_entity(&db);
+        let e = anon_entity();
         let predicate = id_of(&db, "predicate");
         let clauses = db.attr_values(e, predicate);
         assert_eq!(clauses.len(), 1);
@@ -4143,22 +4142,4 @@ splat.param(
             "glossary test attrs work (total, {n} runs): {counts:?} ({outcomes} outcomes/run)"
         );
     }
-}
-
-/// The session ident table of a loaded db, for rendering stored values in
-/// tests: every db.ident datom registered (the `:load` walk's relevant
-/// half).
-#[cfg(test)]
-fn ident_table_of(db: &Db) -> crate::interp::printer::Idents {
-    let mut idents = crate::interp::printer::Idents::new();
-    for d in db
-        .checkout()
-        .datoms(None, Some(crate::idents::DB_IDENT), None)
-        .collect::<Vec<_>>()
-    {
-        if let Ok(name) = d.value.resolve_string() {
-            idents.register_entity(d.entity, name);
-        }
-    }
-    idents
 }

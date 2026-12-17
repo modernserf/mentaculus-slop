@@ -25,7 +25,6 @@
 //! that pins [`metrics_for`] and [`advance`] pins every downstream
 //! measurement.
 
-use super::scene::TextStyle;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// One glyph of a [`Face`]: the ink bitmap plus its horizontal metrics, all

@@ -91,16 +91,6 @@ const BUNDLED: [(uuid::Uuid, &'static str); 3] = [
     (FONT_BODY_REGULAR, "body"),
 ];
 
-/// The ident name of `entity` — its `db.ident` datom, if it carries one.
-fn ident_name(co: &Checkout, entity: uuid::Uuid) -> Option<String> {
-    co.attr_values(entity, crate::idents::DB_IDENT)
-        .into_iter()
-        .find_map(|v| match &*v.0 {
-            ValueData::String(s) => Some(s.clone()),
-            _ => None,
-        })
-}
-
 /// The entity a name resolves to, through the checkout's `db.ident` datoms.
 fn ident_entity(co: &Checkout, name: &str) -> Option<uuid::Uuid> {
     co.entities_by_value(crate::idents::DB_IDENT, &Value::string(name.to_string()))
@@ -582,7 +572,7 @@ mod tests {
     /// The datoms of one instance entity — the metrics the glossary seed
     /// entry carries. The character seed rides beside these in a real boot.
     fn instance_metric_datoms(instance: uuid::Uuid, face: &'static Face) -> Vec<Datom> {
-        let mut push = |attribute: uuid::Uuid, value: Value| Datom {
+        let push = |attribute: uuid::Uuid, value: Value| Datom {
             entity: instance,
             attribute,
             op: Op::Assert,
@@ -1079,7 +1069,7 @@ mod tests {
             // includes the skipped space, so ids skip it too), ink equal to
             // the compiled rows through the packing
             let mut prev = 0u32;
-            for (i, g) in res.glyphs.iter().enumerate() {
+            for g in res.glyphs.iter() {
                 assert!(g.codepoint > prev, "{name} ascending");
                 prev = g.codepoint;
                 let compiled_index = compiled

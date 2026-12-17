@@ -69,7 +69,7 @@ mod tests {
         msgs
     }
 
-    fn text_style(face: &str, font_size: f64) -> TextStyle {
+    fn text_style(_face: &str, font_size: f64) -> TextStyle {
         TextStyle {
             font_face: FACE_BASE,
             font_size,

@@ -2797,7 +2797,7 @@ mod tests {
         // spelling, same constructor, same defaults -- so the bytes match.
         // ui.style.selected is fill=tint and nothing else; the inline twin
         // says exactly that.
-        let mut m = demo_machine();
+        let m = demo_machine();
         let stored = tree(
             &m,
             vec![styled_rect(
@@ -2887,7 +2887,7 @@ mod tests {
         // hold onto, so changing its content is a different resource -- a fresh
         // id, an upload, and the section's op list re-emitted -- where an
         // edited style entity would re-upload in place.
-        let mut m = demo_machine();
+        let m = demo_machine();
         let before = tree(
             &m,
             vec![styled_rect(
@@ -2928,7 +2928,7 @@ mod tests {
 
     #[test]
     fn a_dropped_inline_style_sweeps_its_row() {
-        let mut m = demo_machine();
+        let m = demo_machine();
         let styled = tree(
             &m,
             vec![styled_rect(

@@ -1213,7 +1213,7 @@ mod tests {
         assert!(fmt("foo(1, -2)").contains("Int(-2)"));
         assert!(fmt("foo(1, -2.5)").contains("Float(-2.5)"));
         // a non-foldable minus is the next argument's prefix operator
-        let ast = ok("foo(a, -b)");
+        ok("foo(a, -b)");
         assert!(fmt("foo(a, -b)").contains("PrefixOp"));
         // lists and clause bodies split the same way
         assert!(fmt("[10, -1]").contains("Int(-1)"));
@@ -1226,7 +1226,7 @@ mod tests {
         let ast = ok("x = 1\n==(2, 3)");
         assert_eq!(ast.len(), 2);
         // ...and across a comma the second argument is the box form
-        let ast = ok("foo(a, +(b, c))");
+        ok("foo(a, +(b, c))");
         assert!(fmt("foo(a, +(b, c))").contains("Box"));
     }
 

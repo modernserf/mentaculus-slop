@@ -4,7 +4,16 @@
 //! (`main.rs`) is one binding; the browser shell's WASM core (ADR-0051) is
 //! the other, compiled from this same lib via the `web` module.
 
+// The auto-trait (Send/Sync) chains through the interpreter's nested types
+// (Machine → ParkedTask → ChoicePoint → Cont → im::Vector → RRBPool → …)
+// exceed the default recursion limit of 128 when a `static OnceLock<Mutex<
+// Machine>>` forces the check (the template fixtures, ADR-0087/0171).
+// rustc currently accepts the overflow with a warning; the next release
+// makes it a hard error, so the limit is raised here by one step.
+#![recursion_limit = "256"]
+
 pub mod ast;
+#[cfg_attr(not(test), allow(dead_code))] // consumed by the wasm-gated shell + host tests
 pub mod audio; // the play seam's native half: queued plays + the screen's mix → the host batch (ADR-0174)
 pub mod db;
 #[cfg(test)]

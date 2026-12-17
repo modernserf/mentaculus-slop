@@ -1415,7 +1415,7 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::idents::{DB_CONSTRAINT, DB_CONSTRAINT_UNIQUE, DB_IDENT, DB_TX_COMMAND};
+    use crate::idents::{DB_CONSTRAINT, DB_IDENT};
     use crate::value::{Value, VarId};
 
     const A: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000a001");

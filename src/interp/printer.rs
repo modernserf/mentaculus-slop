@@ -582,7 +582,7 @@ mod tests {
     fn float_rendering_carries_the_decimal_point() {
         // the int-drift guard: Rust's Display would print these without a
         // fractional part, which would re-parse as ints (ADR-0026(10))
-        let mut idents = Idents::new();
+        let idents = Idents::new();
         assert_eq!(render(&Value::float(1.0), &idents), "1.0");
         assert_eq!(render(&Value::float(-0.0), &idents), "-0.0");
         assert_eq!(render(&Value::float(2.5), &idents), "2.5");
@@ -790,7 +790,7 @@ mod tests {
         // render as their name — `out`'s keys in db.query. Round-trip exempt
         // like the `<box:id>` placeholder: a source variable re-parses to a
         // fresh id; name is presentation only, equality/ordering is by id.
-        let mut idents = idents_with(&["sky"]);
+        let idents = idents_with(&["sky"]);
         let mut m = im::OrdMap::new();
         m.insert(
             Value::var_trail("e".into(), crate::value::VarId::fresh()),
@@ -824,7 +824,7 @@ mod tests {
         // flat-first, one item per line, two-space indents, trailing
         // commas, the dangling close — each case an exact string, the
         // widths derived from `font::measure` so the pins ride the face.
-        let mut idents = idents_with(&["string.concat"]);
+        let idents = idents_with(&["string.concat"]);
         let m = crate::render::font::bundled_metrics("body", 14.0);
         let measure = |s: &str| crate::render::font::measure(s, &m);
         let v = Value::box_(
@@ -985,7 +985,7 @@ mod tests {
     #[test]
     fn pretty_is_deterministic_and_measures_proportionally() {
         // identical inputs, identical output — the reconciler's contract
-        let mut idents = idents_with(&["string.concat"]);
+        let idents = idents_with(&["string.concat"]);
         let m = crate::render::font::bundled_metrics("body", 14.0);
         let v = Value::box_(
             core_idents::id("string.concat"),

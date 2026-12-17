@@ -59,7 +59,6 @@
 //! machinery (ADR-0020) enforces the five attrs on members at commit, and
 //! tightening the enumeration to membership lands with it.
 
-use crate::db::Datom;
 use crate::interp::ir::Predicate;
 use crate::interp::machine::{Machine, ParkedQuery, Solutions};
 use crate::interp::{builtins, printer};
@@ -611,6 +610,7 @@ impl Driver {
     /// Take the REPL evaluation `log` lines accumulated since the last
     /// web batch (the browser console mirror; the transcript entries are
     /// already committed by `append_repl_step`).
+    #[cfg_attr(not(test), allow(dead_code))] // consumed by the wasm-gated shell + tests
     pub(crate) fn drain_repl_logs(&mut self) -> Vec<String> {
         std::mem::take(&mut self.repl_logs)
     }
@@ -7741,8 +7741,7 @@ fn bench_move_render_log_scaling() {
         .into_iter()
         .next()
         .unwrap();
-    let moved = geometry(ids.point, 30.0, 30.0);
-    let mut at_original = true;
+    let mut at_original = true; // the loop below flip-flops from this state
     let move_commit =
         |driver: &mut Driver, ids: &Ids, to_original: bool| -> (std::time::Duration, usize) {
             let (old, new) = if to_original {
@@ -7766,10 +7765,8 @@ fn bench_move_render_log_scaling() {
     // reconciler's one-time id assignment... no — ids are assigned on the
     // first emission; the warm-up is the steady-state baseline).
     let (d, n) = move_commit(&mut driver, &ids, false);
-    at_original = false;
     println!("warm-up move render: {:?} ({} delta msgs)", d, n);
     let (d, n) = move_commit(&mut driver, &ids, true);
-    at_original = true;
     println!("warm-up move-back render: {:?} ({} delta msgs)", d, n);
 
     // The invisible churn: a scratch entity's position flip-flop — two
@@ -7791,7 +7788,6 @@ fn bench_move_render_log_scaling() {
         .unwrap();
     let mut frame_bytes = 0usize;
     let mut seq = 10_000u32;
-    let mut noops = 0usize;
     let noop_frame = |driver: &mut Driver, ids: &Ids, scratch, flip: bool, seq: u32| -> usize {
         let (old, new) = if flip {
             (geometry(ids.point, 0.0, 0.0), geometry(ids.point, 1.0, 1.0))
@@ -7837,7 +7833,6 @@ fn bench_move_render_log_scaling() {
             n
         );
     }
-    let _ = noops;
 }
 
 /// The character-table view's per-goal anatomy (the repaint-perf workstream's

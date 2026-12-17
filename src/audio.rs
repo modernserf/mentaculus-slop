@@ -234,6 +234,7 @@ pub(crate) fn transport_state(m: &Machine) -> Option<crate::wire::AudioTransport
 /// The owner-election state (ADR-0183): the basis and the mix with no plays —
 /// what a newly elected owner needs to start refilling without waiting for a
 /// command to move something.
+#[allow(dead_code)] // consumed by the wasm shell only (host tests never call it)
 pub(crate) fn state_batch(m: &Machine) -> AudioBatch {
     AudioBatch {
         plays: Vec::new(),

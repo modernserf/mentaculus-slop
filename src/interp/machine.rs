@@ -487,12 +487,14 @@ pub struct Machine {
     /// no play, so the batch boundary ships the basis on its own when it
     /// moved; the outer `Option` distinguishes "never compared" from "no
     /// transport to ship".
+    #[cfg_attr(not(test), allow(dead_code))] // read by the wasm-gated batch boundary + tests
     pub(crate) audio_transport_sent: Option<Option<crate::wire::AudioTransport>>,
     /// The mix the host was last told about — `(volume, muted)` as drained
     /// (ADR-0174 decisions 7-8). A volume/mute command changes no play, so
     /// the batch boundary ships the pair on its own when it differs from this
     /// value; a play always carries it regardless, which keeps a new audio
     /// owner correct after a handoff without a second protocol.
+    #[cfg_attr(not(test), allow(dead_code))] // read by the wasm-gated batch boundary + tests
     pub(crate) audio_mix_sent: Option<(f64, bool)>,
     /// Dynamically-registered builtins — test-only in phase 1 (the static
     /// table dispatches by match; a generator builtin needs registration).
@@ -7780,10 +7782,10 @@ span.b(
         assert_eq!(items[0], Value::string("pattern box".into()));
         assert_eq!(items[1], Value::string("int".into()));
         // a non-list pattern argument
-        let (head, items) = throws("db.query(out, foo(1))");
+        let (_, items) = throws("db.query(out, foo(1))");
         assert_eq!(items[0], Value::string("list".into()));
         assert_eq!(items[1], Value::string("box".into()));
-        let (head, items) = throws("db.query(out, p)");
+        let (_, items) = throws("db.query(out, p)");
         assert_eq!(items[0], Value::string("list".into()));
         assert_eq!(items[1], Value::string("var".into()));
     }

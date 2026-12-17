@@ -337,7 +337,6 @@ fn text_editing_gesture_end_to_end() {
     let field_metrics = crate::render::font::bundled_metrics("body", 14.0);
     let measure = |text: &str| crate::render::font::measure(text, &field_metrics);
     let band = 20.0_f64;
-    let line_height = 14.0_f64;
 
     // Emit the view (a fresh reconciler's first emission: the full log).
     let solve_tree = |machine: &mut crate::interp::machine::Machine| -> crate::value::Value {
@@ -354,9 +353,9 @@ fn text_editing_gesture_end_to_end() {
     comp.apply(&crate::render::Message::SetTheme(
         crate::render::Theme::classic(),
     ));
-    let mut emit = |reconciler: &mut crate::reconcile::Reconciler,
-                    comp: &mut crate::render::Compositor,
-                    machine: &mut crate::interp::machine::Machine|
+    let emit = |reconciler: &mut crate::reconcile::Reconciler,
+                comp: &mut crate::render::Compositor,
+                machine: &mut crate::interp::machine::Machine|
      -> usize {
         let tree = solve_tree(machine);
         let msgs = reconciler.reconcile(machine, &tree).expect("emits");
