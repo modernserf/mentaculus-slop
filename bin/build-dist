@@ -2,7 +2,7 @@
 # Assemble the static deployment artifact (dist/) for the browser shell
 # (ADR-0051). The shell is pure static hosting: build the WASM core, then
 # lay out dist/ exactly as serve.py maps it — the shell files at the root
-# and the boot sources at docs/*.mnt relative to worker.js (ADR-0088),
+# and the boot sources at mnt/ relative to worker.js (ADR-0088, ADR-0230),
 # which worker.js resolves against its own URL so the same layout serves
 # identically from a domain root and a project subpath (GitHub Pages).
 #
@@ -13,10 +13,10 @@ cd "$(dirname "$0")/.."
 ./web/build.sh
 
 rm -rf dist
-mkdir -p dist/docs
+mkdir -p dist/mnt
 cp web/index.html web/mentaculus-wasm.js web/worker.js web/client.js dist/
 cp web/mentaculus_core.wasm dist/mentaculus_core.wasm
-cp docs/glossary.mnt docs/demo.mnt dist/docs/
+cp -R mnt/. dist/mnt/
 
 echo "dist/:"
 find dist -type f -exec ls -la {} +

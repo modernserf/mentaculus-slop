@@ -8,7 +8,7 @@
 //! The index is deliberately dumb about resolution: an occurrence resolves to
 //! the head whose name matches, anywhere in the workspace — and for a builtin
 //! predicate that head is the workspace's documenting entry, whose head is
-//! the builtin's own name (glossary.mnt's `db.schema(predicate.builtin())`
+//! the builtin's own name (mnt/stdlib's `db.schema(predicate.builtin())`
 //! entries; ADR-0099 as amended 2026-12-08). A reserved name with no
 //! workspace head resolves to nothing. The honest presentation of tier 2
 //! (DB-resident clauses as `db.entity` views) and of reserved names without
@@ -322,7 +322,7 @@ fn inline_markdown(inlines: &[DocInline]) -> String {
 /// the core idents (`idents::ALL`) plus the builtin and value head names
 /// (`interp::builtins`). The engine pins these names' ids to the UUIDv5
 /// derivation, so a workspace head of that name is documentation (an entry
-/// like glossary.mnt's `ok(...)`), never a definition site the engine would
+/// like the stdlib's `ok(...)`), never a definition site the engine would
 /// consult — which is why the server's definition may still jump to it
 /// (ADR-0099 as amended 2026-12-08) while hover uses this predicate for its
 /// no-entry fallback note.
@@ -332,9 +332,9 @@ pub fn is_reserved(name: &str) -> bool {
 
 /// Whether a directory name is excluded from workspace scanning: VCS and
 /// tool metadata (dot-directories) plus build/package outputs that can hold
-/// generated copies of `.mnt` sources. `dist/docs/glossary.mnt` is a copy
-/// made by `bin/build-dist`; indexing it would let the copy shadow
-/// `docs/glossary.mnt` in sorted scan order (`dist/` sorts before `docs/`).
+/// generated copies of `.mnt` sources. `dist/mnt/stdlib/core.mnt` is a copy
+/// made by `bin/build-dist`; indexing it would let the copy shadow the live
+/// `mnt/stdlib/core.mnt` in sorted scan order (`dist/` sorts before `mnt/`).
 fn is_ignored_dir(name: &OsStr) -> bool {
     matches!(name.to_str(), Some("dist" | "target" | "node_modules"))
         || name.to_str().is_some_and(|n| n.starts_with('.'))
@@ -615,13 +615,13 @@ b(
 
     #[test]
     fn scan_workspace_skips_generated_and_metadata_dirs() {
-        // `dist/docs/glossary.mnt` is a generated copy (`bin/build-dist`)
-        // and sorts before `docs/glossary.mnt`; it must not enter the scan
+        // `dist/mnt/stdlib/core.mnt` is a generated copy (`bin/build-dist`)
+        // and sorts before `mnt/stdlib/core.mnt`; it must not enter the scan
         // or later shadow the real source.
         let dir = std::env::temp_dir().join(format!("mnt-index-ignored-{}", std::process::id()));
         for sub in [
-            "docs",
-            "dist/docs",
+            "mnt/stdlib",
+            "dist/mnt/stdlib",
             "target/debug",
             "node_modules/pkg",
             ".git",
@@ -630,9 +630,9 @@ b(
             std::fs::create_dir_all(dir.join(sub)).unwrap();
         }
         let write = |rel: &str| std::fs::write(dir.join(rel), "x(db.doc(\"x\"))\n").unwrap();
-        write("docs/glossary.mnt");
+        write("mnt/stdlib/core.mnt");
         for rel in [
-            "dist/docs/glossary.mnt",
+            "dist/mnt/stdlib/core.mnt",
             "target/debug/gen.mnt",
             "node_modules/pkg/pkg.mnt",
             ".git/hooks.mnt",
@@ -642,10 +642,10 @@ b(
         }
         let scanned = scan_workspace(&dir);
         let paths: Vec<PathBuf> = scanned.iter().map(|(p, _, _)| p.clone()).collect();
-        assert_eq!(paths, [dir.join("docs/glossary.mnt")]);
-        assert!(is_ignored_path(&dir, &dir.join("dist/docs/glossary.mnt")));
+        assert_eq!(paths, [dir.join("mnt/stdlib/core.mnt")]);
+        assert!(is_ignored_path(&dir, &dir.join("dist/mnt/stdlib/core.mnt")));
         assert!(is_ignored_path(&dir, &dir.join(".git/hooks.mnt")));
-        assert!(!is_ignored_path(&dir, &dir.join("docs/glossary.mnt")));
+        assert!(!is_ignored_path(&dir, &dir.join("mnt/stdlib/core.mnt")));
         // only components under the root count: a root that itself lives
         // under a directory named `dist` is still scanned
         assert!(!is_ignored_path(&dir, &dir.join("top.mnt")));
@@ -654,11 +654,10 @@ b(
 
     #[test]
     fn glossary_smoke_test_heads_match_the_loader() {
-        // Drift guard: the index's heads over docs/glossary.mnt are exactly
+        // Drift guard: the index's heads over the stdlib text are exactly
         // the loader's entries — same parse path (`parse_top`), same
         // classification. Plus a known head and a healthy occurrence count.
-        let src = std::fs::read_to_string(crate::validator::GLOSSARY_PATH)
-            .expect("docs/glossary.mnt is readable");
+        let src = crate::validator::read_stdlib_text().expect("mnt/stdlib is readable");
         let index = index_file(&src);
         let loader = crate::validator::parse_entries(&src).expect("glossary parses");
         assert_eq!(index.heads.len(), loader.len());

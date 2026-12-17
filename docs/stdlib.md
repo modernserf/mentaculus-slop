@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define the standard value types every Mentaculus program can rely on: time, structured text, errors, parsing, and the smaller types everything else leans on (spans, geometry, optionality) — plus the operation vocabulary over the language's primitive values (int, float, string, bytes, ids) and over the collection values (lists, maps). This doc enumerates the families and tracks their design; authoritative definitions land in the glossary ([glossary.mnt](glossary.mnt)) as each type is decided.
+Define the standard value types every Mentaculus program can rely on: time, structured text, errors, parsing, and the smaller types everything else leans on (spans, geometry, optionality) — plus the operation vocabulary over the language's primitive values (int, float, string, bytes, ids) and over the collection values (lists, maps). This doc enumerates the families and tracks their design; authoritative definitions land in the standard-library sources ([`mnt/stdlib/`](../mnt/stdlib/)) as each type is decided.
 
 ## Core Concepts
 

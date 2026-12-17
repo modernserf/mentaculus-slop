@@ -703,12 +703,69 @@ pub fn code_fences(doc: &str) -> Result<Vec<&str>, String> {
     Ok(fences)
 }
 
-pub const GLOSSARY_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/glossary.mnt");
+/// The standard-library source directory (`mnt/stdlib/`, ADR-0230).
+pub const STDLIB_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/mnt/stdlib");
 
-/// The demo data file (docs/demo.mnt): the demo namespace's entities —
+/// The standard-library files, in load order. The loader batches all of them
+/// into one transaction (order-independent pass 1 then pass 2), so the order
+/// here is for diagnostics and determinism rather than resolution.
+pub const STDLIB_FILES: &[&str] = &["core.mnt", "db.mnt", "ui.mnt", "media.mnt", "repl.mnt"];
+
+/// The demo data file (`mnt/demo.mnt`): the demo namespace's entities —
 /// vocabulary's data-shaped counterpart. Validated with [`validate_data`]
 /// (db.doc optional), loaded seed-once by the runtime.
-pub const DEMO_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/demo.mnt");
+pub const DEMO_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/mnt/demo.mnt");
+
+/// Read the standard-library sources as `(repo-relative path, text)` pairs.
+/// The relative path is what rides `LoadError::InSource` diagnostics.
+pub fn read_stdlib_sources() -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::with_capacity(STDLIB_FILES.len());
+    for file in STDLIB_FILES {
+        let rel = format!("mnt/stdlib/{file}");
+        let path = format!("{STDLIB_DIR}/{file}");
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("cannot read {rel}: {e}"))?;
+        out.push((rel, text));
+    }
+    Ok(out)
+}
+
+/// The standard-library sources joined into one text (for the single-source
+/// lint/parser readers and tests; production boot uses the named multi-source
+/// loader so diagnostics carry file paths).
+pub fn read_stdlib_text() -> Result<String, String> {
+    Ok(read_stdlib_sources()?
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+/// Read the demo source from disk.
+pub fn read_demo_text() -> Result<String, String> {
+    std::fs::read_to_string(DEMO_PATH).map_err(|e| format!("cannot read mnt/demo.mnt: {e}"))
+}
+
+fn parse_entries_at(path: &str, data: &str) -> Result<Vec<Entry>, String> {
+    parse_entries(data).map_err(|e| {
+        e.iter()
+            .map(|e| {
+                format!(
+                    "{path}: parse error at byte {}: {}",
+                    e.span.start, e.message
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    })
+}
+
+fn stdlib_entries() -> Result<Vec<Entry>, String> {
+    let mut entries = Vec::new();
+    for (path, text) in read_stdlib_sources()? {
+        entries.extend(parse_entries_at(&path, &text)?);
+    }
+    Ok(entries)
+}
 
 /// The runtime fixture source (`src/test_fixtures.mnt`, ADR-0171): the
 /// test-only `fixture.*` world the headless driver tests assemble against.
@@ -717,51 +774,25 @@ pub const DEMO_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/demo.mnt"
 #[cfg(test)]
 pub const FIXTURE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/test_fixtures.mnt");
 
-/// Full pipeline: parse the glossary data file directly (it is pure
-/// DB-notation — no markdown fences) and validate.
+/// Full pipeline: parse every standard-library source directly (pure
+/// DB-notation — no markdown fences) and validate the union.
 pub fn lint_glossary() -> Result<(), String> {
-    let doc = std::fs::read_to_string(GLOSSARY_PATH)
-        .map_err(|e| format!("cannot read {GLOSSARY_PATH}: {e}"))?;
-    lint_glossary_data(&doc)
-}
-
-fn lint_glossary_data(data: &str) -> Result<(), String> {
-    let entries = parse_entries(data).map_err(|e| {
-        e.iter()
-            .map(|e| format!("parse error at byte {}: {}", e.span.start, e.message))
-            .collect::<Vec<_>>()
-            .join("\n")
-    })?;
+    let entries = stdlib_entries()?;
     if entries.is_empty() {
-        return Err("no entries parsed from glossary".into());
+        return Err("no entries parsed from stdlib".into());
     }
     validate(&entries)
 }
 
-/// Full pipeline for the demo data file: parse docs/demo.mnt directly (it
-/// is pure DB-notation — no markdown fences) and validate as data
-/// (`db.doc` optional; every other rule — item heads resolve, db.doc
-/// shapes, db.shape arities — stands).
-/// Full pipeline for the demo data file: parse docs/demo.mnt and validate
-/// against the union with the glossary — the demo entries reference the
-/// vocabulary, so their idents (and their db.doc prose's text.* shapes)
-/// resolve against both files; the db.doc presence rule stays scoped to
-/// the glossary ([`validate_data`]'s exemption, scoped by file).
+/// Full pipeline for the demo data file: parse `mnt/demo.mnt` and validate
+/// against the union with the standard library — the demo entries reference
+/// the vocabulary, so their idents (and their db.doc prose's text.* shapes)
+/// resolve against both; the db.doc presence rule stays scoped to the stdlib
+/// ([`validate_data`]'s exemption, scoped by file).
 pub fn lint_demo() -> Result<(), String> {
-    let glossary = std::fs::read_to_string(GLOSSARY_PATH)
-        .map_err(|e| format!("cannot read {GLOSSARY_PATH}: {e}"))?;
-    let doc =
-        std::fs::read_to_string(DEMO_PATH).map_err(|e| format!("cannot read {DEMO_PATH}: {e}"))?;
-    let parse = |text: &str, what: &str| -> Result<Vec<Entry>, String> {
-        parse_entries(text).map_err(|e| {
-            e.iter()
-                .map(|e| format!("{what} parse error at byte {}: {}", e.span.start, e.message))
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
-    };
-    let base = parse(&glossary, "glossary")?;
-    let data = parse(&doc, "demo.mnt")?;
+    let base = stdlib_entries()?;
+    let doc = read_demo_text()?;
+    let data = parse_entries_at("mnt/demo.mnt", &doc)?;
     if data.is_empty() {
         return Err("no entries parsed from the demo data file".into());
     }
@@ -775,19 +806,7 @@ pub fn lint_demo() -> Result<(), String> {
 /// markdown docs — the glossary data file itself is plain DB notation and
 /// goes through `lint_glossary`.
 pub fn lint_doc_entries(doc: &str) -> Result<(), String> {
-    let base = std::fs::read_to_string(GLOSSARY_PATH)
-        .map_err(|e| format!("cannot read {GLOSSARY_PATH}: {e}"))?;
-    let entries = parse_entries(&base).map_err(|e| {
-        e.iter()
-            .map(|e| {
-                format!(
-                    "glossary parse error at byte {}: {}",
-                    e.span.start, e.message
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    })?;
+    let entries = stdlib_entries()?;
     lint_doc_entries_with(&entries, doc)
 }
 

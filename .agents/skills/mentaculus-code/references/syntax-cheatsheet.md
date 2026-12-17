@@ -1,6 +1,6 @@
 # Mentaculus syntax cheat-sheet
 
-Distilled from `docs/language.md` (authoritative), `docs/database.md`, `docs/stdlib.md`, and the exemplar file `docs/glossary.mnt`. When in doubt, check the docs — doc examples are drift-tested by `cargo test`, so the docs stay honest.
+Distilled from `docs/language.md` (authoritative), `docs/database.md`, `docs/stdlib.md`, and the exemplar sources under `mnt/stdlib/`. When in doubt, check the docs — doc examples are drift-tested by `cargo test`, so the docs stay honest.
 
 ## Lexical rules
 
@@ -121,7 +121,7 @@ example.double(
 )
 ```
 
-House style in `docs/glossary.mnt`: 4-space indentation for items; blank lines between attrs; `db.doc` in block form with one `text.para` per paragraph (first paragraph defines, later paragraphs add detail and links); cross-references linkified with the parentheses as separate string runs around the `text.link`:
+House style in `mnt/stdlib/*.mnt`: 4-space indentation for items; blank lines between attrs; `db.doc` in block form with one `text.para` per paragraph (first paragraph defines, later paragraphs add detail and links); cross-references linkified with the parentheses as separate string runs around the `text.link`:
 
 ```
 ",

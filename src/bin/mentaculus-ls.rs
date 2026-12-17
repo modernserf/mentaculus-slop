@@ -810,18 +810,18 @@ mod native {
         #[test]
         fn workspace_scan_excludes_generated_dist_copies() {
             let dir = std::env::temp_dir().join(format!("mnt-ls-dist-{}", std::process::id()));
-            for sub in ["docs", "dist/docs"] {
+            for sub in ["mnt/stdlib", "dist/mnt/stdlib"] {
                 std::fs::create_dir_all(dir.join(sub)).unwrap();
             }
             std::fs::write(
-                dir.join("docs/glossary.mnt"),
+                dir.join("mnt/stdlib/core.mnt"),
                 "list.collect(db.doc(\"real source\"))\n",
             )
             .unwrap();
-            // the generated copy sorts before docs/ and carries the same
+            // the generated copy sorts before mnt/ and carries the same
             // head — it must not become the definition target
             std::fs::write(
-                dir.join("dist/docs/glossary.mnt"),
+                dir.join("dist/mnt/stdlib/core.mnt"),
                 "list.collect(db.doc(\"generated copy\"))\n",
             )
             .unwrap();
@@ -830,7 +830,7 @@ mod native {
 
             let mut ws = Workspace::scan(&dir);
             assert!(ws.files.keys().all(|p| !p.starts_with(dir.join("dist"))));
-            let dist_file = dir.join("dist/docs/glossary.mnt");
+            let dist_file = dir.join("dist/mnt/stdlib/core.mnt");
             ws.reload(&dist_file);
             assert!(ws.files.keys().all(|p| !p.starts_with(dir.join("dist"))));
 
@@ -846,7 +846,7 @@ mod native {
                 .unwrap();
             assert_eq!(
                 def["uri"].as_str().unwrap(),
-                path_to_file_uri(&dir.join("docs/glossary.mnt"))
+                path_to_file_uri(&dir.join("mnt/stdlib/core.mnt"))
             );
             std::fs::remove_dir_all(&dir).unwrap();
         }
@@ -869,7 +869,7 @@ mod native {
             let call_src = "scratch.caller(\n    db.doc(\"calls it\")\n    test()::\n        example.double(21)\n    end\n)\n\nlist.collect(out, [1, 2])\n";
             // the builtin's glossary-style documentation entry: the head is
             // the builtin's own name, the db.schema(predicate.builtin())
-            // marker glossary.mnt carries — a builtin call resolves to this
+            // marker the stdlib carries — a builtin call resolves to this
             // entry (ADR-0099 as amended 2026-12-08)
             let builtin_src = "list.collect(\n    db.doc(\"Collects solutions into a list.\")\n    db.schema(predicate.builtin())\n)\n";
             // the broken file is its own unit: a file that fails to parse

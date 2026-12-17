@@ -1,4 +1,4 @@
-//! Load `docs/glossary.mnt` into the in-memory `Db` as datoms.
+//! Load the standard-library sources (`mnt/stdlib/*.mnt`) into the in-memory `Db` as datoms.
 //!
 //! Two passes: pass 1 gives every top-level entry an entity id — named
 //! heads resolve (reserved vocabulary → pending map → core idents →
@@ -7,8 +7,10 @@
 //! carry the same ids the engine constructs) and emit their `db.ident`
 //! datom, while anonymous entries (ADR-0109) pin the `db.id` they carry and
 //! emit nothing; pass 2 compiles each entry's attr items into values and
-//! collects the data datoms. The whole glossary goes in as one transaction,
-//! so the load is atomic.
+//! collects the data datoms. A multi-source load parses each named source,
+//! runs one shared pass 1 and one shared pass 2 across the combined entries
+//! (ADR-0047(5), ADR-0230), and commits the whole batch as one transaction, so
+//! the load is atomic and cross-file references need no load-order rule.
 //!
 //! Attr items are attr boxes (`db.doc("…")`) or clause literals: an
 //! anonymous clause (`[params]:: body end`) is the `predicate` attr; a named one
@@ -41,8 +43,22 @@ use crate::parser::ParseError;
 use crate::value::Value;
 use std::collections::HashMap;
 
+/// One named DB-notation source in a multi-file load. The path rides only
+/// error attribution (`LoadError::InSource`); an empty path means an
+/// unattributed single-source load.
+#[derive(Debug, Clone, Copy)]
+pub struct Source<'a> {
+    pub path: &'a str,
+    pub text: &'a str,
+}
+
 #[derive(Debug, Clone)]
 pub enum LoadError {
+    /// An error attributed to one named source of a multi-file load.
+    InSource {
+        path: String,
+        error: Box<LoadError>,
+    },
     Parse(Vec<ParseError>),
     /// A second-level item is neither an attr box (head + single value) nor
     /// a clause literal, or an attr box with the wrong number of values.
@@ -160,6 +176,7 @@ impl LoadError {
     /// the caller formats both together).
     pub fn message(&self) -> String {
         match self {
+            LoadError::InSource { path, error } => format!("{path}: {}", error.message()),
             LoadError::Parse(_) => "could not parse".to_string(),
             LoadError::NotAnAttrBox { .. } => {
                 "entry item is not an attr: expected `attr(value)` or a clause literal".to_string()
@@ -240,6 +257,7 @@ impl LoadError {
             | LoadError::AnonymousDbIdCollision { span, .. }
             | LoadError::BareHeadItem { span } => Some(*span),
             LoadError::Transact(_) => None,
+            LoadError::InSource { error, .. } => error.position(),
         }
     }
 }
@@ -271,10 +289,33 @@ pub fn load_glossary(db: &mut Db, text: &str) -> Result<LoadSummary, LoadError> 
     load_glossary_into(db, &mut checkout, text, None, crate::db::TxStamp::Fresh)
 }
 
+/// Load several named sources as one atomic transaction: parse each source
+/// into entries (keeping its path for error attribution), then run one
+/// shared pass 1 across every entry and one shared pass 2 — so cross-file
+/// forward references and mutual references (core ↔ db) resolve without a
+/// load-order dependency and without a header table. The whole batch commits
+/// in one transaction (ADR-0047(5), ADR-0230).
+pub fn load_sources(db: &mut Db, sources: &[Source<'_>]) -> Result<LoadSummary, LoadError> {
+    let mut checkout = db.checkout();
+    load_sources_into(db, &mut checkout, sources, None, crate::db::TxStamp::Fresh)
+}
+
+fn attributed(path: &str, error: LoadError) -> LoadError {
+    if path.is_empty() {
+        error
+    } else {
+        LoadError::InSource {
+            path: path.to_string(),
+            error: Box::new(error),
+        }
+    }
+}
+
 /// [`load_glossary`] against a caller-owned checkout — the session path:
 /// the REPL's live basis (`machine.checkout`) is the transaction's target,
 /// so the loaded datoms are visible to the session's reads without a
-/// re-materialization.
+/// re-materialization. Single-source convenience wrapper over
+/// [`load_sources_into`].
 pub fn load_glossary_into(
     db: &mut Db,
     checkout: &mut crate::db::Checkout,
@@ -282,7 +323,25 @@ pub fn load_glossary_into(
     command: Option<Value>,
     stamp: crate::db::TxStamp,
 ) -> Result<LoadSummary, LoadError> {
-    let entries = crate::validator::parse_entries(text).map_err(LoadError::Parse)?;
+    load_sources_into(db, checkout, &[Source { path: "", text }], command, stamp)
+}
+
+/// [`load_sources`] against a caller-owned checkout — the session path.
+pub fn load_sources_into(
+    db: &mut Db,
+    checkout: &mut crate::db::Checkout,
+    sources: &[Source<'_>],
+    command: Option<Value>,
+    stamp: crate::db::TxStamp,
+) -> Result<LoadSummary, LoadError> {
+    let mut entries: Vec<(usize, crate::validator::Entry)> = Vec::new();
+    for (si, source) in sources.iter().enumerate() {
+        let parsed = crate::validator::parse_entries(source.text)
+            .map_err(|e| attributed(source.path, LoadError::Parse(e)))?;
+        for entry in parsed {
+            entries.push((si, entry));
+        }
+    }
 
     // The basis's existing `db.ident` records, scanned ONCE per load (the
     // compile path resolves names through `id_existing`; without this seed
@@ -345,20 +404,27 @@ pub fn load_glossary_into(
     // and NOTHING else — no `db.ident` datom, no pending entry; the entity
     // is referenced by lookup and never by name.
     let mut entity_ids: Vec<uuid::Uuid> = Vec::with_capacity(entries.len());
-    for entry in &entries {
-        let explicit = extract_db_id(&entry.items)?;
+    for (si, entry) in &entries {
+        let path = sources[*si].path;
+        let explicit = extract_db_id(&entry.items).map_err(|e| attributed(path, e))?;
         let Some(head) = &entry.head else {
             // Anonymous entry (ADR-0109): `db.id` is the whole identity —
             // pinned, collision-checked against the same ledger, and the
             // only thing pass 2 needs. No ident datom is emitted.
             let Some((id, _id_span)) = explicit else {
-                return Err(LoadError::AnonymousMissingDbId { span: entry.span });
+                return Err(attributed(
+                    path,
+                    LoadError::AnonymousMissingDbId { span: entry.span },
+                ));
             };
             if let Some(other) = claimed.get(&id) {
-                return Err(LoadError::AnonymousDbIdCollision {
-                    span: entry.span,
-                    other: other.clone(),
-                });
+                return Err(attributed(
+                    path,
+                    LoadError::AnonymousDbIdCollision {
+                        span: entry.span,
+                        other: other.clone(),
+                    },
+                ));
             }
             claimed.insert(id, "an anonymous entry".to_string());
             entity_ids.push(id);
@@ -367,10 +433,13 @@ pub fn load_glossary_into(
         };
         if crate::interp::builtins::is_reserved(head) {
             if let Some((_id, id_span)) = explicit {
-                return Err(LoadError::ForbiddenDbId {
-                    head: head.clone(),
-                    span: id_span,
-                });
+                return Err(attributed(
+                    path,
+                    LoadError::ForbiddenDbId {
+                        head: head.clone(),
+                        span: id_span,
+                    },
+                ));
             }
             let id = crate::idents::id(head);
             pending.insert(head.clone(), id);
@@ -402,26 +471,35 @@ pub fn load_glossary_into(
             // (ADR-0050 decision 5's rules; a disagreement is a source/log
             // fork the load refuses rather than re-pointing).
             let Some((id, _id_span)) = explicit else {
-                return Err(LoadError::MissingDbId {
-                    head: head.clone(),
-                    span: entry.span,
-                });
+                return Err(attributed(
+                    path,
+                    LoadError::MissingDbId {
+                        head: head.clone(),
+                        span: entry.span,
+                    },
+                ));
             };
             if let Some(other) = claimed.get(&id) {
-                return Err(LoadError::DbIdCollision {
-                    head: head.clone(),
-                    span: entry.span,
-                    other: other.clone(),
-                });
+                return Err(attributed(
+                    path,
+                    LoadError::DbIdCollision {
+                        head: head.clone(),
+                        span: entry.span,
+                        other: other.clone(),
+                    },
+                ));
             }
             match id_existing(db, &pending, head) {
                 Some(existing) if existing != id => {
-                    return Err(LoadError::DbIdMismatch {
-                        head: head.clone(),
-                        span: entry.span,
-                        recorded: existing,
-                        source: id,
-                    });
+                    return Err(attributed(
+                        path,
+                        LoadError::DbIdMismatch {
+                            head: head.clone(),
+                            span: entry.span,
+                            recorded: existing,
+                            source: id,
+                        },
+                    ));
                 }
                 // already recorded under this id: the name resolves, no new
                 // `db.ident` datom (the "already" guard — same rationale as
@@ -453,7 +531,7 @@ pub fn load_glossary_into(
     // one and interp/lower.rs) validate pattern heads against the same
     // shape of table.
     let mut attr_ids = checkout.recorded_attr_ids();
-    for (i, entry) in entries.iter().enumerate() {
+    for (i, (_si, entry)) in entries.iter().enumerate() {
         for item in &entry.items {
             if let Ast::Box { head, items } = &item.node {
                 let is_attr_marker = head == "db.schema"
@@ -470,7 +548,8 @@ pub fn load_glossary_into(
     // Pass 2: compile each attr item into a staged (entity, attr, value)
     // triple; the idempotence diff below turns the staged set into datoms.
     let mut staged: Vec<(uuid::Uuid, uuid::Uuid, Value)> = Vec::new();
-    for (i, entry) in entries.iter().enumerate() {
+    for (i, (si, entry)) in entries.iter().enumerate() {
+        let path = sources[*si].path;
         // The entity id comes from pass 1's aligned vector — named entries
         // resolved or minted, anonymous entries pinned (ADR-0109) — so this
         // item walk is head-agnostic: the same compilation serves both
@@ -491,9 +570,15 @@ pub fn load_glossary_into(
                 Ast::Box { head, items } => {
                     let only = match items.as_slice() {
                         [only] => only,
-                        _ => return Err(LoadError::NotAnAttrBox { span: item.span }),
+                        _ => {
+                            return Err(attributed(
+                                path,
+                                LoadError::NotAnAttrBox { span: item.span },
+                            ));
+                        }
                     };
-                    let value = compile_value(db, &pending, &only.node, only.span)?;
+                    let value = compile_value(db, &pending, &only.node, only.span)
+                        .map_err(|e| attributed(path, e))?;
                     (head.clone(), value)
                 }
                 Ast::ListClause(params, body) => {
@@ -509,7 +594,8 @@ pub fn load_glossary_into(
                             &mut counter,
                             &[],
                             &mut Vec::new(),
-                        )?,
+                        )
+                        .map_err(|e| attributed(path, e))?,
                     )
                 }
                 Ast::BoxClause(name, params, body) => {
@@ -525,22 +611,35 @@ pub fn load_glossary_into(
                             &mut counter,
                             &[],
                             &mut Vec::new(),
-                        )?,
+                        )
+                        .map_err(|e| attributed(path, e))?,
                     )
                 }
                 // `err:: body end` — the head is a variable pattern, not a
                 // name: there is no attr for it (ADR-0016's form is the
                 // catch handler, not a DB-notation item).
                 Ast::VarClause(_, _) => {
-                    return Err(LoadError::BareHeadItem { span: item.span });
+                    return Err(attributed(
+                        path,
+                        LoadError::BareHeadItem { span: item.span },
+                    ));
                 }
-                _ => return Err(LoadError::NotAnAttrBox { span: item.span }),
+                _ => {
+                    return Err(attributed(
+                        path,
+                        LoadError::NotAnAttrBox { span: item.span },
+                    ));
+                }
             };
-            let attribute =
-                id_existing(db, &pending, &head).ok_or_else(|| LoadError::UnknownIdent {
-                    name: head.clone(),
-                    span: item.span,
-                })?;
+            let attribute = id_existing(db, &pending, &head).ok_or_else(|| {
+                attributed(
+                    path,
+                    LoadError::UnknownIdent {
+                        name: head.clone(),
+                        span: item.span,
+                    },
+                )
+            })?;
             staged.push((entity, attribute, value));
         }
     }
@@ -2049,6 +2148,7 @@ fn resolve_clause_head(
 /// — the test-attr runner and the screenshot runner (`render-demo --bless`,
 /// so this is runtime code, not test code). Multi-source callers load the
 /// vocabulary first so a later source's idents resolve against it.
+#[cfg(test)]
 pub(crate) fn load_machine_with(texts: &[&str]) -> crate::interp::machine::Machine {
     let mut m = crate::interp::machine::Machine::new();
     for text in texts {
@@ -2061,6 +2161,31 @@ pub(crate) fn load_machine_with(texts: &[&str]) -> crate::interp::machine::Machi
         )
         .unwrap_or_else(|e| panic!("glossary load failed: {e:?}"));
     }
+    finish_machine(m)
+}
+
+/// Load groups of named sources into a fresh machine: each group is one
+/// combined multi-source transaction, groups commit in order. The boot's
+/// stdlib is one group (one transaction, order-independent entries), the
+/// demo or fixture is a later group.
+pub(crate) fn load_machine_with_sources(
+    groups: &[&[Source<'_>]],
+) -> crate::interp::machine::Machine {
+    let mut m = crate::interp::machine::Machine::new();
+    for group in groups {
+        load_sources_into(
+            &mut m.db,
+            &mut m.checkout,
+            group,
+            None,
+            crate::db::TxStamp::Fresh,
+        )
+        .unwrap_or_else(|e| panic!("glossary load failed: {e:?}"));
+    }
+    finish_machine(m)
+}
+
+fn finish_machine(mut m: crate::interp::machine::Machine) -> crate::interp::machine::Machine {
     // The bundled faces seed as database content (ADR-0078 decision 2):
     // one anonymous character entity per compiled glyph. No-op on loads
     // without the font vocabulary (a non-glossary text set).
@@ -2093,10 +2218,20 @@ pub(crate) fn load_machine_with(texts: &[&str]) -> crate::interp::machine::Machi
 /// Panics on a load failure (same contract as [`load_machine_with`]).
 pub(crate) fn load_disk_machine() -> crate::interp::machine::Machine {
     crate::perf::count::disk_load();
-    let glossary =
-        std::fs::read_to_string(crate::validator::GLOSSARY_PATH).expect("glossary readable");
-    let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).expect("demo data readable");
-    load_machine_with(&[&glossary, &demo])
+    let stdlib_pairs = crate::validator::read_stdlib_sources().expect("stdlib readable");
+    let demo = crate::validator::read_demo_text().expect("demo data readable");
+    let stdlib: Vec<Source> = stdlib_pairs
+        .iter()
+        .map(|(path, text)| Source {
+            path: path.as_str(),
+            text: text.as_str(),
+        })
+        .collect();
+    let demo_sources = [Source {
+        path: "mnt/demo.mnt",
+        text: demo.as_str(),
+    }];
+    load_machine_with_sources(&[&stdlib, &demo_sources])
 }
 
 /// The run-shared template fixture (ADR-0087): the disk machine loaded once
@@ -2132,11 +2267,21 @@ pub(crate) fn fixture_machine() -> crate::interp::machine::Machine {
         std::sync::OnceLock::new();
     TEMPLATE
         .get_or_init(|| {
-            let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH)
-                .expect("glossary readable");
+            let stdlib_pairs = crate::validator::read_stdlib_sources().expect("stdlib readable");
             let fixture = std::fs::read_to_string(crate::validator::FIXTURE_PATH)
                 .expect("fixture source readable");
-            std::sync::Mutex::new(load_machine_with(&[&glossary, &fixture]))
+            let stdlib: Vec<Source> = stdlib_pairs
+                .iter()
+                .map(|(path, text)| Source {
+                    path: path.as_str(),
+                    text: text.as_str(),
+                })
+                .collect();
+            let fixture_sources = [Source {
+                path: "src/test_fixtures.mnt",
+                text: fixture.as_str(),
+            }];
+            std::sync::Mutex::new(load_machine_with_sources(&[&stdlib, &fixture_sources]))
         })
         .lock()
         .expect("fixture machine lock poisoned")
@@ -2281,7 +2426,7 @@ mod tests {
             assert_eq!(v.len(), 1, "{c} carries exactly one seeded message clause");
         }
         // the real glossary loads over the seeds
-        let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let text = crate::validator::read_stdlib_text().unwrap();
         crate::glossary::load_glossary_into(
             &mut m.db,
             &mut m.checkout,
@@ -2441,7 +2586,7 @@ dbl(
 
     #[test]
     fn probe_real_result_clause() {
-        let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let text = crate::validator::read_stdlib_text().unwrap();
         let mut db = Db::new();
         load(&mut db, &text);
         let result = id_of(&db, "result");
@@ -2454,7 +2599,7 @@ dbl(
 
     #[test]
     fn load_real_glossary() {
-        let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let text = crate::validator::read_stdlib_text().unwrap();
         let mut db = Db::new();
         let before = db.datoms().count();
         let summary = load(&mut db, &text);
@@ -2489,7 +2634,7 @@ dbl(
 
     #[test]
     fn entry_idents_resolve() {
-        let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let text = crate::validator::read_stdlib_text().unwrap();
         let entries = crate::validator::parse_entries(&text).unwrap();
         let mut db = Db::new();
         load(&mut db, &text);
@@ -2513,7 +2658,7 @@ dbl(
 
     #[test]
     fn entry_attrs_stored() {
-        let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let text = crate::validator::read_stdlib_text().unwrap();
         let mut db = Db::new();
         load(&mut db, &text);
         let int = id_of(&db, "int");
@@ -2918,11 +3063,14 @@ dbl(
 
     #[test]
     fn sources_loaded_together_have_disjoint_db_ids() {
-        let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
-        let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).unwrap();
-        if let Err(e) =
-            cross_file_db_id_collisions(&[("glossary.mnt", &glossary), ("demo.mnt", &demo)])
-        {
+        let stdlib = crate::validator::read_stdlib_sources().unwrap();
+        let demo = crate::validator::read_demo_text().unwrap();
+        let mut sources: Vec<(&str, &str)> = stdlib
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str()))
+            .collect();
+        sources.push(("mnt/demo.mnt", demo.as_str()));
+        if let Err(e) = cross_file_db_id_collisions(&sources) {
             panic!("the boot sources alias an entity: {e}");
         }
     }
@@ -2944,7 +3092,7 @@ dbl(
 
     #[test]
     fn single_tx_atomic() {
-        let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let text = crate::validator::read_stdlib_text().unwrap();
         let mut db = Db::new();
         let before: std::collections::BTreeSet<Datom> = db.datoms().cloned().collect();
         load(&mut db, &text);
@@ -3510,8 +3658,8 @@ splat.param(
         // specimen (ADR-0071, amended) carries a failing test attr — the
         // gallery's failing-row depiction — and pins its verdict here
         // instead of the pass assertion.
-        let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
-        let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).unwrap();
+        let text = crate::validator::read_stdlib_text().unwrap();
+        let demo = crate::validator::read_demo_text().unwrap();
         let (outcomes, counts) =
             crate::perf::count::record(|| super::test_runner::run_test_attrs(&[&text, &demo]));
         // ADR-0194's deterministic work budget: the runner's solver work
@@ -3625,7 +3773,7 @@ splat.param(
         // the second. Under the pre-rollback shared machine this observer
         // failed — the writer's datom was still there — so the suite's
         // order independence is pinned here, not just arranged.
-        let real = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let real = crate::validator::read_stdlib_text().unwrap();
         let text = real
             + "\nrollback_writer(db.id(\"a1400000-0000-4000-8000-0000000000b1\") db.doc(\"w\") test():: uuid.now(e) db.transact(_, [[e, ui.morph.value(), \"x\"]]) test.ok(db.datom(e, ui.morph.value(), \"x\")) end)\n"
             + "rollback_observer(db.id(\"a1400000-0000-4000-8000-0000000000b2\") db.doc(\"o\") test():: test.fail(db.datom(rollback_writer(), ui.morph.value(), \"x\")) end)\n";
@@ -3647,7 +3795,7 @@ splat.param(
         // appendix: one passing test, one assertion failure of each polarity,
         // one zero-solution clause (unrecorded `fail` head → the UUIDv5
         // fallback → the builtin)
-        let real = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let real = crate::validator::read_stdlib_text().unwrap();
         let text = real
             + "\npassing(db.id(\"a1400000-0000-4000-8000-0000000000a1\") db.doc(\"p\") test():: test.ok(ok()) end)\n"
             + "failing(db.id(\"a1400000-0000-4000-8000-0000000000a2\") db.doc(\"f\")\n"
@@ -3847,7 +3995,7 @@ splat.param(
     // ---- the row read: db.pull as DB-resident clauses (ADR-0123, ADR-0125) ----
 
     /// A standalone twin of the shipped db.pull entry (the real one lives
-    /// in glossary.mnt and needs the full vocabulary): the attr-pattern
+    /// in the stdlib and needs the full vocabulary): the attr-pattern
     /// fixture, data rows, and the clause implementation under probe.pull.
     fn pull_fixture() -> String {
         format!(
@@ -4070,14 +4218,114 @@ splat.param(
         );
     }
 
+    #[test]
+    fn multi_source_load_resolves_mutual_references_and_attributes_errors() {
+        // ADR-0230: one shared pass 1 + one shared pass 2 across named
+        // sources — core/db-style mutual references resolve in either file
+        // order, as one transaction, and errors name the offending source.
+        let a = "alpha(\n    db.id(\"a1400000-0000-4000-8000-000000000301\")\n    rel(beta())\n)\n";
+        let b = "beta(\n    db.id(\"a1400000-0000-4000-8000-000000000302\")\n    rel(alpha())\n)\nrel(db.id(\"a1400000-0000-4000-8000-000000000304\"))\n";
+        for order in [
+            [
+                Source {
+                    path: "mnt/stdlib/a.mnt",
+                    text: a,
+                },
+                Source {
+                    path: "mnt/stdlib/b.mnt",
+                    text: b,
+                },
+            ],
+            [
+                Source {
+                    path: "mnt/stdlib/b.mnt",
+                    text: b,
+                },
+                Source {
+                    path: "mnt/stdlib/a.mnt",
+                    text: a,
+                },
+            ],
+        ] {
+            let mut db = Db::new();
+            let before: std::collections::BTreeSet<Datom> = db.datoms().cloned().collect();
+            let summary = load_sources(&mut db, &order).expect("mutual references resolve");
+            assert_eq!(summary.entities_minted, 3);
+            assert!(
+                id_of(&db, "alpha")
+                    == uuid::Uuid::parse_str("a1400000-0000-4000-8000-000000000301").unwrap()
+            );
+            assert!(
+                id_of(&db, "beta")
+                    == uuid::Uuid::parse_str("a1400000-0000-4000-8000-000000000302").unwrap()
+            );
+            let txs: std::collections::BTreeSet<uuid::Uuid> = db
+                .datoms()
+                .filter(|d| !before.contains(d))
+                .map(|d| d.tx)
+                .collect();
+            assert_eq!(txs.len(), 1, "the whole source batch is one transaction");
+        }
+
+        // A pass-2 error in the second source carries its path.
+        let bad =
+            "broken(\n    db.id(\"a1400000-0000-4000-8000-000000000303\")\n    rel(missing())\n)\n";
+        let good = "alpha(\n    db.id(\"a1400000-0000-4000-8000-000000000305\")\n    rel(alpha())\n)\nrel(db.id(\"a1400000-0000-4000-8000-000000000306\"))\n";
+        let err = load_sources(
+            &mut Db::new(),
+            &[
+                Source {
+                    path: "mnt/stdlib/good.mnt",
+                    text: good,
+                },
+                Source {
+                    path: "mnt/stdlib/bad.mnt",
+                    text: bad,
+                },
+            ],
+        )
+        .unwrap_err();
+        match &err {
+            LoadError::InSource { path, .. } => assert_eq!(path, "mnt/stdlib/bad.mnt"),
+            other => panic!("expected source-attributed error, got {other:?}"),
+        }
+        assert!(
+            err.message().starts_with("mnt/stdlib/bad.mnt: "),
+            "{}",
+            err.message()
+        );
+    }
+
+    #[test]
+    fn multi_source_load_rejects_cross_file_db_id_collisions() {
+        let shared = "a1400000-0000-4000-8000-000000000311";
+        let one = format!("one(db.id(\"{shared}\"))\n");
+        let two = format!("two(db.id(\"{shared}\"))\n");
+        let err = load_sources(
+            &mut Db::new(),
+            &[
+                Source {
+                    path: "mnt/stdlib/one.mnt",
+                    text: &one,
+                },
+                Source {
+                    path: "mnt/stdlib/two.mnt",
+                    text: &two,
+                },
+            ],
+        )
+        .unwrap_err();
+        assert!(err.message().contains("collides"), "{}", err.message());
+    }
+
     /// ADR-0194's loader work budget: compiling into a populated basis does
     /// one checkout materialization at the public wrapper's entry and never
     /// replays the log per identifier lookup or deep-clones the caller's
     /// checkout (the ADR-0193 root cause 1 regression).
     #[test]
     fn loader_compiles_without_checkout_replay() {
-        let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
-        let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).unwrap();
+        let glossary = crate::validator::read_stdlib_text().unwrap();
+        let demo = crate::validator::read_demo_text().unwrap();
         let mut db = Db::new();
         load_glossary(&mut db, &glossary).expect("glossary load");
         let (summary, counts) =
@@ -4126,8 +4374,8 @@ splat.param(
     #[test]
     #[ignore = "perf probe, not an assertion; run with --ignored"]
     fn bench_glossary_test_attrs() {
-        let text = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
-        let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).unwrap();
+        let text = crate::validator::read_stdlib_text().unwrap();
+        let demo = crate::validator::read_demo_text().unwrap();
         let n: u32 = 3;
         let (outcomes, counts) = crate::perf::count::record(|| {
             let t0 = std::time::Instant::now();

@@ -22,7 +22,7 @@ converged (decision 1). Reload: the IndexedDB/OPFS log replays (decision 2).
 
 The shell is pure static hosting, so a Pages deploy is just assembly plus a
 workflow: `bin/build-dist` lays out the artifact (shell files at the root,
-boot sources at `docs/*.mnt` — mirroring `serve.py`'s mapping), and
+boot sources at `mnt/` — mirroring `serve.py`'s mapping (ADR-0230) — and
 `.github/workflows/deploy.yml` builds the WASM core, gates on
 `web/smoke-node.cjs`, and publishes via `actions/deploy-pages` on every push
 to `main`. One-time setup in the repo settings: Pages → Source = **GitHub
@@ -30,7 +30,7 @@ Actions**. The layout works at a project subpath because `worker.js`
 resolves the boot sources against its own URL rather than the domain root —
 the same bytes serve from `serve.py` locally and from
 `<user>.github.io/<repo>/`. Pages caches (~10 min) replaces the dev
-server's `no-store`; the glossary's freshness probe and the reset button
+server's `no-store`; the stdlib's freshness probe and the reset button
 remain the staleness remedies.
 
 ## Layout
@@ -41,16 +41,17 @@ remain the staleness remedies.
 | `worker.js`          | The SharedWorker host: substrate bindings, machine session, ports, catch-up, broadcast                                                                                                                                                                                                   |
 | `client.js`          | The window: canvas paint, pointer/keyboard capture → wire events                                                                                                                                                                                                                         |
 | `index.html`         | The page                                                                                                                                                                                                                                                                                 |
-| `serve.py`           | Static server with the right MIME + no-cache headers; maps `/docs/*.mnt` onto the repo's docs (the boot sources, ADR-0088)                                                                                                                                                               |
+| `serve.py`           | Static server with the right MIME + no-cache headers; maps `/mnt/*` onto the repo's `mnt/` (the boot sources, ADR-0088/0230)                                                                                                                                                             |
 | `build.sh`           | Builds `mentaculus_core.wasm` from the Rust lib                                                                                                                                                                                                                                          |
 | `smoke-node.cjs`     | The wasm build's first gate: boot/deliver/replay in node, no browser                                                                                                                                                                                                                     |
 | `e2e/`               | The end-to-end probes (Playwright): isolated runs — one server, one browser context (a fresh substrate) each — covering the editor input loop, multi-window, scroll gestures, reload/reset, the web REPL loop including its define flow (ADR-0063), and match-3 step playback (ADR-0225) |
 
 ## Architecture notes
 
-- **The ABI** (`src/web.rs`) is hand-rolled `extern "C"`: bytes in as
-  `(ptr, len)` via `ment_alloc`; returns stage in an output buffer and come
-  back as `(ment_out_ptr, length)`. No C struct returns cross the boundary,
+- **The ABI** (`src/web.rs`) is hand-rolled `extern "C"` (revision 2): bytes
+  in as `(ptr, len)` via `ment_alloc`; returns stage in an output buffer and
+  come back as `(ment_out_ptr, length)`. The loader refuses a module whose
+  `ment_abi_version()` is not 2. No C struct returns cross the boundary,
   and **no JS values do either** — the import object is `env`-only. (uuid's
   `js` randomness feature would pass a `js_sys::Uint8Array` object through
   wasm-bindgen's externref machinery, which the hand-rolled ABI does not
@@ -110,7 +111,7 @@ remain the staleness remedies.
 - **The wasm stack** (`.cargo/config.toml`): the machine's view invocation
   recurses, and the linker default (1 MB) overflows in the browser — the
   config raises the wasm stack to 32 MB. Load-bearing; do not remove.
-- **Vocabulary evolution (dev-phase posture)**: the glossary's freshness
+- **Vocabulary evolution (dev-phase posture)**: the stdlib's freshness
   probe names the current vocabulary's newest requirement
   (`ui.step` today), so a log recorded by an older core re-lands the
   source on boot; `repair_screen` then defaults newly required
@@ -134,12 +135,15 @@ remain the staleness remedies.
   the in-language `ui.slider.thumb_x` its render-side twin; the client
   carries no third copy. Browse mode only — the assembly arms the capture
   there, so select mode leaves the slider event-transparent.
-- **Boot sources (ADR-0088)**: the worker fetches `docs/glossary.mnt` and
-  `docs/demo.mnt` from the serving origin at every session creation — boot
-  and reset alike — so an edited `.mnt` file lands on the next reset with no
-  wasm rebuild. A failed fetch fails the boot loudly (no bundled fallback):
-  `serve.py` (or any static server mapping the two docs paths) is required
-  at the boot moment. Load semantics are unchanged — the glossary's
+- **Boot sources (ADR-0088/0230)**: the worker fetches the five
+  `mnt/stdlib/*.mnt` files plus `mnt/demo.mnt` from the serving origin at
+  every session creation — boot and reset alike — so an edited `.mnt` file
+  lands on the next reset with no wasm rebuild. The six named sources ride
+  one JSON bundle across ABI v2 (`ment_session_new(log, sourcesJson, dev)`);
+  the stdlib files load in one combined transaction, the demo separately
+  after the face seed. A failed fetch or load fails the boot loudly (no
+  bundled fallback): `serve.py` (or any static server mapping `mnt/`) is
+  required at the boot moment. Load semantics are unchanged — the stdlib's
   freshness probe, the demo's seed-once posture, dev mode's force re-land.
 
 - **Boot feedback (ADR-0188)**: the shell's boot status is browser-local

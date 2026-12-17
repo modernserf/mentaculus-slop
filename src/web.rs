@@ -22,8 +22,8 @@
 //! substrate's semantics).
 
 use crate::interp::machine::Machine;
+use crate::render::Compositor;
 use crate::render::scene::{Event, Id};
-use crate::render::{Compositor, Framebuffer};
 use crate::runtime::{Delivery, Driver};
 use crate::storage::{Frame, LogSink, ParseError, StorageError, encode_frame};
 use crate::wire::{Batch, events_from_json, events_json, messages_from_json, messages_json};
@@ -117,7 +117,7 @@ pub extern "C" fn ment_error_len() -> u32 {
 /// ABI revision of this module (the JS shells check it at load).
 #[unsafe(no_mangle)]
 pub extern "C" fn ment_abi_version() -> u32 {
-    1
+    2
 }
 
 /// The build stamp: unix seconds of the build that produced this module
@@ -232,13 +232,31 @@ pub struct Session {
     shadow: Compositor,
 }
 
+/// The ABI v2 boot-source bundle (ADR-0230): the stdlib files as named
+/// sources loaded in one combined transaction, plus the demo source loaded
+/// separately after the face seed. The worker fetches every file from the
+/// serving origin at session creation and passes them as one JSON blob —
+/// a missing or non-UTF-8 source fails the boot loudly (there is no bundled
+/// fallback, ADR-0088).
+#[derive(serde::Deserialize)]
+struct BootSource {
+    path: String,
+    text: String,
+}
+
+#[derive(serde::Deserialize)]
+struct BootBundle {
+    stdlib: Vec<BootSource>,
+    demo: BootSource,
+}
+
 /// Boot a session over the stored log bytes (empty = fresh machine: the
 /// substrate is initialized with the log magic, the machine boots from
 /// source, and the demo is seeded — the first frames in a new log). The
-/// boot sources come in as UTF-8 text (ADR-0088): the web host fetches
-/// `docs/glossary.mnt` and `docs/demo.mnt` from the serving origin at
-/// session creation and passes them here — a missing or non-UTF-8 source
-/// fails the boot loudly (there is no bundled fallback). A torn
+/// boot sources come in as a JSON bundle of named UTF-8 texts (ADR-0230):
+/// the worker fetches `mnt/stdlib/*.mnt` and `mnt/demo.mnt` from the serving
+/// origin at session creation and passes them here — a missing or non-UTF-8
+/// source fails the boot loudly (there is no bundled fallback). A torn
 /// tail in the stored bytes is truncated through [`ment_host_truncate`]
 /// before replay; mid-log corruption fails the boot loudly. `dev` selects
 /// the boot-skip dev mode (ADR-0050 decision 6) over an existing log.
@@ -249,10 +267,8 @@ pub struct Session {
 pub extern "C" fn ment_session_new(
     log_ptr: *const u8,
     log_len: u32,
-    glossary_ptr: *const u8,
-    glossary_len: u32,
-    demo_ptr: *const u8,
-    demo_len: u32,
+    sources_ptr: *const u8,
+    sources_len: u32,
     dev: u32,
 ) -> *mut Session {
     let log_bytes: &[u8] = if log_ptr.is_null() || log_len == 0 {
@@ -267,13 +283,31 @@ pub extern "C" fn ment_session_new(
         let bytes = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
         String::from_utf8(bytes.to_vec()).map_err(|_| format!("boot source {what} is not UTF-8"))
     };
-    let glossary = match boot_source(glossary_ptr, glossary_len, "glossary.mnt") {
+    let sources_json = match boot_source(sources_ptr, sources_len, "boot source bundle") {
         Ok(s) => s,
         Err(e) => return fail(e),
     };
-    let demo = match boot_source(demo_ptr, demo_len, "demo.mnt") {
-        Ok(s) => s,
-        Err(e) => return fail(e),
+    let bundle: BootBundle = match serde_json::from_str(&sources_json) {
+        Ok(b) => b,
+        Err(e) => return fail(format!("boot source bundle is not valid JSON: {e}")),
+    };
+    if bundle.stdlib.is_empty() {
+        return fail("boot source missing: stdlib sources were not supplied".to_string());
+    }
+    if bundle.demo.text.is_empty() {
+        return fail("boot source missing: demo.mnt was not supplied".to_string());
+    }
+    let stdlib_sources: Vec<crate::glossary::Source<'_>> = bundle
+        .stdlib
+        .iter()
+        .map(|s| crate::glossary::Source {
+            path: s.path.as_str(),
+            text: s.text.as_str(),
+        })
+        .collect();
+    let demo_source = crate::glossary::Source {
+        path: bundle.demo.path.as_str(),
+        text: bundle.demo.text.as_str(),
     };
 
     // Parse once here for the crash posture + the sink's sequence base;
@@ -315,7 +349,9 @@ pub extern "C" fn ment_session_new(
     // as a transaction (the REPL's :load mechanics). Correctness-mode
     // reloads over a log whose replay already carries it skip via the
     // probe; dev mode (force) re-lands the source over the old frames.
-    if let Err(e) = crate::runtime::load_glossary_text(&mut driver.machine, &glossary, dev != 0) {
+    if let Err(e) =
+        crate::runtime::load_vocabulary_sources(&mut driver.machine, &stdlib_sources, dev != 0)
+    {
         return fail(e);
     }
     // The bundled faces seed as database content (ADR-0078 decision 2):
@@ -330,7 +366,9 @@ pub extern "C" fn ment_session_new(
         // fresh log it always lands) — screen, boards, morphs, all
         // entries (ADR-0054). The load's commits are the log's first user
         // frames.
-        if let Err(e) = crate::runtime::load_demo_text(&mut driver.machine, &demo, dev != 0) {
+        if let Err(e) =
+            crate::runtime::load_demo_source(&mut driver.machine, &demo_source, dev != 0)
+        {
             return fail(e);
         }
     } else if let Err(e) = crate::runtime::repair_screen(&mut driver.machine) {
@@ -1492,4 +1530,31 @@ pub unsafe extern "C" fn ment_compositor_key(
 pub unsafe extern "C" fn ment_compositor_take_events(c: *mut WebCompositor) -> u32 {
     let evs = with_comp(c, |wc| wc.comp.take_events());
     stage_str(events_json(&evs))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn abi_version_is_two() {
+        assert_eq!(ment_abi_version(), 2);
+    }
+
+    #[test]
+    fn boot_bundle_parses_the_v2_source_json() {
+        let json = r#"{
+            "stdlib": [
+                { "path": "mnt/stdlib/core.mnt", "text": "core" },
+                { "path": "mnt/stdlib/db.mnt", "text": "db" }
+            ],
+            "demo": { "path": "mnt/demo.mnt", "text": "demo" }
+        }"#;
+        let bundle: BootBundle = serde_json::from_str(json).expect("bundle parses");
+        assert_eq!(bundle.stdlib.len(), 2);
+        assert_eq!(bundle.stdlib[0].path, "mnt/stdlib/core.mnt");
+        assert_eq!(bundle.stdlib[1].text, "db");
+        assert_eq!(bundle.demo.path, "mnt/demo.mnt");
+        assert_eq!(bundle.demo.text, "demo");
+    }
 }

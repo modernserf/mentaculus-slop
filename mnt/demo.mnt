@@ -1,12 +1,13 @@
-// The demo data file: the demo namespace's entities -- the renderer demo
-// scene's design tokens and golden scenes, the demo boards' views and
-// extra-data attrs, and the demo's boards and morphs. Vocabulary stays in
-// glossary.mnt; this file is application data: entries document themselves
-// only where they have something to say (db.doc is optional here), and the
-// loader seeds it once -- a stored session's demo data is never clobbered by
-// a source change (a hard reset re-seeds). The native harness reads this
-// file from disk; the wasm shell bundles it (runtime::DEMO_SOURCE), and the
-// drift tests keep the bundle honest by construction.
+// The demo data file (mnt/demo.mnt, ADR-0058/ADR-0230): the demo
+// namespace's entities -- the renderer demo scene's design tokens and golden
+// scenes, the demo boards' views and extra-data attrs, and the demo's boards
+// and morphs. Vocabulary stays in mnt/stdlib/*.mnt; this file is application
+// data: entries document themselves only where they have something to say
+// (db.doc is optional here), and the loader seeds it once -- a stored
+// session's demo data is never clobbered by a source change (a hard reset
+// re-seeds). The native harness reads this file from disk; the web shell
+// fetches it live from the serving origin (ADR-0088), and the drift tests
+// keep both paths honest by construction.
 
 demo.theme.classic(
     db.id("01a1f02b-1fe5-7088-a294-e2eeabe1dd91")

@@ -305,34 +305,52 @@ fn load_file(machine: &mut Machine, path: &str) -> Result<String, String> {
     if path.is_empty() {
         return Err("usage: :load <path>".to_string());
     }
-    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    // A directory loads every `.mnt` file inside it, sorted, as one combined
+    // multi-source transaction (the `:load mnt/stdlib` dev loop); a file loads
+    // as one source. Cross-file references resolve regardless of order
+    // because the loader runs one shared pass 1 then one shared pass 2.
+    let path_obj = std::path::Path::new(path);
+    let mut sources: Vec<(String, String)> = Vec::new();
+    if path_obj.is_dir() {
+        let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(path_obj)
+            .map_err(|e| format!("cannot read directory {path}: {e}"))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|ext| ext == "mnt"))
+            .collect();
+        files.sort();
+        if files.is_empty() {
+            return Err(format!("no .mnt files in {path}"));
+        }
+        for file in files {
+            let text = std::fs::read_to_string(&file)
+                .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+            sources.push((file.display().to_string(), text));
+        }
+    } else {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+        sources.push((path.to_string(), text));
+    }
+    let refs: Vec<crate::glossary::Source<'_>> = sources
+        .iter()
+        .map(|(p, t)| crate::glossary::Source {
+            path: p.as_str(),
+            text: t.as_str(),
+        })
+        .collect();
     // the session basis is the transaction's target: the loaded datoms land
     // in machine.checkout directly, so subsequent reads see them. The
     // load's command is its provenance — the loaded path (ADR-0049
     // decision 5: the operator typed it; the record stays universal).
     let provenance = crate::value::Value::string(path.to_string());
-    let summary = match crate::glossary::load_glossary_into(
+    let summary = match crate::glossary::load_sources_into(
         &mut machine.db,
         &mut machine.checkout,
-        &text,
+        &refs,
         Some(provenance),
         crate::db::TxStamp::Fresh,
     ) {
         Ok(summary) => summary,
-        Err(crate::glossary::LoadError::Parse(errors)) => {
-            let first = &errors[0];
-            let (line, col) = line_col(&text, first.span.start);
-            return Err(format!("{} (line {line}, col {col})", first.message));
-        }
-        Err(e) => {
-            return match e.position() {
-                Some(span) => {
-                    let (line, col) = line_col(&text, span.start);
-                    Err(format!("{} (line {line}, col {col})", e.message()))
-                }
-                None => Err(e.message()),
-            };
-        }
+        Err(e) => return Err(format_load_error(&e, &sources)),
     };
     let ident_datoms: Vec<Datom> = machine
         .checkout
@@ -347,6 +365,46 @@ fn load_file(machine: &mut Machine, path: &str) -> Result<String, String> {
         "loaded {path}: {} entries minted, {} anonymous, {} datoms, one transaction",
         summary.entities_minted, summary.entities_anonymous, summary.datoms_inserted
     ))
+}
+
+fn format_load_error(e: &crate::glossary::LoadError, sources: &[(String, String)]) -> String {
+    let at = |path: Option<&str>, span: crate::lexer::Span, message: String| -> String {
+        let text = path
+            .and_then(|p| sources.iter().find(|(sp, _)| sp == p))
+            .or_else(|| sources.first())
+            .map(|(_, t)| t.as_str())
+            .unwrap_or("");
+        let (line, col) = line_col(text, span.start);
+        match path {
+            Some(p)
+                if sources.len() > 1
+                    || p != sources.first().map(|(p, _)| p.as_str()).unwrap_or("") =>
+            {
+                format!("{p}: {message} (line {line}, col {col})")
+            }
+            _ => format!("{message} (line {line}, col {col})"),
+        }
+    };
+    match e {
+        crate::glossary::LoadError::Parse(errors) => {
+            let first = &errors[0];
+            at(None, first.span, first.message.clone())
+        }
+        crate::glossary::LoadError::InSource { path, error } => match error.as_ref() {
+            crate::glossary::LoadError::Parse(errors) => {
+                let first = &errors[0];
+                at(Some(path), first.span, first.message.clone())
+            }
+            inner => match inner.position() {
+                Some(span) => at(Some(path), span, inner.message()),
+                None => inner.message(),
+            },
+        },
+        _ => match e.position() {
+            Some(span) => at(None, span, e.message()),
+            None => e.message(),
+        },
+    }
 }
 
 /// Byte offset → 1-based (line, column), over the accumulated buffer.
@@ -880,7 +938,7 @@ mod tests {
     }
 
     fn session_loaded(input: &str) -> String {
-        let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let glossary = crate::validator::read_stdlib_text().unwrap();
         let machine = crate::glossary::load_machine_with(&[&glossary]);
         session_on(machine, input)
     }
@@ -1166,11 +1224,11 @@ mod tests {
              db.datom(e, db.ident(), \"int\")\n\
              \n\
              :quit\n",
-            crate::validator::GLOSSARY_PATH
+            crate::validator::STDLIB_DIR
         );
         let out = session(&input);
         assert!(
-            out.starts_with(&format!("> loaded {}: ", crate::validator::GLOSSARY_PATH)),
+            out.starts_with(&format!("> loaded {}: ", crate::validator::STDLIB_DIR)),
             "got: {out}"
         );
         // exact counts stay unpinned: the glossary is a living doc and the
@@ -1204,7 +1262,7 @@ mod tests {
         // tooling read what the operator pulled in. (Engine-internal loads —
         // tests, fixtures — carry no command; absence is the marker.)
         let mut machine = Machine::new();
-        load_file(&mut machine, crate::validator::GLOSSARY_PATH).expect("load failed");
+        load_file(&mut machine, crate::validator::STDLIB_DIR).expect("load failed");
         let stamped: Vec<&Datom> = machine
             .db
             .datoms()
@@ -1213,7 +1271,7 @@ mod tests {
         assert_eq!(stamped.len(), 1);
         assert_eq!(
             stamped[0].value,
-            Value::string(crate::validator::GLOSSARY_PATH.to_string())
+            Value::string(crate::validator::STDLIB_DIR.to_string())
         );
     }
 
@@ -1245,8 +1303,8 @@ mod tests {
              example.double(out, 21)\n\
              \n\
              :quit\n",
-            crate::validator::GLOSSARY_PATH,
-            crate::validator::GLOSSARY_PATH
+            crate::validator::STDLIB_DIR,
+            crate::validator::STDLIB_DIR
         );
         let out = session(&input);
         assert_eq!(out.matches("out = 42\n").count(), 2, "got: {out}");
@@ -1305,11 +1363,11 @@ mod tests {
              db.datom(value(), db.ident(), \"value\")\n\
              \n\
              :quit\n",
-            crate::validator::GLOSSARY_PATH
+            crate::validator::STDLIB_DIR
         );
         let out = session(&input);
         assert!(
-            out.starts_with(&format!("> loaded {}: ", crate::validator::GLOSSARY_PATH)),
+            out.starts_with(&format!("> loaded {}: ", crate::validator::STDLIB_DIR)),
             "got: {out}"
         );
         // the doc value's prose is the living glossary's business — head and

@@ -10,7 +10,7 @@ fn main() {
     // Session flags (ADR-0050's durable wiring): `--log PATH` opens the
     // frame log at PATH (creating it fresh when absent), `--dev` runs the
     // boot-skip dev mode over an existing log (the
-    // edit-glossary-and-keep-state loop). Positional subcommands follow.
+    // edit-stdlib-and-keep-state loop). Positional subcommands follow.
     let mut log_path: Option<String> = None;
     let mut dev = false;
     let mut i = 0;
@@ -57,15 +57,15 @@ fn main() {
             }
         }
         Some("render-glossary") => {
-            let input = args
-                .get(1)
-                .map(String::as_str)
-                .unwrap_or(validator::GLOSSARY_PATH);
             let output = args
                 .get(2)
                 .map(String::as_str)
                 .unwrap_or(glossary_html::DEFAULT_OUTPUT);
-            if let Err(e) = glossary_html::run(input, output) {
+            let result = match args.get(1).map(String::as_str) {
+                Some(input) => glossary_html::run(input, output),
+                None => glossary_html::run_stdlib(output),
+            };
+            if let Err(e) = result {
                 eprintln!("mentaculus: {e}");
                 std::process::exit(1);
             }
@@ -108,10 +108,10 @@ fn main() {
             }
         }
         Some("mint") => {
-            let input = args
-                .get(1)
-                .map(String::as_str)
-                .unwrap_or(validator::GLOSSARY_PATH);
+            let Some(input) = args.get(1).map(String::as_str) else {
+                eprintln!("mentaculus: mint requires a file path");
+                std::process::exit(2);
+            };
             match glossary::mint_db_ids(std::path::Path::new(input)) {
                 Ok(line) => println!("{line}"),
                 Err(e) => {
@@ -122,7 +122,7 @@ fn main() {
         }
         Some(other) => {
             eprintln!(
-                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [--log PATH [--dev]] [render-glossary [input [output]] | render-demo [--bless | out.png] | board-demo [out.png [board-ident]] | mint [file]]; no args starts the REPL)"
+                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [--log PATH [--dev]] [render-glossary [input [output]] | render-demo [--bless | out.png] | board-demo [out.png [board-ident]] | mint <file>]; no args starts the REPL)"
             );
             std::process::exit(2);
         }

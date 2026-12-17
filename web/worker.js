@@ -459,12 +459,14 @@ function postAudio(json) {
   }
 }
 
-/// The boot sources (ADR-0088): docs/glossary.mnt and docs/demo.mnt are
-/// fetched from the serving origin at every session creation — boot and
-/// reset alike — so an edited file lands on the next reset with no
-/// rebuild. A failed fetch fails the boot loudly (no bundled fallback):
-/// the sources are the served repo's live files, and booting over a stale
-/// copy would be exactly the drift ADR-0088 refuses.
+/// The boot sources (ADR-0088, ADR-0230): `mnt/stdlib/*.mnt` and
+/// `mnt/demo.mnt` are fetched from the serving origin at every session
+/// creation — boot and reset alike — so an edited file lands on the next
+/// reset with no rebuild. A failed fetch fails the boot loudly (no bundled
+/// fallback): the sources are the served repo's live files, and booting
+/// over a stale copy would be exactly the drift ADR-0088 refuses.
+const STDLIB_FILES = ['core.mnt', 'db.mnt', 'ui.mnt', 'media.mnt', 'repl.mnt'];
+
 async function fetchBootSources() {
   const fetchSource = async (path) => {
     const r = await fetch(path);
@@ -473,14 +475,23 @@ async function fetchBootSources() {
   };
   // Resolved against this worker script's own URL, not the origin root:
   // a project site (e.g. GitHub Pages at /<repo>/) serves the shell below
-  // the domain root, where an absolute /docs/... would miss. The served
-  // layout must map docs/glossary.mnt and docs/demo.mnt relative to
-  // worker.js (serve.py maps them onto the repo's live docs/).
-  const [glossary, demo] = await Promise.all([
-    fetchSource(new URL('docs/glossary.mnt', self.location)),
-    fetchSource(new URL('docs/demo.mnt', self.location)),
+  // the domain root, where an absolute /mnt/... would miss. The served
+  // layout must map mnt/ relative to worker.js (serve.py maps it onto the
+  // repo's live mnt/).
+  const paths = STDLIB_FILES.map((name) => `mnt/stdlib/${name}`);
+  const [stdlibTexts, demoText] = await Promise.all([
+    Promise.all(
+      paths.map(async (rel) => ({
+        path: rel,
+        text: await fetchSource(new URL(rel, self.location)),
+      })),
+    ),
+    fetchSource(new URL('mnt/demo.mnt', self.location)),
   ]);
-  return { glossary, demo };
+  return {
+    stdlib: stdlibTexts,
+    demo: { path: 'mnt/demo.mnt', text: demoText },
+  };
 }
 
 async function resetSession() {
@@ -492,9 +503,9 @@ async function resetSession() {
     reportPhase('fetching-sources', 'fetching sources');
     const sources = await fetchBootSources();
     await store.clear();
-    reportPhase('replaying-log', 'loading glossary/demo and replaying log');
+    reportPhase('replaying-log', 'loading stdlib/demo and replaying log');
     await tick(); // the synchronous session call can block this realm for seconds
-    session = wasmMod.session(new Uint8Array(0), sources.glossary, sources.demo, /* dev */ false);
+    session = wasmMod.session(new Uint8Array(0), sources, /* dev */ false);
     catchupJson = session.messages();
     rootId = session.root();
     console.log(`[mentaculus] session reset (${store.kind})`);
@@ -569,10 +580,10 @@ async function boot() {
   );
   reportPhase('fetching-sources', 'fetching sources');
   const sources = await fetchBootSources();
-  reportPhase('replaying-log', 'loading glossary/demo and replaying log');
+  reportPhase('replaying-log', 'loading stdlib/demo and replaying log');
   await tick(); // the synchronous session call can block this realm for seconds
   const logBytes = store.load();
-  session = mod.session(logBytes, sources.glossary, sources.demo, /* dev */ false);
+  session = mod.session(logBytes, sources, /* dev */ false);
   catchupJson = session.messages();
   rootId = session.root();
   console.log(

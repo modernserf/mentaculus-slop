@@ -8,4 +8,4 @@
 
 ## Task
 
-The validator lint already runs over `docs/glossary.mnt` in `cargo test`: parse validity, `db.doc` presence, known item heads, ident resolution, `db.type` membership closure, and `db.shape` presence. What remains is deeper validation — structural shape conformance and checking entries against a live database's schemas.
+The validator lint already runs over `mnt/stdlib/*.mnt` in `cargo test`: parse validity, `db.doc` presence, known item heads, ident resolution, `db.type` membership closure, and `db.shape` presence. What remains is deeper validation — structural shape conformance and checking entries against a live database's schemas.

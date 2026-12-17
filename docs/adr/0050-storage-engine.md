@@ -75,3 +75,7 @@ Log-only durability accumulates retractions indefinitely (ADR-0043's resolution 
 - **Replay is the database's own integrity check.** Every load re-verifies every constraint against every intermediate basis — cheap relative to startup, and it converts silent log corruption into a named failure at the offending transaction.
 - **The workload question behind 2.5 (text index) is unaffected**: an inverted index over tokens is still an index — derived, rebuildable, persisted never.
 - **Deferred, not decided here**: compaction/liveness (5.4), substrate swap criteria (a measured need, ADR-0040's stance), crash-recovery tooling, and any export/import vocabulary.
+
+## Amendment (2026-12-17, stdlib split)
+
+The `stdlib/` relocation this record anticipated is recorded at [ADR-0230](0230-stdlib-relocation-and-multi-source-load.md): the five `mnt/stdlib/*.mnt` files keep per-entry `db.id` source identity as decided here, and load together in one vocabulary transaction; `mnt/demo.mnt` remains a separate source.

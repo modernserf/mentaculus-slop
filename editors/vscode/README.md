@@ -31,7 +31,7 @@ Open the repo root (or any folder of `.mnt` files) as the workspace; the server 
 
 ## Test
 
-Inline scope assertions live in `tests/grammar.test.mnt`; whole-file snapshots in `tests/snap/` (a synthetic all-token fixture and an excerpt of `docs/glossary.mnt`).
+Inline scope assertions live in `tests/grammar.test.mnt`; whole-file snapshots in `tests/snap/` (a synthetic all-token fixture and an excerpt of `mnt/stdlib/core.mnt`).
 
 ```bash
 npm install

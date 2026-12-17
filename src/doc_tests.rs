@@ -19,7 +19,7 @@ use crate::ast::{Ast, MapItem};
 use crate::interp::machine::Solution;
 use crate::parser::parse_top;
 use crate::render::Point;
-use crate::validator::{GLOSSARY_PATH, lint_glossary};
+use crate::validator::{STDLIB_DIR, STDLIB_FILES, lint_glossary};
 
 fn repo_path(rel: &str) -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)
@@ -596,7 +596,7 @@ fn event_use_source(ev: &crate::render::Event) -> String {
 /// ADR-0049's flow is the handler's own choice).
 #[test]
 fn event_delivery_rides_use_sends() {
-    let text = read_doc(crate::validator::GLOSSARY_PATH);
+    let text = crate::validator::read_stdlib_text().expect("stdlib readable");
     let run = |src: &str| -> Vec<Solution> {
         let mut machine = crate::glossary::load_machine_with(&[&text]);
         let items = parse_top(src).expect("event delivery source parses");
@@ -1078,9 +1078,7 @@ fn adr_0013_recorded() {
         !language.contains("@@"),
         "language.md must not present the dropped `@@` operator (ADR-0013)"
     );
-    let glossary =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/glossary.mnt"))
-            .expect("can read docs/glossary.mnt");
+    let glossary = crate::validator::read_stdlib_text().expect("can read mnt/stdlib");
     assert!(
         !glossary.contains("@@("),
         "glossary must not carry a `@@(` entry (ADR-0013 dropped splat-after)"
@@ -1235,19 +1233,17 @@ fn adr_0015_recorded() {
         "ADR-0005 should carry a dated amendment note pointing at ADR-0015"
     );
     // the glossary's map.collect db.doc carries the clause-head-slot framing
-    let glossary =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/glossary.mnt"))
-            .expect("can read docs/glossary.mnt");
+    let glossary = crate::validator::read_stdlib_text().expect("can read mnt/stdlib");
     assert!(
         glossary.contains("each accepting whatever a clause head accepts")
             && glossary.contains(
                 "// Refs: adr/0005-map-pair-syntax.md (ADR-0005)\n//   adr/0015-comprehension-binding-slots.md (ADR-0015)"
             ),
-        "glossary.mnt's map.collect entry should use clause-head-slot phrasing and cite ADR-0015 (references live in the `// Refs:` comment above the entry)"
+        "the stdlib map.collect entry should use clause-head-slot phrasing and cite ADR-0015 (references live in the `// Refs:` comment above the entry)"
     );
     assert!(
         !glossary.contains("one name for the collected key"),
-        "glossary.mnt must retire the pair-side bare-name framing (ADR-0015)"
+        "the stdlib must retire the pair-side bare-name framing (ADR-0015)"
     );
     assert!(
         !adr0005.contains("Both sides of the binding must be bare identifiers"),
@@ -1261,6 +1257,42 @@ fn adr_0015_recorded() {
         adr0005.contains("0015-comprehension-binding-slots.md"),
         "ADR-0005 should point at its amendment (ADR-0015)"
     );
+}
+
+/// ADR-0230: the stdlib directory is exactly the five named files, each
+/// file's entries are sorted by ident, and no head is duplicated across the
+/// set. This keeps the family split from decaying back into an append-log.
+#[test]
+fn stdlib_files_are_sorted_and_disjoint() {
+    let mut names: Vec<String> = std::fs::read_dir(STDLIB_DIR)
+        .expect("mnt/stdlib exists")
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.ends_with(".mnt"))
+        .collect();
+    names.sort();
+    let mut expected: Vec<String> = STDLIB_FILES.iter().map(|f| f.to_string()).collect();
+    expected.sort();
+    assert_eq!(
+        names, expected,
+        "mnt/stdlib file set changed; update STDLIB_FILES"
+    );
+
+    let mut seen = std::collections::HashSet::new();
+    for (path, text) in crate::validator::read_stdlib_sources().expect("stdlib readable") {
+        let entries = crate::validator::parse_entries(&text)
+            .unwrap_or_else(|e| panic!("{path} failed to parse: {e:?}"));
+        let heads: Vec<&str> = entries.iter().filter_map(|e| e.head.as_deref()).collect();
+        let mut sorted = heads.clone();
+        sorted.sort_unstable();
+        assert_eq!(heads, sorted, "{path} entries are not sorted by ident");
+        for head in heads {
+            assert!(
+                seen.insert(head.to_string()),
+                "head {head} appears in more than one stdlib file"
+            );
+        }
+    }
 }
 
 /// AC.4 — the validator passes on the current glossary through the new
@@ -1282,7 +1314,7 @@ fn demo_data_lint() {
 }
 
 /// AC.6 — no legacy string-scanner symbols remain in `src/main.rs`
-/// (read-own-source pattern, same as reading GLOSSARY_PATH). Scoped to
+/// (read-own-source pattern, same as reading the stdlib sources). Scoped to
 /// main.rs deliberately: validator.rs legitimately uses some of these names
 /// for the parser-based replacements (e.g. `parse_entries`).
 #[test]
@@ -1304,8 +1336,9 @@ fn no_legacy_scanners() {
             "legacy scanner symbol {banned} still present in src/main.rs"
         );
     }
-    // keep GLOSSARY_PATH referenced from tests too
-    assert!(GLOSSARY_PATH.ends_with("glossary.mnt"));
+    // keep the stdlib constants referenced from tests too
+    assert!(STDLIB_DIR.ends_with("mnt/stdlib"));
+    assert_eq!(STDLIB_FILES.len(), 5);
 }
 
 /// AC.1 — ADR-0008 (branching transaction log) exists, follows the
@@ -1334,13 +1367,11 @@ fn adr_0008_recorded() {
 /// AC.3 — the branching-log vocabulary from ADR-0008 has glossary entries.
 #[test]
 fn glossary_branching_terms() {
-    let glossary =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/glossary.mnt"))
-            .expect("can read docs/glossary.mnt");
+    let glossary = crate::validator::read_stdlib_text().expect("can read mnt/stdlib");
     for term in ["commit(", "branch(", "basis(", "checkout("] {
         assert!(
             glossary.contains(term),
-            "glossary.mnt is missing a db-notation entry for {term:?}"
+            "mnt/stdlib is missing a db-notation entry for {term:?}"
         );
     }
 }
@@ -1349,9 +1380,9 @@ fn glossary_branching_terms() {
 /// number of top-level entries the old glossary markdown entries fence held.
 #[test]
 fn glossary_entry_count() {
-    let data = std::fs::read_to_string(GLOSSARY_PATH).expect("can read docs/glossary.mnt");
+    let data = crate::validator::read_stdlib_text().expect("can read mnt/stdlib");
     let entries = crate::validator::parse_entries(&data)
-        .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
+        .unwrap_or_else(|e| panic!("mnt/stdlib failed to parse: {e:?}"));
     // ADR-0225 added ui.step and ui.section.step (the step phase); ADR-0226
     // added bitmap.encoding.theme2. Update this pin deliberately with any
     // vocabulary growth.
@@ -1375,9 +1406,9 @@ fn glossary_entry_count() {
 /// other landing path the ADR-0025 audit names — so they stay unmarked.)
 #[test]
 fn glossary_builtin_goal_marker_tracks_builtins() {
-    let data = std::fs::read_to_string(GLOSSARY_PATH).expect("can read docs/glossary.mnt");
+    let data = crate::validator::read_stdlib_text().expect("can read mnt/stdlib");
     let entries = crate::validator::parse_entries(&data)
-        .unwrap_or_else(|e| panic!("glossary.mnt failed to parse: {e:?}"));
+        .unwrap_or_else(|e| panic!("mnt/stdlib failed to parse: {e:?}"));
 
     // An item is the marker: db.schema(predicate.builtin()).
     let is_marker = |item: &crate::ast::Spanned<Ast>| {
@@ -1507,8 +1538,8 @@ fn glossary_prose_redistributed() {
     };
     let design = read("docs/DESIGN.md");
     assert!(
-        design.contains("glossary.mnt") && design.contains("authoritative"),
-        "DESIGN.md should point at glossary.mnt as the authoritative definitions"
+        design.contains("mnt/stdlib") && design.contains("authoritative"),
+        "DESIGN.md should point at mnt/stdlib as the authoritative definitions"
     );
     let language = read("docs/language.md");
     for phrase in ["db.schema.extends", "db.shape"] {
@@ -1540,8 +1571,8 @@ fn glossary_prose_redistributed() {
     );
     let agents = read("AGENTS.md");
     assert!(
-        agents.contains("glossary.mnt"),
-        "AGENTS.md should reference the glossary data file"
+        agents.contains("mnt/stdlib"),
+        "AGENTS.md should reference the stdlib source directory"
     );
 }
 
@@ -1795,8 +1826,8 @@ string.render(actuals, actual)
 /// multisets).
 #[test]
 fn board_export_round_trips_the_home_board() {
-    let glossary = read_doc("docs/glossary.mnt");
-    let demo = read_doc("docs/demo.mnt");
+    let glossary = crate::validator::read_stdlib_text().expect("stdlib readable");
+    let demo = crate::validator::read_demo_text().expect("demo readable");
     let mut source = crate::glossary::load_machine_with(&[&glossary, &demo]);
 
     let run = |m: &mut crate::interp::machine::Machine, src: &str| {
@@ -1862,7 +1893,7 @@ fn board_export_round_trips_the_home_board() {
         "one entry per board/morph entity"
     );
 
-    // Drift check against docs/demo.mnt: the matching entries carry the same
+    // Drift check against mnt/demo.mnt: the matching entries carry the same
     // id, head, and item-head multiset (order/comments ignored).
     fn db_id_of(entry: &crate::validator::Entry) -> Option<String> {
         for item in &entry.items {
@@ -1955,7 +1986,7 @@ fn board_export_round_trips_the_home_board() {
 /// naming the board's uuid and the missing ident (no partial output).
 #[test]
 fn board_export_refuses_a_board_without_ident() {
-    let glossary = read_doc("docs/glossary.mnt");
+    let glossary = crate::validator::read_stdlib_text().expect("stdlib readable");
     let mut m = crate::glossary::load_machine_with(&[&glossary]);
     let items = parse_top(
         "uuid.now(b), db.transact(_, [[b, db.schema(), ui.board()]]), ui.board.export(_, b)",

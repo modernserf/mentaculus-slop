@@ -216,7 +216,7 @@ pub type BuiltinFn = fn(&mut Machine, &[Term], Option<&Cont>) -> Flow;
 /// startup ("builtins register theirs at startup", ADR-0022(e)) — the printer
 /// needs them to render operator, error, and range boxes; lowering consults
 /// the list to reject builtin-headed clause definitions. This array is the
-/// source of truth for what is a builtin predicate: docs/glossary.mnt marks every
+/// source of truth for what is a builtin predicate: mnt/stdlib/*.mnt marks every
 /// name here with `db.schema(predicate.builtin())` (a documentation-only schema
 /// marker), and an exact-set drift test in doc_tests.rs keeps the two in
 /// sync in both directions.
@@ -475,7 +475,7 @@ pub const HEAD_NAMES: &[&str] = &[
     // the ordering, so there is no type to mismatch; only unresolved inputs
     // fail. `ord.cmp` is the family's one engine head — the primitive the
     // rest of the family is written over: the wrappers and selectors are
-    // DB-resident glossary clauses (docs/glossary.mnt, the
+    // DB-resident glossary clauses (mnt/stdlib/*.mnt, the
     // boolean/option/result path, ADR-0038), and the case heads stay in
     // VALUE_HEAD_NAMES so the ordering values remain core-seeded.
     "ord.cmp",
@@ -7083,7 +7083,7 @@ pub fn map_keys(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
 // `ord.cmp` is the family's one native member — the primitive that reads
 // the value ordering and constructs the case values. Everything below it
 // (the wrappers, the selectors) is defined IN LANGUAGE as DB-resident
-// glossary clauses over it (docs/glossary.mnt, the boolean/option/result
+// glossary clauses over it (mnt/stdlib/*.mnt, the boolean/option/result
 // landing path, ADR-0038), dispatched through `db_clauses`'s fallback once
 // the glossary is loaded; a bare session can construct and compare ordering
 // values but not ask the wrappers.

@@ -29,3 +29,7 @@ The wasm still has no filesystem (ADR-0051 stands), but the browser _does_ have 
 - **Easier**: the edit-file → reset → see-it loop for both demo content and vocabulary, with no wasm rebuild; the browser's authority is unambiguously the served repo; `web/build.sh` is needed only when Rust changes, never when `.mnt` files change.
 - **Harder**: the browser no longer boots without a cooperating origin — `serve.py` (or any static server mapping the two docs paths) is now required at the boot moment, and a dead or wrong server is a failed boot, visibly. The old bundle meant the page worked from any static directory; that convenience is deliberately traded away.
 - **Follow-up work**: a future session type that _is_ the repo (the long-term Smalltalk-image direction, DESIGN's open-question agenda) supersedes this fetch posture entirely — this ADR is the bridge that makes the current shell's provenance honest, not the destination.
+
+## Amendment (2026-12-17, multi-source boot bundle)
+
+The boot sources moved to `mnt/stdlib/*.mnt` and `mnt/demo.mnt` and the worker now fetches all six live files at every session creation. ABI v2 passes them to the wasm core as one JSON bundle of named texts (the stdlib files loaded in one combined transaction, demo separately), preserving this decision's fetch-never-bundle posture; see [ADR-0230](0230-stdlib-relocation-and-multi-source-load.md).

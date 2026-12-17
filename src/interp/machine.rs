@@ -2304,7 +2304,7 @@ impl Machine {
             // values at arity 0 (the ok/fail arity-split precedent).
             // `ord.cmp` is the family's one native member (ADR-0038) — the
             // primitive the rest of the family is written over in
-            // docs/glossary.mnt (the boolean/option/result path): the
+            // mnt/stdlib/*.mnt (the boolean/option/result path): the
             // wrappers and selectors are DB-resident clauses, dispatched
             // through the db_clauses fallback once the glossary is loaded.
             // Their heads left HEAD_NAMES (the drift test forbids predicate()
@@ -5584,7 +5584,7 @@ span.b(
     fn range_value_item_bounds_follow_the_value_stance() {
         // unbound max item = infinite (ADR-0017 §5's partially-ground value):
         // take-bounded enumeration
-        let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let glossary = crate::validator::read_stdlib_text().unwrap();
         let mut machine = crate::glossary::load_machine_with(&[&glossary]);
         let items = parse_top("r = range.to(0, _), range(x, r)").expect("parse");
         let (predicate, named) =
@@ -6140,7 +6140,7 @@ span.b(
         src: &str,
         appendix: &str,
     ) -> (Vec<Result<Vec<(String, Value)>, Value>>, Machine) {
-        let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let glossary = crate::validator::read_stdlib_text().unwrap();
         let mut machine = crate::glossary::load_machine_with(&[&glossary, appendix]);
         let items = parse_top(src).expect("parse failed");
         let (predicate, named) =
@@ -8938,7 +8938,7 @@ span.b(
         // that is bound decodes as that value; a chain bottoming out unbound
         // still rejects — assert never binds. The op leg loads the glossary:
         // the op box name-matches through the ident table.
-        let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let glossary = crate::validator::read_stdlib_text().unwrap();
         let mut m = crate::glossary::load_machine_with(&[&glossary]);
         let v1 = VarId::fresh();
         let v2 = VarId::fresh();

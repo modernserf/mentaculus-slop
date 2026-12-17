@@ -1,6 +1,6 @@
 //! Static HTML renderer for the glossary data file — a dev tool, not the
 //! browser track's doc view (ADR-0035 §8 is a Db-backed view over live
-//! values; this renders the checked-in `docs/glossary.mnt` to one HTML
+//! values; this renders the checked-in `mnt/stdlib/` sources to one HTML
 //! file for reading in a browser).
 //!
 //! Runs over the parse tree (`validator::parse_entries`), not the loaded
@@ -27,8 +27,8 @@
 //! can find and resolve them.
 //!
 //! Invocation: `cargo run -- render-glossary [input [output]]` — defaults
-//! `docs/glossary.mnt` → `target/glossary.html` (gitignored with the rest
-//! of `target/`).
+//! all `mnt/stdlib/*.mnt` sources → `target/glossary.html` (gitignored with
+//! the rest of `target/`).
 
 use crate::ast::{Ast, MapItem, Spanned};
 use crate::interp::printer::{quote, render_bytes, render_float};
@@ -39,11 +39,22 @@ use std::collections::HashSet;
 /// gitignored with the build artifacts.
 pub const DEFAULT_OUTPUT: &str = "target/glossary.html";
 
-/// CLI entry: render `input` (default [`GLOSSARY_PATH`]) to `output`
-/// (default [`DEFAULT_OUTPUT`]). Returns a one-line summary on success.
+/// CLI entry: render `input` to `output` (default [`DEFAULT_OUTPUT`]).
+/// Returns a one-line summary on success.
 pub fn run(input: &str, output: &str) -> Result<String, String> {
     let text = std::fs::read_to_string(input).map_err(|e| format!("cannot read {input}: {e}"))?;
-    let html = render_html(&text)?;
+    write_html(&text, output)
+}
+
+/// CLI entry for the default multi-file standard library: render all
+/// `mnt/stdlib/*.mnt` sources to `output`.
+pub fn run_stdlib(output: &str) -> Result<String, String> {
+    let text = crate::validator::read_stdlib_text()?;
+    write_html(&text, output)
+}
+
+fn write_html(text: &str, output: &str) -> Result<String, String> {
+    let html = render_html(text)?;
     if let Some(dir) = std::path::Path::new(output).parent() {
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
@@ -521,7 +532,7 @@ fn esc_attr(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::validator::GLOSSARY_PATH;
+    use crate::validator::read_stdlib_text;
 
     fn render(src: &str) -> String {
         render_html(src).unwrap()
@@ -653,7 +664,7 @@ int(db.doc("n"))
     fn run_writes_the_document() {
         let dir = std::env::temp_dir().join("mentaculus-glossary-html-test");
         let out = dir.join("glossary.html");
-        let summary = run(GLOSSARY_PATH, out.to_str().unwrap()).unwrap();
+        let summary = run_stdlib(out.to_str().unwrap()).unwrap();
         assert!(summary.contains("entities ->"));
         let html = std::fs::read_to_string(&out).unwrap();
         assert!(html.starts_with("<!doctype html>"));
@@ -667,7 +678,7 @@ int(db.doc("n"))
     /// no broken box-target links.
     #[test]
     fn real_glossary_fragments_all_resolve() {
-        let text = std::fs::read_to_string(GLOSSARY_PATH).unwrap();
+        let text = read_stdlib_text().unwrap();
         let html = render_html(&text).unwrap();
         let entries = parse_entries(&text).unwrap();
 

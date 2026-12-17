@@ -43,7 +43,7 @@ The three subsystems relate as follows:
 
 ## Glossary
 
-Quick reference only; canonical names and full definitions live in [glossary.mnt](glossary.mnt).
+Quick reference only; canonical names and full definitions live in the authoritative standard library under [`mnt/stdlib/`](../mnt/stdlib/) (`core.mnt`, `db.mnt`, `ui.mnt`, `media.mnt`, `repl.mnt`); the demo data lives in [`mnt/demo.mnt`](../mnt/demo.mnt).
 
 ### Language
 
@@ -281,6 +281,7 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0227 — The bitmap editor's declared params and inspector controls — the four params, encoding-split ink, the section's color/zoom/tool controls, EXT, and the board button retirement](adr/0227-bitmap-editor-params-and-controls.md)
 - [0228 — The palette entity and the swatch-grid view — an ordered rgba8 list plus stored query, declared rows/target params, and the shared cell geometry](adr/0228-the-palette-entity-and-grid.md)
 - [0229 — The palette mount and one-stamp pick — demo.palette.open, the mode handoff, and the ui.view.param.set pick through ui.picker.run](adr/0229-the-palette-mount-and-pick.md)
+- [0230 — The standard library under `mnt/` — the split layout, the multi-source batch loader, and the web ABI v2 bundle](adr/0230-stdlib-relocation-and-multi-source-load.md)
 
 ## Backlog
 
@@ -341,7 +342,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#9a46bfeacfcd — Enforce declared `db.attr.type` on writes](backlog/9a46bfeacfcd-db-attr-type-enforcement.md)
 - [#9b0f26e54fbf — `demo.morph.close` selection decline for sub-board parents](backlog/9b0f26e54fbf-sub-board-close-selection.md)
 - [#15d60e2faf4a — Board export delivery: file write, export command, clipboard, download](backlog/15d60e2faf4a-board-export-delivery.md)
-- [#9f6fa1549e6c — Glossary relocation to stdlib/ with family-per-file split](backlog/9f6fa1549e6c-glossary-relocation.md)
 - [#0fa024f55ef2 — Doc link resolver and affordance cues: external targets, hover, cursor, and accept feedback](backlog/0fa024f55ef2-doc-link-affordances.md)
 - [#e7bcceeafbdd — Tear-off refinements: source-sized ghost and spawn, screen-layer tear-off landing](backlog/e7bcceeafbdd-tear-off-source-and-screen.md)
 - [#bd45163454d5 — In-view undo conflict resolution and dangling-reference hints](backlog/bd45163454d5-undo-resolution-surface.md)

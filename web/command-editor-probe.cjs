@@ -53,9 +53,9 @@ const fs = require('fs');
   });
   boundRef = bound;
 
-  const glossary = fs.readFileSync(__dirname + '/../docs/glossary.mnt', 'utf8');
-  const demo = fs.readFileSync(__dirname + '/../docs/demo.mnt', 'utf8');
-  const session = bound.session(log, glossary, demo, false);
+  const { readBootSources } = require('./node-boot-sources.cjs');
+  const sources = readBootSources();
+  const session = bound.session(log, sources, false);
   const comp = bound.compositor();
   const root = session.root();
 

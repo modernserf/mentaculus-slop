@@ -124,6 +124,18 @@ pub struct DemoSeed {
 /// dev-mode edit-and-keep-state loop: boot with force, the carried
 /// retracts re-land the edited source over the old frames).
 pub fn load_glossary_text(m: &mut Machine, text: &str, force: bool) -> Result<bool, String> {
+    load_vocabulary_sources(m, &[crate::glossary::Source { path: "", text }], force)
+}
+
+/// Load the vocabulary from a named source set as one transaction — the web
+/// boot's path: the worker fetches `mnt/stdlib/*.mnt` and passes them as
+/// separate named sources so errors carry file paths. Same freshness probe,
+/// seed-once/force posture, and ident sync as [`load_glossary_text`].
+pub fn load_vocabulary_sources(
+    m: &mut Machine,
+    sources: &[crate::glossary::Source<'_>],
+    force: bool,
+) -> Result<bool, String> {
     // The freshness probe names the current vocabulary's newest requirement,
     // not just any glossary presence: a log recorded by an older core
     // replays with "ui.section" resolving, so probing it alone would strand
@@ -186,24 +198,31 @@ pub fn load_glossary_text(m: &mut Machine, text: &str, force: bool) -> Result<bo
     {
         return Ok(false);
     }
-    let provenance = crate::value::Value::string("the fetched glossary".to_string());
-    let summary = crate::glossary::load_glossary_into(
+    let provenance = crate::value::Value::string("the fetched stdlib".to_string());
+    let summary = crate::glossary::load_sources_into(
         &mut m.db,
         &mut m.checkout,
-        text,
+        sources,
         Some(provenance),
         crate::db::TxStamp::Fresh,
     )
     .map_err(|e| match e {
         crate::glossary::LoadError::Parse(errors) => {
             let first = &errors[0];
-            format!("the fetched glossary failed to parse: {}", first.message)
+            format!("the fetched stdlib failed to parse: {}", first.message)
         }
+        crate::glossary::LoadError::InSource { path, error } => match *error {
+            crate::glossary::LoadError::Parse(errors) => format!(
+                "the fetched stdlib failed to parse ({path}): {}",
+                errors[0].message
+            ),
+            inner => format!("{path}: {}", inner.message()),
+        },
         e => e.message(),
     })?;
     m.sync_ident_datoms();
     m.emit(format!(
-        "view runtime: bundled glossary loaded ({} entries minted, {} registered)\n",
+        "view runtime: bundled stdlib loaded ({} entries minted, {} registered)\n",
         summary.entities_minted, summary.entities_registered
     ));
     Ok(true)
@@ -363,14 +382,24 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
 }
 
 pub fn load_demo_text(m: &mut Machine, text: &str, force: bool) -> Result<bool, String> {
+    load_demo_source(m, &crate::glossary::Source { path: "", text }, force)
+}
+
+/// Load the demo source with file-path error attribution — the web boot's
+/// path (the native tests use [`load_demo_text`]).
+pub fn load_demo_source(
+    m: &mut Machine,
+    source: &crate::glossary::Source<'_>,
+    force: bool,
+) -> Result<bool, String> {
     if !force && id(m, "demo.theme.classic").is_ok() && demo_definitions_fresh(m) {
         return Ok(false);
     }
     let provenance = crate::value::Value::string("the fetched demo seed".to_string());
-    match crate::glossary::load_glossary_into(
+    match crate::glossary::load_sources_into(
         &mut m.db,
         &mut m.checkout,
-        text,
+        &[*source],
         Some(provenance),
         crate::db::TxStamp::Fresh,
     ) {
@@ -382,10 +411,7 @@ pub fn load_demo_text(m: &mut Machine, text: &str, force: bool) -> Result<bool, 
             ));
             Ok(true)
         }
-        Err(
-            e @ (crate::glossary::LoadError::DbIdMismatch { .. }
-            | crate::glossary::LoadError::DbIdCollision { .. }),
-        ) => {
+        Err(e) if is_id_fork(&e) => {
             let _ = e.message();
             m.emit(
                 "view runtime: the stored session's demo data predates the fetched demo file (ident fork) — hard reset to re-seed\n"
@@ -393,15 +419,35 @@ pub fn load_demo_text(m: &mut Machine, text: &str, force: bool) -> Result<bool, 
             );
             Ok(false)
         }
-        Err(e) => Err(match e {
-            crate::glossary::LoadError::Parse(errors) => {
-                format!(
-                    "the fetched demo data failed to parse: {}",
-                    errors[0].message
-                )
-            }
-            e => e.message(),
-        }),
+        Err(e) => Err(load_failure_message(&e)),
+    }
+}
+
+fn is_id_fork(e: &crate::glossary::LoadError) -> bool {
+    match e {
+        crate::glossary::LoadError::DbIdMismatch { .. }
+        | crate::glossary::LoadError::DbIdCollision { .. } => true,
+        crate::glossary::LoadError::InSource { error, .. } => is_id_fork(error),
+        _ => false,
+    }
+}
+
+fn load_failure_message(e: &crate::glossary::LoadError) -> String {
+    match e {
+        crate::glossary::LoadError::Parse(errors) => {
+            format!(
+                "the fetched demo data failed to parse: {}",
+                errors[0].message
+            )
+        }
+        crate::glossary::LoadError::InSource { path, error } => match error.as_ref() {
+            crate::glossary::LoadError::Parse(errors) => format!(
+                "the fetched source failed to parse ({path}): {}",
+                errors[0].message
+            ),
+            inner => format!("{path}: {}", inner.message()),
+        },
+        e => e.message(),
     }
 }
 
@@ -7377,7 +7423,7 @@ mod driver_tests {
 /// The demo boot suite (ADR-0170): the one deliberately demo-coupled test
 /// module, allowlisted and narrow. It asserts boot, seed, render,
 /// serialization, and seed-once behavior — never content counts or shapes
-/// (those belong to `docs/demo.mnt`'s own test attrs and the screenshot
+/// (those belong to `mnt/demo.mnt`'s own test attrs and the screenshot
 /// goldens). `template_machine()` is the demo-bearing seam here; the
 /// machinery tests use `fixture_machine()`.
 #[cfg(test)]
@@ -7431,9 +7477,8 @@ mod demo_boot_tests {
         // hard reset re-seeds); force re-lands (the dev loop); and a log
         // whose demo idents point at foreign entities refuses the load and
         // skips loudly — the boot continues without re-seeding.
-        let glossary =
-            std::fs::read_to_string(crate::validator::GLOSSARY_PATH).expect("glossary readable");
-        let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).expect("demo readable");
+        let glossary = crate::validator::read_stdlib_text().expect("stdlib readable");
+        let demo = crate::validator::read_demo_text().expect("demo readable");
         let mut machine = crate::glossary::load_machine_with(&[&glossary]);
         assert!(
             id(&machine, "demo.theme.classic").is_err(),
@@ -7810,7 +7855,7 @@ mod demo_boot_tests {
             id(&machine, "ui.screen.origin").is_err(),
             "the ident is gone"
         );
-        let source = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
+        let source = crate::validator::read_stdlib_text().unwrap();
         let loaded = load_glossary_text(&mut machine, &source, false).expect("load");
         assert!(loaded, "a stale vocabulary re-lands");
         assert!(
@@ -7865,8 +7910,8 @@ mod wire_integration_tests {
         let (frames, log) = crate::storage::FrameLog::open(&path).unwrap();
         assert!(frames.is_empty());
         let mut machine = Machine::open_bytes(&[], false, log, "reload test").unwrap();
-        let glossary = std::fs::read_to_string(crate::validator::GLOSSARY_PATH).unwrap();
-        let demo = std::fs::read_to_string(crate::validator::DEMO_PATH).unwrap();
+        let glossary = crate::validator::read_stdlib_text().unwrap();
+        let demo = crate::validator::read_demo_text().unwrap();
         crate::runtime::load_glossary_text(&mut machine, &glossary, false).unwrap();
         crate::runtime::load_bundled_faces(&mut machine, false).unwrap();
         crate::runtime::load_demo_text(&mut machine, &demo, false).unwrap();

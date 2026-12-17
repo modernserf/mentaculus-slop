@@ -1008,8 +1008,7 @@ mod tests {
     /// source). A re-mint or an edited id fails here, loudly.
     #[test]
     fn pinned_ids_match_the_glossary() {
-        let source = std::fs::read_to_string(crate::validator::GLOSSARY_PATH)
-            .expect("the glossary readable from disk");
+        let source = crate::validator::read_stdlib_text().expect("the stdlib readable from disk");
         let entries = crate::validator::parse_entries(&source).expect("the glossary parses");
         let want: [(&str, uuid::Uuid); 17] = [
             ("ui.font", UI_FONT),

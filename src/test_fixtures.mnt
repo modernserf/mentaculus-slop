@@ -6,7 +6,7 @@
 // resolved by the demo machine. This file is not application content: it is
 // not bundled into the browser boot, not loaded by the demo, and not part of
 // the documented language surface. The machinery tests reference only these
-// entries, so editing `docs/demo.mnt` cannot break them.
+// entries, so editing `mnt/demo.mnt` cannot break them.
 
 fixture.theme(
     db.id("60f0dc74-6d94-4007-b215-3d4379dab018")

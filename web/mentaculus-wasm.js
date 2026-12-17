@@ -22,6 +22,10 @@
 
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
+  /// The hand-rolled ABI revision this loader speaks (src/web.rs). A stale
+  /// wasm module would otherwise misread the boot arguments; refuse it
+  /// loudly at load instead.
+  const EXPECTED_ABI = 2;
 
   /// One instantiated module plus its typed wrappers. `hostEnv` supplies the
   /// substrate imports (env.ment_host_init/append/truncate) — the worker's
@@ -57,6 +61,16 @@
       );
     }
     const instance = await WebAssembly.instantiate(module, { env });
+    const abi =
+      typeof instance.exports.ment_abi_version === 'function'
+        ? instance.exports.ment_abi_version()
+        : null;
+    if (abi !== EXPECTED_ABI) {
+      throw new Error(
+        `MentaculusWasm.load: ABI ${abi === null ? 'missing' : abi}, expected ${EXPECTED_ABI} ` +
+          '— rebuild the WASM core (web/build.sh)',
+      );
+    }
     return new Bound(instance);
   }
 
@@ -111,19 +125,18 @@
     // ---- the machine session (worker side) --------------------------------
 
     /// Boot a session over the stored log bytes (empty = fresh machine).
-    /// The boot sources come in as text (ADR-0088): the caller fetches
-    /// docs/glossary.mnt and docs/demo.mnt from the serving origin and
-    /// passes them here — the wasm core refuses a missing source loudly.
-    /// Throws with the staged error when the boot fails.
-    session(logBytes, glossaryText, demoText, dev) {
+    /// The boot sources come in as a JSON bundle of named texts (ADR-0230):
+    /// `{ stdlib: [{ path, text }, ...], demo: { path, text } }`, fetched
+    /// live by the caller from the serving origin — the wasm core refuses a
+    /// missing source loudly. Throws with the staged error when the boot
+    /// fails.
+    session(logBytes, sources, dev) {
       const x = this.exports;
       const [ptr, len] = this.writeBytes(logBytes);
-      const [gptr, glen] = this.writeStr(glossaryText);
-      const [dptr, dlen] = this.writeStr(demoText);
-      const sptr = x.ment_session_new(ptr, len, gptr, glen, dptr, dlen, dev ? 1 : 0);
+      const [bptr, blen] = this.writeStr(JSON.stringify(sources));
+      const sptr = x.ment_session_new(ptr, len, bptr, blen, dev ? 1 : 0);
       x.ment_free(ptr, len);
-      x.ment_free(gptr, glen);
-      x.ment_free(dptr, dlen);
+      x.ment_free(bptr, blen);
       if (!sptr) throw new Error(this.readError() || 'session boot failed');
       // Every closure below must close over **sptr** — the session pointer —
       // NOT the outer `ptr` (the freed input buffer): dereferencing that as a
