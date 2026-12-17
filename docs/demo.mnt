@@ -1082,9 +1082,10 @@ demo.create.constructors(
 
     test()::
         demo.create.constructors(cands)
-        // the six demo constructors, id order: value, entity, bitmap form,
-        // color, theme duplicate, pattern form (ADR-0138, ADR-0213, ADR-0214, ADR-0218)
-        test.eq([demo.morph.new.value(), demo.morph.new.entity(), demo.morph.new.bitmap.open(), demo.morph.new.color(), demo.morph.new.color.theme(), demo.morph.new.pattern.open()], cands)
+        // the seven demo constructors, id order: value, entity, bitmap form,
+        // color, theme duplicate, repl session, pattern form
+        // (ADR-0138, ADR-0213, ADR-0214, ADR-0221, ADR-0218)
+        test.eq([demo.morph.new.value(), demo.morph.new.entity(), demo.morph.new.bitmap.open(), demo.morph.new.color(), demo.morph.new.color.theme(), demo.morph.new.repl.session(), demo.morph.new.pattern.open()], cands)
         db.query.run(rows, demo.create.constructors())
         test.eq(cands, rows)
     end
@@ -1130,6 +1131,8 @@ demo.create.row_label(
         test.eq("color.theme", l4)
         demo.create.row_label(l5, demo.morph.new.pattern.open())
         test.eq("pattern", l5)
+        demo.create.row_label(l6, demo.morph.new.repl.session())
+        test.eq("repl.session", l6)
     end
 )
 
@@ -1188,15 +1191,14 @@ demo.morph.new.open(
         // the handoff: the menu's rows must receive clicks
         test.fail(db.datom(ui.screen.mode(s, _)))
         // the size fits the registry: the card's 8-pixel pad over one
-        // 14-pixel band per constructor; the six-row menu is 200 x 92
-        // (ADR-0213/ADR-0214's geometry check, re-verified at six rows
-        // once the pattern and color workstreams merged -- a number, not
-        // a redesign)
+        // 14-pixel band per constructor; the seven-row menu is 200 x 106
+        // (ADR-0221's geometry check, re-verified at seven rows once the
+        // repl constructor landed -- a number, not a redesign)
         db.datom(ui.morph.size(m, size(w, h)))
         demo.create.constructors(cands)
-        test.eq(6, @list.length(cands))
+        test.eq(7, @list.length(cands))
         h = 8.0 + 14.0 * @list.length(cands)
-        test.eq(92.0, h)
+        test.eq(106.0, h)
         test.eq(200.0, w)
         // a second mount cascades and coexists -- the button is just a
         // button, not a toggle
@@ -1330,6 +1332,127 @@ demo.morph.new.open(
         test.ok(db.datom(ui.morph.view(m, ui.picker())))
         test.ok(db.datom(ui.screen.selected(s, m)))
     end
+
+    test("the sixth row creates a fresh REPL session in browse and one undo removes it")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(m)
+        db.command.execute(_, demo.morph.new.open(s, m))
+        // the repl.session constructor sorts sixth in id order: its band is
+        // the sixth row, y 74..88 (4-pixel pad, 14-pixel rows)
+        test.deliver(m, ui.event.click(point(100.0, 81.0)))
+        test.fail(db.datom(ui.morph.view(m, _)))
+        db.datom(ui.screen.selected(s, n))
+        test.fail(n = m)
+        test.ok(db.datom(ui.morph.view(n, repl.session())))
+        db.datom(ui.morph.value(n, session))
+        test.fail(session = demo.repl.session())
+        test.fail(session = demo.repl.session.live())
+        // the fresh blank: schema membership, the five required attrs, and
+        // zero transcript entries
+        test.ok(db.datom(db.schema(session, repl.session())))
+        test.ok(db.datom(repl.session.input(session, "")))
+        test.ok(db.datom(repl.session.caret(session, 0)))
+        test.ok(db.datom(repl.session.anchor(session, 0)))
+        test.ok(db.datom(repl.session.env(session, {})))
+        test.ok(db.datom(repl.session.seq(session, 0)))
+        test.fail(db.datom(_, repl.entry.session(), session))
+        test.ok(db.datom(ui.morph.size(n, size(288.0, 144.0))))
+        test.ok(db.datom(ui.morph.parent(n, s)))
+        test.fail(db.datom(ui.screen.mode(s, _)))
+        // one stamped transaction names the constructor verbatim
+        db.datom(pick_tx, db.tx.command(), demo.morph.new.repl.session(s, session, n))
+        // undo removes the bare session and the mounted view, and restores
+        // the menu and its selection
+        db.command.execute(_, db.tx.undo(pick_tx))
+        test.fail(db.datom(n, ui.morph.view(), _))
+        test.fail(db.datom(n, ui.morph.value(), _))
+        test.fail(db.datom(session, db.schema(), _))
+        test.fail(db.datom(session, repl.session.input(), _))
+        test.fail(db.datom(session, repl.session.env(), _))
+        test.ok(db.datom(ui.morph.view(m, ui.picker())))
+        test.ok(db.datom(ui.screen.selected(s, m)))
+    end
+
+    test("the repl row hands off from select mode and undo restores the mode")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(m)
+        db.command.execute(_, demo.morph.new.open(s, m))
+        // re-arm select after the mount's own handoff, so the pick's create
+        // itself fires the handoff
+        db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
+        test.deliver(m, ui.event.click(point(100.0, 81.0)))
+        db.datom(ui.screen.selected(s, n))
+        test.ok(db.datom(ui.morph.view(n, repl.session())))
+        db.datom(ui.morph.value(n, session))
+        test.fail(db.datom(ui.screen.mode(s, _)))
+        db.datom(pick_tx, db.tx.command(), demo.morph.new.repl.session(s, session, n))
+        db.command.execute(_, db.tx.undo(pick_tx))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
+        test.ok(db.datom(ui.screen.selected(s, m)))
+        test.fail(db.datom(n, ui.morph.view(), _))
+        test.fail(db.datom(session, db.schema(), _))
+    end
+
+    test("a goal submitted in the created session accrues an entry naming it")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(m)
+        db.command.execute(_, demo.morph.new.open(s, m))
+        test.deliver(m, ui.event.click(point(100.0, 81.0)))
+        db.datom(ui.screen.selected(s, n))
+        test.fail(n = m)
+        db.datom(ui.morph.value(n, session))
+        test.deliver(n, ui.event.key("1", {}))
+        test.deliver(n, ui.event.key(" ", {}))
+        test.deliver(n, ui.event.key("+", {}))
+        test.deliver(n, ui.event.key(" ", {}))
+        test.deliver(n, ui.event.key("2", {}))
+        test.deliver(n, ui.event.key("enter", {}))
+        test.ok(db.datom(repl.session.input(session, "")))
+        test.ok(db.datom(repl.session.seq(session, 1)))
+        list.count(n_entries, db.datom(_, repl.entry.session(), session))
+        test.eq(1, n_entries)
+        db.datom(entry, repl.entry.session(), session)
+        test.ok(db.datom(repl.entry.seq(entry, 1)))
+        test.ok(db.datom(repl.entry.kind(entry, repl.entry.input())))
+        test.ok(db.datom(repl.entry.value(entry, "1 + 2")))
+    end
+
+    test("two created session morphs edit their own lines independently")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(m1)
+        db.command.execute(_, demo.morph.new.open(s, m1))
+        test.deliver(m1, ui.event.click(point(100.0, 81.0)))
+        db.datom(ui.screen.selected(s, n1))
+        test.fail(n1 = m1)
+        db.datom(ui.morph.value(n1, s1))
+        uuid.now(m2)
+        db.command.execute(_, demo.morph.new.open(s, m2))
+        test.deliver(m2, ui.event.click(point(100.0, 81.0)))
+        db.datom(ui.screen.selected(s, n2))
+        test.fail(n2 = n1)
+        db.datom(ui.morph.value(n2, s2))
+        test.fail(s1 = s2)
+        // the cascade counts the session view family, not the menus
+        db.datom(ui.morph.position(n1, point(p1x, p1y)))
+        db.datom(ui.morph.position(n2, point(p2x, p2y)))
+        test.eq(p2x, p1x + 20.0)
+        test.eq(p2y, p1y + 20.0)
+        test.deliver(n1, ui.event.key("1", {}))
+        test.deliver(n2, ui.event.key("2", {}))
+        test.ok(db.datom(repl.session.input(s1, "1")))
+        test.ok(db.datom(repl.session.input(s2, "2")))
+        test.deliver(n1, ui.event.key("enter", {}))
+        test.deliver(n2, ui.event.key("enter", {}))
+        list.count(e1_n, db.datom(_, repl.entry.session(), s1))
+        list.count(e2_n, db.datom(_, repl.entry.session(), s2))
+        test.eq(1, e1_n)
+        test.eq(1, e2_n)
+        db.datom(e1, repl.entry.session(), s1)
+        db.datom(e2, repl.entry.session(), s2)
+        test.ok(db.datom(repl.entry.value(e1, "1")))
+        test.ok(db.datom(repl.entry.value(e2, "2")))
+    end
+
 )
 
 
@@ -2204,6 +2327,179 @@ demo.morph.new.color.theme(
         test.fail(db.datom(t, color.tint(), _))
         test.fail(db.datom(t, color.tone(), _))
         test.fail(db.datom(t, color.foreground(), _))
+    end
+)
+
+// Refs: adr/0221-the-repl-session-constructor.md (ADR-0221)
+//   adr/0062-repl-session.md (ADR-0062)
+//   adr/0135-the-constructor-registry-and-the-new-flow.md (ADR-0135)
+//   adr/0218-the-pattern-constructor.md (ADR-0218)
+demo.morph.new.repl.session(
+    db.id("01a2400a-0000-7000-8000-0000000000e8")
+    db.doc([
+        text.para([
+            "Create a REPL session: ",
+            text.code("demo.morph.new.repl.session(screen, session, new)"),
+            " -- the degenerate no-form constructor: one command mints a bare session entity -- the normative ",
+            text.link(demo.repl.session()),
+            " blank: ",
+            text.code("db.schema(repl.session())"),
+            " plus the five required attrs ",
+            text.code("repl.session.input(\"\")"),
+            ", ",
+            text.code("repl.session.caret(0)"),
+            ", ",
+            text.code("repl.session.anchor(0)"),
+            ", ",
+            text.code("repl.session.env({})"),
+            ", and ",
+            text.code("repl.session.seq(0)"),
+            " -- and mounts the punned ",
+            text.link(repl.session()),
+            " view over it in its ",
+            text.code("size(288.0, 144.0)"),
+            " frame, selected with ",
+            text.link(ui.screen.mode()),
+            " retracted. The writes ride the shared ",
+            text.link(demo.create.mount()),
+            " skeleton ([ADR-0218](adr/0218-the-pattern-constructor.md)) around the standard ",
+            text.link(ui.morph.create()),
+            " writer; both fresh ids are minted at the gesture (product first, then morph) and the batch clause stays pure."
+        ])
+        text.para([
+            "The transcript is separate ",
+            text.link(repl.entry.session()),
+            " entities keyed by the session, so a fresh session starts with zero entries. Every session is its own entity: two session morphs on one screen edit their own lines independently, the shared-state rule binding morphs that present the same session, not the family. The demo sessions and the home board's repl link stay untouched.",
+            " The registration: a ",
+            text.link(db.create()),
+            " member whose ",
+            text.link(db.create.type()),
+            " names the product ",
+            text.code("repl.session()"),
+            " and whose row label is its type head through ",
+            text.link(demo.create.row_label()),
+            "; no label attr is minted. The registry now lists seven constructors; the seven-row menu is ",
+            text.code("8 + 14 * 7 = 106"),
+            " pixels at width 200 (the repl row sixth, the pattern form seventh), and the review surface is the create flow itself plus the multi-session independence check (no gallery board change)."
+        ])
+    ])
+    db.schema(db.command())
+    db.schema(db.create())
+    db.create.type(repl.session())
+    db.shape([ui.screen(), repl.session(), ui.morph()])
+
+    db.command.batch(batch, screen, session, new)::
+        session_moves = [
+            [db.op.assert(), session, db.schema(), repl.session()]
+            [db.op.assert(), session, repl.session.input(), ""]
+            [db.op.assert(), session, repl.session.caret(), 0]
+            [db.op.assert(), session, repl.session.anchor(), 0]
+            [db.op.assert(), session, repl.session.env(), {}]
+            [db.op.assert(), session, repl.session.seq(), 0]
+        ]
+        params = [[ui.morph.size(), size(288.0, 144.0)]]
+        demo.create.mount(mounted, new, session, repl.session(), screen, params, [repl.session()])
+        list.append(batch, session_moves, mounted)
+    end
+
+    test()::
+        // the registration: a registry member whose type names the product
+        test.ok(db.datom(db.schema(demo.morph.new.repl.session(), db.create())))
+        test.ok(db.datom(db.create.type(demo.morph.new.repl.session(), repl.session())))
+        test.screen(s, b, 280.0, 140.0)
+        db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
+        uuid.now(session)
+        uuid.now(n)
+        db.command.execute(tx, demo.morph.new.repl.session(s, session, n))
+        // one stamped transaction, naming the constructor
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(demo.morph.new.repl.session(s, session, n), stamp)
+        // the product is the demo.repl.session normative blank
+        test.ok(db.datom(session, db.schema(), repl.session()))
+        test.ok(db.datom(session, repl.session.input(), ""))
+        test.ok(db.datom(session, repl.session.caret(), 0))
+        test.ok(db.datom(session, repl.session.anchor(), 0))
+        test.ok(db.datom(session, repl.session.env(), {}))
+        test.ok(db.datom(session, repl.session.seq(), 0))
+        test.fail(db.datom(_, repl.entry.session(), session))
+        // the attr_required probe guards the blank: every required attr is
+        // present on the fresh session
+        required = [a for db.datom(repl.session(), db.schema.attr_required(), a)]
+        present = [a for list.member(a, required), db.datom(session, a, _)]
+        test.eq(required, present)
+        // the mount
+        test.ok(db.datom(ui.morph.value(n, session)))
+        test.ok(db.datom(ui.morph.view(n, repl.session())))
+        test.ok(db.datom(ui.morph.parent(n, s)))
+        test.ok(db.datom(ui.morph.size(n, size(288.0, 144.0))))
+        test.ok(db.datom(ui.screen.selected(s, n)))
+        test.fail(db.datom(ui.screen.mode(s, _)))
+        // the cascade: session morphs count their own view family
+        uuid.now(session2)
+        uuid.now(n2)
+        db.command.execute(_, demo.morph.new.repl.session(s, session2, n2))
+        db.datom(ui.morph.position(n2, point(p2x, p2y)))
+        db.datom(ui.morph.position(n, point(p1x, p1y)))
+        test.eq(p2x, p1x + 20.0)
+        test.eq(p2y, p1y + 20.0)
+    end
+
+    test("typing and submitting in the fresh session accrues its own entry, and undo steps it")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(session)
+        uuid.now(n)
+        db.command.execute(_, demo.morph.new.repl.session(s, session, n))
+        test.deliver(n, ui.event.key("1", {}))
+        test.deliver(n, ui.event.key(" ", {}))
+        test.deliver(n, ui.event.key("+", {}))
+        test.deliver(n, ui.event.key(" ", {}))
+        test.deliver(n, ui.event.key("2", {}))
+        db.datom(repl.session.input(session, typed))
+        test.eq("1 + 2", typed)
+        test.deliver(n, ui.event.key("enter", {}))
+        test.ok(db.datom(repl.session.input(session, "")))
+        db.datom(repl.session.seq(session, seq_n))
+        test.eq(1, seq_n)
+        list.count(entry_n, db.datom(_, repl.entry.session(), session))
+        test.eq(1, entry_n)
+        db.datom(entry, repl.entry.session(), session)
+        test.ok(db.datom(repl.entry.seq(entry, 1)))
+        test.ok(db.datom(repl.entry.kind(entry, repl.entry.input())))
+        test.ok(db.datom(repl.entry.value(entry, "1 + 2")))
+        // undo of the submit steps the entry and restores the typed line
+        db.datom(submit_tx, db.tx.command(), repl.session.submit(session, _, _))
+        db.command.execute(_, db.tx.undo(submit_tx))
+        test.fail(db.datom(_, repl.entry.session(), session))
+        test.ok(db.datom(repl.session.input(session, "1 + 2")))
+        db.datom(repl.session.seq(session, seq_n2))
+        test.eq(0, seq_n2)
+    end
+
+    test("two session morphs edit their own lines independently")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(s1)
+        uuid.now(s2)
+        uuid.now(n1)
+        uuid.now(n2)
+        db.command.execute(_, demo.morph.new.repl.session(s, s1, n1))
+        db.command.execute(_, demo.morph.new.repl.session(s, s2, n2))
+        test.fail(s1 = s2)
+        test.fail(n1 = n2)
+        test.deliver(n1, ui.event.key("1", {}))
+        test.deliver(n2, ui.event.key("2", {}))
+        test.ok(db.datom(repl.session.input(s1, "1")))
+        test.ok(db.datom(repl.session.input(s2, "2")))
+        test.deliver(n1, ui.event.key("enter", {}))
+        test.deliver(n2, ui.event.key("enter", {}))
+        list.count(e1_n, db.datom(_, repl.entry.session(), s1))
+        list.count(e2_n, db.datom(_, repl.entry.session(), s2))
+        test.eq(1, e1_n)
+        test.eq(1, e2_n)
+        db.datom(e1, repl.entry.session(), s1)
+        db.datom(e2, repl.entry.session(), s2)
+        test.ok(db.datom(repl.entry.value(e1, "1")))
+        test.ok(db.datom(repl.entry.value(e2, "2")))
+        test.fail(e1 = e2)
     end
 )
 

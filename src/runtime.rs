@@ -288,8 +288,13 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
         return false;
     }
     // ADR-0214's theme-duplicate constructor: a log seeded before it re-lands
-    // the demo definitions once so the six-row create menu lists it.
+    // the demo definitions once so the create menu lists it.
     if id(m, "demo.morph.new.color.theme").is_err() {
+        return false;
+    }
+    // ADR-0221's REPL session constructor: a log seeded before it re-lands
+    // the demo definitions once so the seven-row create menu lists it.
+    if id(m, "demo.morph.new.repl.session").is_err() {
         return false;
     }
     // ADR-0185's song gallery: a log seeded before the cue-form song re-lands

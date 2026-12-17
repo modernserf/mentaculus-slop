@@ -273,6 +273,7 @@ Quick reference only; canonical names and full definitions live in [glossary.mnt
 - [0216 — The pattern view — the punned tile-specimen card, the `pattern.scale` zoom param, the shared `pattern.view.tiles` geometry, the empty-card degrade, and the pinned classic-Mac packing](adr/0216-the-pattern-view.md)
 - [0217 — The pattern editor — the `pattern.get`/`pattern.set`/`pattern.fill` bit builtins, the single-ink click/drag gesture, the demo tile editor and its golden](adr/0217-the-pattern-editor.md)
 - [0218 — The pattern constructor — the two-field form, the shared `demo.create.mount` skeleton, the bounded square size, the blank product, and the in-place transform to the editor](adr/0218-the-pattern-constructor.md)
+- [0221 — The REPL session constructor — `demo.morph.new.repl.session`'s `demo.repl.session` blank pin, the punned-view mount, the seven-row menu geometry, and the multi-session review surface](adr/0221-the-repl-session-constructor.md)
 
 ## Backlog
 
@@ -356,3 +357,4 @@ The backlog is the single home for work not yet done — both undecided question
 - [#0121594caf87 — Collision-aware label display and generic label editing](backlog/0121594caf87-label-disambiguation-and-editing.md)
 - [#a2695c2ecee2 — Multiple and clipped surface shadows](backlog/a2695c2ecee2-surface-shadow-shapes.md)
 - [#e6748924f773 — Scheduler clone costs beyond the shared task view](backlog/e6748924f773-scheduler-clone-costs.md)
+- [#3ca875db9c8b — Session roster and picker: reopen a session](backlog/3ca875db9c8b-session-roster-picker.md)

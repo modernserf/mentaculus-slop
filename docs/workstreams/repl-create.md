@@ -42,4 +42,4 @@ A session is also the _cheapest possible_ constructor product: the schema's five
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 - **Merge-order note**: consumes the skeleton from `color-create` phase 1 — land that first if both are open; if dropped, take over the promotion.
 
-Status: triaged; awaiting sandbox handoff.
+Status: merged into main on 2026-12-16.
