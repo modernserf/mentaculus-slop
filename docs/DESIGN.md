@@ -288,6 +288,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0234 — The palette cycle phase — `ui.section.cycle`, paint-time slot rotation, and the theme2 specimens](adr/0234-the-palette-cycle-phase.md)
 - [0235 — The source formatter — structured trivia, forward comment attachment, and column-mode layout of `.mnt` sources](adr/0235-source-formatter.md)
 - [0236 — Source formatter implementation clarifications — hard-separator safety, delimiter hugs, and paragraph-broken clause attrs](adr/0236-source-formatter-implementation-clarifications.md)
+- [0238 — The diagnostics model and the static lint — spanned diagnostics, named rules, and comment-directive suppression](adr/0238-diagnostics-and-lint.md)
 
 ## Backlog
 
@@ -323,12 +324,12 @@ The backlog is the single home for work not yet done — both undecided question
 - [#a6e571bd7d5f — Bitmap editor brush size](backlog/a6e571bd7d5f-bitmap-editor-brush-size.md)
 - [#9a259913ecde — Bitmap editor brush pattern](backlog/9a259913ecde-bitmap-editor-brush-pattern.md)
 - [#53ca7e9d13d1 — Bitmap editor eyedropper](backlog/53ca7e9d13d1-bitmap-eyedropper.md)
-- [#0bff540a5ac4 — The goimports-style .mnt lint companion](backlog/0bff540a5ac4-lint-companion.md)
 - [#986c9d4ac6ca — The opt-in .mnt spelling normalizer](backlog/986c9d4ac6ca-spelling-normalizer.md)
 - [#ac4fdc251475 — DB-resident source formatting and editor format commands](backlog/ac4fdc251475-source-format-command.md)
 
 ### Decided, not built
 
+- [#0bff540a5ac4 — The static .mnt lint — diagnostics, rules, and suppression](backlog/0bff540a5ac4-lint-companion.md)
 - [#ef65b52d7bf8 — Deeper glossary validation](backlog/ef65b52d7bf8-validator-depth.md)
 - [#1014f622dab4 — Morph view editing: in-palette fields and multi-select](backlog/1014f622dab4-morph-view-editing.md)
 - [#9fa660eba64e — Display-state galleries: focus, hover, and the caret](backlog/9fa660eba64e-display-state-galleries.md)
