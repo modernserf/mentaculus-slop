@@ -1,7 +1,8 @@
 //! `mentaculus-ls` — the Mentaculus language server (ADR-0099): a stdio LSP
 //! over the engine's own front end, serving tier 1 — file-resident
 //! definitions — plus its two riders, hover (an entry's `db.doc` rendered
-//! as markdown) and publish-diagnostics (parse errors with spans). The
+//! as markdown) and publish-diagnostics (parse errors plus the lint pass,
+//! tier 2 of ADR-0099 per ADR-0238). The
 //! index is `mentaculus_slop::index`; this binary owns only the protocol:
 //! full-text sync, the byte-offset → UTF-16 position mapping (one
 //! conversion point, astral-correct), and the file:// URI codec. No
@@ -33,6 +34,7 @@ fn main() -> std::io::Result<()> {
 mod native {
     use lsp_server::{Connection, ErrorCode, Message, Notification, RequestId, Response};
     use mentaculus_slop::index::{self, FileIndex};
+    use mentaculus_slop::lint;
     use serde::{Deserialize, Serialize};
     use serde_json::{Value, json};
     use std::collections::BTreeMap;
@@ -331,24 +333,24 @@ mod native {
             None
         }
 
-        /// Publish one file's parse errors as diagnostics. Files with no
-        /// entry (never scanned/opened) are published empty to clear.
+        /// Publish one file's diagnostics: parse errors plus the lint pass
+        /// over the engine's own front end (tier 2, ADR-0099/ADR-0238). Files
+        /// with no entry (never scanned/opened) are published empty to clear.
         fn publish(&self, connection: &Connection, path: &Path) {
             let Some(file) = self.files.get(path) else {
                 return;
             };
-            let diagnostics: Vec<Value> = file
-                .index
-                .errors
-                .iter()
-                .map(|e| {
+            let diagnostics: Vec<Value> = lint::lint_file(path, &file.text)
+                .into_iter()
+                .map(|d| {
                     json!({
                         "range": {
-                            "start": file.line_index.position(&file.text, e.span.start),
-                            "end": file.line_index.position(&file.text, e.span.end.max(e.span.start)),
+                            "start": file.line_index.position(&file.text, d.span.start),
+                            "end": file.line_index.position(&file.text, d.span.end.max(d.span.start)),
                         },
-                        "severity": 1,
-                        "message": e.message,
+                        "severity": d.severity.lsp_code(),
+                        "code": d.rule,
+                        "message": d.message,
                         "source": "mentaculus",
                     })
                 })

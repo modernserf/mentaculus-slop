@@ -1049,7 +1049,7 @@ ui.button.preset(
         checked = [
             1
             for
-                list.member([component, clause], members)
+                list.member([_component, clause], members)
                 box(clause, _, [params, _, _])
                 list.length(3, params)
                 apply([tree, enabled, "go"], clause)
@@ -1211,7 +1211,7 @@ ui.button.toggle(
             "browse"
         )
         test.ok(ui.button.toggle.is_toggled(fail(), off))
-        ui.section(u_props, u_kids) = off
+        ui.section(u_props, _u_kids) = off
         map.get(ok(ui.capture(u_kinds)), u_props, ui.section.capture())
         test.eq({ui.event.click()}, u_kinds)
     end
@@ -1534,7 +1534,7 @@ ui.doc.links(
         // normalized block list: one record per link, target preserved
         ui.doc.links(one, [text.para(["see ", text.link("doc.md § A", ["the doc"]), "."])], 200.0)
         test.eq(1, @list.length(one))
-        ui.doc.link(t0, i0, p0, s0) = @list.first(one)
+        ui.doc.link(t0, i0, _p0, _s0) = @list.first(one)
         test.eq("doc.md § A", t0)
         test.eq(0, i0)
         // arbitrary target values travel verbatim, entity boxes included
@@ -1564,7 +1564,7 @@ ui.doc.links(
         test.eq(@list.length(wrapped), @list.length([i for list.member(i, widxs), i = 0]))
         test.eq(
             @list.length(wrapped)
-            @list.length([z for list.member(t, wtgts), t = "long-target-doc"])
+            @list.length([_z for list.member(t, wtgts), t = "long-target-doc"])
         )
         list.collect(ys, [y]:: list.member(wr, wrapped), ui.doc.link(_, _, point(_, y), _) = wr end)
         list.length(nys, [y for list.member(y, ys), y = @list.first(ys)])
@@ -2279,10 +2279,10 @@ ui.field.backspace(
         test.eq("hell", b)
         test.eq(4, c)
         test.eq(4, a)
-        ui.field.backspace([b0, c0, a0], "hello", 0, 0)
+        ui.field.backspace([b0, c0, _a0], "hello", 0, 0)
         test.eq("hello", b0)
         test.eq(0, c0)
-        ui.field.backspace([b2, c2, a2], "hello", 1, 4)
+        ui.field.backspace([b2, c2, _a2], "hello", 1, 4)
         test.eq("ho", b2)
         test.eq(1, c2)
     end
@@ -2314,13 +2314,13 @@ ui.field.delete(
     end
 
     test()::
-        ui.field.delete([b, c, a], "hello", 0, 0)
+        ui.field.delete([b, c, _a], "hello", 0, 0)
         test.eq("ello", b)
         test.eq(0, c)
-        ui.field.delete([b5, c5, a5], "hello", 5, 5)
+        ui.field.delete([b5, c5, _a5], "hello", 5, 5)
         test.eq("hello", b5)
         test.eq(5, c5)
-        ui.field.delete([b2, c2, a2], "hello", 1, 4)
+        ui.field.delete([b2, c2, _a2], "hello", 1, 4)
         test.eq("ho", b2)
         test.eq(1, c2)
     end
@@ -2411,14 +2411,14 @@ ui.field.edit(
     end
 
     test()::
-        ui.field.edit([b, c, a], "he", 2, 2, ui.event.key("l", {}), ui.doc.style.body())
+        ui.field.edit([b, c, _a], "he", 2, 2, ui.event.key("l", {}), ui.doc.style.body())
         test.eq("hel", b)
         test.eq(3, c)
-        ui.field.edit([b2, c2, a2], "hel", 3, 3, ui.event.key("backspace", _), ui.doc.style.body())
+        ui.field.edit([b2, c2, _a2], "hel", 3, 3, ui.event.key("backspace", _), ui.doc.style.body())
         test.eq("he", b2)
         test.eq(2, c2)
         ui.field.edit(
-            [b3, c3, a3]
+            [b3, c3, _a3]
             "he"
             2
             2
@@ -2606,7 +2606,7 @@ ui.field.move(
     ])
     db.schema(predicate())
 
-    [out, s, c, a, delta]::
+    [out, s, c, _a, delta]::
         string.length(n, s)
         moved = c + delta
         try moved < 0 then caret = 0 else try moved > n then caret = n else caret = moved end end
@@ -2618,9 +2618,9 @@ ui.field.move(
         test.eq("hello", b)
         test.eq(1, c)
         test.eq(1, a)
-        ui.field.move([b0, c0, a0], "hello", 2, 4, -9)
+        ui.field.move([_b0, c0, _a0], "hello", 2, 4, -9)
         test.eq(0, c0)
-        ui.field.move([bn, cn, an], "hello", 2, 4, 99)
+        ui.field.move([_bn, cn, _an], "hello", 2, 4, 99)
         test.eq(5, cn)
     end
 )
@@ -2902,7 +2902,7 @@ ui.font(
         // referencing style in entity order (the demo scene's body style;
         // the same face and size as the doc view's body style, so the row
         // renders identically either way)
-        frags = [f1, f2]
+        frags = [f1, _f2]
         ui.text(fp1, _) = f1
         map.get(ok(st1), fp1, ui.text.style())
         test.ok(db.datom(ui.style.font_face(st1, font.body.regular())))
@@ -4142,10 +4142,10 @@ ui.input.headline(
         )
         ui.section(iprops, ikids) = inp
         map.get(ok(size(96.0, 22.0)), iprops, ui.section.size())
-        ikids = [bg, fld]
+        ikids = [_bg, fld]
         ui.section(fprops2, fkids2) = fld
         map.get(ok(ui.caret(_, 16.0)), fprops2, ui.section.caret())
-        fkids2 = [sel, txt]
+        fkids2 = [_sel, txt]
         ui.text(tprops2, "go") = txt
         map.get(ok(tst), tprops2, ui.text.style())
         test.eq(tst, ui.input.headline.text())
@@ -4365,7 +4365,7 @@ ui.input.preset(
             }
             ["hi", 2, 2]
         )
-        ui.section(marked_props, marked_kids) = marked
+        ui.section(_marked_props, marked_kids) = marked
         marked_kids = [_, marked_field]
         ui.section(marked_fprops, _) = marked_field
         map.get(ok(ui.caret(_, _)), marked_fprops, ui.section.caret())
@@ -4379,7 +4379,7 @@ ui.input.preset(
             }
             ["hi", 2, 2]
         )
-        ui.section(lost_props, lost_kids) = lost
+        ui.section(_lost_props, lost_kids) = lost
         lost_kids = [_, lost_field]
         ui.section(lost_fprops, _) = lost_field
         map.get(no_caret, lost_fprops, ui.section.caret())
@@ -5048,7 +5048,7 @@ ui.line.style(
     end
 
     test()::
-        test.screen(screen, board, 280.0, 140.0)
+        test.screen(_screen, board, 280.0, 140.0)
         uuid.now(morph)
         uuid.now(thin)
         uuid.now(bare)
@@ -5176,7 +5176,7 @@ ui.morph.close_batch(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         uuid.now(other)
         db.transact(
@@ -5366,7 +5366,7 @@ ui.morph.create(
         db.datom(db.tx.command(tx, stamp))
         test.eq(ui.morph.create(n, "alpha", value(), s, point(30.0, 20.0), params), stamp)
         // a board parent writes neither: the morph lands, no selection, no mode
-        db.command.execute(tx2, ui.morph.create(nb, "beta", value(), b, point(1.0, 2.0), []))
+        db.command.execute(_tx2, ui.morph.create(nb, "beta", value(), b, point(1.0, 2.0), []))
         test.ok(db.datom(ui.morph.parent(nb, b)))
         test.fail(db.datom(b, ui.screen.selected(), _))
         test.fail(db.datom(b, ui.screen.mode(), _))
@@ -5716,7 +5716,7 @@ ui.morph.presenting(
         // the viewport rides the conversion: panning the embed moves the
         // sub-board's coordinates one level out
         db.transact(_, [[embed, ui.board.viewport(), point(5.0, 7.0)]])
-        ui.morph.presenting(pres5, off5, sub, [])
+        ui.morph.presenting(_pres5, off5, sub, [])
         test.eq(off5, point(26.0, 24.0))
         // an unpresented board fails: absence, never a throw
         uuid.now(lonely)
@@ -5903,7 +5903,7 @@ ui.morph.spawn(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(_s, b, 280.0, 140.0)
         uuid.now(n)
         db.command.execute(
             _
@@ -6098,7 +6098,7 @@ ui.picker(
     end
 
     test("renders rows with the db.label fallback and no mark by default")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         uuid.now(parent)
         uuid.now(a)
@@ -6153,7 +6153,7 @@ ui.picker(
     end
 
     test("a present select click runs the pick and closes the menu in one stamp")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         uuid.now(parent)
         uuid.now(a)
@@ -6185,14 +6185,14 @@ ui.picker(
         test.fail(db.datom(ui.picker.rows(m, _)))
         test.ok(db.datom(db.doc(a, "picked")))
         test.fail(db.datom(ui.screen.selected(s, _)))
-        stamps = [st for db.datom(tx, db.tx.command(), st)]
+        stamps = [st for db.datom(_tx, db.tx.command(), st)]
         test.ok(list.member(example.pick(m, a), stamps))
     end
 
     test(
         "an absent select click completes the chosen command with the screen and mints at the gesture"
     )::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         db.transact(
             _
@@ -6210,7 +6210,7 @@ ui.picker(
         test.fail(db.datom(ui.morph.view(m, _)))
         db.datom(ui.screen.selected(s, picked))
         test.fail(picked = m)
-        stamps = [st for db.datom(tx, db.tx.command(), st)]
+        stamps = [st for db.datom(_tx, db.tx.command(), st)]
         test.ok(list.member(ui.screen.select(s, picked), stamps))
     end
 )
@@ -6517,7 +6517,7 @@ ui.picker.mount(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(parent)
         uuid.now(a)
         uuid.now(b2)
@@ -6695,7 +6695,7 @@ ui.picker.row_command(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(picker)
         db.transact(
             _
@@ -6757,7 +6757,7 @@ ui.picker.row_label(
     end
 
     test()::
-        test.screen(scr, b, 280.0, 140.0)
+        test.screen(_scr, _b, 280.0, 140.0)
         uuid.now(m)
         uuid.now(m2)
         uuid.now(row)
@@ -6815,7 +6815,7 @@ ui.picker.row_sections(
     end
 
     test()::
-        test.screen(scr, b, 280.0, 140.0)
+        test.screen(_scr, _b, 280.0, 140.0)
         uuid.now(m)
         uuid.now(parent)
         uuid.now(a)
@@ -7037,7 +7037,7 @@ ui.picker.run(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         uuid.now(row)
         db.transact(
@@ -7057,7 +7057,7 @@ ui.picker.run(
         test.fail(db.datom(ui.picker.rows(m, _)))
         test.fail(db.datom(ui.screen.selected(s, _)))
         test.ok(db.datom(db.doc(row, "picked")))
-        stamps = [st for db.datom(tx2, db.tx.command(), st)]
+        stamps = [st for db.datom(_tx2, db.tx.command(), st)]
         test.ok(list.member(example.pick(m, row), stamps))
         // veto: the picker stands, nothing commits
         uuid.now(m2)
@@ -7293,7 +7293,7 @@ ui.rect.style(
     end
 
     test()::
-        test.screen(screen, board, 280.0, 140.0)
+        test.screen(_screen, board, 280.0, 140.0)
         uuid.now(morph)
         uuid.now(bare)
         db.transact(
@@ -8234,7 +8234,7 @@ ui.route.release(
         ui.route.press(_, g2, board_tree, point(30.0, 30.0))
         ui.route.release(d2, board_tree, point(30.0, 30.0), g2, point(30.0, 30.0))
         list.length(2, d2)
-        d2 = [[_, up2], [_, click2]]
+        d2 = [[_, _up2], [_, click2]]
         test.eq(ui.event.click(point(10.0, 10.0)), click2)
         // the free arm: nothing on the tree captures pointer.up, dropped
         ui.route.release(d3, board_tree, point(150.0, 100.0), fail(), point(0.0, 0.0))
@@ -8598,17 +8598,17 @@ ui.screen.advance(
         test.eq(m5, [[base, a, b], 1])
         ui.screen.advance(m6, m5, ui.screen.forward(), b)
         test.eq(m6, [[base, a, b], 2])
-        test.fail(ui.screen.advance(m7, m6, ui.screen.forward(), base))
+        test.fail(ui.screen.advance(_m7, m6, ui.screen.forward(), base))
         ui.screen.advance(m8, m6, ui.screen.back(), base)
         test.eq(m8, [[base, a, b], 1])
         ui.screen.advance(m9, m8, ui.screen.back(), base)
         test.eq(m9, [[base, a, b], 0])
-        test.fail(ui.screen.advance(m10, m9, ui.screen.back(), base))
+        test.fail(ui.screen.advance(_m10, m9, ui.screen.back(), base))
         ui.screen.advance(m11, m9, ui.screen.navigate(), a)
         test.eq(m11, [[base, a], 1])
         ui.screen.advance(m12, [[], 0], ui.screen.navigate(), a)
         test.eq(m12, [[a], 0])
-        test.fail(ui.screen.advance(m13, [[], 0], ui.screen.back(), a))
+        test.fail(ui.screen.advance(_m13, [[], 0], ui.screen.back(), a))
     end
 )
 
@@ -8666,7 +8666,7 @@ ui.screen.back(
         db.command.execute(_, ui.screen.back(screen, board, {}))
         test.ok(db.datom(ui.screen.board(screen, board)))
         test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
-        db.datom(db.tx.command(tx, ui.screen.back(screen, board, {})))
+        db.datom(db.tx.command(_tx, ui.screen.back(screen, board, {})))
     end
 )
 
@@ -8733,7 +8733,7 @@ ui.screen.forward(
         db.command.execute(_, ui.screen.forward(screen, board, {}))
         test.ok(db.datom(ui.screen.board(screen, board)))
         test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
-        db.datom(db.tx.command(tx, ui.screen.forward(screen, board, {})))
+        db.datom(db.tx.command(_tx, ui.screen.forward(screen, board, {})))
     end
 )
 
@@ -8916,7 +8916,7 @@ ui.screen.layer.hide(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.command.execute(_, ui.screen.layer.hide(s, ui.screen.layer.board()))
         test.ok(db.datom(ui.screen.hidden(s, ui.screen.layer.board())))
         db.command.execute(_, ui.screen.layer.hide(s, ui.screen.layer.board()))
@@ -8956,7 +8956,7 @@ ui.screen.layer.show(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.command.execute(_, ui.screen.layer.show(s, ui.screen.layer.chrome()))
         test.fail(db.datom(ui.screen.hidden(s, ui.screen.layer.chrome())))
         db.datom(db.command.batch(ui.screen.layer.show(), clause))
@@ -9003,7 +9003,7 @@ ui.screen.layer.toggle(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.command.execute(_, ui.screen.layer.toggle(s, ui.screen.layer.board()))
         test.ok(db.datom(ui.screen.hidden(s, ui.screen.layer.board())))
         db.datom(db.command.batch(ui.screen.layer.toggle(), clause))
@@ -9107,7 +9107,7 @@ ui.screen.mode.set(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
         test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
@@ -9310,7 +9310,7 @@ ui.screen.mute(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.command.execute(_, ui.screen.mute(s))
         test.ok(db.datom(ui.screen.muted(s, ui.screen.muted())))
         db.command.execute(_, ui.screen.mute(s))
@@ -9399,7 +9399,7 @@ ui.screen.navigate(
         db.command.execute(_, ui.screen.navigate(screen, target, {}))
         test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
         test.ok(db.datom(ui.screen.history(screen, [[target, target], 1])))
-        db.datom(db.tx.command(tx, ui.screen.navigate(screen, target, {})))
+        db.datom(db.tx.command(_tx, ui.screen.navigate(screen, target, {})))
     end
 )
 
@@ -9669,7 +9669,7 @@ ui.screen.set_theme(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(t)
         db.transact(
             _
@@ -9734,7 +9734,7 @@ ui.screen.set_volume(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.command.execute(_, ui.screen.set_volume(s, 0.25))
         test.ok(db.datom(ui.screen.volume(s, 0.25)))
         db.command.execute(_, ui.screen.set_volume(s, 0.25))
@@ -9941,7 +9941,7 @@ ui.screen.spring.hold(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.command.execute(_, ui.screen.spring.hold(s))
         test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         test.ok(db.datom(ui.screen.spring(s, ui.screen.spring())))
@@ -9989,7 +9989,7 @@ ui.screen.spring.release(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.command.execute(_, ui.screen.spring.release(s))
         test.fail(db.datom(ui.screen.spring(s, ui.screen.spring())))
         db.command.execute(_, ui.screen.spring.hold(s))
@@ -10058,7 +10058,7 @@ ui.screen.unmute(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.command.execute(_, ui.screen.mute(s))
         db.command.execute(_, ui.screen.unmute(s))
         test.fail(db.datom(ui.screen.muted(s, _)))
@@ -11311,7 +11311,7 @@ ui.text.style(
     end
 
     test()::
-        test.screen(screen, board, 280.0, 140.0)
+        test.screen(_screen, board, 280.0, 140.0)
         uuid.now(morph)
         uuid.now(bare)
         uuid.now(baretext)
@@ -11357,7 +11357,7 @@ ui.text.style(
         // the wrap: two fragment lines at the 240-wide frame's body width
         ui.section(_, blocks) = doc_el
         ui.section(_, frags) = @list.first(blocks)
-        frags = [f1, f2]
+        frags = [f1, _f2]
         f1 = ui.text(fp1, _)
         map.get(ok(st1), fp1, ui.text.style())
         test.eq(ui.doc.style.body(), st1)
@@ -11535,7 +11535,7 @@ ui.tree.tagged.walk(
     db.schema(predicate())
 
     [sec, tree, tag]::
-        ui.section(props, kids) = tree
+        ui.section(props, _kids) = tree
         map.get(ok(stamped), props, ui.section.tag())
         stamped = tag
         sec = tree
@@ -11816,7 +11816,7 @@ ui.view.fits(
         test.fail(ui.view.fits(type_view, "s"))
         uuid.now(undeclared)
         test.fail(ui.view.fits(undeclared, 1))
-        test.fail(ui.view.fits(any_view, nv))
+        test.fail(ui.view.fits(any_view, _nv))
         // the box leg: a box value fits a schema-ref declaration by id
         // alone -- the head reaches the schema, the box's content (arity,
         // items) unchecked, so the partial command and the shape-violating
@@ -12160,7 +12160,7 @@ ui.view.param.set(
             ]
         )
         // the defaulted declaration: the write lands, retract-carried
-        db.command.execute(tx, ui.view.param.set(m, bitmap.scale(), 4))
+        db.command.execute(_tx, ui.view.param.set(m, bitmap.scale(), 4))
         test.ok(db.datom(bitmap.scale(m, 4)))
         db.command.execute(tx2, ui.view.param.set(m, bitmap.scale(), 4))
         db.datom(db.tx.command(tx2, ui.view.param.set(m, bitmap.scale(), 4)))

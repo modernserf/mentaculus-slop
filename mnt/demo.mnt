@@ -734,7 +734,7 @@ demo.inspector.dispatch(
     // the extension fallback (ADR-0144): a tag no pane clause claimed is
     // the selected morph's view's business -- the whole event rides, the
     // walk translating its points into the extension-local space
-    [morph, s, tag, ev]::
+    [morph, s, _tag, ev]::
         demo.inspector.extension(morph, s, ev)
     end
 )
@@ -758,7 +758,7 @@ demo.inspector.extension(
     ])
     db.schema(predicate())
 
-    [morph, s, ev]::
+    [_morph, s, ev]::
         db.datom(ui.screen.selected(s, sel))
         db.datom(ui.morph.view(sel, vref))
         db.datom(ui.view.inspector_handle(vref, hclause))
@@ -802,7 +802,7 @@ demo.inspector.extension(
     end
 
     test("the walk declines when nothing hosts the event")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(screen, _home, _elsewhere, shape, insp)
         // no selection: the headline read fails
         test.fail(demo.inspector.extension(insp, screen, ui.event.key("enter", {})))
         // a selection whose view carries no clause: the clause read fails
@@ -973,7 +973,7 @@ demo.inspector.nav_half(
     ])
     db.schema(predicate())
 
-    [secs, morph, s, board_label, back_on, fwd_on]::
+    [secs, _morph, _s, board_label, back_on, fwd_on]::
         demo.inspector.cell(board_sec, "history", 12.0, 46.0, 112.0, board_label, ok())
         demo.inspector.button(back_sec, "back", 12.0, 68.0, 36.0, back_on)
         demo.inspector.button(home_sec, "home", 50.0, 68.0, 40.0, ok())
@@ -982,22 +982,22 @@ demo.inspector.nav_half(
     end
 
     test("the board tier paints the history cell and the toolbar-order nav row")::
-        demo.inspector.nav_half(secs, insp, screen, "home", fail(), fail())
-        secs = [board_sec, back_sec, home_sec, fwd_sec]
+        demo.inspector.nav_half(secs, _insp, _screen, "home", fail(), fail())
+        secs = [board_sec, back_sec, home_sec, _fwd_sec]
         ui.section(bprops, _) = board_sec
         map.get(ok(btag), bprops, ui.section.tag())
         test.eq("history", btag)
         map.get(ok(bcap), bprops, ui.section.capture())
         ui.capture(bkinds) = bcap
         test.eq({ui.event.click()}, bkinds)
-        ui.section(bkprops, bkids) = board_sec
+        ui.section(_bkprops, bkids) = board_sec
         list.rest(btexts, bkids)
         list.first(btext, btexts)
         ui.text(_, "home") = btext
         ui.section(hprops, _) = home_sec
         test.ok(map.get(ok(_), hprops, ui.section.capture()))
         ui.section(backprops, backkids) = back_sec
-        test.fail(map.get(ok(anycap), backprops, ui.section.capture()))
+        test.fail(map.get(ok(_anycap), backprops, ui.section.capture()))
         backkids = [brect, _]
         ui.rect(brprops) = brect
         map.get(ok(bstyle), brprops, ui.rect.style())
@@ -1046,7 +1046,7 @@ demo.inspector.create_row(
         // stamped and unclaimed -- the seat's identity, no click ever
         // carrying it (ADR-0149)
         ui.section(fprops, fkids) = find_sec
-        test.fail(map.get(ok(fcap), fprops, ui.section.capture()))
+        test.fail(map.get(ok(_fcap), fprops, ui.section.capture()))
         map.get(ok(ftag), fprops, ui.section.tag())
         test.eq("find", ftag)
         map.get(ok(fpos), fprops, ui.section.position())
@@ -1216,7 +1216,7 @@ demo.morph.new.open(
     end
 
     test("the menu mounts through the shared walk with the registry config")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
         db.command.execute(_, demo.morph.new.open(s, m))
@@ -1253,12 +1253,12 @@ demo.morph.new.open(
     end
 
     test("the menu renders the registry's rows over the card")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         db.command.execute(_, demo.morph.new.open(s, m))
         db.datom(ui.view.render(ui.picker(), rclause))
         apply([tree, m], rclause)
-        ui.section(props, kids) = tree
+        ui.section(props, _kids) = tree
         map.get(ok(capture), props, ui.section.capture())
         ui.capture(kinds) = capture
         test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
@@ -1280,7 +1280,7 @@ demo.morph.new.open(
     end
 
     test("the row click closes the menu and executes the constructor in one stamp")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         db.transact(_, [[s, ui.screen.selected(), m]])
         db.command.execute(_, demo.morph.new.open(s, m))
@@ -1297,7 +1297,7 @@ demo.morph.new.open(
     end
 
     test("the fourth row creates an opaque-black color editor in browse and one undo removes it")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         db.command.execute(_, demo.morph.new.open(s, m))
         // the color constructor sorts fourth in id order: its band is the
@@ -1323,7 +1323,7 @@ demo.morph.new.open(
     end
 
     test("the color row hands off from select mode and undo restores the mode")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         db.command.execute(_, demo.morph.new.open(s, m))
         // re-arm select after the mount's own handoff, so the pick's create
@@ -1341,7 +1341,7 @@ demo.morph.new.open(
     end
 
     test("the fifth row duplicates the active theme and undo removes both fresh entities")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.transact(_, [[s, ui.screen.theme(), demo.theme.solarized.dark()]])
         uuid.now(m)
         db.command.execute(_, demo.morph.new.open(s, m))
@@ -1374,7 +1374,7 @@ demo.morph.new.open(
     end
 
     test("the sixth row creates a fresh REPL session in browse and one undo removes it")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         db.command.execute(_, demo.morph.new.open(s, m))
         // the repl.session constructor sorts sixth in id order: its band is
@@ -1414,7 +1414,7 @@ demo.morph.new.open(
     end
 
     test("the repl row hands off from select mode and undo restores the mode")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         db.command.execute(_, demo.morph.new.open(s, m))
         // re-arm select after the mount's own handoff, so the pick's create
@@ -1434,7 +1434,7 @@ demo.morph.new.open(
     end
 
     test("a goal submitted in the created session accrues an entry naming it")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         db.command.execute(_, demo.morph.new.open(s, m))
         test.deliver(m, ui.event.click(point(100.0, 81.0)))
@@ -1458,7 +1458,7 @@ demo.morph.new.open(
     end
 
     test("two created session morphs edit their own lines independently")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m1)
         db.command.execute(_, demo.morph.new.open(s, m1))
         test.deliver(m1, ui.event.click(point(100.0, 81.0)))
@@ -1494,7 +1494,7 @@ demo.morph.new.open(
     end
 
     test("the ninth row creates a clock morph and one undo removes it")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         db.command.execute(_, demo.morph.new.open(s, m))
         // the clock constructor sorts ninth in id order: its band is the
@@ -1608,10 +1608,10 @@ demo.inspector.morph_half(
     end
 
     test("the cells present the selection; the empty state is the cells")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(screen, _home, _elsewhere, shape, _insp)
         db.command.execute(_, ui.screen.select(screen, shape))
         demo.inspector.morph_half(secs, ext, screen)
-        secs = [pick_sec, copy_sec, close_sec, value_sec, view_sec, plus_sec, edit_sec]
+        secs = [pick_sec, _copy_sec, _close_sec, value_sec, view_sec, plus_sec, edit_sec]
         ui.section(vprops, vkids) = value_sec
         map.get(ok(vtag), vprops, ui.section.tag())
         test.eq("value", vtag)
@@ -1637,7 +1637,7 @@ demo.inspector.morph_half(
         map.get(ok(plus_size), plus_props, ui.section.size())
         test.eq(size(24.0, 18.0), plus_size)
         // pick's label reads the parent: the board-parented shape paints pick
-        ui.section(pprops, pkids) = pick_sec
+        ui.section(_pprops, pkids) = pick_sec
         list.rest(ptexts, pkids)
         list.first(ptext, ptexts)
         ui.text(_, "pick") = ptext
@@ -1647,9 +1647,9 @@ demo.inspector.morph_half(
         test.fail(ext = ok())
         // no selection: the same six sections, the cells captureless with
         // "?" content -- the empty state is the cells themselves
-        test.screen(other_screen, other_board, 200.0, 200.0)
+        test.screen(other_screen, _other_board, 200.0, 200.0)
         demo.inspector.morph_half(secs0, ext0, other_screen)
-        secs0 = [pick0, copy0, close0, value0, view0, plus0, edit0]
+        secs0 = [pick0, _copy0, _close0, value0, _view0, plus0, _edit0]
         test.fail(ext0 = ok())
         ui.section(v0props, v0kids) = value0
         map.get(ok(_), v0props, ui.section.tag())
@@ -1884,7 +1884,7 @@ demo.create.mount(
     end
 
     test("the skeleton cascades and delegates to the standard writer")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         params = [[ui.morph.size(), size(40.0, 20.0)]]
         demo.create.mount(batch, m, "v", value(), s, params, [value()])
@@ -1960,7 +1960,7 @@ demo.morph.new.value(
         // (ADR-0135)
         test.ok(db.datom(db.schema(demo.morph.new.value(), db.create())))
         test.ok(db.datom(db.create.type(demo.morph.new.value(), value())))
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
         uuid.now(n)
         db.command.execute(tx, demo.morph.new.value(s, n))
@@ -2044,7 +2044,7 @@ demo.morph.new.entity(
         // product, not the two-entity pair (ADR-0135's reading)
         test.ok(db.datom(db.schema(demo.morph.new.entity(), db.create())))
         test.ok(db.datom(db.create.type(demo.morph.new.entity(), db.entity())))
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(subject)
         uuid.now(n)
         db.command.execute(tx, demo.morph.new.entity(s, subject, n))
@@ -2059,9 +2059,9 @@ demo.morph.new.entity(
         test.ok(db.datom(ui.morph.view(n, db.entity.editor())))
         test.ok(db.datom(ui.screen.selected(s, n)))
         test.fail(db.datom(ui.screen.mode(s, _)))
-        test.fail(db.datom(subject, a, v))
+        test.fail(db.datom(subject, _a, _v))
         // the empty derivation sizes the editor: the id band plus the bar
-        db.datom(ui.morph.size(n, size(w, h)))
+        db.datom(ui.morph.size(n, size(_w, h)))
         test.eq(44.0, h)
         // the flow: add a row, spell the subject's first datom, save -- the
         // subject enters the store proper
@@ -2144,7 +2144,7 @@ demo.morph.new.bitmap.open(
         // (ADR-0138) -- the enumeration pin rides demo.create.constructors
         test.ok(db.datom(db.schema(demo.morph.new.bitmap.open(), db.create())))
         test.ok(db.datom(db.create.type(demo.morph.new.bitmap.open(), bitmap())))
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
         uuid.now(f)
         db.command.execute(tx, demo.morph.new.bitmap.open(s, f))
@@ -2230,7 +2230,7 @@ demo.morph.new.color(
         // (ADR-0135, ADR-0213)
         test.ok(db.datom(db.schema(demo.morph.new.color(), db.create())))
         test.ok(db.datom(db.create.type(demo.morph.new.color(), color.rgba())))
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
         uuid.now(n)
         db.command.execute(tx, demo.morph.new.color(s, n))
@@ -2341,7 +2341,7 @@ demo.morph.new.color.theme(
     test()::
         test.ok(db.datom(db.schema(demo.morph.new.color.theme(), db.create())))
         test.ok(db.datom(db.create.type(demo.morph.new.color.theme(), color.theme())))
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.transact(
             _
             [
@@ -2383,7 +2383,7 @@ demo.morph.new.color.theme(
     end
 
     test("an absent screen theme duplicates the compositor default")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         test.fail(db.datom(ui.screen.theme(s, _)))
         uuid.now(t)
         uuid.now(n)
@@ -2396,7 +2396,7 @@ demo.morph.new.color.theme(
     end
 
     test("a slot drop edits the duplicate and undo restores it")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.transact(_, [[s, ui.screen.theme(), demo.theme.dark()]])
         uuid.now(t)
         uuid.now(n)
@@ -2498,7 +2498,7 @@ demo.morph.new.repl.session(
         // the registration: a registry member whose type names the product
         test.ok(db.datom(db.schema(demo.morph.new.repl.session(), db.create())))
         test.ok(db.datom(db.create.type(demo.morph.new.repl.session(), repl.session())))
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
         uuid.now(session)
         uuid.now(n)
@@ -2537,7 +2537,7 @@ demo.morph.new.repl.session(
     end
 
     test("typing and submitting in the fresh session accrues its own entry, and undo steps it")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(session)
         uuid.now(n)
         db.command.execute(_, demo.morph.new.repl.session(s, session, n))
@@ -2568,7 +2568,7 @@ demo.morph.new.repl.session(
     end
 
     test("two session morphs edit their own lines independently")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(s1)
         uuid.now(s2)
         uuid.now(n1)
@@ -2866,7 +2866,7 @@ demo.form.bitmap(
     end
 
     test("typing edits the focused field and the create button submits")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(f)
         db.transact(
             _
@@ -2917,7 +2917,7 @@ demo.form.bitmap(
     end
 
     test("the encoding picker selects theme2 and the commit fills theme2 blank")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(f)
         uuid.now(bmp)
         db.transact(
@@ -2945,7 +2945,7 @@ demo.form.bitmap(
     end
 
     test("an invalid buffer records the error and the form stands")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(f)
         db.transact(
             _
@@ -2985,7 +2985,7 @@ demo.form.bitmap(
     end
 
     test("cancel closes the form like any morph")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(f)
         db.transact(
             _
@@ -3495,7 +3495,7 @@ demo.form.bitmap.encoding.open(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(form)
         uuid.now(menu)
         db.transact(
@@ -3568,7 +3568,7 @@ demo.form.bitmap.encoding.set(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(form)
         uuid.now(menu)
         db.transact(
@@ -3730,7 +3730,7 @@ demo.morph.new.bitmap.commit(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(f)
         uuid.now(bmp)
         db.transact(
@@ -3839,7 +3839,7 @@ demo.morph.new.pattern.open(
     test()::
         test.ok(db.datom(db.schema(demo.morph.new.pattern.open(), db.create())))
         test.ok(db.datom(db.create.type(demo.morph.new.pattern.open(), pattern())))
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
         uuid.now(f)
         db.command.execute(tx, demo.morph.new.pattern.open(s, f))
@@ -4079,7 +4079,7 @@ demo.form.pattern(
     end
 
     test("typing edits the fields and the create button submits to the editor")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(f)
         db.transact(
             _
@@ -4129,7 +4129,7 @@ demo.form.pattern(
     end
 
     test("an invalid or non-square size records the error and the form stands")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(f)
         db.transact(
             _
@@ -4162,7 +4162,7 @@ demo.form.pattern(
     end
 
     test("cancel closes the form like any morph")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(f)
         db.transact(
             _
@@ -4706,7 +4706,7 @@ demo.morph.new.pattern.commit(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(f)
         uuid.now(pat)
         db.transact(
@@ -4821,7 +4821,7 @@ demo.morph.edit(
         db.datom(ui.screen.origin(screen, point(ox, oy)))
         px = ox + 12.0 + 20.0 * n
         py = oy + 12.0 + 20.0 * n
-        keeps = [1 for db.datom(target, a, v)]
+        keeps = [1 for db.datom(target, _a, _v)]
         base0 = @list.length(keeps) * 20.0 + 44.0
         h0 = base0
         datoms = [
@@ -4855,7 +4855,7 @@ demo.morph.edit(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(target)
         uuid.now(ed)
         db.transact(
@@ -4909,7 +4909,7 @@ demo.value.edit(
         // entity-ness is datom-possession -- the collect keeps the branch
         // single-solution where a bare db.datom scan would fork one
         // solution per datom
-        vd = [1 for db.datom(v, a, val)]
+        vd = [1 for db.datom(v, _a, _val)]
         n1 = [
             1
             for
@@ -4930,7 +4930,7 @@ demo.value.edit(
             @list.length(vd) > 0
         then
             // the entity branch: db.entity.editor of the value entity
-            keeps = [1 for db.datom(v, a2, v2)]
+            keeps = [1 for db.datom(v, _a2, _v2)]
             db.entity.editor.height(h, @list.length(keeps), fail())
             view = db.entity.editor()
             subj = v
@@ -4994,8 +4994,8 @@ demo.value.edit(
         test.ok(db.datom(ui.morph.parent(ed, s)))
         test.ok(db.datom(ui.screen.selected(s, ed)))
         // the frame sizes through the shared walk over the subject's datoms
-        db.datom(ui.morph.size(ed, size(w, h)))
-        keeps = [1 for db.datom(vent, a, val)]
+        db.datom(ui.morph.size(ed, size(_w, h)))
+        keeps = [1 for db.datom(vent, _a, _val)]
         db.entity.editor.height(hh, @list.length(keeps), fail())
         test.eq(hh, h)
     end
@@ -5039,7 +5039,7 @@ demo.value.edit(
     end
 
     test("a damaged selection declines; the stale-control posture")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(_s, b, 280.0, 140.0)
         uuid.now(ghost)
         uuid.now(ed)
         db.transact(_, [[ghost, ui.morph.parent(), b], [ghost, ui.morph.view(), demo.shape()]])
@@ -5760,7 +5760,7 @@ demo.morph.view.as(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(target)
         uuid.now(pk)
         db.transact(
@@ -5784,13 +5784,13 @@ demo.morph.view.as(
         test.fail(db.datom(ui.screen.mode(s, _)))
         // the size fits the registry: the card's 8-pixel pad over one
         // 14-pixel band per fitting view
-        db.datom(ui.morph.size(pk, size(w, h)))
+        db.datom(ui.morph.size(pk, size(_w, h)))
         db.query.run(cands, demo.view.query(target))
         h = 8.0 + 14.0 * @list.length(cands)
     end
 
     test("the picker renders the fitting views through its config")::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(target)
         uuid.now(pk)
         db.transact(
@@ -5865,7 +5865,7 @@ demo.morph.view.add(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(target)
         uuid.now(pk)
         db.transact(
@@ -5949,7 +5949,7 @@ demo.doc(
         test.eq(44.0, wh)
         wkids = [rendered]
         ui.section(_, bkids) = rendered
-        bkids = [hsec, psec]
+        bkids = [hsec, _psec]
         ui.section(_, hels) = hsec
         hels = [htxt]
         ui.text(_, "Hi") = htxt
@@ -6036,7 +6036,7 @@ demo.doc.styled(
         db.datom(ui.view.render(demo.doc.styled(), clause))
         apply([tree, m], clause)
         ui.section(_, tkids) = tree
-        tkids = [card, wrapper]
+        tkids = [_card, wrapper]
         ui.section(wprops, wkids) = wrapper
         map.get(ok(size(64.0, 44.0)), wprops, ui.section.size())
         wkids = [rendered]
@@ -6159,18 +6159,18 @@ demo.nav.back(
     end
 
     test()::
-        test.screen(s, home, 200.0, 100.0)
+        test.screen(s, _home, 200.0, 100.0)
         uuid.now(a)
         uuid.now(b)
         db.transact(_, [[s, ui.screen.history(), [[demo.board()], 0]]])
-        test.fail(demo.nav.back(any_bt, s))
-        test.fail(demo.nav.forward(any_ft, s))
+        test.fail(demo.nav.back(_any_bt, s))
+        test.fail(demo.nav.forward(_any_ft, s))
         db.command.execute(_, ui.screen.navigate(s, a, {}))
         // The base is the demo seed board -- the model replays the stamps
         // from boot, and a fixture screen's own pre-history is outside
         // them (ADR-0068 decision 3's accepted base).
         test.eq(demo.board(), @demo.nav.back(s))
-        test.fail(demo.nav.forward(any_ft2, s))
+        test.fail(demo.nav.forward(_any_ft2, s))
         db.command.execute(_, ui.screen.navigate(s, b, {}))
         test.eq(a, @demo.nav.back(s))
         db.command.execute(_, ui.screen.back(s, a, {}))
@@ -6179,10 +6179,10 @@ demo.nav.back(
         test.eq(demo.board(), @demo.nav.back(s))
         db.command.execute(_, ui.screen.forward(s, b, {}))
         test.ok(db.datom(ui.screen.board(s, b)))
-        test.fail(demo.nav.forward(any_ft3, s))
+        test.fail(demo.nav.forward(_any_ft3, s))
         db.command.execute(_, ui.screen.navigate(s, a, {}))
         test.eq(b, @demo.nav.back(s))
-        test.fail(demo.nav.forward(any_ft4, s))
+        test.fail(demo.nav.forward(_any_ft4, s))
     end
 )
 
@@ -6332,7 +6332,7 @@ demo.history.open(
 
     test()::
         test.screen(s, b, 200.0, 140.0)
-        uuid.now(a)
+        uuid.now(_a)
         uuid.now(m)
         db.transact(
             _
@@ -6351,7 +6351,7 @@ demo.history.open(
         test.fail(db.datom(ui.screen.mode(s, _)))
         // the size fits the stack: the card's 8-pixel pad over one
         // 14-pixel band per entry
-        db.datom(ui.morph.size(m, size(w, h)))
+        db.datom(ui.morph.size(m, size(_w, h)))
         test.eq(22.0, h)
         // a second mount cascades and coexists
         uuid.now(m2)
@@ -6392,7 +6392,7 @@ demo.history.open(
         ui.text(_, "?") = text_el
         list.reverse(rev_rows, after_card)
         list.first(row2, rev_rows)
-        ui.section(r2props, r2kids) = row2
+        ui.section(_r2props, r2kids) = row2
         r2kids = [mark_rect, r2text]
         ui.rect(mprops) = mark_rect
         map.get(ok(ui.style.mark()), mprops, ui.rect.style())
@@ -6478,7 +6478,7 @@ demo.history.view.open(
     end
 
     test("the history view mounts at the screen's top-left, ten rows tall")::
-        test.screen(s, b, 480.0, 354.0)
+        test.screen(s, _b, 480.0, 354.0)
         uuid.now(m)
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
         db.command.execute(_, demo.history.view.open(s, m))
@@ -6565,7 +6565,7 @@ demo.history.pick(
         test.fail(db.datom(ui.morph.view(m, _)))
         test.fail(db.datom(ui.screen.selected(s, _)))
         // the stamp names the pick (among the session's transaction stamps)
-        stamps = [st for db.datom(tx, db.tx.command(), st)]
+        stamps = [st for db.datom(_tx, db.tx.command(), st)]
         test.ok(list.member(demo.history.pick(m, b), stamps))
     end
 )
@@ -6912,7 +6912,7 @@ demo.inspector(
             // value.editor click-to-focus posture)
             demo.inspector.extension.focus(morph, event)
             try
-                event = ui.event.click(p, tag)
+                event = ui.event.click(_p, tag)
             then
                 demo.inspector.dispatch(morph, s, tag, event)
             else
@@ -6925,7 +6925,7 @@ demo.inspector(
     end
 
     test("the ladder renders the fixed tiers in browse")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(_screen, _home, _elsewhere, _shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
         apply([tree, insp], rclause)
         // the pane's painted background declares itself the visual surface
@@ -6995,7 +6995,7 @@ demo.inspector(
         ui.section(fbprops, _) = find_btn1
         map.get(ok(ftag), fbprops, ui.section.tag())
         test.eq("find", ftag)
-        test.fail(map.get(ok(fbcap), fbprops, ui.section.capture()))
+        test.fail(map.get(ok(_fbcap), fbprops, ui.section.capture()))
         // undo: always enabled, the inspector's history-view opener
         ui.section(ubprops, _) = undo_btn1
         map.get(ok(utag1), ubprops, ui.section.tag())
@@ -7012,19 +7012,19 @@ demo.inspector(
         map.get(ok(ui.capture(hkinds)), hprops, ui.section.capture())
         test.eq({ui.event.click()}, hkinds)
         ui.section(backprops, backkids) = back1
-        test.fail(map.get(ok(anycap), backprops, ui.section.capture()))
+        test.fail(map.get(ok(_anycap), backprops, ui.section.capture()))
         backkids = [brect, _]
         ui.rect(brprops) = brect
         map.get(ok(bstyle), brprops, ui.rect.style())
         test.eq(ui.button.mini.style.disabled(), bstyle)
         ui.section(fwdprops, fwdkids) = fwd1
-        test.fail(map.get(ok(anycap2), fwdprops, ui.section.capture()))
+        test.fail(map.get(ok(_anycap2), fwdprops, ui.section.capture()))
         fwdkids = [frect, _]
         ui.rect(frprops) = frect
         map.get(ok(fstyle), frprops, ui.rect.style())
         test.eq(ui.button.mini.style.disabled(), fstyle)
         ui.section(pickprops0, _) = pick1
-        test.fail(map.get(ok(anycap0), pickprops0, ui.section.capture()))
+        test.fail(map.get(ok(_anycap0), pickprops0, ui.section.capture()))
         // the empty state is the cells themselves: captureless, "?" content
         ui.section(vcprops, vckids) = value_cell1
         test.fail(map.get(ok(_), vcprops, ui.section.capture()))
@@ -7038,8 +7038,8 @@ demo.inspector(
     end
 
     test("the undo button opens the history view at the top left")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
-        db.datom(ui.view.render(demo.inspector(), rclause))
+        demo.test.inspector.world(screen, _home, _elsewhere, _shape, insp)
+        db.datom(ui.view.render(demo.inspector(), _rclause))
         db.transact(_, [[screen, ui.screen.mode(), ui.screen.mode.select()]])
         test.deliver(insp, ui.event.click(point(0.0, 0.0), "undo"))
         db.datom(ui.screen.selected(screen, hm))
@@ -7057,7 +7057,7 @@ demo.inspector(
     end
 
     test("the moved gesture places, no-op-suppressed")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(_screen, _home, _elsewhere, _shape, insp)
         test.deliver(insp, ui.event.moved(point(360.0, 20.0)))
         db.datom(ui.morph.position(insp, here))
         test.eq(here, point(360.0, 20.0))
@@ -7067,7 +7067,7 @@ demo.inspector(
     end
 
     test("select mode arms the palette and disarms the actions")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(screen, _home, _elsewhere, _shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
         test.deliver(insp, ui.event.click(point(10.0, 4.0)))
         test.fail(db.datom(ui.screen.mode(screen, _)))
@@ -7084,17 +7084,17 @@ demo.inspector(
         // new stays enabled (the gestures start from nothing),
         // edit and the actions are captureless; the toggle marks have moved
         ui.section(nprops2, _) = new_btn2
-        test.ok(map.get(ok(ncap2), nprops2, ui.section.capture()))
+        test.ok(map.get(ok(_ncap2), nprops2, ui.section.capture()))
         test.ok(ui.button.toggle.is_toggled(fail(), browse_row2))
         test.ok(ui.button.toggle.is_toggled(ok(), select_row2))
         ui.section(editprops2, _) = edit_b
-        test.fail(map.get(ok(anycap3), editprops2, ui.section.capture()))
+        test.fail(map.get(ok(_anycap3), editprops2, ui.section.capture()))
         ui.section(pickprops, _) = pick
-        test.fail(map.get(ok(anycap4), pickprops, ui.section.capture()))
+        test.fail(map.get(ok(_anycap4), pickprops, ui.section.capture()))
     end
 
     test("the morph tier presents the selection")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(screen, _home, _elsewhere, shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
         test.deliver(insp, ui.event.click(point(0.0, 0.0), "select"))
         db.command.execute(_, ui.screen.select(screen, shape))
@@ -7134,7 +7134,7 @@ demo.inspector(
     end
 
     test("the view cell replaces; the plus adds a presentation")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(screen, _home, _elsewhere, shape, insp)
         db.command.execute(_, ui.screen.select(screen, shape))
         // the cell's tag opens a replace picker over the selection's value;
         // the picker's row walk is the one the render painted
@@ -7190,7 +7190,7 @@ demo.inspector(
         test.fail(db.datom(ui.morph.value(pk2, _)))
         test.fail(db.datom(ui.picker.select(pk2, _)))
         // one transaction, stamped for the pick rather than the writer
-        stamps = [st for db.datom(tx, db.tx.command(), st)]
+        stamps = [st for db.datom(_tx, db.tx.command(), st)]
         test.ok(list.member(demo.view.as.add(pk2, db.entity(), added), stamps))
     end
 
@@ -7201,7 +7201,7 @@ demo.inspector(
         // paints "put". Delivering the tag the button would really paint
         // is the point: a synthetic "pick" on the return leg would bypass
         // the dispatch clause the real retargeted click carries.
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(screen, _home, elsewhere, shape, insp)
         test.deliver(insp, ui.event.click(point(0.0, 0.0), "select"))
         db.command.execute(_, ui.screen.select(screen, shape))
         test.deliver(insp, ui.event.click(point(0.0, 0.0), "pick"))
@@ -7228,7 +7228,7 @@ demo.inspector(
     end
 
     test("copy mounts on the screen converted and selected; close retracts both")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(screen, _home, _elsewhere, shape, insp)
         test.deliver(insp, ui.event.click(point(0.0, 0.0), "select"))
         db.command.execute(_, ui.screen.select(screen, shape))
         // the copy mounts on the screen: converted across the flip
@@ -7247,7 +7247,7 @@ demo.inspector(
     end
 
     test("a damaged selection degrades per cell, not per palette")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(screen, _home, elsewhere, _shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
         test.deliver(insp, ui.event.click(point(0.0, 0.0), "select"))
         uuid.now(ghost)
@@ -7276,7 +7276,7 @@ demo.inspector(
     end
 
     test("browse displays the stale selection and keeps the actions live")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(screen, _home, elsewhere, _shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
         test.deliver(insp, ui.event.click(point(0.0, 0.0), "select"))
         uuid.now(ghost)
@@ -7293,12 +7293,12 @@ demo.inspector(
         // the stale selection's cells, found by tag (ADR-0159)
         ui.tree.tagged(value_cell6, tree6, "value")
         ui.tree.tagged(edit6, tree6, "edit morph")
-        ui.section(v6props, v6kids) = value_cell6
+        ui.section(_v6props, v6kids) = value_cell6
         list.rest(v6texts, v6kids)
         list.first(v6text, v6texts)
         ui.text(_, "\"ghost\"") = v6text
         ui.section(editprops6, _) = edit6
-        test.ok(map.get(ok(anycap6), editprops6, ui.section.capture()))
+        test.ok(map.get(ok(_anycap6), editprops6, ui.section.capture()))
         // back to select for the close: its execution pins through the
         // driver's delivery path (the runtime test); the headless apply
         // here pins the activeness half
@@ -7310,7 +7310,7 @@ demo.inspector(
     end
 
     test("the value pick mounts the editor through the menu morph")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(screen, _home, _elsewhere, _shape, insp)
         // the button mounts a constructor menu morph per click; the menu is
         // a regular morph -- it mounts selected (the close button closes it
         // unpicked) with the mode handoff riding so its rows receive clicks
@@ -7335,7 +7335,7 @@ demo.inspector(
     end
 
     test("the entity pick mints two and a second new click opens a second menu")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(screen, _home, _elsewhere, _shape, insp)
         test.deliver(insp, ui.event.click(point(0.0, 0.0), "new"))
         // the second row's click: the entity flow mints TWO (ADR-0112) --
         // the editor over the fresh subject
@@ -7345,7 +7345,7 @@ demo.inspector(
         test.ok(db.datom(ui.morph.view(editor, db.entity.editor())))
         db.datom(ui.morph.value(editor, subject))
         test.fail(subject = editor)
-        test.fail(db.datom(subject, a, v))
+        test.fail(db.datom(subject, _a, _v))
         test.fail(db.datom(ui.morph.view(menu1, _)))
         // the button is just a button: another click, another menu -- the
         // first picker's closed, this one cascades past the editor
@@ -7356,7 +7356,7 @@ demo.inspector(
     end
 
     test("the nav tier walks history, disabled at the ends")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(screen, home, elsewhere, _shape, insp)
         test.fail(test.deliver(insp, ui.event.click(point(0.0, 0.0), "back")))
         db.datom(ui.screen.board(screen, noback))
         test.eq(noback, elsewhere)
@@ -7443,7 +7443,7 @@ demo.inspector(
         skids = [card, _, field, _, _, _, _, _]
         ui.rect(cprops) = card
         map.get(ok(ui.style.panel()), cprops, ui.rect.style())
-        ui.section(fprops, [_, fchild]) = field
+        ui.section(_fprops, [_, fchild]) = field
         // the field unstaged: the effective label (the command head's
         // ident), no caret
         ui.section(ffprops, fkids) = fchild
@@ -7485,7 +7485,7 @@ demo.inspector(
     end
 
     test("the style row's click re-points button_style through the dispatch")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(screen, home, elsewhere, _shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
         uuid.now(btn)
         db.transact(
@@ -7529,7 +7529,7 @@ demo.inspector(
     end
 
     test("the untagged field click focuses the pane")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(screen, home, elsewhere, _shape, insp)
         uuid.now(btn)
         db.transact(
             _
@@ -7586,7 +7586,7 @@ demo.inspector(
         test.fail(db.datom(db.command.edit_buffer(btn, _)))
         // the stamp recorded the command: undo re-reads and re-sends the
         // mirror -- the label back to the ident fallback
-        db.datom(db.tx.command(tx, db.command.submit(btn, "Xui.screen.navigate")))
+        db.datom(db.tx.command(_tx, db.command.submit(btn, "Xui.screen.navigate")))
         db.retract(_, [[btn, db.label(), "Xui.screen.navigate"]])
         test.fail(db.datom(db.label(btn, _)))
         // the stale race through the delivery path: select the shape, and
@@ -7736,7 +7736,7 @@ demo.gallery(
         db.datom(ui.view.render(demo.gallery(), clause))
         apply([tree, g], clause)
         ui.section(props, kids) = tree
-        map.get(ok(size(w, hh)), props, ui.section.size())
+        map.get(ok(size(w, _hh)), props, ui.section.size())
         test.eq(200.0, w)
         list.length(n, kids)
         test.ok(n > 6)
@@ -8411,7 +8411,7 @@ demo.view.as.apply(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(target)
         uuid.now(picker)
         db.transact(
@@ -8516,7 +8516,7 @@ demo.view.as.add(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(target)
         uuid.now(picker)
         uuid.now(fresh)
@@ -10518,7 +10518,7 @@ demo.bitmap.editor.tool_rows(
         map.get(ok(size(112.0, 14.0)), fp, ui.section.size())
         db.datom(demo.bitmap.editor.tool.ink(), db.ident(), ink_tag)
         map.get(ok(ink_tag), fp, ui.section.tag())
-        list.rest(ftail, fk)
+        list.rest(_ftail, fk)
         list.first(mark, fk)
         ui.rect(mp) = mark
         map.get(ok(ui.style.selected()), mp, ui.rect.style())
@@ -11301,7 +11301,7 @@ demo.editor.bitmap(
                             event = ui.event.click(point(px, py))
                         then
                             enc = bitmap.encoding.theme2()
-                            ui.view.param.of(current, morph, demo.bitmap.editor.slot())
+                            ui.view.param.of(_current, morph, demo.bitmap.editor.slot())
                             demo.bitmap.editor.strip(rows)
                             list.member([slot, _, x, y], rows)
                             px >= x
@@ -11332,7 +11332,7 @@ demo.editor.bitmap(
         )
         db.datom(ui.view.render(demo.editor.bitmap(), clause))
         apply([tree, m], clause)
-        ui.section(props, kids) = tree
+        ui.section(props, _kids) = tree
         map.get(ok(caps), props, ui.section.size())
         test.eq(caps, size(264.0, 284.0))
     end
@@ -11381,7 +11381,7 @@ demo.editor.bitmap(
     end
 
     test("the inspector section derives from the encoding and handles every control")::
-        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        demo.test.inspector.world(screen, _home, elsewhere, _shape, insp)
         db.datom(demo.bitmap.editor.tool.ink(), db.ident(), ink_tag)
         db.datom(demo.bitmap.editor.tool.eraser(), db.ident(), eraser_tag)
         // mono1: no color control, zoom + tool rows only
@@ -11642,7 +11642,7 @@ demo.palette(
         list.length(3, kids)
         list.rest(swatches, kids)
         list.first(sw0, swatches)
-        ui.section(sp, sk) = sw0
+        ui.section(sp, _sk) = sw0
         map.get(ok(point(8.0, 8.0)), sp, ui.section.position())
         map.get(ok(size(24.0, 24.0)), sp, ui.section.size())
         map.get(ok(drag), sp, ui.section.drag())
@@ -13555,7 +13555,7 @@ demo.character.editor.caret.at(
         )
         test.eq(c3, demo.character.editor.caret.baseline())
         test.fail(demo.character.editor.caret.at(
-            c4
+            _c4
             ch
             font.headline.regular()
             point(wd * 4.0, top * 8.0 + 32.0)
@@ -14226,7 +14226,7 @@ demo.db.entity.table.cells(
     end
 
     test()::
-        test.screen(s, b, 300.0, 200.0)
+        test.screen(_s, _b, 300.0, 200.0)
         demo.db.entity.table.cells(all, demo.drop.specimen(), 300.0, 100.0)
         // the identity row, then two cells per datom: 1 + 2x6 -- the
         // specimen's own attrs plus its db.doc and db.ident datoms, the
@@ -14238,7 +14238,7 @@ demo.db.entity.table.cells(
         test.eq(size(292.0, 14.0), size(w0, h0))
         [_, _, _, _, y1, _, _] = @list.at(all, 1)
         test.eq(22.0, y1)
-        [a3, _, t3, x3, y3, w3, _] = @list.at(all, 3)
+        [a3, _, _t3, x3, y3, w3, _] = @list.at(all, 3)
         test.eq(demo.drop.attr.name(), a3)
         test.eq(point(4.0, 40.0), point(x3, y3))
         test.eq(100.0, w3)
@@ -14385,7 +14385,7 @@ demo.db.entity.table(
     end
 
     ui.view.drop(cmd, morph, pt, value)::
-        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
+        db.pull(morph, [ui.morph.size(size(w, _h)), ui.morph.value(val)])
         ui.view.param.of(attrw, morph, demo.db.entity.table.column())
         box(val, e, _)
         demo.db.entity.table.cells(all, e, w, attrw)
@@ -14403,7 +14403,7 @@ demo.db.entity.table(
     end
 
     test()::
-        test.screen(s, b, 400.0, 300.0)
+        test.screen(_s, b, 400.0, 300.0)
         uuid.now(m)
         db.transact(
             _
@@ -14423,7 +14423,7 @@ demo.db.entity.table(
         // the container border first, then the cells: the identity row,
         // two cells per datom (6 datoms -- the specimen's own attrs plus
         // its db.doc and db.ident)
-        kids = [fr, id_sec, da0, dv0, a0, v0, a1, v1, a2, v2, a3, v3, da1, dv1]
+        kids = [fr, id_sec, da0, _dv0, a0, v0, _a1, _v1, _a2, _v2, _a3, _v3, _da1, _dv1]
         fr = ui.rect(fp)
         map.get(ok(fstyle), fp, ui.rect.style())
         test.eq(demo.style.table.border(), fstyle)
@@ -14684,7 +14684,7 @@ demo.slideshow.status(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(_s, _b, 280.0, 140.0)
         uuid.now(show)
         demo.slideshow.status(i0, n0, show)
         test.eq(0, i0)
@@ -14850,7 +14850,7 @@ demo.slideshow.available(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(_s, _b, 280.0, 140.0)
         uuid.now(show)
         uuid.now(decked)
         uuid.now(free)
@@ -15341,7 +15341,7 @@ demo.slideshow.goto(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(show)
         uuid.now(p)
         uuid.now(q)
@@ -15379,7 +15379,7 @@ demo.slideshow.next(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(show)
         uuid.now(p)
         uuid.now(q)
@@ -15430,7 +15430,7 @@ demo.slideshow.prev(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(show)
         uuid.now(p)
         uuid.now(q)
@@ -15508,7 +15508,7 @@ demo.slideshow.select(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(_s, _b, 280.0, 140.0)
         uuid.now(show)
         uuid.now(p)
         uuid.now(q)
@@ -15553,7 +15553,7 @@ demo.slideshow.insert(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(_s, b, 280.0, 140.0)
         uuid.now(show)
         uuid.now(a)
         uuid.now(c)
@@ -15608,7 +15608,7 @@ demo.slideshow.add(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(_s, _b, 280.0, 140.0)
         uuid.now(show)
         uuid.now(a)
         uuid.now(b2)
@@ -15650,7 +15650,7 @@ demo.slideshow.remove(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(_s, _b, 280.0, 140.0)
         uuid.now(show)
         uuid.now(a)
         uuid.now(b2)
@@ -15715,7 +15715,7 @@ demo.slideshow.move(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(_s, _b, 280.0, 140.0)
         uuid.now(show)
         uuid.now(a)
         uuid.now(b2)
@@ -15772,7 +15772,7 @@ demo.slideshow.new.board(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(_s, _b, 280.0, 140.0)
         uuid.now(show)
         uuid.now(a)
         uuid.now(b2)
@@ -16020,7 +16020,7 @@ demo.slideshow.editor(
                     then
                         db.datom(ui.morph.value(morph, show))
                         db.datom(ui.morph.size(morph, size(w, _)))
-                        demo.slideshow.status(c, n, show)
+                        demo.slideshow.status(_c, n, show)
                         try
                             py < 30.0
                         then
@@ -16195,7 +16195,7 @@ demo.slideshow.picker.open(
     end
 
     test("the picker renders the available boards over the card")::
-        test.screen(s, b, 320.0, 260.0)
+        test.screen(_s, b, 320.0, 260.0)
         uuid.now(show)
         uuid.now(decked)
         uuid.now(anchor)
@@ -16656,7 +16656,7 @@ demo.gallery.style.twin(
     end
 
     test()::
-        test.screen(screen, board, 280.0, 140.0)
+        test.screen(_screen, board, 280.0, 140.0)
         uuid.now(morph)
         db.transact(
             _
@@ -16727,7 +16727,7 @@ demo.gallery.style.radii(
     end
 
     test()::
-        test.screen(screen, board, 280.0, 140.0)
+        test.screen(_screen, board, 280.0, 140.0)
         uuid.now(morph)
         db.transact(
             _
@@ -17383,7 +17383,7 @@ demo.match3(
             list.length(nv, valid_tiles)
             nv = k
             demo.match3.geometry(geo, sz)
-            [margin, tile, gap, pitch, bw, bh, tiles, gaps] = geo
+            [margin, _tile, _gap, _pitch, bw, bh, tiles, _gaps] = geo
             fw >= bw + 2.0 * margin
             fh >= bh + 2.0 * margin
             demo.match3.moves(ms, sz, k, data)
@@ -17518,7 +17518,7 @@ demo.match3(
                     [demo.match3.size(sz), demo.match3.kind_count(k), demo.match3.data(data)]
                 )
                 demo.match3.geometry(geo, sz)
-                [margin, tile, gap, pitch, bw, bh, tiles, gaps] = geo
+                [margin, _tile, _gap, _pitch, bw, bh, _tiles, _gaps] = geo
                 px >= margin
                 px < margin + bw
                 py >= margin
@@ -17668,7 +17668,7 @@ demo.match3(
                 [g2, db.schema(), demo.match3()]
                 [g2, demo.match3.size(), sz]
                 [g2, demo.match3.kind_count(), 5]
-                [g2, demo.match3.data(), [0 for range.to(i, 0, 9)]]
+                [g2, demo.match3.data(), [0 for range.to(_i, 0, 9)]]
                 [m2, ui.morph.view(), demo.match3()]
                 [m2, ui.morph.size(), size(120.0, 120.0)]
                 [m2, ui.morph.value(), g2]
@@ -17826,7 +17826,7 @@ demo.match3(
         )
         db.datom(ui.view.render(demo.match3(), rclause))
         apply([tree, m], rclause)
-        ui.section(props, kids) = tree
+        ui.section(_props, kids) = tree
         list.length(nk, kids)
         test.eq(11, nk)
         ui.tree.tagged(ov, tree, "overlay")
@@ -17844,7 +17844,7 @@ demo.match3(
         list.length(n0, txs0)
         list.length(n1, txs1)
         test.eq(n0 + 1, n1)
-        db.datom(tx, db.tx.command(), demo.match3.deal(g, seed))
+        db.datom(_tx, db.tx.command(), demo.match3.deal(g, seed))
         demo.match3.deal_board(expected, sz, 6, seed)
         test.ok(db.datom(demo.match3.data(g, expected)))
         test.fail(db.datom(demo.match3.anim(g, _)))
@@ -17893,7 +17893,7 @@ demo.match3(
         )
         db.datom(ui.view.inspector(demo.match3(), iclause))
         apply([sec, m], iclause)
-        ui.section(sp, sk) = sec
+        ui.section(sp, _sk) = sec
         map.get(ok(size(136.0, 128.0)), sp, ui.section.size())
         ui.tree.tags(tags, sec)
         db.datom(demo.match3.tileset.lofi(), db.ident(), lofi_name)
@@ -18155,7 +18155,7 @@ demo.match3.fall_col(
     db.schema(predicate())
 
     [out, size, k, data, x]::
-        size = demo.match3.size(w, h)
+        size = demo.match3.size(_w, h)
         vals
         = @list.collect([v]:: range.to(y, 0, h), demo.match3.cell(v, size, data, x, y), v != k end)
         list.length(n, vals)
@@ -18250,7 +18250,7 @@ demo.match3.swapped(
     db.schema(predicate())
 
     [out, size, data, x1, y1, x2, y2]::
-        size = demo.match3.size(w, h)
+        size = demo.match3.size(w, _h)
         demo.match3.cell(v1, size, data, x1, y1)
         demo.match3.cell(v2, size, data, x2, y2)
         i1 = y1 * w + x1
@@ -18384,7 +18384,7 @@ demo.match3.refill(
     ])
     db.schema(predicate())
 
-    [out, size, k, seed, base, data]::
+    [out, _size, k, seed, base, data]::
         list.length(n, data)
         out
         = @list.collect(
@@ -18596,7 +18596,7 @@ demo.match3.bad_cell(
     db.schema(predicate())
 
     [size, acc, x, y, v]::
-        size = demo.match3.size(w, h)
+        size = demo.match3.size(w, _h)
         i = y * w + x
         try
             x >= 2
@@ -18633,7 +18633,7 @@ demo.match3.pick(
     db.schema(predicate())
 
     [out, size, k, seed, base, x, y, acc, off]::
-        size = demo.match3.size(w, h)
+        size = demo.match3.size(w, _h)
         off < k
         i = y * w + x
         demo.match3.roll(v0, seed, base + i, k)
@@ -19421,8 +19421,8 @@ demo.match3.frame_section(
     db.schema(predicate())
 
     [out, geo, size, fsize, items, frame, overlay, last, dead]::
-        size = demo.match3.size(w, h)
-        [margin, tile, gap, pitch, bw, bh, tiles, gaps] = geo
+        size = demo.match3.size(w, _h)
+        [margin, _tile, _gap, _pitch, bw, bh, tiles, _gaps] = geo
         list.length(k, items)
         imgs = [
             ui.image({ui.image.position() => point(px, py), ui.image.image() => bmp})
@@ -19474,7 +19474,7 @@ demo.match3.gap_at(
     db.schema(predicate())
 
     [pair, geo, point(px, py)]::
-        [margin, tile, gap, pitch, bw, bh, tiles, gaps] = geo
+        [margin, tile, _gap, pitch, bw, bh, _tiles, _gaps] = geo
         bx = px - margin
         by = py - margin
         bx >= 0.0
@@ -19768,7 +19768,7 @@ demo.morph.new.match3(
     test("the constructor mints the opening attrs, mounts the punned view, and undoes in one step")::
         test.ok(db.datom(db.schema(demo.morph.new.match3(), db.create())))
         test.ok(db.datom(db.create.type(demo.morph.new.match3(), demo.match3())))
-        test.screen(s, b, 400.0, 360.0)
+        test.screen(s, _b, 400.0, 360.0)
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
         uuid.now(game)
         uuid.now(n)
@@ -20482,7 +20482,7 @@ demo.morph.new.clock(
     test("the constructor mounts the clock view, cascades, and undoes in one step")::
         test.ok(db.datom(db.schema(demo.morph.new.clock(), db.create())))
         test.ok(db.datom(db.create.type(demo.morph.new.clock(), demo.clock())))
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
         uuid.now(n)
         db.command.execute(tx, demo.morph.new.clock(s, n))

@@ -57,9 +57,11 @@
 //! box IS the stored shape.
 
 use crate::ast::{Ast, MapItem, Spanned};
+use crate::diag::Diagnostic;
 use crate::interp::builtins;
 use crate::interp::ir::{Predicate, Term};
 use crate::interp::printer::Idents;
+use crate::lexer::Span;
 use crate::value::VarId;
 use std::collections::HashMap;
 
@@ -197,6 +199,58 @@ pub fn lower_with_attrs(
     Ok((Predicate::Conj(predicates), lw.named))
 }
 
+/// [`lower_with_attrs`] plus the wave-2 lint diagnostics collected on the
+/// lowering side-channel (ADR-0238): `singleton-var`, `unused-param`, and
+/// `reserved-shadow`. Lowering semantics are untouched — the diagnostics are
+/// emitted from the resolution walk and never change what is lowered or
+/// errored.
+pub fn lower_with_attrs_and_diagnostics(
+    items: &[Spanned<Ast>],
+    idents: &mut Idents,
+    attrs: &std::collections::HashSet<uuid::Uuid>,
+) -> Result<(Predicate, Vec<(String, VarId)>, Vec<Diagnostic>), LowerError> {
+    let mut lw = Lowerer::new(idents, attrs);
+    lw.collect_lint = true;
+    let mut predicates = Vec::new();
+    for item in items {
+        predicates.extend(lw.lower_goal_item(item)?);
+    }
+    let mut diagnostics = lw.diagnostics;
+    diagnostics.sort_by_key(|d| (d.span.start, d.span.end, d.rule.clone()));
+    Ok((Predicate::Conj(predicates), lw.named, diagnostics))
+}
+
+/// [`lower_with_diagnostics`] — the bare [`lower`] entry with an empty attr
+/// table plus the diagnostics side-channel.
+pub fn lower_with_diagnostics(
+    items: &[Spanned<Ast>],
+    idents: &mut Idents,
+) -> Result<(Predicate, Vec<(String, VarId)>, Vec<Diagnostic>), LowerError> {
+    let attrs = std::collections::HashSet::new();
+    lower_with_attrs_and_diagnostics(items, idents, &attrs)
+}
+
+/// Collect the wave-2 diagnostics for one entry's items without caring about
+/// the lowered result: the lint pass's side-channel entry point. A lowering
+/// error stops the walk but keeps the diagnostics already emitted.
+pub fn collect_lint_diagnostics(
+    items: &[Spanned<Ast>],
+    idents: &mut Idents,
+    attrs: &std::collections::HashSet<uuid::Uuid>,
+) -> Vec<Diagnostic> {
+    let mut lw = Lowerer::new(idents, attrs);
+    lw.collect_lint = true;
+    lw.lint_mode = true;
+    for item in items {
+        if lw.lower_goal_item(item).is_err() {
+            break;
+        }
+    }
+    let mut diagnostics = lw.diagnostics;
+    diagnostics.sort_by_key(|d| (d.span.start, d.span.end, d.rule.clone()));
+    diagnostics
+}
+
 /// Lower a single item in *expression position* to its IR term. Public so
 /// the printer round-trip tests can compare structures term-for-term (the
 /// predicate-level entry discards lone data terms, which contribute no predicate).
@@ -231,6 +285,34 @@ pub fn lower_value_term(item: &Spanned<Ast>, idents: &mut Idents) -> Result<Term
     Ok(term)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OccRole {
+    Head,
+    Body,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct VarOcc {
+    span: Span,
+    role: OccRole,
+}
+
+#[derive(Debug, Default)]
+struct LocalVar {
+    occs: Vec<VarOcc>,
+}
+
+/// Per-scope occurrence bookkeeping for the wave-2 binding-walk rules. One
+/// entry per `Lowerer::scopes` level; only clause scopes are diagnosed.
+#[derive(Debug, Default)]
+struct ScopeStats {
+    clause: bool,
+    locals: HashMap<String, LocalVar>,
+    /// Names resolved by lexical capture from an enclosing clause — these are
+    /// uses of the outer binding, not locals of this clause.
+    externals: std::collections::HashSet<String>,
+}
+
 struct Lowerer<'a, 't> {
     idents: &'t mut Idents,
     /// The recorded attr ids this lowering validates datom-pattern heads
@@ -262,6 +344,18 @@ struct Lowerer<'a, 't> {
     /// never the lowering context outside it).
     capture: bool,
     named_boundary: usize,
+    /// Wave-2 lint diagnostics emitted off the resolution walk.
+    diagnostics: Vec<Diagnostic>,
+    /// Whether to collect wave-2 diagnostics (off for normal lowering).
+    collect_lint: bool,
+    /// Lenient mode for the lint pass: attr-pattern and head-collision errors
+    /// are not meaningful to a lint walk, so the walk keeps going.
+    lint_mode: bool,
+    /// Parallel to `scopes`: occurrence records per variable scope.
+    stats: Vec<ScopeStats>,
+    /// Whether current identifier occurrences are clause-head parameters or
+    /// body uses (None outside a clause scope).
+    role: Option<OccRole>,
 }
 
 /// The head shape of a clause literal being lowered (phase ④).
@@ -291,6 +385,92 @@ impl<'a, 't> Lowerer<'a, 't> {
             captures: Vec::new(),
             capture: false,
             named_boundary: 0,
+            diagnostics: Vec::new(),
+            collect_lint: false,
+            lint_mode: false,
+            stats: vec![ScopeStats::default()],
+            role: None,
+        }
+    }
+
+    fn record_occ(&mut self, name: &str, span: Option<Span>, role: Option<OccRole>) {
+        if !self.collect_lint {
+            return;
+        }
+        let Some(span) = span else { return };
+        let Some(role) = role.or(self.role) else {
+            return;
+        };
+        let Some(scope) = self.stats.last_mut() else {
+            return;
+        };
+        if scope.externals.contains(name) {
+            return;
+        }
+        scope
+            .locals
+            .entry(name.to_string())
+            .or_default()
+            .occs
+            .push(VarOcc { span, role });
+    }
+
+    fn record_outer_use(&mut self, scope_idx: usize, name: &str, span: Option<Span>) {
+        if !self.collect_lint {
+            return;
+        }
+        let Some(span) = span else { return };
+        if let Some(scope) = self.stats.get_mut(scope_idx) {
+            if scope.externals.contains(name) {
+                return;
+            }
+            scope
+                .locals
+                .entry(name.to_string())
+                .or_default()
+                .occs
+                .push(VarOcc {
+                    span,
+                    role: OccRole::Body,
+                });
+        }
+    }
+
+    fn diagnose_scope(&mut self, stats: &ScopeStats) {
+        if !stats.clause {
+            return;
+        }
+        let mut locals: Vec<(&String, &LocalVar)> = stats.locals.iter().collect();
+        locals.sort_by_key(|(name, _)| name.as_str());
+        for (name, var) in locals {
+            if name == "_" || name.starts_with('_') {
+                continue;
+            }
+            let head_occs: Vec<&VarOcc> = var
+                .occs
+                .iter()
+                .filter(|o| o.role == OccRole::Head)
+                .collect();
+            let body_occs: Vec<&VarOcc> = var
+                .occs
+                .iter()
+                .filter(|o| o.role == OccRole::Body)
+                .collect();
+            if body_occs.is_empty() && !head_occs.is_empty() {
+                let span = head_occs[0].span;
+                self.diagnostics.push(Diagnostic::warning(
+                    span,
+                    "unused-param",
+                    format!("parameter {name} is never used in the clause body"),
+                ));
+            } else if var.occs.len() == 1 && head_occs.is_empty() {
+                let span = body_occs[0].span;
+                self.diagnostics.push(Diagnostic::warning(
+                    span,
+                    "singleton-var",
+                    format!("variable {name} occurs only once in this clause"),
+                ));
+            }
         }
     }
 
@@ -308,24 +488,45 @@ impl<'a, 't> Lowerer<'a, 't> {
     /// sharing. A full miss mints clause-locally, as before. `_` never
     /// reaches here (fresh unnamed at the expression arm).
     fn named_var(&mut self, name: &str) -> Term {
+        self.named_var_at(name, None)
+    }
+
+    /// Resolve (or introduce) the variable for a named ident, optionally
+    /// recording the occurrence for the wave-2 diagnostics. Repeated names
+    /// in the same scope share one `VarId`. In capture mode (anonymous clause
+    /// literals, ADR-0033) a top-scope miss walks the enclosing scopes down
+    /// to `named_boundary`: a hit there CAPTURES — the lowerer mints a fresh
+    /// slot into the clause scope under the name (later occurrences resolve
+    /// to the slot, so co-references share it), records the caller term, and
+    /// returns the slot; call time unifies slot ↔ caller term, which is the
+    /// sharing. A full miss mints clause-locally, as before. `_` never
+    /// reaches here (fresh unnamed at the expression arm).
+    fn named_var_at(&mut self, name: &str, span: Option<Span>) -> Term {
         if let Some(id) = self.scopes.last().expect("at least one scope").get(name) {
+            let id = id.clone();
+            self.record_occ(name, span, None);
             return Term::Var {
                 name: Some(name.to_string()),
-                id: id.clone(),
+                id,
             };
         }
         if self.capture && self.scopes.len() - 1 > self.named_boundary {
-            let walk: Vec<Option<VarId>> = self.scopes[self.named_boundary..self.scopes.len() - 1]
-                .iter()
-                .rev()
-                .map(|scope| scope.get(name).cloned())
-                .collect();
-            if let Some(Some(id)) = walk.into_iter().find(|hit| hit.is_some()) {
+            let mut found: Option<(usize, VarId)> = None;
+            for idx in (self.named_boundary..self.scopes.len() - 1).rev() {
+                if let Some(id) = self.scopes[idx].get(name) {
+                    found = Some((idx, id.clone()));
+                    break;
+                }
+            }
+            if let Some((source_idx, id)) = found {
                 let slot = VarId::fresh();
                 self.scopes
                     .last_mut()
                     .expect("at least one scope")
                     .insert(name.to_string(), slot.clone());
+                if let Some(scope) = self.stats.last_mut() {
+                    scope.externals.insert(name.to_string());
+                }
                 self.capture_slots.push(Term::Var {
                     name: Some(name.to_string()),
                     id: slot.clone(),
@@ -334,6 +535,7 @@ impl<'a, 't> Lowerer<'a, 't> {
                     name: Some(name.to_string()),
                     id,
                 });
+                self.record_outer_use(source_idx, name, span);
                 return Term::Var {
                     name: Some(name.to_string()),
                     id: slot,
@@ -352,6 +554,7 @@ impl<'a, 't> Lowerer<'a, 't> {
                 id
             }
         };
+        self.record_occ(name, span, None);
         Term::Var {
             name: Some(name.to_string()),
             id,
@@ -400,7 +603,7 @@ impl<'a, 't> Lowerer<'a, 't> {
             Ast::Ident(name) if name == "_" => Ok(self.fresh_unnamed()),
             // Bare idents are always variables — `ok` is a var; the predicate is
             // spelled `ok()`.
-            Ast::Ident(name) => Ok(self.named_var(name)),
+            Ast::Ident(name) => Ok(self.named_var_at(name, Some(e.span))),
             Ast::List(items) => {
                 let mut terms = Vec::with_capacity(items.len());
                 for item in items {
@@ -563,7 +766,7 @@ impl<'a, 't> Lowerer<'a, 't> {
             // clause, its materialized value, and `predicate_value`'s Define arm
             // agree on the documented named shape.
             Ast::BoxClause(head, params, body) => {
-                if builtins::HEAD_NAMES.contains(&head.as_str()) {
+                if builtins::HEAD_NAMES.contains(&head.as_str()) && !self.lint_mode {
                     return Err(LowerError::BuiltinHeadCollision {
                         head: head.clone(),
                         arity: params.len(),
@@ -583,6 +786,20 @@ impl<'a, 't> Lowerer<'a, 't> {
             // catch handler consumes `err::` (as `Predicate::Catch`'s pattern).
             Ast::VarClause(_, _) => Err(LowerError::BareHeadDefinition),
             Ast::Box { head, items } => {
+                if self.lint_mode
+                    && head == "db.ident"
+                    && let [arg] = items.as_slice()
+                    && let Ast::Str(name) = &arg.node
+                    && builtins::is_reserved(name)
+                {
+                    self.diagnostics.push(Diagnostic::warning(
+                        item.span,
+                        "reserved-shadow",
+                        format!(
+                            "db.ident claim {name:?} names the reserved vocabulary (ADR-0023(c))"
+                        ),
+                    ));
+                }
                 // The attr-headed datom pattern (ADR-0120, mechanism
                 // ADR-0121): `db.datom(p)` with `p` an attr-headed box — and
                 // `db.query` pattern lists with attr-headed members — lower
@@ -705,6 +922,10 @@ impl<'a, 't> Lowerer<'a, 't> {
     ) -> Result<Option<uuid::Uuid>, LowerError> {
         let Some(id) = self.idents.resolve(head) else {
             if strict {
+                if self.lint_mode {
+                    let synthetic = self.register(head);
+                    return Ok(Some(synthetic));
+                }
                 return Err(LowerError::AttrPatternUnknown {
                     head: head.to_string(),
                 });
@@ -715,6 +936,9 @@ impl<'a, 't> Lowerer<'a, 't> {
             return Ok(Some(id));
         }
         if strict {
+            if self.lint_mode {
+                return Ok(Some(id));
+            }
             return Err(LowerError::AttrPatternNotAttr {
                 head: head.to_string(),
             });
@@ -836,6 +1060,12 @@ impl<'a, 't> Lowerer<'a, 't> {
         body: &[Spanned<Ast>],
     ) -> Result<Term, LowerError> {
         self.scopes.push(HashMap::new());
+        self.stats.push(ScopeStats {
+            clause: true,
+            ..ScopeStats::default()
+        });
+        let saved_role = self.role;
+        self.role = Some(OccRole::Head);
         // Lexical capture (ADR-0033): anonymous clause literals capture —
         // free names that resolve in the enclosing scopes alias them. The
         // capture walk stops at `named_boundary`, the scope depth of the
@@ -865,12 +1095,15 @@ impl<'a, 't> Lowerer<'a, 't> {
         // pending. The captured hoists fuse AFTER the body predicates (end
         // placement — see the doc comment above).
         let param_hoists: Vec<Predicate> = self.hoisted.drain(hoist_base..).collect();
+        self.role = Some(OccRole::Body);
         let mut fused: Vec<Predicate> = Vec::new();
         for item in body {
             fused.extend(self.lower_goal_item(item)?);
         }
         fused.extend(param_hoists);
         self.scopes.pop();
+        let stats = self.stats.pop().unwrap_or_default();
+        self.role = saved_role;
         self.named_boundary = saved_boundary;
         self.capture = saved_capture;
         let capture_slots: Vec<Term> = self.capture_slots.drain(captures_base..).collect();
@@ -890,6 +1123,7 @@ impl<'a, 't> Lowerer<'a, 't> {
             }),
             ClauseHead::Anonymous => None,
         };
+        self.diagnose_scope(&stats);
         Ok(Term::Clause {
             head: head_term.map(Box::new),
             params: pt,
@@ -1063,7 +1297,11 @@ impl<'a, 't> Lowerer<'a, 't> {
                 let pattern = if name == "_" {
                     self.fresh_unnamed()
                 } else {
-                    self.named_var(name)
+                    let head_span = Span {
+                        start: items[0].span.start,
+                        end: items[0].span.start + name.len(),
+                    };
+                    self.named_var_at(name, Some(head_span))
                 };
                 let mut hb = Vec::new();
                 for item in body {
@@ -1142,7 +1380,11 @@ impl<'a, 't> Lowerer<'a, 't> {
                 let pattern = if name == "_" {
                     self.fresh_unnamed()
                 } else {
-                    self.named_var(name)
+                    let head_span = Span {
+                        start: items[0].span.start,
+                        end: items[0].span.start + name.len(),
+                    };
+                    self.named_var_at(name, Some(head_span))
                 };
                 let mut hb = Vec::new();
                 for item in body {
@@ -1675,6 +1917,28 @@ mod tests {
             &flat(&[predicate])[0],
             Predicate::Call { args, .. } if matches!(&args[1], Term::Bytes(b) if b.is_empty())
         ));
+    }
+
+    #[test]
+    fn wave2_diagnostics_ride_the_lowerer_side_channel() {
+        let items = parse_top("[out, unused]:: out = 1, helper(single) end").unwrap();
+        let mut idents = Idents::new();
+        let (_, _, diags) = lower_with_diagnostics(&items, &mut idents).unwrap();
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.rule == "singleton-var" && d.message.contains("single")),
+            "{diags:?}"
+        );
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.rule == "unused-param" && d.message.contains("unused")),
+            "{diags:?}"
+        );
+        // the side-channel never replaces the lowered result
+        let (_, _, d2) = lower_with_diagnostics(&items, &mut Idents::new()).unwrap();
+        assert_eq!(diags, d2);
     }
 
     #[test]

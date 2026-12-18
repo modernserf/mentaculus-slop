@@ -10,6 +10,8 @@
 
 use crate::ast::{Ast, MapItem, Spanned};
 use crate::diag::Diagnostic;
+use crate::interp::lower;
+use crate::interp::printer::Idents;
 use crate::lexer::{Comment, Span, Tok, TokType, Trivia, lex};
 use crate::validator::{Entry, parse_entries};
 use std::collections::HashSet;
@@ -566,6 +568,109 @@ fn check_wave1(
     check_splat_in_test(entries, out);
 }
 
+fn has_db_schema(entry: &Entry) -> bool {
+    entry
+        .items
+        .iter()
+        .any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.schema"))
+}
+
+fn has_builtin_marker(entry: &Entry) -> bool {
+    entry.items.iter().any(|i| {
+        if let Ast::Box { head, items } = &i.node
+            && head == "db.schema"
+        {
+            return items.iter().any(
+                |arg| matches!(&arg.node, Ast::Box { head, .. } if head == "predicate.builtin"),
+            );
+        }
+        false
+    })
+}
+
+fn has_db_attr_schema(entry: &Entry) -> bool {
+    entry.items.iter().any(|i| {
+        if let Ast::Box { head, items } = &i.node
+            && head == "db.schema"
+        {
+            return items
+                .iter()
+                .any(|arg| matches!(&arg.node, Ast::Box { head, .. } if head == "db.attr"));
+        }
+        false
+    })
+}
+
+fn has_db_doc(entry: &Entry) -> bool {
+    entry
+        .items
+        .iter()
+        .any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.doc"))
+}
+
+fn is_reserved_documentation(entry: &Entry) -> bool {
+    let Some(head) = entry.head.as_deref() else {
+        return false;
+    };
+    if has_builtin_marker(entry) {
+        return true;
+    }
+    // The stdlib's canonical documentation entries for core idents, value
+    // heads, and schema/attr types carry a db.schema marker (or are value/core
+    // docs); they are the vocabulary's own documentation, not a user shadow.
+    if !crate::interp::builtins::HEAD_NAMES.contains(&head)
+        && (has_db_schema(entry)
+            || (has_db_doc(entry)
+                && (crate::interp::builtins::VALUE_HEAD_NAMES.contains(&head)
+                    || crate::idents::ALL.iter().any(|(n, _)| *n == head))))
+    {
+        return true;
+    }
+    false
+}
+
+fn check_reserved_shadow(entries: &[Entry], out: &mut Vec<Diagnostic>) {
+    for entry in entries {
+        if let Some(head) = entry.head.as_deref()
+            && crate::interp::builtins::is_reserved(head)
+            && !is_reserved_documentation(entry)
+        {
+            out.push(Diagnostic::warning(
+                head_span(entry),
+                "reserved-shadow",
+                format!(
+                    "entry head {head}() names the reserved vocabulary (ADR-0023(c)); resolution stays pinned to its derivation"
+                ),
+            ));
+        }
+    }
+}
+
+/// Wave 2: the binding-walk rules (`singleton-var`, `unused-param`) ride the
+/// lowerer's resolution walk as a diagnostics side-channel, plus the
+/// reserved-vocabulary shadow check over entry heads and `db.ident` claims.
+fn check_wave2(entries: &[Entry], out: &mut Vec<Diagnostic>) {
+    check_reserved_shadow(entries, out);
+    let mut idents = Idents::new();
+    let mut attrs = HashSet::new();
+    for entry in entries {
+        if let Some(head) = entry.head.as_deref() {
+            let id = idents.register(head);
+            if has_db_attr_schema(entry) {
+                attrs.insert(id);
+            }
+        }
+    }
+    let attrs = attrs.into_iter().collect::<HashSet<_>>();
+    for entry in entries {
+        out.extend(lower::collect_lint_diagnostics(
+            &entry.items,
+            &mut idents,
+            &attrs,
+        ));
+    }
+}
+
 /// Lint one `.mnt` source file: parse errors first (as `Error` diagnostics),
 /// then the registry's rules, with `// lint:allow` suppression applied to
 /// lint warnings by forward-attachment scope.
@@ -589,7 +694,7 @@ pub fn lint_file(path: impl AsRef<Path>, src: &str) -> Vec<Diagnostic> {
     let attached = attached_comments(src, &toks);
     let (directives, mut diagnostics) = collect_directives(&entries, &attached);
     check_wave1(path, &entries, &attached, &mut diagnostics);
-    // Wave-2 binding-walk rules are added by slice 3.
+    check_wave2(&entries, &mut diagnostics);
     apply_suppression(&directives, &mut diagnostics);
     diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
     diagnostics
@@ -759,6 +864,65 @@ mod tests {
         let diags = lint_source(src);
         let bare = diags.iter().filter(|d| d.rule == "doc-bare-string").count();
         assert_eq!(bare, 1, "{diags:?}");
+    }
+
+    #[test]
+    fn wave2_singleton_var_and_unused_param() {
+        let src = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) [out, unused]:: out = 1, helper(single) end)\n";
+        let diags = lint_source(src);
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.rule == "singleton-var" && d.message.contains("single")),
+            "{diags:?}"
+        );
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.rule == "unused-param" && d.message.contains("unused")),
+            "{diags:?}"
+        );
+        // `_`-prefixed names are the placeholder convention and exempt
+        let quiet = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) [out, _unused]:: out = 1, helper(_single) end)\n";
+        let diags = lint_source(quiet);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| d.rule == "singleton-var" || d.rule == "unused-param"),
+            "{diags:?}"
+        );
+    }
+
+    #[test]
+    fn wave2_reserved_shadow_flags_head_and_ident_claim() {
+        let head = "// Refs: stdlib.md\nlog(db.doc([text.para([\"shadow\"])]))\n";
+        let diags = lint_source(head);
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.rule == "reserved-shadow" && d.message.contains("log")),
+            "{diags:?}"
+        );
+        let claim = "// Refs: stdlib.md\nfoo(db.doc([text.para([\"x\"])]) db.ident(\"ok\"))\n";
+        let diags = lint_source(claim);
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.rule == "reserved-shadow" && d.message.contains("ok")),
+            "{diags:?}"
+        );
+    }
+
+    #[test]
+    fn wave2_directive_suppression() {
+        let src = "// Refs: stdlib.md\n// lint:allow singleton-var,unused-param\na(db.doc([text.para([\"x\"])]) [out, unused]:: out = 1, helper(single) end)\n";
+        let diags = lint_source(src);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| d.rule == "singleton-var" || d.rule == "unused-param"),
+            "{diags:?}"
+        );
     }
 
     #[test]

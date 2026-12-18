@@ -63,3 +63,5 @@ Commit: `lint: wave 2 and the LSP tier-2 diagnostics`
 - `docs/backlog/#ef65b52d7bf8` — untouched by slices, but the diagnostics model is its landing surface; noted here so the merge doesn't surprise anyone.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 - No hard merge-order dependency on other open workstreams; the same `mnt/` caveat as the formatter applies only if slice 2 finds drift.
+
+Status: merged into main on 2026-12-18.

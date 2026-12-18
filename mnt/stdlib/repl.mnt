@@ -223,7 +223,7 @@ repl.session(
         repl.session.deliver(morph, session, event)
     end
 
-    [out, morph, session, w, h]::
+    [out, _morph, session, w, h]::
         db.pull(session, [repl.session.input(buffer), repl.session.caret(caret)])
         try db.datom(repl.session.anchor(session, anchor)) then ok() else anchor = 0 end
         entry_pairs = [
@@ -484,7 +484,7 @@ repl.session.define(
     db.schema(db.command())
     db.shape([repl.session(), string(), box()])
 
-    db.command.batch(batch, session, name, definition)::
+    db.command.batch(batch, _session, name, definition)::
         try
             db.datom(head, db.ident(), name)
         then
@@ -728,7 +728,7 @@ repl.session.drag(
         ])
     ])
 
-    [morph, session, point(px, _)]::
+    [_morph, session, point(px, _)]::
         db.pull(session, [repl.session.input(s), repl.session.anchor(a)])
         repl.session.field.inset(inset)
         ui.field.index.at(i, px - inset, ui.input.body.text(), s)
@@ -1128,7 +1128,7 @@ repl.session.eval(
     db.schema(db.command())
     db.shape([repl.session(), repl.entry()])
 
-    db.command.batch(batch, session, entry)::
+    db.command.batch(batch, _session, _entry)::
         batch = []
     end
 
@@ -1436,7 +1436,7 @@ repl.session.next(
     db.schema(db.command())
     db.shape([repl.session()])
 
-    db.command.batch(batch, session)::
+    db.command.batch(batch, _session)::
         batch = []
     end
 

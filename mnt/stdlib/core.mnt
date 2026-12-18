@@ -340,7 +340,7 @@
 
     test()::
         test.fail(list.member(4, [1, 2, 3]))
-        test.eq(0, @list.count(list.member(m, [])))
+        test.eq(0, @list.count(list.member(_m, [])))
     end
 
     test()::
@@ -488,12 +488,12 @@ box(
         test.fail(box(_, 1, [0]))
         test.fail(box(_, {1}, [0]))
         test.fail(box("hello", _, _))
-        test.fail(box(_, no_id, [0]))
-        test.fail(box(_, range.to(), no_items))
+        test.fail(box(_, _no_id, [0]))
+        test.fail(box(_, range.to(), _no_items))
         test.fail([x2, tag2, items2]:: box(x2, tag2, items2), x2 = range.to(0, 10) end)
         catch(
             db.error.does_not_exist(miss1, arity1):: test.eq(miss1, "box"), test.eq(arity1, 2) end
-            [box(v, [1])]
+            [box(_v, [1])]
         )
     end
 )
@@ -566,7 +566,7 @@ bytes.at(
                 test.eq(exp1, "number")
                 test.eq(got1, "string")
             end
-            [bytes.at(probe1, $6869, "x")]
+            [bytes.at(_probe1, $6869, "x")]
         )
     end
 )
@@ -613,11 +613,11 @@ bytes.base64.decode(
         test.eq(rt1, ok($68c3a96c6c6f20e28692))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end
-            [bytes.base64.decode(probe1, 1)]
+            [bytes.base64.decode(_probe1, 1)]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "var") end
-            [bytes.base64.decode(probe2, unbound)]
+            [bytes.base64.decode(_probe2, _unbound)]
         )
     end
 )
@@ -642,7 +642,7 @@ bytes.base64.encode(
         test.eq(@bytes.base64.encode($), "")
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bytes"), test.eq(got1, "int") end
-            [bytes.base64.encode(probe1, 1)]
+            [bytes.base64.encode(_probe1, 1)]
         )
     end
 )
@@ -677,7 +677,7 @@ bytes.concat(
         test.eq(chained, $6869)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bytes"), test.eq(got1, "int") end
-            [bytes.concat(probe1, 1, $)]
+            [bytes.concat(_probe1, 1, $)]
         )
     end
 )
@@ -724,11 +724,11 @@ bytes.hex.decode(
         test.eq(rt2, ok($))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "bytes") end
-            [bytes.hex.decode(probe1, $68)]
+            [bytes.hex.decode(_probe1, $68)]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "var") end
-            [bytes.hex.decode(probe2, unbound)]
+            [bytes.hex.decode(_probe2, _unbound)]
         )
     end
 )
@@ -754,7 +754,7 @@ bytes.hex.encode(
         test.eq(@string.display($6869), @string.concat("$", @bytes.hex.encode($6869)))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bytes"), test.eq(got1, "string") end
-            [bytes.hex.encode(probe1, "68")]
+            [bytes.hex.encode(_probe1, "68")]
         )
     end
 )
@@ -776,11 +776,11 @@ bytes.length(
         test.eq(@bytes.length($), 0)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bytes"), test.eq(got1, "string") end
-            [bytes.length(probe1, "x")]
+            [bytes.length(_probe1, "x")]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "bytes"), test.eq(got2, "var") end
-            [bytes.length(probe2, unbound)]
+            [bytes.length(_probe2, _unbound)]
         )
     end
 )
@@ -801,19 +801,19 @@ bytes.of(
         test.eq(@bytes.of([]), $)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "string") end
-            [bytes.of(p1, "ab")]
+            [bytes.of(_p1, "ab")]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "int"), test.eq(got2, "string") end
-            [bytes.of(p2, ["a"])]
+            [bytes.of(_p2, ["a"])]
         )
         catch(
             db.error.type_mismatch(exp3, got3):: test.eq(exp3, "0-255"), test.eq(got3, "int") end
-            [bytes.of(p3, [256])]
+            [bytes.of(_p3, [256])]
         )
         catch(
             db.error.type_mismatch(exp4, got4):: test.eq(exp4, "0-255"), test.eq(got4, "int") end
-            [bytes.of(p4, [-1])]
+            [bytes.of(_p4, [-1])]
         )
     end
 )
@@ -851,11 +851,11 @@ bytes.slice(
                 test.eq(exp1, "number")
                 test.eq(got1, "string")
             end
-            [bytes.slice(probe1, $6869, "a", 2)]
+            [bytes.slice(_probe1, $6869, "a", 2)]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "bytes"), test.eq(got2, "int") end
-            [bytes.slice(probe2, 1, 0, 0)]
+            [bytes.slice(_probe2, 1, 0, 0)]
         )
     end
 )
@@ -1171,7 +1171,7 @@ example.flip(
         test.eq("heads", h)
         example.flip(t, 1)
         test.eq("tails", t)
-        test.eq(["heads", "tails"], [w for example.flip(w, f)])
+        test.eq(["heads", "tails"], [w for example.flip(w, _f)])
         test.fail(example.flip(_, 2))
     end
 )
@@ -1195,7 +1195,7 @@ example.pick(
     db.schema(db.command())
     db.shape([ui.morph(), value()])
 
-    db.command.batch(batch, picker, row)::
+    db.command.batch(batch, _picker, row)::
         batch = [[db.op.assert(), row, db.doc(), "picked"]]
     end
 
@@ -1330,7 +1330,7 @@ example.veto(
     db.schema(db.command())
     db.shape([])
 
-    db.command.batch(batch)::
+    db.command.batch(_batch)::
         fail()
     end
 
@@ -1427,14 +1427,14 @@ float.floor(
         test.eq(@float.floor(8.0), 8)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "float"), test.eq(got1, "string") end
-            [float.floor(probe1, "x")]
+            [float.floor(_probe1, "x")]
         )
         catch(
             db.error.type_mismatch(exp2, got2)::
                 test.eq(exp2, "int-representable float")
                 test.eq(got2, "float")
             end
-            [float.floor(probe2, inf)]
+            [float.floor(_probe2, inf)]
         )
     end
 )
@@ -1520,7 +1520,7 @@ int(
         test.fail(int([1]))
         x = 1
         test.ok(int(x))
-        test.fail(int(unresolved))
+        test.fail(int(_unresolved))
         test.fail([y]:: int(y), y = 1 end)
         catch(
             db.error.does_not_exist(miss1, arity1):: test.eq(miss1, "int"), test.eq(arity1, 2) end
@@ -1548,7 +1548,7 @@ int.and(
                 test.eq(exp1, "number")
                 test.eq(got1, "string")
             end
-            [int.and(p1, "a", 1)]
+            [int.and(_p1, "a", 1)]
         )
     end
 )
@@ -1577,18 +1577,18 @@ int.div(
                 test.eq(exp1, "number")
                 test.eq(got1, "string")
             end
-            [int.div(p1, "a", 1)]
+            [int.div(_p1, "a", 1)]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "number"), test.eq(got2, "float") end
-            [int.div(p2, 1.5, 1)]
+            [int.div(_p2, 1.5, 1)]
         )
         catch(
             db.error.type_mismatch(exp3, got3)::
                 test.eq(exp3, "non-zero int")
                 test.eq(got3, "int")
             end
-            [int.div(p3, 7, 0)]
+            [int.div(_p3, 7, 0)]
         )
     end
 )
@@ -1629,7 +1629,7 @@ int.ensure(
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "number"), test.eq(got2, "var") end
-            [int.ensure(unbound)]
+            [int.ensure(_unbound)]
         )
     end
 )
@@ -1660,14 +1660,14 @@ int.mod(
                 test.eq(exp1, "number")
                 test.eq(got1, "string")
             end
-            [int.mod(p1, 7, "b")]
+            [int.mod(_p1, 7, "b")]
         )
         catch(
             db.error.type_mismatch(exp2, got2)::
                 test.eq(exp2, "non-zero int")
                 test.eq(got2, "int")
             end
-            [int.mod(p2, 7, 0)]
+            [int.mod(_p2, 7, 0)]
         )
     end
 )
@@ -1691,7 +1691,7 @@ int.not(
                 test.eq(exp1, "number")
                 test.eq(got1, "string")
             end
-            [int.not(p1, "a")]
+            [int.not(_p1, "a")]
         )
     end
 )
@@ -1715,7 +1715,7 @@ int.or(
                 test.eq(exp1, "number")
                 test.eq(got1, "string")
             end
-            [int.or(p1, 1, "a")]
+            [int.or(_p1, 1, "a")]
         )
     end
 )
@@ -1736,11 +1736,11 @@ int.shl(
         test.eq(@int.shl(3, 0), 3)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0-63"), test.eq(got1, "int") end
-            [int.shl(p1, 1, 64)]
+            [int.shl(_p1, 1, 64)]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "0-63"), test.eq(got2, "int") end
-            [int.shl(p2, 1, -1)]
+            [int.shl(_p2, 1, -1)]
         )
     end
 )
@@ -1761,7 +1761,7 @@ int.shr(
         test.eq(@int.shr(-4, 1), -2)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0-63"), test.eq(got1, "int") end
-            [int.shr(p1, 1, 64)]
+            [int.shr(_p1, 1, 64)]
         )
     end
 )
@@ -1785,7 +1785,7 @@ int.xor(
                 test.eq(exp1, "number")
                 test.eq(got1, "string")
             end
-            [int.xor(p1, "a", 1)]
+            [int.xor(_p1, "a", 1)]
         )
     end
 )
@@ -1873,19 +1873,19 @@ list.at(
     test()::
         test.eq(@list.at([10, 20, 30], 1), 20)
         list.at(30, [10, 20, 30], 2)
-        test.fail(list.at(any_x, [10], 1))
+        test.fail(list.at(_any_x, [10], 1))
         n = -1
-        test.fail(list.at(neg_x, [10], n))
+        test.fail(list.at(_neg_x, [10], n))
         catch(
             db.error.type_mismatch(exp1, got1)::
                 test.eq(exp1, "number")
                 test.eq(got1, "string")
             end
-            [list.at(probe1, [10], "0")]
+            [list.at(_probe1, [10], "0")]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "number"), test.eq(got2, "var") end
-            [list.at(probe2, [10], unbound)]
+            [list.at(_probe2, [10], _unbound)]
         )
     end
 )
@@ -1948,7 +1948,7 @@ list.concat(
         test.eq(@list.concat([]), [])
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "int") end
-            [list.concat(probe1, [[1], 2])]
+            [list.concat(_probe1, [[1], 2])]
         )
     end
 )
@@ -1986,12 +1986,12 @@ list.cons(
         list.cons([x, 2], 1, [2])
         test.eq(x, 1)
         test.fail(list.cons([9, 2], 1, [2]))
-        test.fail(list.cons([], h2, t2))
-        test.fail(list.cons(1, h3, t3))
-        test.fail(list.cons("s", h4, t4))
-        test.fail(list.cons(c5, u5, [2, 3]))
-        test.fail(list.cons(c6, 1, u6))
-        test.fail(list.cons(c7, 1, {2, 3}))
+        test.fail(list.cons([], _h2, _t2))
+        test.fail(list.cons(1, _h3, _t3))
+        test.fail(list.cons("s", _h4, _t4))
+        test.fail(list.cons(_c5, _u5, [2, 3]))
+        test.fail(list.cons(_c6, 1, _u6))
+        test.fail(list.cons(_c7, 1, {2, 3}))
     end
 )
 
@@ -2014,7 +2014,7 @@ list.count(
     db.schema(predicate.builtin())
 
     test()::
-        list.count(n, range.to(x, 0, 3))
+        list.count(n, range.to(_x, 0, 3))
         test.eq(n, 3)
         test.eq(@list.count(fail()), 0)
         test.eq(@list.count([p]:: range.to(p, 0, 2) end), 2)
@@ -2053,7 +2053,7 @@ list.ensure(
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "list"), test.eq(got2, "var") end
-            [list.ensure(unbound)]
+            [list.ensure(_unbound)]
         )
     end
 )
@@ -2092,9 +2092,9 @@ list.filter(
         test.eq(big, [3, 4])
         list.filter(none, [1, 2], [x]:: x > 9 end)
         test.eq(none, [])
-        list.filter(once, [1, 2], [x]:: range.to(y, 0, x) end)
+        list.filter(once, [1, 2], [x]:: range.to(_y, 0, x) end)
         test.eq(once, [1, 2])
-        test.fail(list.filter(pairs, [1], [x, y]:: x = y end))
+        test.fail(list.filter(_pairs, [1], [x, y]:: x = y end))
     end
 )
 
@@ -2123,7 +2123,7 @@ list.first(
         test.fail(list.first(x, []))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "map") end
-            [list.first(probe1, {1})]
+            [list.first(_probe1, {1})]
         )
     end
 )
@@ -2183,7 +2183,7 @@ list.length(
 
     [out, l]::
         list.ensure(l)
-        list.count(out, list.member(item, l))
+        list.count(out, list.member(_item, l))
     end
 
     test()::
@@ -2192,11 +2192,11 @@ list.length(
         test.fail(list.length(3, [1, 2]))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "string") end
-            [list.length(probe1, "s")]
+            [list.length(_probe1, "s")]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "list"), test.eq(got2, "var") end
-            [list.length(probe2, unbound)]
+            [list.length(_probe2, _unbound)]
         )
     end
 )
@@ -2243,11 +2243,11 @@ list.map(
         f = [y, x]:: y = x + k end
         list.map(shifted, [1, 2], f)
         test.eq(shifted, [11, 12])
-        test.fail(list.map(wrong, [1], [x]:: x = 1 end))
-        catch(err1:: test.eq(err1, 7) end, [list.map(out1, [7], [y, x]:: throw(x) end)])
+        test.fail(list.map(_wrong, [1], [x]:: x = 1 end))
+        catch(err1:: test.eq(err1, 7) end, [list.map(_out1, [7], [_y, x]:: throw(x) end)])
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "string") end
-            [list.map(probe1, "s", [y, x]:: y = x end)]
+            [list.map(_probe1, "s", [y, x]:: y = x end)]
         )
     end
 )
@@ -2318,10 +2318,10 @@ list.rest(
     test()::
         test.eq(@list.rest([1, 2, 3]), [2, 3])
         test.eq(@list.rest([1]), [])
-        test.fail(list.rest(any_r, []))
+        test.fail(list.rest(_any_r, []))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "int") end
-            [list.rest(probe1, 1)]
+            [list.rest(_probe1, 1)]
         )
     end
 )
@@ -2511,7 +2511,7 @@ map.ensure(
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "map"), test.eq(got2, "var") end
-            [map.ensure(unbound)]
+            [map.ensure(_unbound)]
         )
     end
 )
@@ -2557,7 +2557,7 @@ map.get(
         test.ok(map.get(fail(), {1 => 10}, 2))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "ground"), test.eq(got1, "var") end
-            [map.get(probe1, {1 => 10}, unbound_key)]
+            [map.get(_probe1, {1 => 10}, _unbound_key)]
         )
         map.get(ok(10), {1 => 10}, 1)
     end
@@ -2578,21 +2578,21 @@ map.item(
     db.schema(predicate.builtin())
 
     test()::
-        test.eq([1, 2], [k for map.item(k, v, {2 => 20, 1 => 10})])
-        test.eq([10, 20], [v for map.item(k, v, {2 => 20, 1 => 10})])
+        test.eq([1, 2], [k for map.item(k, _v, {2 => 20, 1 => 10})])
+        test.eq([10, 20], [v for map.item(_k, v, {2 => 20, 1 => 10})])
         m = {2 => 20, 1 => 10}
-        test.eq([1, 2], [k for map.item(k, v, m)])
-        test.eq([10, 20], [v for map.item(k, v, m)])
+        test.eq([1, 2], [k for map.item(k, _v, m)])
+        test.eq([10, 20], [v for map.item(_k, v, m)])
         map.item(2, found, {1 => 10, 2 => 20})
         test.eq(found, 20)
-        test.fail(map.item(2, any_v, {1 => 10, 2}))
+        test.fail(map.item(2, _any_v, {1 => 10, 2}))
         map.item(key, 20, {1 => 10, 2 => 20})
         test.eq(key, 2)
-        test.eq([2], [x for map.item([1, x], v, {[1, 2] => 10, [3, 4] => 20})])
-        test.eq([10], [v for map.item([1, x], v, {[1, 2] => 10, [3, 4] => 20})])
+        test.eq([2], [x for map.item([1, x], _v, {[1, 2] => 10, [3, 4] => 20})])
+        test.eq([10], [v for map.item([1, _x], v, {[1, 2] => 10, [3, 4] => 20})])
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "map"), test.eq(got1, "box") end
-            [map.item(probe1, probe_v, [1])]
+            [map.item(_probe1, _probe_v, [1])]
         )
     end
 )
@@ -2677,11 +2677,11 @@ map.length(
         test.eq(@map.length({}), 0)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "map"), test.eq(got1, "box") end
-            [map.length(probe1, [1])]
+            [map.length(_probe1, [1])]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "map"), test.eq(got2, "string") end
-            [map.length(probe2, "s")]
+            [map.length(_probe2, "s")]
         )
     end
 )
@@ -2755,7 +2755,7 @@ map.put(
         test.eq(replaced, {1 => 99})
         map.put(gave_value, {1}, 1, 5)
         test.eq(gave_value, {1 => 5})
-        test.fail(map.put(never, {}, k, 1))
+        test.fail(map.put(_never, {}, _k, 1))
     end
 )
 
@@ -2781,7 +2781,7 @@ map.remove(
         test.eq(absent_key, {1 => 10})
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "ground"), test.eq(got1, "var") end
-            [map.remove(probe1, {1 => 10}, unbound_key)]
+            [map.remove(_probe1, {1 => 10}, _unbound_key)]
         )
     end
 )
@@ -2800,13 +2800,13 @@ map.values(
 
     [out, m]::
         map.ensure(m)
-        list.collect(out, [v]:: map.item(k, v, m) end)
+        list.collect(out, [v]:: map.item(_k, v, m) end)
     end
 
     test()::
         test.eq(@map.values({2, 1 => 10}), [10])
         m = {2, 1 => 10, 3 => 30}
-        test.eq([10, 30], [v for map.item(k, v, m)])
+        test.eq([10, 30], [v for map.item(_k, v, m)])
     end
 )
 
@@ -2952,7 +2952,7 @@ ord.cmp(
         test.eq(o6, ord.gt())
         test.ok(ord.cmp(ord.gt(), 2, 1))
         test.fail(ord.cmp(ord.lt(), 2, 1))
-        test.fail(ord.cmp(any_o, unbound, 1))
+        test.fail(ord.cmp(_any_o, _unbound, 1))
         drawn = 0
         ord.cmp(o7, drawn, 1)
         test.eq(o7, ord.lt())
@@ -3130,7 +3130,7 @@ ord.lt(
         test.ok(ord.lt(1, 2))
         test.fail(ord.lt(2, 1))
         test.ok(ord.lt(1, "a"))
-        test.fail(ord.lt(1, unbound))
+        test.fail(ord.lt(1, _unbound))
         ord.cmp(o, 1, 2)
         test.eq(o, ord.lt())
     end
@@ -3162,7 +3162,7 @@ ord.max(
         test.eq(@ord.max(2, 1), 2)
         test.eq(@ord.max("a", 1), "a")
         test.eq(@ord.max(7, 7), 7)
-        test.fail(ord.max(any_m, unbound, 1))
+        test.fail(ord.max(_any_m, _unbound, 1))
         test.ok(ord.max(2, 1, 2))
     end
 )
@@ -3193,7 +3193,7 @@ ord.min(
         test.eq(@ord.min(2, 1), 1)
         test.eq(@ord.min("a", 1), 1)
         test.eq(@ord.min(7, 7), 7)
-        test.fail(ord.min(any_m, unbound, 1))
+        test.fail(ord.min(_any_m, _unbound, 1))
         test.ok(ord.min(1, 1, 2))
     end
 )
@@ -3276,32 +3276,32 @@ parse.run(
         test.eq(out, ok(["ab", "c"]))
         parse.run(whole, p, "ab")
         test.eq(whole, ok(["ab", ""]))
-        test.ok(parse.run(any, p, "abc"))
+        test.ok(parse.run(_any, p, "abc"))
         parse.run(written, parser([rest, res]:: res = ok(["u", rest]) end), "in")
         test.eq(written, ok(["u", "in"]))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end
-            [parse.run(probe1, p, 1)]
+            [parse.run(_probe1, p, 1)]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "parser"), test.eq(got2, "int") end
-            [parse.run(probe2, 5, "a")]
+            [parse.run(_probe2, 5, "a")]
         )
         catch(
             db.error.type_mismatch(exp3, got3):: test.eq(exp3, "parser"), test.eq(got3, "box") end
-            [parse.run(probe3, ok(1), "a")]
+            [parse.run(_probe3, ok(1), "a")]
         )
         catch(
             db.error.type_mismatch(exp4, got4):: test.eq(exp4, "parser"), test.eq(got4, "box") end
-            [parse.run(probe4, [1], "a")]
+            [parse.run(_probe4, [1], "a")]
         )
         catch(
             db.error.type_mismatch(exp5, got5):: test.eq(exp5, "parser"), test.eq(got5, "box") end
-            [parse.run(probe5, parser(x):: ok(1) end, "a")]
+            [parse.run(_probe5, parser(_x):: ok(1) end, "a")]
         )
         catch(
             db.error.type_mismatch(exp6, got6):: test.eq(exp6, "parser"), test.eq(got6, "box") end
-            [parse.run(probe6, [rest, res]:: res = ok(["u", rest]) end, "in")]
+            [parse.run(_probe6, [rest, res]:: res = ok(["u", rest]) end, "in")]
         )
     end
 )
@@ -3396,7 +3396,7 @@ parser.fail(
         test.eq(eof, fail(db.error.parse(span(0, 1, 1), "digit")))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end
-            [parser.fail(probe1, 1)]
+            [parser.fail(_probe1, 1)]
         )
     end
 )
@@ -3439,7 +3439,7 @@ parser.literal(
         test.eq(uni, ok(["héllo", "!"]))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end
-            [parser.literal(probe1, 1)]
+            [parser.literal(_probe1, 1)]
         )
     end
 )
@@ -3485,7 +3485,7 @@ parser.many(
         parser.seq(sq, la, al)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "parser"), test.eq(got1, "int") end
-            [parser.many(probe1, 5)]
+            [parser.many(_probe1, 5)]
         )
         parser.many(mpairs, sq)
         parse.run(pairs, mpairs, "abac!")
@@ -3675,14 +3675,14 @@ predicate.arity(
                 test.eq(exp1, "predicate")
                 test.eq(got1, "box")
             end
-            [predicate.arity(p1, range.to(0, 10))]
+            [predicate.arity(_p1, range.to(0, 10))]
         )
         catch(
             db.error.type_mismatch(exp2, got2)::
                 test.eq(exp2, "predicate")
                 test.eq(got2, "var")
             end
-            [predicate.arity(p2, unbound)]
+            [predicate.arity(_p2, _unbound)]
         )
     end
 )
@@ -3776,7 +3776,7 @@ random.in_range(
     db.schema(predicate.builtin())
 
     test()::
-        test.fail(use(random.in_range(x, range.to(0, 0))))
+        test.fail(use(random.in_range(_x, range.to(0, 0))))
         test.ok([d]:: use(random.in_range(d, range.to(0, 6))), int(d), d >= 0, d < 6 end)
     end
 )
@@ -4104,18 +4104,18 @@ span.of(
         test.eq(tab, span(2, 1, 3))
         span.of(crlf, "\u{d}\u{a}", 1)
         test.eq(crlf, span(1, 1, 2))
-        test.ok(span.of(sp2, "ab", 0))
-        test.fail(span.of(sp3, "ab", 3))
+        test.ok(span.of(_sp2, "ab", 0))
+        test.fail(span.of(_sp3, "ab", 3))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end
-            [span.of(probe1, 1, 0)]
+            [span.of(_probe1, 1, 0)]
         )
         catch(
             db.error.type_mismatch(exp2, got2)::
                 test.eq(exp2, "number")
                 test.eq(got2, "string")
             end
-            [span.of(probe2, "ab", "x")]
+            [span.of(_probe2, "ab", "x")]
         )
     end
 )
@@ -4167,15 +4167,15 @@ string.concat(
         test.eq(@string.concat(s2, "y"), "xy")
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end
-            [string.concat(probe1, 1, "b")]
+            [string.concat(_probe1, 1, "b")]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "box") end
-            [string.concat(probe2, [1], "b")]
+            [string.concat(_probe2, [1], "b")]
         )
         catch(
             db.error.type_mismatch(exp3, got3):: test.eq(exp3, "string"), test.eq(got3, "var") end
-            [string.concat(probe3, unbound, "b")]
+            [string.concat(_probe3, _unbound, "b")]
         )
     end
 )
@@ -4236,7 +4236,7 @@ string.ensure(
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "var") end
-            [string.ensure(unbound)]
+            [string.ensure(_unbound)]
         )
     end
 )
@@ -4263,26 +4263,26 @@ string.find(
         test.eq(i3, 0)
         string.find(i4, "abc", "", 2)
         test.eq(i4, 2)
-        test.fail(string.find(i5, "abc", "z"))
+        test.fail(string.find(_i5, "abc", "z"))
         string.find(i6, "héllo", "llo")
         test.eq(i6, 3)
-        test.fail(string.find(i7, "abc", "a", 1))
-        test.fail(string.find(i8, "héllo", "l", 2))
-        test.fail(string.find(i9, "abc", "a", 9))
+        test.fail(string.find(_i7, "abc", "a", 1))
+        test.fail(string.find(_i8, "héllo", "l", 2))
+        test.fail(string.find(_i9, "abc", "a", 9))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end
-            [string.find(p1, 1, "a")]
+            [string.find(_p1, 1, "a")]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "int") end
-            [string.find(p2, "a", 1)]
+            [string.find(_p2, "a", 1)]
         )
         catch(
             db.error.type_mismatch(exp3, got3)::
                 test.eq(exp3, "number")
                 test.eq(got3, "string")
             end
-            [string.find(p3, "a", "a", "0")]
+            [string.find(_p3, "a", "a", "0")]
         )
     end
 )
@@ -4394,15 +4394,15 @@ string.join(
         test.fail(string.join(2, ["a"], ","))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "list"), test.eq(got1, "var") end
-            [string.join(probe1, unbound, ",")]
+            [string.join(_probe1, _unbound, ",")]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "int") end
-            [string.join(probe2, ["a"], 2)]
+            [string.join(_probe2, ["a"], 2)]
         )
         catch(
             db.error.type_mismatch(exp3, got3):: test.eq(exp3, "string"), test.eq(got3, "int") end
-            [string.join(probe3, ["a", 2], ",")]
+            [string.join(_probe3, ["a", 2], ",")]
         )
     end
 )
@@ -4444,15 +4444,15 @@ string.length(
         test.eq(via, 1)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end
-            [string.length(probe1, 1)]
+            [string.length(_probe1, 1)]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "box") end
-            [string.length(probe2, [1])]
+            [string.length(_probe2, [1])]
         )
         catch(
             db.error.type_mismatch(exp3, got3):: test.eq(exp3, "string"), test.eq(got3, "var") end
-            [string.length(probe3, unbound)]
+            [string.length(_probe3, _unbound)]
         )
     end
 )
@@ -4533,7 +4533,7 @@ string.pad_end(
         test.eq(@string.pad_end("🇺🇸", 3, "ab"), "🇺🇸ab")
         test.eq(@string.pad_end("abc", -3, "xy"), "abc")
         test.eq(@string.pad_end("abc", 3, ""), "abc")
-        test.fail(string.pad_end(gap, "a", 3, ""))
+        test.fail(string.pad_end(_gap, "a", 3, ""))
         test.fail(string.pad_end(2, "a", 3, "xy"))
         test.ok(string.pad_end("abcxy", "abc", 5, "xy"))
         catch(
@@ -4541,7 +4541,7 @@ string.pad_end(
                 test.eq(expected, "number")
                 test.eq(received, "string")
             end
-            [string.pad_end(mismatch, "abc", "x", "y")]
+            [string.pad_end(_mismatch, "abc", "x", "y")]
         )
     end
 )
@@ -4624,7 +4624,7 @@ string.pad_start(
         test.eq(@string.pad_start("🇺🇸", 3, "ab"), "ab🇺🇸")
         test.eq(@string.pad_start("abc", -3, "xy"), "abc")
         test.eq(@string.pad_start("abc", 3, ""), "abc")
-        test.fail(string.pad_start(gap, "a", 3, ""))
+        test.fail(string.pad_start(_gap, "a", 3, ""))
         test.fail(string.pad_start(2, "a", 3, "xy"))
         test.ok(string.pad_start("xyabc", "abc", 5, "xy"))
         test.fail(string.pad_start("nope", "abc", 5, "xy"))
@@ -4633,15 +4633,15 @@ string.pad_start(
                 test.eq(exp1, "number")
                 test.eq(got1, "string")
             end
-            [string.pad_start(probe1, "abc", "x", "y")]
+            [string.pad_start(_probe1, "abc", "x", "y")]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "int") end
-            [string.pad_start(probe2, 1, 3, "y")]
+            [string.pad_start(_probe2, 1, 3, "y")]
         )
         catch(
             db.error.type_mismatch(exp3, got3):: test.eq(exp3, "string"), test.eq(got3, "int") end
-            [string.pad_start(probe3, "abc", 5, 1)]
+            [string.pad_start(_probe3, "abc", 5, 1)]
         )
     end
 )
@@ -4899,21 +4899,21 @@ string.render.pretty(
         // style -- each throws the standard type mismatch
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "float"), test.eq(got1, "int") end
-            [string.render.pretty(probe1, [1], 232, ui.doc.style.body())]
+            [string.render.pretty(_probe1, [1], 232, ui.doc.style.body())]
         )
         catch(
             db.error.type_mismatch(exp2, got2)::
                 test.eq(exp2, "non-negative float width")
                 test.eq(got2, "out of range")
             end
-            [string.render.pretty(probe2, [1], -1.0, ui.doc.style.body())]
+            [string.render.pretty(_probe2, [1], -1.0, ui.doc.style.body())]
         )
         catch(
             db.error.type_mismatch(exp3, got3)::
                 test.eq(exp3, "ui.text.style")
                 test.eq(got3, "int")
             end
-            [string.render.pretty(probe3, [1], 232.0, 7)]
+            [string.render.pretty(_probe3, [1], 232.0, 7)]
         )
         // a style entity missing its face or size attr throws too -- a ref
         // can be checked, so layout rests on requiredness
@@ -4924,7 +4924,7 @@ string.render.pretty(
                 test.eq(exp4, "ui.style.font_face")
                 test.eq(got4, "absent")
             end
-            [string.render.pretty(probe4, [1], 232.0, faceless)]
+            [string.render.pretty(_probe4, [1], 232.0, faceless)]
         )
         uuid.now(sized)
         db.transact(
@@ -4939,7 +4939,7 @@ string.render.pretty(
                 test.eq(exp5, "ui.style.font_size")
                 test.eq(got5, "absent")
             end
-            [string.render.pretty(probe5, [1], 232.0, sized)]
+            [string.render.pretty(_probe5, [1], 232.0, sized)]
         )
     end
 )
@@ -4962,20 +4962,20 @@ string.slice(
         test.eq(piece2, "é")
         string.slice(empty, "abc", 1, 1)
         test.eq(empty, "")
-        test.fail(string.slice(p3, "abc", 2, 1))
-        test.fail(string.slice(p4, "abc", -1, 2))
-        test.fail(string.slice(p5, "abc", 0, 9))
-        test.fail(string.slice(p6, "héllo", 0, 2))
+        test.fail(string.slice(_p3, "abc", 2, 1))
+        test.fail(string.slice(_p4, "abc", -1, 2))
+        test.fail(string.slice(_p5, "abc", 0, 9))
+        test.fail(string.slice(_p6, "héllo", 0, 2))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end
-            [string.slice(q1, 1, 0, 1)]
+            [string.slice(_q1, 1, 0, 1)]
         )
         catch(
             db.error.type_mismatch(exp2, got2)::
                 test.eq(exp2, "number")
                 test.eq(got2, "string")
             end
-            [string.slice(q2, "a", "0", 1)]
+            [string.slice(_q2, "a", "0", 1)]
         )
     end
 )
@@ -5051,15 +5051,15 @@ string.split(
         test.eq(@string.split("a,b", ","), ["a", "b"])
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end
-            [string.split(probe1, 1, ",")]
+            [string.split(_probe1, 1, ",")]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "box") end
-            [string.split(probe2, "a", [1])]
+            [string.split(_probe2, "a", [1])]
         )
         catch(
             db.error.type_mismatch(exp3, got3):: test.eq(exp3, "string"), test.eq(got3, "var") end
-            [string.split(probe3, unbound, ",")]
+            [string.split(_probe3, _unbound, ",")]
         )
     end
 )
@@ -5111,7 +5111,7 @@ string.trim(
                 test.eq(expected, "string")
                 test.eq(received, "int")
             end
-            [string.trim(mismatch, 1)]
+            [string.trim(_mismatch, 1)]
         )
     end
 )
@@ -5177,15 +5177,15 @@ string.utf8.decode(
         test.eq(bad, fail())
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bytes"), test.eq(got1, "string") end
-            [string.utf8.decode(probe1, "hi")]
+            [string.utf8.decode(_probe1, "hi")]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "bytes"), test.eq(got2, "int") end
-            [string.utf8.decode(probe2, 1)]
+            [string.utf8.decode(_probe2, 1)]
         )
         catch(
             db.error.type_mismatch(exp3, got3):: test.eq(exp3, "bytes"), test.eq(got3, "var") end
-            [string.utf8.decode(probe3, unbound)]
+            [string.utf8.decode(_probe3, _unbound)]
         )
     end
 )
@@ -5209,11 +5209,11 @@ string.utf8.encode(
         test.eq(@string.utf8.encode(s1), $78)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end
-            [string.utf8.encode(probe1, 1)]
+            [string.utf8.encode(_probe1, 1)]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string"), test.eq(got2, "var") end
-            [string.utf8.encode(probe2, unbound)]
+            [string.utf8.encode(_probe2, _unbound)]
         )
     end
 )
@@ -5715,7 +5715,7 @@ test.view(
     end
 
     test()::
-        test.screen(screen, board, 280.0, 140.0)
+        test.screen(_screen, board, 280.0, 140.0)
         uuid.now(morph)
         db.transact(
             _
@@ -6154,7 +6154,7 @@ text.of(
         test.eq(d, [text.para(["hello"])])
         text.of(b, [text.heading(["Sections"]), text.para(["Body."])])
         test.eq(b, [text.heading(["Sections"]), text.para(["Body."])])
-        test.fail(text.of(x, 42))
+        test.fail(text.of(_x, 42))
     end
 )
 
@@ -6354,7 +6354,7 @@ type.check(
         test.ok(type.check(value(), 1))
         test.ok(type.check(value(), "s"))
         test.ok(type.check(value(), {1 => 2}))
-        test.fail(type.check(value(), uv))
+        test.fail(type.check(value(), _uv))
         // the primitive refs -- the unary predicates' semantics
         test.ok(type.check(int(), 3))
         test.fail(type.check(int(), 3.0))
@@ -6406,10 +6406,10 @@ type.check(
         test.fail(type.check(db.type(), 5))
         // the wildcard reading: unresolved slots in type position match anything
         test.ok(type.check(list.of(exprvar), [1, "a", {2}]))
-        test.ok(type.check([ivar, svar], [1, "a"]))
+        test.ok(type.check([_ivar, _svar], [1, "a"]))
         test.ok(type.check(exprvar, 7))
         // order sensitivity mirrors the unary predicates
-        test.fail(type.check(int(), nv))
+        test.fail(type.check(int(), _nv))
     end
 )
 
@@ -6593,7 +6593,7 @@ type.check.map_of(
         parts = [kt, vt]
         map(v)
         hits = [1 for map.item(k, val, v), type.check(kt, k), type.check(vt, val)]
-        all = [1 for map.item(k, val, v)]
+        all = [1 for map.item(_k, _val, v)]
         list.length(nh, hits)
         list.length(na, all)
         nh = na
@@ -6787,11 +6787,11 @@ uuid.derive(
         uuid.derive(x, "derive.me")
         uuid.derive(y, "derive.me")
         test.eq(x, y)
-        box(x, h, items)
+        box(x, _h, items)
         items = []
         catch(
-            uuid.derive(bad, 7):: ok() end
-            [db.error.type_mismatch(exp, got):: test.eq("string", exp) end]
+            uuid.derive(_bad, 7):: ok() end
+            [db.error.type_mismatch(exp, _got):: test.eq("string", exp) end]
         )
     end
 )
@@ -6820,7 +6820,7 @@ uuid.format(
         uuid.now(u)
         uuid.parse(rd, @uuid.format(u))
         ok(u) = rd
-        catch(db.error.type_mismatch(exp, got):: test.eq(got, "int") end, [uuid.format(t2, 7)])
+        catch(db.error.type_mismatch(_exp, got):: test.eq(got, "int") end, [uuid.format(_t2, 7)])
     end
 )
 
@@ -6900,7 +6900,7 @@ uuid.parse(
         test.fail(r2)
         uuid.parse(r3, "")
         test.fail(r3)
-        catch(db.error.type_mismatch(exp, got):: test.eq(got, "int") end, [uuid.parse(r4, 7)])
+        catch(db.error.type_mismatch(_exp, got):: test.eq(got, "int") end, [uuid.parse(_r4, 7)])
     end
 )
 
@@ -7015,7 +7015,7 @@ value(
     end
 
     test()::
-        test.screen(screen, board, 280.0, 140.0)
+        test.screen(_screen, board, 280.0, 140.0)
         uuid.now(morph)
         db.transact(
             _
@@ -7258,7 +7258,7 @@ value.editor(
         map.get(ok(ui.input.headline.style()), cprops, ui.rect.style())
         ui.section(fprops, fkids) = field
         map.get(ok(ui.caret(_, 16.0)), fprops, ui.section.caret())
-        fkids = [sel, txt]
+        fkids = [_sel, txt]
         ui.text(_, s) = txt
         test.eq("42", s)
         // the keyboard flow over the derived buffer: the press places the
@@ -7613,7 +7613,7 @@ value.editor.submit(
         db.command.execute(_, value.editor.submit(e))
         test.ok(db.datom(value.editor.error(e, _)))
         test.ok(db.datom(ui.morph.value(e, [1, [2], "x"])))
-        db.datom(ui.morph.size(e, size(w, grown)))
+        db.datom(ui.morph.size(e, size(_w, grown)))
         test.eq(40.0, grown)
         // recovery: a clean submit retracts the error and shrinks the band
         db.command.execute(_, value.editor.edit(e, "42", 0, 0))
@@ -7621,7 +7621,7 @@ value.editor.submit(
         test.ok(db.datom(ui.morph.value(e, 42)))
         test.ok(db.datom(value.editor.buffer(e, "42")))
         test.fail(db.datom(value.editor.error(e, _)))
-        db.datom(ui.morph.size(e, size(w2, shrunk)))
+        db.datom(ui.morph.size(e, size(_w2, shrunk)))
         test.eq(22.0, shrunk)
     end
 )
@@ -7793,7 +7793,7 @@ value.type_name(
         test.eq(t5, "box")
         value.type_name(t6, {1 => 2})
         test.eq(t6, "map")
-        value.type_name(t7, unbound)
+        value.type_name(t7, _unbound)
         test.eq(t7, "var")
     end
 )

@@ -69,7 +69,7 @@ bitmap(
 
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(fw, fh)), ui.morph.value(bmp)])
-        db.datom(bitmap.size(bmp, bitmap.size(w, h)))
+        db.datom(bitmap.size(bmp, bitmap.size(_w, _h)))
         ui.view.param.of(s, morph, bitmap.scale())
         tree = ui.section(
             {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(fw, fh)}
@@ -289,7 +289,7 @@ bitmap.blit(
             end
             [
                 bitmap.blit(
-                    probe1
+                    _probe1
                     bitmap.size(4, 2)
                     bitmap.encoding.mono1()
                     $F0
@@ -308,7 +308,7 @@ bitmap.blit(
             end
             [
                 bitmap.blit(
-                    probe2
+                    _probe2
                     bitmap.size(4, 2)
                     bitmap.encoding.mono1()
                     $F0_F0
@@ -370,7 +370,7 @@ bitmap.blit.bic(
             end
             [
                 bitmap.blit.bic(
-                    probe1
+                    _probe1
                     bitmap.size(1, 1)
                     bitmap.encoding.rgba8()
                     $FF_00_00_FF
@@ -432,7 +432,7 @@ bitmap.blit.or(
             end
             [
                 bitmap.blit.or(
-                    probe1
+                    _probe1
                     bitmap.size(1, 1)
                     bitmap.encoding.rgba8()
                     $FF_00_00_FF
@@ -494,7 +494,7 @@ bitmap.blit.xor(
             end
             [
                 bitmap.blit.xor(
-                    probe1
+                    _probe1
                     bitmap.size(1, 1)
                     bitmap.encoding.rgba8()
                     $FF_00_00_FF
@@ -666,7 +666,7 @@ bitmap.encoding.theme2(
                 test.eq(exp1, "bitmap.data of length 2")
                 test.eq(got1, "bytes of length 1")
             end
-            [bitmap.of(probe1, bitmap.size(5, 1), bitmap.encoding.theme2(), $AA)]
+            [bitmap.of(_probe1, bitmap.size(5, 1), bitmap.encoding.theme2(), $AA)]
         )
         uuid.now(canvas)
         db.transact(
@@ -710,13 +710,13 @@ bitmap.encoding.theme2(
         ))
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "0-3"), test.eq(got2, "int") end
-            [bitmap.fill(probe2, bitmap.size(5, 1), bitmap.encoding.theme2(), 4)]
+            [bitmap.fill(_probe2, bitmap.size(5, 1), bitmap.encoding.theme2(), 4)]
         )
         catch(
             db.error.type_mismatch(exp3, got3):: test.eq(exp3, "0-3"), test.eq(got3, "int") end
             [
                 bitmap.put(
-                    probe3
+                    _probe3
                     bitmap.size(5, 1)
                     bitmap.encoding.theme2()
                     $1B_00
@@ -727,7 +727,7 @@ bitmap.encoding.theme2(
         )
         catch(
             db.error.type_mismatch(exp4, got4):: test.eq(exp4, "0-3"), test.eq(got4, "int") end
-            [bitmap.set(probe4, canvas, 0, 0, 7)]
+            [bitmap.set(_probe4, canvas, 0, 0, 7)]
         )
         // the plain blit copies slot indices with clipping; the bit-op
         // siblings stay mono1-only
@@ -750,7 +750,7 @@ bitmap.encoding.theme2(
             end
             [
                 bitmap.blit.or(
-                    probe5
+                    _probe5
                     bitmap.size(4, 1)
                     bitmap.encoding.theme2()
                     $1B
@@ -830,11 +830,11 @@ bitmap.fill(
         test.eq(color, $0A_14_1E_28_0A_14_1E_28)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end
-            [bitmap.fill(probe1, bitmap.size(3, 2), bitmap.encoding.mono1(), 7)]
+            [bitmap.fill(_probe1, bitmap.size(3, 2), bitmap.encoding.mono1(), 7)]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "0-255"), test.eq(got2, "int") end
-            [bitmap.fill(probe2, bitmap.size(2, 1), bitmap.encoding.rgba8(), [0, 0, 300, 255])]
+            [bitmap.fill(_probe2, bitmap.size(2, 1), bitmap.encoding.rgba8(), [0, 0, 300, 255])]
         )
     end
 )
@@ -898,7 +898,7 @@ bitmap.get(
                 test.eq(exp1, "bitmap.data of length 2")
                 test.eq(got1, "bytes of length 1")
             end
-            [bitmap.get(probe1, bad, 0, 0)]
+            [bitmap.get(_probe1, bad, 0, 0)]
         )
     end
 )
@@ -1049,7 +1049,7 @@ bitmap.of(
                 test.eq(exp1, "bitmap.data of length 24")
                 test.eq(got1, "bytes of length 2")
             end
-            [bitmap.of(probe1, bitmap.size(3, 2), bitmap.encoding.rgba8(), $A0_80)]
+            [bitmap.of(_probe1, bitmap.size(3, 2), bitmap.encoding.rgba8(), $A0_80)]
         )
     end
 )
@@ -1122,7 +1122,7 @@ bitmap.put(
         )
         test.eq(erase, $20_A0)
         test.fail(bitmap.put(
-            x
+            _
             bitmap.size(3, 2)
             bitmap.encoding.mono1()
             $80_80
@@ -1131,7 +1131,7 @@ bitmap.put(
         ))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end
-            [bitmap.put(probe1, bitmap.size(3, 2), bitmap.encoding.mono1(), $80_80, [[0, 0]], 7)]
+            [bitmap.put(_probe1, bitmap.size(3, 2), bitmap.encoding.mono1(), $80_80, [[0, 0]], 7)]
         )
     end
 )
@@ -1192,7 +1192,7 @@ bitmap.set(
         test.fail(bitmap.set(x, b, 0, -1, 1))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end
-            [bitmap.set(probe1, b, 0, 0, 7)]
+            [bitmap.set(_probe1, b, 0, 0, 7)]
         )
         uuid.now(px)
         db.transact(
@@ -1209,7 +1209,7 @@ bitmap.set(
         test.eq(check, [0, 255, 0, 255])
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "0-255"), test.eq(got2, "int") end
-            [bitmap.set(probe2, px, 0, 0, [0, 0, 300, 255])]
+            [bitmap.set(_probe2, px, 0, 0, [0, 0, 300, 255])]
         )
     end
 )
@@ -1358,7 +1358,7 @@ color(
     end
 
     test()::
-        test.screen(screen, board, 280.0, 140.0)
+        test.screen(_screen, board, 280.0, 140.0)
         uuid.now(slot)
         uuid.now(lit)
         uuid.now(clear)
@@ -1751,17 +1751,17 @@ color.editor(
         map.get(ok(size(200.0, 154.0)), props, ui.section.size())
         // card, four labels, swatch, four sliders, four fields, error band
         list.length(15, kids)
-        kids = [card, rl, gl, bl, al, swatch, s0, s1, s2, s3, f0, f1, f2, f3, err]
+        kids = [_card, rl, _gl, _bl, al, swatch, s0, _s1, _s2, s3, f0, _f1, _f2, _f3, err]
         ui.text(_, "r") = rl
         ui.text(_, "a") = al
-        swatch = ui.section(sp, sk)
+        swatch = ui.section(sp, _sk)
         map.get(ok(point(4.0, 4.0)), sp, ui.section.position())
         map.get(ok(size(192.0, 32.0)), sp, ui.section.size())
         map.get(ok(drag), sp, ui.section.drag())
         ui.drag(dv, dview) = drag
         test.eq(color.rgba(10, 20, 30, 0.5), dv)
         test.eq(color(), dview)
-        s0 = ui.section(s0p, s0k)
+        s0 = ui.section(s0p, _s0k)
         map.get(ok(point(16.0, 40.0)), s0p, ui.section.position())
         map.get(ok(size(132.0, 20.0)), s0p, ui.section.size())
         map.get(ok(range.to(0, 256)), s0p, ui.section.slider())
@@ -2279,7 +2279,7 @@ color.editor.press(
         test.eq("10", b0)
         test.ok(c0 >= 0)
         test.eq(c0, a0)
-        color.editor.press([rows2, f2], rows0, 200.0, point(160.0, 94.0))
+        color.editor.press([_rows2, f2], rows0, 200.0, point(160.0, 94.0))
         test.eq(2, f2)
         // the slider's area declines
         test.fail(color.editor.press(_, rows0, 200.0, point(60.0, 46.0)))
@@ -2730,7 +2730,7 @@ color.theme(
                     ]
                 )
                 for
-                    list.member([attr, value, label, x, y, ink], rows)
+                    list.member([_attr, value, label, x, y, ink], rows)
             ]
             list.append(kids, [card, identity, use_button], swatches)
         else
@@ -2821,8 +2821,8 @@ color.theme(
         // the four slots, left to right in the brief's order, each a
         // 32×32 section stamping a real rgba under the color view
         bg = ui.section(gp0, gk0)
-        ti = ui.section(gp1, gk1)
-        to = ui.section(gp2, gk2)
+        ti = ui.section(gp1, _gk1)
+        to = ui.section(gp2, _gk2)
         fg = ui.section(gp3, gk3)
         map.get(ok(g0at), gp0, ui.section.position())
         test.eq(point(4.0, 22.0), g0at)
@@ -2896,7 +2896,7 @@ color.theme(
         )
         apply([tree_un, unm], rclause)
         ui.section(_, kids_un) = tree_un
-        kids_un = [card_un, identity_un, use_un, _, _, _, _]
+        kids_un = [card_un, identity_un, _use_un, _, _, _, _]
         card_un = ui.rect(_)
         identity_un = ui.text(_, @db.label_of(unnamed))
         test.ok(db.datom(unm, ui.morph.view(), color.theme()))
@@ -3201,16 +3201,16 @@ font.glyph(
         font.glyph(g, font.body.regular(), 97)
         test.ok(db.datom(ui.font.character.codepoint(g, 97)))
         test.ok(db.datom(ui.font.instance(g, font.body.regular())))
-        test.fail(font.glyph(miss, font.body.regular(), 128169))
-        test.fail(font.glyph(neg, font.body.regular(), -1))
+        test.fail(font.glyph(_miss, font.body.regular(), 128169))
+        test.fail(font.glyph(_neg, font.body.regular(), -1))
         uuid.now(ghost)
         catch(
-            db.error.type_mismatch(exp1, got1):: test.eq(exp1, "ui.font.instance") end
-            [font.glyph(dangling, ghost, 97)]
+            db.error.type_mismatch(exp1, _got1):: test.eq(exp1, "ui.font.instance") end
+            [font.glyph(_dangling, ghost, 97)]
         )
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "int"), test.eq(got2, "string") end
-            [font.glyph(badcp, font.body.regular(), "a")]
+            [font.glyph(_badcp, font.body.regular(), "a")]
         )
     end
 )
@@ -3305,12 +3305,12 @@ font.measure(
         font.measure(w2, "sphinx of black quartz, judge my vow", ui.doc.style.body())
         test.ok(w2 > w1)
         catch(
-            db.error.type_mismatch(exp1, got1):: test.eq(got1, "int") end
-            [font.measure(w3, "x", 7)]
+            db.error.type_mismatch(_exp1, got1):: test.eq(got1, "int") end
+            [font.measure(_w3, "x", 7)]
         )
         catch(
-            db.error.type_mismatch(exp2, got2):: test.eq(exp2, "string") end
-            [font.measure(w4, 42, ui.doc.style.body())]
+            db.error.type_mismatch(exp2, _got2):: test.eq(exp2, "string") end
+            [font.measure(_w4, 42, ui.doc.style.body())]
         )
     end
 )
@@ -3560,14 +3560,14 @@ pattern.fill(
         test.eq(nine, $FF_80_FF_80_FF_80_FF_80_FF_80_FF_80_FF_80_FF_80_FF_80)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end
-            [pattern.fill(probe1, bitmap.size(3, 3), 7)]
+            [pattern.fill(_probe1, bitmap.size(3, 3), 7)]
         )
         catch(
             db.error.type_mismatch(exp2, got2)::
                 test.eq(exp2, "square positive pattern.size")
                 test.eq(got2, "3×2")
             end
-            [pattern.fill(probe2, bitmap.size(3, 2), 0)]
+            [pattern.fill(_probe2, bitmap.size(3, 2), 0)]
         )
     end
 )
@@ -3626,7 +3626,7 @@ pattern.get(
                 test.eq(exp1, "pattern.data of length 3")
                 test.eq(got1, "bytes of length 2")
             end
-            [pattern.get(probe1, bad, 0, 0)]
+            [pattern.get(_probe1, bad, 0, 0)]
         )
     end
 )
@@ -3686,7 +3686,7 @@ pattern.set(
         test.fail(pattern.set(x, p, 0, -1, 1))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end
-            [pattern.set(probe1, p, 0, 0, 7)]
+            [pattern.set(_probe1, p, 0, 0, 7)]
         )
     end
 )
@@ -4255,7 +4255,7 @@ song.loop(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.command.execute(_, song.loop(s))
         test.ok(db.datom(ui.screen.song_loop(s, _)))
         db.datom(db.command.batch(song.loop(), clause))
@@ -4377,14 +4377,14 @@ song.of(
         )
         // an out-of-order list throws (the gate rejects, never sorts)
         catch(
-            db.error.type_mismatch(exp4, got4)::
+            db.error.type_mismatch(exp4, _got4)::
                 test.eq(exp4, "song.event in non-decreasing at order")
             end
             [song.of(_, 1000, 100, [song.event(snd, 50, 1.0), song.event(snd2, 10, 1.0)])]
         )
         // a negative gain, a non-sound reference, and a non-event item throw
         catch(
-            db.error.type_mismatch(exp5, got5):: test.eq(exp5, "non-negative finite number") end
+            db.error.type_mismatch(exp5, _got5):: test.eq(exp5, "non-negative finite number") end
             [song.of(_, 1000, 100, [song.event(snd, 10, -1.0)])]
         )
         catch(
@@ -4392,7 +4392,7 @@ song.of(
             [song.of(_, 1000, 100, [song.event(other, 10, 1.0)])]
         )
         catch(
-            db.error.type_mismatch(exp7, got7):: test.eq(exp7, "song.event") end
+            db.error.type_mismatch(exp7, _got7):: test.eq(exp7, "song.event") end
             [song.of(_, 1000, 100, [[snd, 10, 1.0]])]
         )
     end
@@ -4525,7 +4525,7 @@ song.plan(
         test.eq([song.plan.play(snd, 20, 1.0)], edited)
         // absence fails; a malformed song throws
         uuid.now(nope)
-        test.fail(song.plan(none, nope, 0, 10, 0))
+        test.fail(song.plan(_none, nope, 0, 10, 0))
         db.transact(
             _
             [[nope, song.rate(), 0], [nope, song.frames(), 100], [nope, song.events(), []]]
@@ -4535,7 +4535,7 @@ song.plan(
                 test.eq(exp1, "positive int")
                 test.eq(got1, "int")
             end
-            [song.plan(bad, nope, 0, 10, 0)]
+            [song.plan(_bad, nope, 0, 10, 0)]
         )
     end
 )
@@ -4683,7 +4683,7 @@ song.play(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(sng)
         uuid.now(sng2)
         uuid.now(snd)
@@ -4906,7 +4906,7 @@ song.seek(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(sng)
         uuid.now(snd)
         db.transact(
@@ -4932,7 +4932,7 @@ song.seek(
         test.fail(db.datom(ui.screen.song_start(s, _)))
         // out of range throws, it does not veto
         catch(
-            db.error.type_mismatch(exp1, got1):: test.eq(exp1, "song frame in [0, frames)") end
+            db.error.type_mismatch(exp1, _got1):: test.eq(exp1, "song frame in [0, frames)") end
             [db.command.execute(_, song.seek(s, 100))]
         )
     end
@@ -5000,7 +5000,7 @@ song.set_gain(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         db.command.execute(_, song.set_gain(s, 0.5))
         test.ok(db.datom(ui.screen.song_gain(s, 0.5)))
         // setting 1.0 retracts (absent reads 1.0); a repeat is a no-op
@@ -5010,7 +5010,7 @@ song.set_gain(
         db.command.execute(_, song.set_gain(s, 1.0))
         test.fail(db.datom(ui.screen.song_gain(s, _)))
         catch(
-            db.error.type_mismatch(exp1, got1):: test.eq(exp1, "non-negative finite float") end
+            db.error.type_mismatch(exp1, _got1):: test.eq(exp1, "non-negative finite float") end
             [db.command.execute(_, song.set_gain(s, -1.0))]
         )
     end
@@ -5040,7 +5040,7 @@ song.stop(
     end
 
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(s, _b, 280.0, 140.0)
         uuid.now(sng)
         db.command.execute(_, song.play(s, sng))
         db.command.execute(_, song.stop(s))
@@ -5346,7 +5346,7 @@ sound(
                 [tiny, ui.morph.size(), size(10.0, 10.0)]
             ]
         )
-        test.fail(apply([tiny_tree, tiny], clause))
+        test.fail(apply([_tiny_tree, tiny], clause))
     end
 
     test("the transport strip's press plays the morph's value")::
@@ -5594,10 +5594,10 @@ sound.envelope(
                 test.eq(exp1, "positive int")
                 test.eq(got1, "int")
             end
-            [sound.envelope(probe1, 0, snd)]
+            [sound.envelope(_probe1, 0, snd)]
         )
         // absent attrs fail: an encoding case is not a sound
-        test.fail(sound.envelope(probe2, 1, sound.encoding.pcm8u()))
+        test.fail(sound.envelope(_probe2, 1, sound.encoding.pcm8u()))
     end
 )
 
@@ -5652,35 +5652,35 @@ sound.of(
                 test.eq(exp1, "sound.data of length 4")
                 test.eq(got1, "bytes of length 2")
             end
-            [sound.of(probe1, 4, 1, 8000, sound.encoding.pcm8u(), $80_80)]
+            [sound.of(_probe1, 4, 1, 8000, sound.encoding.pcm8u(), $80_80)]
         )
         catch(
             db.error.type_mismatch(exp2, got2)::
                 test.eq(exp2, "positive int")
                 test.eq(got2, "int")
             end
-            [sound.of(probe2, 4, 0, 8000, sound.encoding.pcm8u(), $80_80_80_80)]
+            [sound.of(_probe2, 4, 0, 8000, sound.encoding.pcm8u(), $80_80_80_80)]
         )
         catch(
             db.error.type_mismatch(exp3, got3)::
                 test.eq(exp3, "positive int")
                 test.eq(got3, "int")
             end
-            [sound.of(probe3, 4, 1, 0, sound.encoding.pcm8u(), $80_80_80_80)]
+            [sound.of(_probe3, 4, 1, 0, sound.encoding.pcm8u(), $80_80_80_80)]
         )
         catch(
             db.error.type_mismatch(exp4, got4)::
                 test.eq(exp4, "non-negative int")
                 test.eq(got4, "int")
             end
-            [sound.of(probe4, -1, 1, 8000, sound.encoding.pcm8u(), $80_80_80_80)]
+            [sound.of(_probe4, -1, 1, 8000, sound.encoding.pcm8u(), $80_80_80_80)]
         )
         catch(
             db.error.type_mismatch(exp5, got5)::
                 test.eq(exp5, "sound.encoding")
                 test.eq(got5, "int")
             end
-            [sound.of(probe5, 1, 1, 8000, 7, $80)]
+            [sound.of(_probe5, 1, 1, 8000, 7, $80)]
         )
     end
 )
@@ -5833,7 +5833,7 @@ sound.schedule(
         )
         uuid.now(snd)
         catch(
-            db.error.type_mismatch(exp2, got2):: test.eq(exp2, "int") end
+            db.error.type_mismatch(exp2, _got2):: test.eq(exp2, "int") end
             [sound.schedule(v, snd, "soon")]
         )
     end
@@ -5873,14 +5873,14 @@ sound.silence(
                 test.eq(exp1, "positive int")
                 test.eq(got1, "int")
             end
-            [sound.silence(probe1, 1, 0, sound.encoding.pcm8u())]
+            [sound.silence(_probe1, 1, 0, sound.encoding.pcm8u())]
         )
         catch(
             db.error.type_mismatch(exp2, got2)::
                 test.eq(exp2, "non-negative int")
                 test.eq(got2, "int")
             end
-            [sound.silence(probe2, -1, 1, sound.encoding.pcm8u())]
+            [sound.silence(_probe2, -1, 1, sound.encoding.pcm8u())]
         )
     end
 )

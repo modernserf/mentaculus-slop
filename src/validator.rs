@@ -1153,6 +1153,24 @@ mod tests {
     }
 
     #[test]
+    fn validator_diagnostics_carry_spans() {
+        let entries = entries("foo(db.doc(\"x\") ghost())\n");
+        let diags = validate_diagnostics(&entries);
+        assert!(!diags.is_empty());
+        let undefined = diags
+            .iter()
+            .find(|d| d.rule == "undefined-ident" && d.message.contains("ghost"))
+            .expect("undefined ident diagnostic");
+        assert_eq!(undefined.severity, crate::diag::Severity::Error);
+        let text = "foo(db.doc(\"x\") ghost())\n";
+        assert_eq!(
+            &text[undefined.span.start..undefined.span.end],
+            "ghost()",
+            "diagnostic span points at the offending box"
+        );
+    }
+
+    #[test]
     fn validator_shape_arities_distinct() {
         // ADR-0036: at most one db.shape per arity; the infra baseline
         // carries text.link's arity-1 and arity-2 shapes and passes.
