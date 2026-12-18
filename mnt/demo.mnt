@@ -241,11 +241,12 @@ demo.editor.clear(
     test()::
         uuid.now(e)
         db.transact(_, [[e, ui.morph.value(), "x"]])
-        demo.editor.clear(r, e, ui.morph.value())
-        test.eq(r, [[db.op.retract(), e, ui.morph.value(), "x"]])
+        test.eq(
+            @demo.editor.clear(e, ui.morph.value())
+            [[db.op.retract(), e, ui.morph.value(), "x"]]
+        )
         db.retract(_, [[e, ui.morph.value(), "x"]])
-        demo.editor.clear(empty, e, ui.morph.value())
-        test.eq(empty, [])
+        test.eq(@demo.editor.clear(e, ui.morph.value()), [])
     end
 )
 
@@ -261,12 +262,12 @@ demo.editor.write(
     db.schema(db.command())
     db.shape([ui.morph(), string(), int(), int()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, state, buffer, caret, anchor)::
         demo.editor.update(u_value, state, ui.morph.value(), buffer)
         demo.editor.update(u_caret, state, demo.editor.caret(), caret)
         demo.editor.update(u_anchor, state, demo.editor.anchor(), anchor)
-        list.append(b1, u_value, u_caret)
-        list.append(batch, b1, u_anchor)
+        list.append(batch, @list.append(u_value, u_caret), u_anchor)
     end
 
     test()::
@@ -302,27 +303,30 @@ demo.editor.update(
         then
             batch = []
         else
-            demo.editor.clear(r, state, attr)
-            list.append(batch, r, [[db.op.assert(), state, attr, value]])
+            list.append(
+                batch
+                @demo.editor.clear(state, attr)
+                [[db.op.assert(), state, attr, value]]
+            )
         end
     end
 
     test()::
         uuid.now(e)
         db.transact(_, [[e, ui.morph.value(), "x"]])
-        demo.editor.update(same, e, ui.morph.value(), "x")
-        test.eq(same, [])
-        demo.editor.update(r, e, ui.morph.value(), "y")
+        test.eq(@demo.editor.update(e, ui.morph.value(), "x"), [])
         test.eq(
-            r
+            @demo.editor.update(e, ui.morph.value(), "y")
             [
                 [db.op.retract(), e, ui.morph.value(), "x"]
                 [db.op.assert(), e, ui.morph.value(), "y"]
             ]
         )
         db.retract(_, [[e, ui.morph.value(), "x"]])
-        demo.editor.update(fresh, e, ui.morph.value(), "y")
-        test.eq(fresh, [[db.op.assert(), e, ui.morph.value(), "y"]])
+        test.eq(
+            @demo.editor.update(e, ui.morph.value(), "y")
+            [[db.op.assert(), e, ui.morph.value(), "y"]]
+        )
     end
 )
 
@@ -402,8 +406,7 @@ demo.editor.down(
     test()::
         uuid.now(e)
         db.command.execute(_, demo.editor.write(e, "hello world", 0, 0))
-        font.measure(hw, "h", ui.doc.style.body())
-        demo.editor.down(e, point(hw / 2, 0.0))
+        demo.editor.down(e, point(@font.measure("h", ui.doc.style.body()) / 2, 0.0))
         db.pull(e, [demo.editor.caret(c), demo.editor.anchor(a)])
         test.eq(c, 1)
         test.eq(a, 1)
@@ -435,14 +438,13 @@ demo.editor.drag(
         db.command.execute(_, demo.editor.write(state, nb, nc, na))
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(e)
         db.command.execute(_, demo.editor.write(e, "hello world", 0, 0))
-        font.measure(hw, "h", ui.doc.style.body())
-        demo.editor.down(e, point(hw / 2, 0.0))
+        demo.editor.down(e, point(@font.measure("h", ui.doc.style.body()) / 2, 0.0))
         font.measure(mhell, "hell", ui.doc.style.body())
-        font.measure(mo, "o", ui.doc.style.body())
-        demo.editor.drag(e, point(mhell + mo / 2, 0.0))
+        demo.editor.drag(e, point(mhell + @font.measure("o", ui.doc.style.body()) / 2, 0.0))
         db.pull(e, [demo.editor.caret(c), demo.editor.anchor(a)])
         test.eq(c, 5)
         test.eq(a, 1)
@@ -553,8 +555,8 @@ demo.editor.view(
         // standard field band -- the measured arithmetic the standard
         // editors and the REPL ride, no monospace cell left to read --
         // retagged with the field's fixed locator tag (ADR-0159)
-        ui.field.view(field0, s, c, a, 240.0, 20.0, 14.0, ui.doc.style.body(), demo.style.select())
-        ui.section(fprops, fkids) = field0
+        ui.section(fprops, fkids)
+        = @ui.field.view(s, c, a, 240.0, 20.0, 14.0, ui.doc.style.body(), demo.style.select())
         map.put(ftagged, fprops, ui.section.tag(), "field")
         out = ui.section(ftagged, fkids)
     end
@@ -562,8 +564,7 @@ demo.editor.view(
     test()::
         uuid.now(e)
         db.command.execute(_, demo.editor.write(e, "hello", 1, 3))
-        demo.editor.view(tree, e)
-        ui.section(props, children) = tree
+        ui.section(props, children) = @demo.editor.view(e)
         // the field's locator tag (ADR-0159)
         map.get(ok(ftag), props, ui.section.tag())
         test.eq("field", ftag)
@@ -576,8 +577,11 @@ demo.editor.view(
         children = [sel, txt]
         ui.rect(rprops) = sel
         map.get(ok(point(4.0 + mh, 3.0)), rprops, ui.rect.position())
-        font.measure(mhel, "hel", ui.doc.style.body())
-        map.get(ok(size(mhel - mh, 14.0)), rprops, ui.rect.size())
+        map.get(
+            ok(size(@font.measure("hel", ui.doc.style.body()) - mh, 14.0))
+            rprops
+            ui.rect.size()
+        )
         ui.text(tprops2, s) = txt
         map.get(ok(point(4.0, 3.0)), tprops2, ui.text.position())
         test.eq("hello", s)
@@ -762,11 +766,11 @@ demo.inspector.extension(
         db.datom(ui.screen.selected(s, sel))
         db.datom(ui.morph.view(sel, vref))
         db.datom(ui.view.inspector_handle(vref, hclause))
-        demo.inspector.extension.local(le, ev)
-        apply([cmd, sel, le], hclause)
+        apply([cmd, sel, @demo.inspector.extension.local(ev)], hclause)
         db.command.execute(_, cmd)
     end
 
+    // lint:allow splat-idiom
     test("the walk routes a tagged click through the view's handle")::
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
         uuid.now(btn)
@@ -864,14 +868,19 @@ demo.inspector.extension.local(
     end
 
     test()::
-        demo.inspector.extension.local(a, ui.event.click(point(60.0, 246.0), "t"))
-        test.eq(ui.event.click(point(60.0, 38.0), "t"), a)
-        demo.inspector.extension.local(b, ui.event.click(point(60.0, 246.0)))
-        test.eq(ui.event.click(point(60.0, 38.0)), b)
-        demo.inspector.extension.local(c, ui.event.pointer.move(point(20.0, 236.0)))
-        test.eq(ui.event.pointer.move(point(20.0, 28.0)), c)
-        demo.inspector.extension.local(d, ui.event.key("x", {}))
-        test.eq(ui.event.key("x", {}), d)
+        test.eq(
+            ui.event.click(point(60.0, 38.0), "t")
+            @demo.inspector.extension.local(ui.event.click(point(60.0, 246.0), "t"))
+        )
+        test.eq(
+            ui.event.click(point(60.0, 38.0))
+            @demo.inspector.extension.local(ui.event.click(point(60.0, 246.0)))
+        )
+        test.eq(
+            ui.event.pointer.move(point(20.0, 28.0))
+            @demo.inspector.extension.local(ui.event.pointer.move(point(20.0, 236.0)))
+        )
+        test.eq(ui.event.key("x", {}), @demo.inspector.extension.local(ui.event.key("x", {})))
     end
 )
 
@@ -973,17 +982,27 @@ demo.inspector.nav_half(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [secs, _morph, _s, board_label, back_on, fwd_on]::
         demo.inspector.cell(board_sec, "history", 12.0, 46.0, 112.0, board_label, ok())
         demo.inspector.button(back_sec, "back", 12.0, 68.0, 36.0, back_on)
         demo.inspector.button(home_sec, "home", 50.0, 68.0, 40.0, ok())
-        demo.inspector.button(fwd_sec, "fwd", 92.0, 68.0, 32.0, fwd_on)
-        secs = [board_sec, back_sec, home_sec, fwd_sec]
+        secs = [
+            board_sec
+            back_sec
+            home_sec
+            @demo.inspector.button("fwd", 92.0, 68.0, 32.0, fwd_on)
+        ]
     end
 
+    // lint:allow splat-idiom
     test("the board tier paints the history cell and the toolbar-order nav row")::
-        demo.inspector.nav_half(secs, _insp, _screen, "home", fail(), fail())
-        secs = [board_sec, back_sec, home_sec, _fwd_sec]
+        @demo.inspector.nav_half(_insp, _screen, "home", fail(), fail()) = [
+            board_sec
+            back_sec
+            home_sec
+            _fwd_sec
+        ]
         ui.section(bprops, _) = board_sec
         map.get(ok(btag), bprops, ui.section.tag())
         test.eq("history", btag)
@@ -991,8 +1010,7 @@ demo.inspector.nav_half(
         ui.capture(bkinds) = bcap
         test.eq({ui.event.click()}, bkinds)
         ui.section(_bkprops, bkids) = board_sec
-        list.rest(btexts, bkids)
-        list.first(btext, btexts)
+        list.first(btext, @list.rest(bkids))
         ui.text(_, "home") = btext
         ui.section(hprops, _) = home_sec
         test.ok(map.get(ok(_), hprops, ui.section.capture()))
@@ -1026,16 +1044,15 @@ demo.inspector.create_row(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [secs]::
         demo.inspector.button(new_sec, "new", 12.0, 94.0, 32.0, ok())
         demo.inspector.button(find_sec, "find", 46.0, 94.0, 36.0, fail())
-        demo.inspector.button(undo_sec, "undo", 84.0, 94.0, 40.0, ok())
-        secs = [new_sec, find_sec, undo_sec]
+        secs = [new_sec, find_sec, @demo.inspector.button("undo", 84.0, 94.0, 40.0, ok())]
     end
 
     test("the create tier paints new, find's disabled seat, and undo")::
-        demo.inspector.create_row(secs)
-        secs = [new_sec, find_sec, undo_sec]
+        @demo.inspector.create_row() = [new_sec, find_sec, undo_sec]
         ui.section(props, _) = new_sec
         map.get(ok(cap), props, ui.section.capture())
         ui.capture(kinds) = cap
@@ -1102,8 +1119,7 @@ demo.create.constructors(
     end
 
     db.query.rows(row)::
-        demo.create.constructors(cands)
-        list.member(row, cands)
+        list.member(row, @demo.create.constructors())
     end
 
     test()::
@@ -1125,8 +1141,7 @@ demo.create.constructors(
             ]
             cands
         )
-        db.query.run(rows, demo.create.constructors())
-        test.eq(cands, rows)
+        test.eq(cands, @db.query.run(demo.create.constructors()))
     end
 )
 
@@ -1157,22 +1172,14 @@ demo.create.row_label(
     end
 
     test()::
-        demo.create.row_label(l1, demo.morph.new.value())
-        test.eq("value", l1)
-        demo.create.row_label(l2, demo.morph.new.entity())
-        test.eq("db.entity", l2)
-        demo.create.row_label(l3, demo.morph.new.color())
-        test.eq("color.rgba", l3)
-        demo.create.row_label(l4, demo.morph.new.color.theme())
-        test.eq("color.theme", l4)
-        demo.create.row_label(l5, demo.morph.new.pattern.open())
-        test.eq("pattern", l5)
-        demo.create.row_label(l6, demo.morph.new.repl.session())
-        test.eq("repl.session", l6)
-        demo.create.row_label(l7, demo.morph.new.match3())
-        test.eq("demo.match3", l7)
-        demo.create.row_label(l8, demo.morph.new.clock())
-        test.eq("demo.clock", l8)
+        test.eq("value", @demo.create.row_label(demo.morph.new.value()))
+        test.eq("db.entity", @demo.create.row_label(demo.morph.new.entity()))
+        test.eq("color.rgba", @demo.create.row_label(demo.morph.new.color()))
+        test.eq("color.theme", @demo.create.row_label(demo.morph.new.color.theme()))
+        test.eq("pattern", @demo.create.row_label(demo.morph.new.pattern.open()))
+        test.eq("repl.session", @demo.create.row_label(demo.morph.new.repl.session()))
+        test.eq("demo.match3", @demo.create.row_label(demo.morph.new.match3()))
+        test.eq("demo.clock", @demo.create.row_label(demo.morph.new.clock()))
     end
 )
 
@@ -1252,6 +1259,7 @@ demo.morph.new.open(
         test.ok(db.datom(ui.screen.selected(s, m2)))
     end
 
+    // lint:allow splat-idiom
     test("the menu renders the registry's rows over the card")::
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
@@ -1266,16 +1274,12 @@ demo.morph.new.open(
         // label as tag; the untagged card contributes nothing (ADR-0159)
         demo.create.constructors(cands)
         expected = {label for list.member(c, cands), demo.create.row_label(label, c)}
-        ui.tree.tags(tags, tree)
-        test.eq(expected, tags)
+        test.eq(expected, @ui.tree.tags(tree))
         // the first constructor's row found by tag; its text names the
         // type through db.ident
-        list.first(c1, cands)
-        demo.create.row_label(label1, c1)
-        ui.tree.tagged(row1, tree, label1)
-        ui.section(_, rkids) = row1
-        list.first(text_el, rkids)
-        ui.text(_, label1) = text_el
+        demo.create.row_label(label1, @list.first(cands))
+        ui.section(_, rkids) = @ui.tree.tagged(tree, label1)
+        ui.text(_, label1) = @list.first(rkids)
         test.eq("value", label1)
     end
 
@@ -1449,14 +1453,14 @@ demo.morph.new.open(
         test.deliver(n, ui.event.key("enter", {}))
         test.ok(db.datom(repl.session.input(session, "")))
         test.ok(db.datom(repl.session.seq(session, 1)))
-        list.count(n_entries, db.datom(_, repl.entry.session(), session))
-        test.eq(1, n_entries)
+        test.eq(1, @list.count(db.datom(_, repl.entry.session(), session)))
         db.datom(entry, repl.entry.session(), session)
         test.ok(db.datom(repl.entry.seq(entry, 1)))
         test.ok(db.datom(repl.entry.kind(entry, repl.entry.input())))
         test.ok(db.datom(repl.entry.value(entry, "1 + 2")))
     end
 
+    // lint:allow splat-idiom
     test("two created session morphs edit their own lines independently")::
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(m1)
@@ -1607,25 +1611,31 @@ demo.inspector.morph_half(
         end
     end
 
+    // lint:allow splat-idiom
     test("the cells present the selection; the empty state is the cells")::
         demo.test.inspector.world(screen, _home, _elsewhere, shape, _insp)
         db.command.execute(_, ui.screen.select(screen, shape))
-        demo.inspector.morph_half(secs, ext, screen)
-        secs = [pick_sec, _copy_sec, _close_sec, value_sec, view_sec, plus_sec, edit_sec]
+        @demo.inspector.morph_half(ext, screen) = [
+            pick_sec
+            _copy_sec
+            _close_sec
+            value_sec
+            view_sec
+            plus_sec
+            edit_sec
+        ]
         ui.section(vprops, vkids) = value_sec
         map.get(ok(vtag), vprops, ui.section.tag())
         test.eq("value", vtag)
         map.get(ok(vcap), vprops, ui.section.capture())
         ui.capture(vkinds) = vcap
         test.eq({ui.event.click()}, vkinds)
-        list.rest(vtexts, vkids)
-        list.first(vtext, vtexts)
+        list.first(vtext, @list.rest(vkids))
         ui.text(_, "\"alpha\"") = vtext
         ui.section(wprops, wkids) = view_sec
         map.get(ok(wtag), wprops, ui.section.tag())
         test.eq("view", wtag)
-        list.rest(wtexts, wkids)
-        list.first(wtext, wtexts)
+        list.first(wtext, @list.rest(wkids))
         ui.text(_, "demo.shape") = wtext
         // the plus: label-as-tag, click-capturing, 24 wide at x 100 (ADR-0186)
         ui.section(plus_props, _) = plus_sec
@@ -1638,8 +1648,7 @@ demo.inspector.morph_half(
         test.eq(size(24.0, 18.0), plus_size)
         // pick's label reads the parent: the board-parented shape paints pick
         ui.section(_pprops, pkids) = pick_sec
-        list.rest(ptexts, pkids)
-        list.first(ptext, ptexts)
+        list.first(ptext, @list.rest(pkids))
         ui.text(_, "pick") = ptext
         ui.section(eprops, _) = edit_sec
         map.get(ok(etag), eprops, ui.section.tag())
@@ -1647,15 +1656,13 @@ demo.inspector.morph_half(
         test.fail(ext = ok())
         // no selection: the same six sections, the cells captureless with
         // "?" content -- the empty state is the cells themselves
-        test.screen(other_screen, _other_board, 200.0, 200.0)
-        demo.inspector.morph_half(secs0, ext0, other_screen)
+        demo.inspector.morph_half(secs0, ext0, @test.screen(_other_board, 200.0, 200.0))
         secs0 = [pick0, _copy0, _close0, value0, _view0, plus0, _edit0]
         test.fail(ext0 = ok())
         ui.section(v0props, v0kids) = value0
         map.get(ok(_), v0props, ui.section.tag())
         test.fail(map.get(ok(_), v0props, ui.section.capture()))
-        list.rest(v0texts, v0kids)
-        list.first(v0text, v0texts)
+        list.first(v0text, @list.rest(v0kids))
         ui.text(_, "?") = v0text
         // the plus is captureless-disabled too, label still its tag
         ui.section(p0plus, _) = plus0
@@ -1887,7 +1894,6 @@ demo.create.mount(
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         params = [[ui.morph.size(), size(40.0, 20.0)]]
-        demo.create.mount(batch, m, "v", value(), s, params, [value()])
         test.eq(
             [
                 [db.op.assert(), m, ui.morph.value(), "v"]
@@ -1897,7 +1903,7 @@ demo.create.mount(
                 [db.op.assert(), m, ui.morph.size(), size(40.0, 20.0)]
                 [db.op.assert(), s, ui.screen.selected(), m]
             ]
-            batch
+            @demo.create.mount(m, "v", value(), s, params, [value()])
         )
     end
 )
@@ -2334,8 +2340,11 @@ demo.morph.new.color.theme(
             [db.op.assert(), theme, color.foreground(), fg]
         ]
         params = [[ui.morph.size(), size(148.0, 58.0)]]
-        demo.create.mount(mounted, new, theme, color.theme(), screen, params, [color.theme()])
-        list.append(batch, copied, mounted)
+        list.append(
+            batch
+            copied
+            @demo.create.mount(new, theme, color.theme(), screen, params, [color.theme()])
+        )
     end
 
     test()::
@@ -2490,8 +2499,11 @@ demo.morph.new.repl.session(
             [db.op.assert(), session, repl.session.seq(), 0]
         ]
         params = [[ui.morph.size(), size(288.0, 144.0)]]
-        demo.create.mount(mounted, new, session, repl.session(), screen, params, [repl.session()])
-        list.append(batch, session_moves, mounted)
+        list.append(
+            batch
+            session_moves
+            @demo.create.mount(new, session, repl.session(), screen, params, [repl.session()])
+        )
     end
 
     test()::
@@ -2552,8 +2564,7 @@ demo.morph.new.repl.session(
         test.ok(db.datom(repl.session.input(session, "")))
         db.datom(repl.session.seq(session, seq_n))
         test.eq(1, seq_n)
-        list.count(entry_n, db.datom(_, repl.entry.session(), session))
-        test.eq(1, entry_n)
+        test.eq(1, @list.count(db.datom(_, repl.entry.session(), session)))
         db.datom(entry, repl.entry.session(), session)
         test.ok(db.datom(repl.entry.seq(entry, 1)))
         test.ok(db.datom(repl.entry.kind(entry, repl.entry.input())))
@@ -2567,6 +2578,7 @@ demo.morph.new.repl.session(
         test.eq(0, seq_n2)
     end
 
+    // lint:allow splat-idiom
     test("two session morphs edit their own lines independently")::
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(s1)
@@ -2638,6 +2650,7 @@ demo.form.bitmap(
     ui.view.param(ui.view.param(demo.form.bitmap.focus(), 0))
     ui.view.param(ui.view.param(demo.form.bitmap.error()))
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.datom(ui.morph.size(morph, size(w, h)))
         ui.view.param.of([wb, wc, wa], morph, demo.form.bitmap.width())
@@ -2771,15 +2784,13 @@ demo.form.bitmap(
         try
             event = ui.event.click(_, "encoding")
         then
-            uuid.now(menu)
-            box(cmd, demo.form.bitmap.encoding.open(), [morph, menu])
+            box(cmd, demo.form.bitmap.encoding.open(), [morph, @uuid.now()])
             db.command.execute(_, cmd)
         else
             try
                 event = ui.event.click(_, "create")
             then
-                uuid.now(bmp)
-                box(cmd, demo.morph.new.bitmap.commit(), [morph, bmp])
+                box(cmd, demo.morph.new.bitmap.commit(), [morph, @uuid.now()])
                 db.command.execute(_, cmd)
             else
                 try
@@ -2836,26 +2847,18 @@ demo.form.bitmap(
         )
         // primitives first -- card and three labels -- then the two
         // inputs, the encoding button, the bar; no error band
-        list.length(nk, kids)
-        test.eq(8, nk)
-        list.first(bg, kids)
-        ui.rect(_) = bg
-        list.at(wfield, kids, 4)
-        ui.section(_, wfkids) = wfield
-        list.length(nwf, wfkids)
-        test.eq(2, nwf)
-        list.at(field_sec, wfkids, 1)
-        ui.section(fprops, fkids) = field_sec
+        test.eq(8, @list.length(kids))
+        ui.rect(_) = @list.first(kids)
+        ui.section(_, wfkids) = @list.at(kids, 4)
+        test.eq(2, @list.length(wfkids))
+        ui.section(fprops, fkids) = @list.at(wfkids, 1)
         // the width field is focused (the default focus 0): the caret
         // annotation rides; the height field's is stripped
         map.get(ok(ui.caret(_, _)), fprops, ui.section.caret())
-        list.at(txt, fkids, 1)
-        ui.text(_, s) = txt
+        ui.text(_, s) = @list.at(fkids, 1)
         test.eq("32", s)
-        list.at(hfield, kids, 5)
-        ui.section(_, hfkids) = hfield
-        list.at(hsec, hfkids, 1)
-        ui.section(hfprops, _) = hsec
+        ui.section(_, hfkids) = @list.at(kids, 5)
+        ui.section(hfprops, _) = @list.at(hfkids, 1)
         test.fail(map.get(ok(_), hfprops, ui.section.caret()))
     end
 
@@ -3124,10 +3127,8 @@ demo.form.bitmap.frame(
     end
 
     test()::
-        demo.form.bitmap.frame(h0, fail())
-        test.eq(104.0, h0)
-        demo.form.bitmap.frame(h1, ok())
-        test.eq(124.0, h1)
+        test.eq(104.0, @demo.form.bitmap.frame(fail()))
+        test.eq(124.0, @demo.form.bitmap.frame(ok()))
     end
 )
 
@@ -3154,8 +3155,7 @@ demo.form.bitmap.valid(
     end
 
     test()::
-        demo.form.bitmap.valid(n1, "32")
-        test.eq(32, n1)
+        test.eq(32, @demo.form.bitmap.valid("32"))
         test.ok(demo.form.bitmap.valid(8, "8"))
         test.fail(demo.form.bitmap.valid(_, "0"))
         test.fail(demo.form.bitmap.valid(_, "-2"))
@@ -3218,11 +3218,9 @@ demo.form.bitmap.press(
                 [m, ui.morph.value(), []]
             ]
         )
-        demo.form.bitmap.press(state1, m, point(100.0, 14.0))
-        state1 = [["32", ci1, ci1], ["32", 2, 0], 0]
+        @demo.form.bitmap.press(m, point(100.0, 14.0)) = [["32", ci1, ci1], ["32", 2, 0], 0]
         test.ok(ci1 > 0)
-        demo.form.bitmap.press(state2, m, point(80.0, 36.0))
-        state2 = [["32", 2, 0], ["32", ci2, ci2], 1]
+        @demo.form.bitmap.press(m, point(80.0, 36.0)) = [["32", 2, 0], ["32", ci2, ci2], 1]
         test.ok(ci2 > 0)
         // the encoding row and the bar are the buttons' bands: no edit
         test.fail(demo.form.bitmap.press(_, m, point(80.0, 60.0)))
@@ -3279,8 +3277,7 @@ demo.form.bitmap.drag(
                 [m, ui.morph.value(), []]
             ]
         )
-        demo.form.bitmap.drag(state, m, point(80.0, 14.0))
-        state = [["32", ci, 0], ["32", 2, 0], 0]
+        @demo.form.bitmap.drag(m, point(80.0, 14.0)) = [["32", ci, 0], ["32", 2, 0], 0]
         test.ok(ci > 0)
         test.fail(demo.form.bitmap.drag(_, m, point(80.0, 60.0)))
     end
@@ -3406,8 +3403,7 @@ demo.form.bitmap.edit(
         else
             fm = [[db.op.assert(), morph, demo.form.bitmap.focus(), focus]]
         end
-        list.append(batch1, wm, hm)
-        list.append(batch, batch1, fm)
+        list.append(batch, @list.append(wm, hm), fm)
     end
 
     test()::
@@ -3450,13 +3446,14 @@ demo.form.bitmap.encodings(
     end
 
     db.query.rows(row)::
-        demo.form.bitmap.encodings(cands)
-        list.member(row, cands)
+        list.member(row, @demo.form.bitmap.encodings())
     end
 
     test()::
-        demo.form.bitmap.encodings(cands)
-        test.eq([bitmap.encoding.mono1(), bitmap.encoding.rgba8(), bitmap.encoding.theme2()], cands)
+        test.eq(
+            [bitmap.encoding.mono1(), bitmap.encoding.rgba8(), bitmap.encoding.theme2()]
+            @demo.form.bitmap.encodings()
+        )
     end
 )
 
@@ -3623,6 +3620,7 @@ demo.morph.new.bitmap.commit(
     db.schema(db.command())
     db.shape([ui.morph(), bitmap()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, form, bmp)::
         ui.screen.of(screen, form)
         ui.view.param.of([wb, _, _], form, demo.form.bitmap.width())
@@ -3883,6 +3881,7 @@ demo.form.pattern(
     ui.view.param(ui.view.param(demo.form.pattern.focus(), 0))
     ui.view.param(ui.view.param(demo.form.pattern.error()))
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.datom(ui.morph.size(morph, size(w, h)))
         ui.view.param.of([wb, wc, wa], morph, demo.form.pattern.width())
@@ -3992,8 +3991,7 @@ demo.form.pattern(
         try
             event = ui.event.click(_, "create")
         then
-            uuid.now(pat)
-            box(cmd, demo.morph.new.pattern.commit(), [morph, pat])
+            box(cmd, demo.morph.new.pattern.commit(), [morph, @uuid.now()])
             db.command.execute(_, cmd)
         else
             try
@@ -4047,25 +4045,19 @@ demo.form.pattern(
             {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key(), ui.event.click()}
             kinds
         )
-        list.length(nk, kids)
-        test.eq(6, nk)
-        list.first(bg, kids)
-        ui.rect(_) = bg
-        list.at(wfield, kids, 3)
-        ui.section(_, wfkids) = wfield
-        list.at(field_sec, wfkids, 1)
-        ui.section(fprops, fkids) = field_sec
+        test.eq(6, @list.length(kids))
+        ui.rect(_) = @list.first(kids)
+        ui.section(_, wfkids) = @list.at(kids, 3)
+        ui.section(fprops, fkids) = @list.at(wfkids, 1)
         map.get(ok(ui.caret(_, _)), fprops, ui.section.caret())
-        list.at(txt, fkids, 1)
-        ui.text(_, s) = txt
+        ui.text(_, s) = @list.at(fkids, 1)
         test.eq("8", s)
-        list.at(hfield, kids, 4)
-        ui.section(_, hfkids) = hfield
-        list.at(hsec, hfkids, 1)
-        ui.section(hfprops, _) = hsec
+        ui.section(_, hfkids) = @list.at(kids, 4)
+        ui.section(hfprops, _) = @list.at(hfkids, 1)
         test.fail(map.get(ok(_), hfprops, ui.section.caret()))
     end
 
+    // lint:allow splat-idiom
     test("typing edits the fields and the create button submits to the editor")::
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(f)
@@ -4106,8 +4098,7 @@ demo.form.pattern(
         // typed state stays as dormant extra data
         test.ok(db.datom(demo.form.pattern.width(f, [nb, nc, na])))
         // undo of the submit restores the form with the typed state
-        db.tx.log(txs)
-        list.reverse(rev, txs)
+        list.reverse(rev, @db.tx.log())
         list.first(last_tx, rev)
         db.command.execute(_, db.tx.undo(last_tx))
         test.ok(db.datom(ui.morph.view(f, demo.form.pattern())))
@@ -4251,10 +4242,8 @@ demo.form.pattern.frame(
     end
 
     test()::
-        demo.form.pattern.frame(h0, fail())
-        test.eq(80.0, h0)
-        demo.form.pattern.frame(h1, ok())
-        test.eq(100.0, h1)
+        test.eq(80.0, @demo.form.pattern.frame(fail()))
+        test.eq(100.0, @demo.form.pattern.frame(ok()))
     end
 )
 
@@ -4282,8 +4271,7 @@ demo.form.pattern.valid(
     end
 
     test()::
-        demo.form.pattern.valid(n1, "8")
-        test.eq(8, n1)
+        test.eq(8, @demo.form.pattern.valid("8"))
         test.ok(demo.form.pattern.valid(32, "32"))
         test.ok(demo.form.pattern.valid(1, "1"))
         test.fail(demo.form.pattern.valid(_, "0"))
@@ -4346,11 +4334,9 @@ demo.form.pattern.press(
                 [m, ui.morph.value(), []]
             ]
         )
-        demo.form.pattern.press(state1, m, point(100.0, 14.0))
-        state1 = [["8", ci1, ci1], ["8", 1, 0], 0]
+        @demo.form.pattern.press(m, point(100.0, 14.0)) = [["8", ci1, ci1], ["8", 1, 0], 0]
         test.ok(ci1 > 0)
-        demo.form.pattern.press(state2, m, point(80.0, 36.0))
-        state2 = [["8", 1, 0], ["8", ci2, ci2], 1]
+        @demo.form.pattern.press(m, point(80.0, 36.0)) = [["8", 1, 0], ["8", ci2, ci2], 1]
         test.ok(ci2 > 0)
         test.fail(demo.form.pattern.press(_, m, point(80.0, 64.0)))
     end
@@ -4405,8 +4391,7 @@ demo.form.pattern.drag(
                 [m, ui.morph.value(), []]
             ]
         )
-        demo.form.pattern.drag(state, m, point(80.0, 14.0))
-        state = [["8", ci, 0], ["8", 1, 0], 0]
+        @demo.form.pattern.drag(m, point(80.0, 14.0)) = [["8", ci, 0], ["8", 1, 0], 0]
         test.ok(ci > 0)
         test.fail(demo.form.pattern.drag(_, m, point(80.0, 64.0)))
     end
@@ -4528,8 +4513,7 @@ demo.form.pattern.edit(
         else
             fm = [[db.op.assert(), morph, demo.form.pattern.focus(), focus]]
         end
-        list.append(batch1, wm, hm)
-        list.append(batch, batch1, fm)
+        list.append(batch, @list.append(wm, hm), fm)
     end
 
     test()::
@@ -4578,6 +4562,7 @@ demo.morph.new.pattern.commit(
     db.schema(db.command())
     db.shape([ui.morph(), pattern()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, form, pat)::
         ui.screen.of(screen, form)
         ui.view.param.of([wb, _, _], form, demo.form.pattern.width())
@@ -4648,11 +4633,10 @@ demo.morph.new.pattern.commit(
                     demo.form.pattern.valid(bh, hb)
                 then
                     string.display(ws, bw)
-                    string.display(hs, bh)
                     string.concat(
                         m1
                         "pattern size must be square, got "
-                        @string.concat(ws, @string.concat("×", hs))
+                        @string.concat(ws, @string.concat("×", @string.display(bh)))
                     )
                 else
                     m1 = "height must be between 1 and 32"
@@ -4789,6 +4773,7 @@ demo.morph.edit(
     db.schema(db.command())
     db.shape([ui.morph(), ui.morph()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, target, editor)::
         ui.screen.of(screen, target)
         n1 = [
@@ -4804,8 +4789,7 @@ demo.morph.edit(
                 db.datom(ui.morph.view(em, db.entity.editor()))
         ]
         list.length(nv1, n1)
-        list.length(nv2, n2)
-        n = nv1 + nv2
+        n = nv1 + @list.length(n2)
         db.datom(ui.screen.origin(screen, point(ox, oy)))
         px = ox + 12.0 + 20.0 * n
         py = oy + 12.0 + 20.0 * n
@@ -4984,8 +4968,7 @@ demo.value.edit(
         // the frame sizes through the shared walk over the subject's datoms
         db.datom(ui.morph.size(ed, size(_w, h)))
         keeps = [1 for db.datom(vent, _a, _val)]
-        db.entity.editor.height(hh, @list.length(keeps), fail())
-        test.eq(hh, h)
+        test.eq(@db.entity.editor.height(@list.length(keeps), fail()), h)
     end
 
     test("the value branch mounts value.editor over the selection, writing through")::
@@ -5011,8 +4994,7 @@ demo.value.edit(
         test.ok(db.datom(ui.screen.selected(s, ed)))
         // the mode handoff rode (the editor is untypeable until browse)
         test.fail(db.datom(ui.screen.mode(s, _)))
-        value.editor.text(shown, ed)
-        test.eq("\"alpha\"", shown)
+        test.eq("\"alpha\"", @value.editor.text(ed))
         db.command.execute(_, value.editor.edit(ed, "\"beta\"", 6, 6))
         db.command.execute(_, value.editor.submit(ed))
         test.ok(db.datom(ui.morph.value(target, "beta")))
@@ -5217,9 +5199,8 @@ demo.morph.embeds(
         // the rects are the stored geometry chain-converted, the offsets
         // the O-chain (origin -10,-20; the border inset; the absent
         // viewport at its default)
-        demo.morph.embeds(rows, b, point(-10.0, -20.0), 0, [b])
         test.eq(
-            rows
+            @demo.morph.embeds(b, point(-10.0, -20.0), 0, [b])
             [
                 [sub, 30.0, 30.0, 200.0, 160.0, 31.0, 31.0, 0]
                 [deep, 39.0, 39.0, 80.0, 60.0, 40.0, 40.0, 1]
@@ -5228,9 +5209,8 @@ demo.morph.embeds(
         // the viewport rides the offset, never the window's own rect --
         // but a window INSIDE the panned plane moves with it
         db.transact(_, [[embed, ui.board.viewport(), point(5.0, 7.0)]])
-        demo.morph.embeds(rows2, b, point(-10.0, -20.0), 0, [b])
         test.eq(
-            rows2
+            @demo.morph.embeds(b, point(-10.0, -20.0), 0, [b])
             [
                 [sub, 30.0, 30.0, 200.0, 160.0, 26.0, 24.0, 0]
                 [deep, 34.0, 32.0, 80.0, 60.0, 35.0, 33.0, 1]
@@ -5250,9 +5230,8 @@ demo.morph.embeds(
                 [cyc, ui.morph.value(), b]
             ]
         )
-        demo.morph.embeds(rows3, b, point(-10.0, -20.0), 0, [b])
         test.eq(
-            rows3
+            @demo.morph.embeds(b, point(-10.0, -20.0), 0, [b])
             [
                 [sub, 30.0, 30.0, 200.0, 160.0, 26.0, 24.0, 0]
                 [deep, 34.0, 32.0, 80.0, 60.0, 35.0, 33.0, 1]
@@ -5279,6 +5258,7 @@ demo.morph.embeds_rest(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [rows, kids, container, offset, depth, seen]::
         try
             kids = []
@@ -5299,8 +5279,11 @@ demo.morph.embeds_rest(
                 ny = oy + py + 1.0 - vy
                 demo.morph.embeds(deeper, target, point(nx, ny), depth + 1, seen2)
                 demo.morph.embeds_rest(later, rest, container, offset, depth, seen)
-                list.append(with_kids, [[target, ox + px, oy + py, w, h, nx, ny, depth]], deeper)
-                list.append(rows, with_kids, later)
+                list.append(
+                    rows
+                    @list.append([[target, ox + px, oy + py, w, h, nx, ny, depth]], deeper)
+                    later
+                )
             else
                 demo.morph.embeds_rest(rows, rest, container, offset, depth, seen)
             end
@@ -5311,8 +5294,7 @@ demo.morph.embeds_rest(
         // the fold's skip arms, pinned through the head entry's tests --
         // this attr pins the empty-kids arm and one skip directly
         uuid.now(x)
-        demo.morph.embeds_rest(rows, [], x, point(0.0, 0.0), 0, [x])
-        test.eq(rows, [])
+        test.eq(@demo.morph.embeds_rest([], x, point(0.0, 0.0), 0, [x]), [])
         uuid.now(t)
         uuid.now(win)
         db.transact(
@@ -5327,8 +5309,7 @@ demo.morph.embeds_rest(
         )
         // the degraded arm: the target already on seen -- no row, no
         // recursion, the rest consumed
-        demo.morph.embeds_rest(skipped, [win], x, point(0.0, 0.0), 0, [x, t])
-        test.eq(skipped, [])
+        test.eq(@demo.morph.embeds_rest([win], x, point(0.0, 0.0), 0, [x, t]), [])
     end
 )
 
@@ -5383,27 +5364,25 @@ demo.morph.best(
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(a)
         uuid.now(b)
         uuid.now(c)
         // nothing containing: the empty list
-        demo.morph.best(hit, [], point(5.0, 5.0), [])
-        test.eq([], hit)
-        demo.morph.best(miss, [[a, 0.0, 0.0, 4.0, 4.0, 1.0, 1.0, 0]], point(5.0, 5.0), [])
-        test.eq([], miss)
+        test.eq([], @demo.morph.best([], point(5.0, 5.0), []))
+        test.eq([], @demo.morph.best([[a, 0.0, 0.0, 4.0, 4.0, 1.0, 1.0, 0]], point(5.0, 5.0), []))
         // the half-open top-left test: the boundary column is outside
-        demo.morph.best(edge, [[a, 0.0, 0.0, 4.0, 4.0, 1.0, 1.0, 0]], point(4.0, 2.0), [])
-        test.eq([], edge)
+        test.eq([], @demo.morph.best([[a, 0.0, 0.0, 4.0, 4.0, 1.0, 1.0, 0]], point(4.0, 2.0), []))
         // deepest wins: the outer window and the nested one both contain
         // the point, the nested row takes it
-        demo.morph.best(
-            deep_hit
-            [[a, 0.0, 0.0, 10.0, 10.0, 1.0, 1.0, 0], [b, 2.0, 2.0, 4.0, 4.0, 3.0, 3.0, 1]]
-            point(5.0, 5.0)
-            []
+        test.eq(
+            @demo.morph.best([
+                [a, 0.0, 0.0, 10.0, 10.0, 1.0, 1.0, 0]
+                [b, 2.0, 2.0, 4.0, 4.0, 3.0, 3.0, 1]
+            ], point(5.0, 5.0), [])
+            [b, 2.0, 2.0, 4.0, 4.0, 3.0, 3.0, 1]
         )
-        test.eq(deep_hit, [b, 2.0, 2.0, 4.0, 4.0, 3.0, 3.0, 1])
         // the depth tie keeps the first row in walk order
         demo.morph.best(
             tied
@@ -5458,8 +5437,12 @@ demo.morph.pickup(
             // writer, one truth. Nothing under it: the base board at
             // position + origin, exactly the pre-embed put.
             db.datom(ui.screen.origin(parent, point(ox, oy)))
-            demo.morph.embeds(rows, base, point(-ox, -oy), 0, [base])
-            demo.morph.best(hit, rows, point(x, y), [])
+            demo.morph.best(
+                hit
+                @demo.morph.embeds(base, point(-ox, -oy), 0, [base])
+                point(x, y)
+                []
+            )
             try
                 hit = []
             then
@@ -5737,6 +5720,7 @@ demo.morph.view.as(
     db.schema(db.command())
     db.shape([ui.morph(), ui.morph()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, target, picker)::
         ui.screen.of(screen, target)
         config = [
@@ -5777,6 +5761,7 @@ demo.morph.view.as(
         h = 8.0 + 14.0 * @list.length(cands)
     end
 
+    // lint:allow splat-idiom
     test("the picker renders the fitting views through its config")::
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(target)
@@ -5795,18 +5780,14 @@ demo.morph.view.as(
         ui.section(_, kids) = tree
         db.query.run(cands, demo.view.query(target))
         list.length(nk, kids)
-        list.length(nc, cands)
-        test.eq(nc + 1, nk)
-        list.first(first_cand, cands)
-        demo.view.label(fname, first_cand)
-        list.rest(after_card, kids)
-        list.first(first_sec, after_card)
+        test.eq(@list.length(cands) + 1, nk)
+        demo.view.label(fname, @list.first(cands))
+        list.first(first_sec, @list.rest(kids))
         ui.section(_, row_kids) = first_sec
         try
             list.length(2, row_kids)
         then
-            list.rest(texts_tail, row_kids)
-            list.first(text_el, texts_tail)
+            list.first(text_el, @list.rest(row_kids))
         else
             list.first(text_el, row_kids)
         end
@@ -5842,6 +5823,7 @@ demo.morph.view.add(
     db.schema(db.command())
     db.shape([ui.morph(), ui.morph()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, target, picker)::
         ui.screen.of(screen, target)
         config = [
@@ -6236,8 +6218,7 @@ demo.history.query(
         uuid.now(a)
         uuid.now(b2)
         db.transact(_, [[screen, ui.screen.history(), [[a, b2], 1]]])
-        db.query.run(rows, demo.history.query(screen))
-        test.eq([a, b2], rows)
+        test.eq([a, b2], @db.query.run(demo.history.query(screen)))
     end
 )
 
@@ -6263,13 +6244,13 @@ demo.history.mark(
         list.at(row, H, p)
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(screen)
         uuid.now(a)
         uuid.now(b2)
         db.transact(_, [[screen, ui.screen.history(), [[a, b2], 1]]])
-        db.query.run(rows, demo.history.mark(screen))
-        test.eq([b2], rows)
+        test.eq([b2], @db.query.run(demo.history.mark(screen)))
     end
 )
 
@@ -6342,6 +6323,7 @@ demo.history.open(
         test.ok(db.datom(ui.screen.selected(s, m2)))
     end
 
+    // lint:allow splat-idiom
     test("the menu renders the stack's rows, the current one marked")::
         test.screen(s, b, 200.0, 140.0)
         uuid.now(a)
@@ -6365,12 +6347,10 @@ demo.history.open(
         // the card rect paints first, then one row per stack entry
         list.length(3, kids)
         list.rest(after_card, kids)
-        list.first(row1, after_card)
-        ui.section(_, rkids) = row1
+        ui.section(_, rkids) = @list.first(after_card)
         rkids = [text_el]
         ui.text(_, "?") = text_el
-        list.reverse(rev_rows, after_card)
-        list.first(row2, rev_rows)
+        list.first(row2, @list.reverse(after_card))
         ui.section(_r2props, r2kids) = row2
         r2kids = [mark_rect, r2text]
         ui.rect(mprops) = mark_rect
@@ -6500,14 +6480,14 @@ demo.history.pick(
     db.schema(db.command())
     db.shape([ui.morph(), ui.board()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, menu, board)::
         db.datom(ui.morph.value(menu, screen))
         db.datom(ui.screen.history(screen, [H, p]))
         list.at(current, H, p)
         try board = current then fail() else ok() end
         ui.screen.move(moves, screen, board, {})
-        ui.morph.close_batch(close_batch, menu)
-        list.append(batch, moves, close_batch)
+        list.append(batch, moves, @ui.morph.close_batch(menu))
     end
 
     test()::
@@ -6601,9 +6581,9 @@ demo.inspector.button(
         end
     end
 
+    // lint:allow splat-idiom
     test("the plus is a labelled 24-wide mini, click-capturing when enabled")::
-        demo.inspector.button(sec, "+", 100.0, 160.0, 24.0, ok())
-        ui.section(props, kids) = sec
+        ui.section(props, kids) = @demo.inspector.button("+", 100.0, 160.0, 24.0, ok())
         map.get(ok(tag), props, ui.section.tag())
         test.eq("+", tag)
         map.get(ok(cap), props, ui.section.capture())
@@ -6613,11 +6593,9 @@ demo.inspector.button(
         map.get(ok(pos), props, ui.section.position())
         test.eq(size(24.0, 18.0), sz)
         test.eq(point(100.0, 160.0), pos)
-        list.rest(texts, kids)
-        list.first(text_el, texts)
+        list.first(text_el, @list.rest(kids))
         ui.text(_, "+") = text_el
-        demo.inspector.button(off, "+", 100.0, 160.0, 24.0, fail())
-        ui.section(off_props, _) = off
+        ui.section(off_props, _) = @demo.inspector.button("+", 100.0, 160.0, 24.0, fail())
         map.get(ok(off_tag), off_props, ui.section.tag())
         test.eq("+", off_tag)
         test.fail(map.get(ok(_), off_props, ui.section.capture()))
@@ -6673,24 +6651,22 @@ demo.inspector.cell(
         end
     end
 
+    // lint:allow splat-idiom
     test("the cell carries the fixed tag beside the dynamic content")::
-        demo.inspector.cell(sec, "value", 12.0, 138.0, 112.0, "\"alpha\"", ok())
-        ui.section(props, kids) = sec
+        ui.section(props, kids)
+        = @demo.inspector.cell("value", 12.0, 138.0, 112.0, "\"alpha\"", ok())
         map.get(ok(tag), props, ui.section.tag())
         test.eq("value", tag)
         map.get(ok(cap), props, ui.section.capture())
         ui.capture(kinds) = cap
         test.eq({ui.event.click()}, kinds)
-        list.rest(texts, kids)
-        list.first(text_el, texts)
+        list.first(text_el, @list.rest(kids))
         ui.text(_, "\"alpha\"") = text_el
         // the view cell's narrowed band (ADR-0186), still its fixed tag
-        demo.inspector.cell(view_sec, "view", 12.0, 160.0, 84.0, "demo.shape", ok())
-        ui.section(vprops, _) = view_sec
+        ui.section(vprops, _) = @demo.inspector.cell("view", 12.0, 160.0, 84.0, "demo.shape", ok())
         map.get(ok(vsz), vprops, ui.section.size())
         test.eq(size(84.0, 18.0), vsz)
-        demo.inspector.cell(off, "view", 12.0, 160.0, 84.0, "?", fail())
-        ui.section(off_props, _) = off
+        ui.section(off_props, _) = @demo.inspector.cell("view", 12.0, 160.0, 84.0, "?", fail())
         map.get(ok(off_tag), off_props, ui.section.tag())
         test.eq("view", off_tag)
         test.fail(map.get(ok(_), off_props, ui.section.capture()))
@@ -6790,6 +6766,7 @@ demo.inspector(
     db.schema(ui.view())
     ui.view.palette(ui.view.palette())
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.parent(s)])
         db.datom(ui.screen.board(s, b))
@@ -6838,8 +6815,7 @@ demo.inspector(
             })
         ])
         list.append(prims, [bg, rule_mid], [grip])
-        list.append(tier_secs, [browse_sec, select_sec], secs1)
-        list.append(more_secs, tier_secs, secs2)
+        list.append(more_secs, @list.append([browse_sec, select_sec], secs1), secs2)
         list.append(all_secs, more_secs, secs3)
         // the extension mount (ADR-0145): the view's card translates to
         // (0, 208) -- the fixed pane's bottom edge, ADR-0148's re-flowed
@@ -6896,6 +6872,7 @@ demo.inspector(
         end
     end
 
+    // lint:allow splat-idiom
     test("the ladder renders the fixed tiers in browse")::
         demo.test.inspector.world(_screen, _home, _elsewhere, _shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
@@ -6903,13 +6880,11 @@ demo.inspector(
         // the pane's painted background declares itself the visual surface
         // (ADR-0190), so the chrome shadow follows the fixed pane height
         ui.section(_, rootkids) = tree
-        list.first(bg_rect, rootkids)
-        ui.rect(bgprops) = bg_rect
+        ui.rect(bgprops) = @list.first(rootkids)
         map.get(ok(surface_mark), bgprops, ui.rect.surface())
         test.eq(ok(), surface_mark)
         // the fixed roster (ADR-0159): the pane presents exactly these
         // tagged controls -- the shape claim as a set, re-layout-proof
-        ui.tree.tags(roster, tree)
         test.eq(
             {
                 "grip"
@@ -6930,7 +6905,7 @@ demo.inspector(
                 "+"
                 "edit morph"
             }
-            roster
+            @ui.tree.tags(tree)
         )
         // the controls under test, found by tag
         ui.tree.tagged(grip1, tree, "grip")
@@ -6954,8 +6929,7 @@ demo.inspector(
         map.get(ok(bccap), bcprops, ui.section.capture())
         ui.capture(bckinds) = bccap
         test.eq({ui.event.click()}, bckinds)
-        list.rest(bctexts, bckids)
-        list.first(bctext, bctexts)
+        list.first(bctext, @list.rest(bckids))
         ui.text(_, "away") = bctext
         // the create tier: new always enabled, find the disabled seat
         ui.section(nprops, _) = new_btn1
@@ -7000,8 +6974,7 @@ demo.inspector(
         // the empty state is the cells themselves: captureless, "?" content
         ui.section(vcprops, vckids) = value_cell1
         test.fail(map.get(ok(_), vcprops, ui.section.capture()))
-        list.rest(vctexts, vckids)
-        list.first(vctext, vctexts)
+        list.first(vctext, @list.rest(vckids))
         ui.text(_, "?") = vctext
         ui.section(ecprops, _) = edit_b1
         map.get(ok(etc), ecprops, ui.section.tag())
@@ -7038,6 +7011,7 @@ demo.inspector(
         test.eq(unmoved, point(360.0, 20.0))
     end
 
+    // lint:allow splat-idiom
     test("select mode arms the palette and disarms the actions")::
         demo.test.inspector.world(screen, _home, _elsewhere, _shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
@@ -7065,6 +7039,7 @@ demo.inspector(
         test.fail(map.get(ok(_anycap4), pickprops, ui.section.capture()))
     end
 
+    // lint:allow splat-idiom
     test("the morph tier presents the selection")::
         demo.test.inspector.world(screen, _home, _elsewhere, shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
@@ -7084,14 +7059,12 @@ demo.inspector(
         map.get(ok(v3tag), v3props, ui.section.tag())
         test.eq("value", v3tag)
         test.ok(map.get(ok(_), v3props, ui.section.capture()))
-        list.rest(v3texts, v3kids)
-        list.first(v3text, v3texts)
+        list.first(v3text, @list.rest(v3kids))
         ui.text(_, "\"alpha\"") = v3text
         ui.section(w3props, w3kids) = view_cell3
         map.get(ok(w3tag), w3props, ui.section.tag())
         test.eq("view", w3tag)
-        list.rest(w3texts, w3kids)
-        list.first(w3text, w3texts)
+        list.first(w3text, @list.rest(w3kids))
         ui.text(_, "demo.shape") = w3text
         ui.section(plus3props, _) = plus3
         map.get(ok(plus3tag), plus3props, ui.section.tag())
@@ -7105,6 +7078,7 @@ demo.inspector(
         ui.text(_, "pick") = ptext
     end
 
+    // lint:allow splat-idiom
     test("the view cell replaces; the plus adds a presentation")::
         demo.test.inspector.world(screen, _home, _elsewhere, shape, insp)
         db.command.execute(_, ui.screen.select(screen, shape))
@@ -7125,11 +7099,9 @@ demo.inspector(
                 ui.view.fits(view, "alpha")
         ]
         before = [1 for list.member(view, cands), ord.cmp(o, view, db.entity()), o = ord.lt()]
-        list.length(nbefore, before)
-        yrow = 4.0 + 14.0 * nbefore + 7.0
+        yrow = 4.0 + 14.0 * @list.length(before) + 7.0
         test.deliver(pk1, ui.event.click(point(60.0, yrow)))
-        db.query.row_at(chosen, cands, yrow - 4.0)
-        test.eq(db.entity(), chosen)
+        test.eq(db.entity(), @db.query.row_at(cands, yrow - 4.0))
         test.ok(db.datom(ui.morph.view(shape, db.entity())))
         test.ok(db.datom(ui.morph.value(shape, "alpha")))
         test.fail(db.datom(ui.morph.value(pk1, _)))
@@ -7188,8 +7160,7 @@ demo.inspector(
         // the put row, found by its painted tag (ADR-0159) -- the
         // positional seventeen dies; the button preset's own shape
         // ([rect, label]) stays positional, the vocabulary's contract
-        ui.tree.tagged(put_row, tree, "put")
-        ui.section(_, put_kids) = put_row
+        ui.section(_, put_kids) = @ui.tree.tagged(tree, "put")
         put_kids = [_, put_text]
         ui.text(_, "put") = put_text
         test.deliver(insp, ui.event.click(point(0.0, 0.0), "put"))
@@ -7218,6 +7189,7 @@ demo.inspector(
         test.fail(db.datom(ui.screen.selected(screen, _)))
     end
 
+    // lint:allow splat-idiom
     test("a damaged selection degrades per cell, not per palette")::
         demo.test.inspector.world(screen, _home, elsewhere, _shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
@@ -7233,13 +7205,11 @@ demo.inspector(
         // one read deep
         ui.section(v5props, v5kids) = value_cell5
         test.ok(map.get(ok(_), v5props, ui.section.capture()))
-        list.rest(v5texts, v5kids)
-        list.first(v5text, v5texts)
+        list.first(v5text, @list.rest(v5kids))
         ui.text(_, "\"ghost\"") = v5text
         ui.section(w5props, w5kids) = view_cell5
         test.ok(map.get(ok(_), w5props, ui.section.capture()))
-        list.rest(w5texts, w5kids)
-        list.first(w5text, w5texts)
+        list.first(w5text, @list.rest(w5kids))
         ui.text(_, "?") = w5text
         // the plus stays enabled on a damaged selection -- its click
         // no-ops one read deep, never a paint-time guard
@@ -7247,6 +7217,7 @@ demo.inspector(
         test.ok(map.get(ok(_), w5plus, ui.section.capture()))
     end
 
+    // lint:allow splat-idiom
     test("browse displays the stale selection and keeps the actions live")::
         demo.test.inspector.world(screen, _home, elsewhere, _shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
@@ -7266,8 +7237,7 @@ demo.inspector(
         ui.tree.tagged(value_cell6, tree6, "value")
         ui.tree.tagged(edit6, tree6, "edit morph")
         ui.section(_v6props, v6kids) = value_cell6
-        list.rest(v6texts, v6kids)
-        list.first(v6text, v6texts)
+        list.first(v6text, @list.rest(v6kids))
         ui.text(_, "\"ghost\"") = v6text
         ui.section(editprops6, _) = edit6
         test.ok(map.get(ok(_anycap6), editprops6, ui.section.capture()))
@@ -7350,6 +7320,7 @@ demo.inspector(
         test.eq(point(0.0, 0.0), at)
     end
 
+    // lint:allow splat-idiom
     test("the extension mounts below the actions for a db.command selection")::
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
@@ -7368,7 +7339,6 @@ demo.inspector(
         apply([tree, insp], rclause)
         // the roster grows the extension's own tags (ADR-0159): the mount
         // wrapper plus the style picker's four preset rows
-        ui.tree.tags(roster, tree)
         test.eq(
             {
                 "grip"
@@ -7394,20 +7364,18 @@ demo.inspector(
                 "ui.button.cell"
                 "ui.button.toggle"
             }
-            roster
+            @ui.tree.tags(tree)
         )
         // the mount wrapper, found by its tag; the mount origin and the
         // one-child shape stay pinned -- ADR-0148's one number, the pane's
         // own contract -- and the view's card its child, the card's own
         // shape (the editor's build) its contract under test
-        ui.tree.tagged(ext_mount, tree, "extension mount")
-        ui.section(wprops, wkids) = ext_mount
+        ui.section(wprops, wkids) = @ui.tree.tagged(tree, "extension mount")
         map.get(ok(point(0.0, 208.0)), wprops, ui.section.position())
         map.get(ok(size(136.0, 128.0)), wprops, ui.section.size())
         // one child: the view's own card, the view owning its chrome
         list.length(1, wkids)
-        list.first(card_sec, wkids)
-        ui.section(sprops, skids) = card_sec
+        ui.section(sprops, skids) = @list.first(wkids)
         map.get(ok(point(0.0, 0.0)), sprops, ui.section.position())
         // the card's kids: the background rect, the label caption, the
         // field, the style caption, four picker rows (the cell joined the
@@ -7422,8 +7390,7 @@ demo.inspector(
         test.fail(map.get(ok(ui.caret(_, _)), ffprops, ui.section.caret()))
         // the buffer text rides last in the field child (the selection rect
         // precedes it)
-        list.rest(ftail, fkids)
-        list.first(ftext, ftail)
+        list.first(ftext, @list.rest(fkids))
         ui.text(_, fstr) = ftext
         test.eq("ui.screen.navigate", fstr)
         // a clause-less view keeps today's generic tier: no mount, no
@@ -7431,7 +7398,6 @@ demo.inspector(
         // selection-independent, ADR-0148's empty state)
         db.command.execute(_, ui.screen.select(screen, shape))
         apply([tree2, insp], rclause)
-        ui.tree.tags(roster2, tree2)
         test.eq(
             {
                 "grip"
@@ -7452,10 +7418,11 @@ demo.inspector(
                 "+"
                 "edit morph"
             }
-            roster2
+            @ui.tree.tags(tree2)
         )
     end
 
+    // lint:allow splat-idiom
     test("the style row's click re-points button_style through the dispatch")::
         demo.test.inspector.world(screen, home, elsewhere, _shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
@@ -7484,15 +7451,12 @@ demo.inspector(
         // mount wrapper found by its tag (ADR-0159), the row shape
         // (highlight under text) staying the picker's own contract
         apply([tree, insp], rclause)
-        ui.tree.tagged(ext_mount, tree, "extension mount")
-        ui.section(_, wkids) = ext_mount
-        list.first(card_sec, wkids)
-        ui.section(_, skids) = card_sec
+        ui.section(_, wkids) = @ui.tree.tagged(tree, "extension mount")
+        ui.section(_, skids) = @list.first(wkids)
         marked = [
             1
             for
-                list.member(sec, skids)
-                ui.section(_, rkids) = sec
+                ui.section(_, rkids) = @list.member(skids)
                 rkids = [highlight, _]
                 ui.rect(hprops) = highlight
                 map.get(ok(ui.style.selected()), hprops, ui.rect.style())
@@ -8024,33 +7988,24 @@ demo.clock.format(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, t]::
         int.mod(s, t, 86400)
         int.div(h, s, 3600)
-        int.div(mm, s, 60)
-        int.mod(m, mm, 60)
+        int.mod(m, @int.div(s, 60), 60)
         int.mod(sec, s, 60)
-        string.display(hs, h)
-        string.pad_start(hh, hs, 2, "0")
-        string.display(ms, m)
-        string.pad_start(mm2, ms, 2, "0")
-        string.display(ss, sec)
-        string.pad_start(ss2, ss, 2, "0")
-        string.concat(c1, hh, ":")
-        string.concat(c2, c1, mm2)
-        string.concat(c3, c2, ":")
-        string.concat(out, c3, ss2)
+        string.pad_start(hh, @string.display(h), 2, "0")
+        string.pad_start(mm2, @string.display(m), 2, "0")
+        string.pad_start(ss2, @string.display(sec), 2, "0")
+        string.concat(c2, @string.concat(hh, ":"), mm2)
+        string.concat(out, @string.concat(c2, ":"), ss2)
     end
 
     test("the format recipe binds exact UTC digits")::
-        demo.clock.format(z, 0)
-        test.eq("00:00:00", z)
-        demo.clock.format(a, 1700000000)
-        test.eq("22:13:20", a)
-        demo.clock.format(b, 86399)
-        test.eq("23:59:59", b)
-        demo.clock.format(c, 3661)
-        test.eq("01:01:01", c)
+        test.eq("00:00:00", @demo.clock.format(0))
+        test.eq("22:13:20", @demo.clock.format(1700000000))
+        test.eq("23:59:59", @demo.clock.format(86399))
+        test.eq("01:01:01", @demo.clock.format(3661))
     end
 )
 
@@ -8089,8 +8044,7 @@ demo.clock(
     ui.view.tick(1000)
 
     ui.view.render(tree, morph)::
-        env.unix(t)
-        demo.clock.format(s, t)
+        demo.clock.format(s, @env.unix())
         db.datom(ui.morph.size(morph, size(w, h)))
         tree = ui.section({
             ui.section.position() => point(0.0, 0.0)
@@ -8108,6 +8062,7 @@ demo.clock(
         ])
     end
 
+    // lint:allow splat-idiom
     test("the clock renders the seeded second as card digits and declares the tick")::
         uuid.now(m)
         db.transact(
@@ -8128,8 +8083,7 @@ demo.clock(
         ui.text(tprops, clock) = txt
         map.get(ok(demo.style.body()), tprops, ui.text.style())
         map.get(ok(point(4.0, 4.0)), tprops, ui.text.position())
-        env.unix(t)
-        demo.clock.format(expected, t)
+        demo.clock.format(expected, @env.unix())
         test.eq(expected, clock)
         test.ok(db.datom(demo.clock(), ui.view.tick(), 1000))
         test.ok(ui.view.fits(demo.clock(), demo.clock()))
@@ -8228,6 +8182,7 @@ demo.view.query(
         ui.view.fits(row, v)
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(target)
         db.transact(_, [[target, ui.morph.value(), "hello"], [target, ui.morph.view(), value()]])
@@ -8266,8 +8221,7 @@ demo.view.mark(
         uuid.now(target)
         uuid.now(v)
         db.transact(_, [[target, ui.morph.value(), "hello"], [target, ui.morph.view(), v]])
-        db.query.run(rows, demo.view.mark(target))
-        test.eq([v], rows)
+        test.eq([v], @db.query.run(demo.view.mark(target)))
     end
 )
 
@@ -8292,8 +8246,7 @@ demo.view.label(
     end
 
     test()::
-        demo.view.label(name, value())
-        test.eq("value", name)
+        test.eq("value", @demo.view.label(value()))
     end
 )
 
@@ -8333,6 +8286,7 @@ demo.view.as.apply(
     db.schema(db.command())
     db.shape([ui.morph(), ui.view()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, picker, chosen)::
         ui.screen.of(screen, picker)
         db.datom(ui.morph.view(picker, ui.picker()))
@@ -8373,8 +8327,7 @@ demo.view.as.apply(
         else
             sel_writes = [[db.op.assert(), screen, ui.screen.selected(), target]]
         end
-        list.append(b1, view_writes, close_batch)
-        list.append(batch, b1, sel_writes)
+        list.append(batch, @list.append(view_writes, close_batch), sel_writes)
     end
 
     test()::
@@ -8467,6 +8420,7 @@ demo.view.as.add(
     db.schema(db.command())
     db.shape([ui.morph(), ui.view(), ui.morph()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, picker, chosen, fresh)::
         db.datom(ui.morph.view(picker, ui.picker()))
         db.datom(ui.morph.value(picker, target))
@@ -8477,8 +8431,7 @@ demo.view.as.add(
         db.datom(ui.morph.parent(picker, parent))
         db.datom(db.command.batch(ui.morph.create(), clause))
         apply([created, fresh, v, chosen, parent, at, [[ui.morph.size(), size(w, h)]]], clause)
-        ui.morph.close_batch(close_batch, picker)
-        ui.picker.fresh(clean_close, close_batch, created)
+        ui.picker.fresh(clean_close, @ui.morph.close_batch(picker), created)
         list.append(batch, created, clean_close)
     end
 
@@ -9818,13 +9771,11 @@ demo.test.specimen(
     end
 
     test("concatenation joins words")::
-        string.concat(s, "ment", "aculus")
-        test.eq(s, "mentaculus")
+        test.eq(@string.concat("ment", "aculus"), "mentaculus")
     end
 
     test("the deliberate fail")::
-        list.length(n, [1, 2, 3])
-        test.eq(n, 4)
+        test.eq(@list.length([1, 2, 3]), 4)
     end
 )
 
@@ -10254,19 +10205,14 @@ demo.bitmap.editor.channels(
     [px, c]::
         box(c, color.rgba(), [r, g, b, a])
         t = a * 255.0 + 0.5
-        float.floor(ab, t)
-        ord.max(lo, 0, ab)
-        ord.min(hi, 255, lo)
-        px = [r, g, b, hi]
+        ord.max(lo, 0, @float.floor(t))
+        px = [r, g, b, @ord.min(255, lo)]
     end
 
     test("the rgba8 channel conversion rounds and clamps alpha")::
-        demo.bitmap.editor.channels(px1, color.rgba(10, 20, 30, 1.0))
-        test.eq(px1, [10, 20, 30, 255])
-        demo.bitmap.editor.channels(px2, color.rgba(10, 20, 30, 0.5))
-        test.eq(px2, [10, 20, 30, 128])
-        demo.bitmap.editor.channels(px3, color.rgba(10, 20, 30, 0.0))
-        test.eq(px3, [10, 20, 30, 0])
+        test.eq(@demo.bitmap.editor.channels(color.rgba(10, 20, 30, 1.0)), [10, 20, 30, 255])
+        test.eq(@demo.bitmap.editor.channels(color.rgba(10, 20, 30, 0.5)), [10, 20, 30, 128])
+        test.eq(@demo.bitmap.editor.channels(color.rgba(10, 20, 30, 0.0)), [10, 20, 30, 0])
     end
 )
 
@@ -10304,11 +10250,12 @@ demo.bitmap.editor.paint.value(
                 try
                     enc = bitmap.encoding.theme2()
                 then
-                    ui.view.param.of(slot, morph, demo.bitmap.editor.slot())
-                    v = slot
+                    v = @ui.view.param.of(morph, demo.bitmap.editor.slot())
                 else
-                    ui.view.param.of(c, morph, demo.bitmap.editor.color())
-                    demo.bitmap.editor.channels(v, c)
+                    demo.bitmap.editor.channels(
+                        v
+                        @ui.view.param.of(morph, demo.bitmap.editor.color())
+                    )
                 end
             end
         else
@@ -10332,48 +10279,54 @@ demo.bitmap.editor.paint.value(
                 [m, demo.bitmap.editor.color(), color.rgba(10, 20, 30, 0.5)]
             ]
         )
-        demo.bitmap.editor.paint.value(
-            v1
-            m
-            bitmap.encoding.mono1()
-            demo.bitmap.editor.tool.ink()
+        test.eq(
+            @demo.bitmap.editor.paint.value(
+                m
+                bitmap.encoding.mono1()
+                demo.bitmap.editor.tool.ink()
+            )
+            1
         )
-        test.eq(v1, 1)
-        demo.bitmap.editor.paint.value(
-            v2
-            m
-            bitmap.encoding.theme2()
-            demo.bitmap.editor.tool.ink()
+        test.eq(
+            @demo.bitmap.editor.paint.value(
+                m
+                bitmap.encoding.theme2()
+                demo.bitmap.editor.tool.ink()
+            )
+            2
         )
-        test.eq(v2, 2)
-        demo.bitmap.editor.paint.value(
-            v3
-            m
-            bitmap.encoding.rgba8()
-            demo.bitmap.editor.tool.ink()
+        test.eq(
+            @demo.bitmap.editor.paint.value(
+                m
+                bitmap.encoding.rgba8()
+                demo.bitmap.editor.tool.ink()
+            )
+            [10, 20, 30, 128]
         )
-        test.eq(v3, [10, 20, 30, 128])
-        demo.bitmap.editor.paint.value(
-            e1
-            m
-            bitmap.encoding.mono1()
-            demo.bitmap.editor.tool.eraser()
+        test.eq(
+            @demo.bitmap.editor.paint.value(
+                m
+                bitmap.encoding.mono1()
+                demo.bitmap.editor.tool.eraser()
+            )
+            0
         )
-        test.eq(e1, 0)
-        demo.bitmap.editor.paint.value(
-            e2
-            m
-            bitmap.encoding.theme2()
-            demo.bitmap.editor.tool.eraser()
+        test.eq(
+            @demo.bitmap.editor.paint.value(
+                m
+                bitmap.encoding.theme2()
+                demo.bitmap.editor.tool.eraser()
+            )
+            0
         )
-        test.eq(e2, 0)
-        demo.bitmap.editor.paint.value(
-            e3
-            m
-            bitmap.encoding.rgba8()
-            demo.bitmap.editor.tool.eraser()
+        test.eq(
+            @demo.bitmap.editor.paint.value(
+                m
+                bitmap.encoding.rgba8()
+                demo.bitmap.editor.tool.eraser()
+            )
+            [0, 0, 0, 0]
         )
-        test.eq(e3, [0, 0, 0, 0])
     end
 )
 
@@ -10403,8 +10356,7 @@ demo.bitmap.editor.strip(
     end
 
     test("the strip rows are the four symbolic theme slots")::
-        demo.bitmap.editor.strip(rows)
-        rows = [
+        @demo.bitmap.editor.strip() = [
             [0, color.background(), 12.0, 20.0]
             [1, color.tint(), 40.0, 20.0]
             [2, color.tone(), 68.0, 20.0]
@@ -10419,6 +10371,7 @@ demo.bitmap.editor.zoom_down(
     db.doc([text.para(["The zoom stepper's decrement: halves clamped at 1."])])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, z]::
         try z > 1 then int.div(q, z, 2), ord.max(out, 1, q) else out = 1 end
     end
@@ -10475,19 +10428,16 @@ demo.bitmap.editor.tool_rows(
     end
 
     test("the tool rows mark the current tool and tag by ident")::
-        uuid.now(m)
-        db.transact(_, [[m, ui.morph.view(), demo.editor.bitmap()]])
+        db.transact(_, [[@uuid.now(), ui.morph.view(), demo.editor.bitmap()]])
         demo.bitmap.editor.tool_rows(secs, demo.bitmap.editor.tool.ink(), 98.0)
         list.length(2, secs)
-        list.first(first, secs)
-        ui.section(fp, fk) = first
+        ui.section(fp, fk) = @list.first(secs)
         map.get(ok(point(12.0, 98.0)), fp, ui.section.position())
         map.get(ok(size(112.0, 14.0)), fp, ui.section.size())
         db.datom(demo.bitmap.editor.tool.ink(), db.ident(), ink_tag)
         map.get(ok(ink_tag), fp, ui.section.tag())
         list.rest(_ftail, fk)
-        list.first(mark, fk)
-        ui.rect(mp) = mark
+        ui.rect(mp) = @list.first(fk)
         map.get(ok(ui.style.selected()), mp, ui.rect.style())
     end
 )
@@ -10546,8 +10496,7 @@ demo.bitmap.editor.tool_rows.walk(
                 }
                 kids1
             )
-            demo.bitmap.editor.tool_rows.walk(rest_secs, rest, current, y + 14.0)
-            list.append(secs, [sec], rest_secs)
+            list.append(secs, [sec], @demo.bitmap.editor.tool_rows.walk(rest, current, y + 14.0))
         end
     end
 )
@@ -10833,8 +10782,12 @@ demo.editor.bitmap.deliver(
         db.pull(morph, [ui.morph.value(bmp)])
         db.datom(bitmap.encoding(bmp, enc))
         ui.view.param.of(s, morph, demo.bitmap.editor.scale())
-        ui.view.param.of(tool, morph, demo.bitmap.editor.tool())
-        demo.bitmap.editor.paint.value(v, morph, enc, tool)
+        demo.bitmap.editor.paint.value(
+            v
+            morph
+            enc
+            @ui.view.param.of(morph, demo.bitmap.editor.tool())
+        )
         // the delivered points are frame-local now (ADR-0111): the canvas's
         // own inset rides the dispatch, canvas-local for the pixel math
         demo.editor.bitmap.canvas.at(point(cx, cy))
@@ -10878,14 +10831,11 @@ demo.editor.bitmap.deliver(
         demo.editor.bitmap.deliver(m, ui.event.pointer.move(point(100.5 + cx, 60.5 + cy)))
         db.datom(demo.bitmap.editor.last(m, M))
         test.eq(M, bitmap.position(12, 7))
-        bitmap.get(a, demo.icon(), 2, 1)
-        test.eq(a, 1)
-        bitmap.get(b, demo.icon(), 12, 7)
-        test.eq(b, 1)
+        test.eq(@bitmap.get(demo.icon(), 2, 1), 1)
+        test.eq(@bitmap.get(demo.icon(), 12, 7), 1)
         demo.editor.bitmap.deliver(m, ui.event.pointer.up(point(100.5, 60.5)))
         test.fail(db.datom(demo.bitmap.editor.last(m, _)))
-        bitmap.get(mid, demo.icon(), 7, 4)
-        test.eq(mid, 1)
+        test.eq(@bitmap.get(demo.icon(), 7, 4), 1)
     end
 
     test("the deliver paints theme2 slots and rgba8 colors per encoding")::
@@ -10907,16 +10857,14 @@ demo.editor.bitmap.deliver(
         )
         // default scale 8; cell (1, 0) center at frame (16, 8)
         demo.editor.bitmap.deliver(m2, ui.event.pointer.down(point(16.0, 8.0)))
-        bitmap.get(px2, b2, 1, 0)
-        test.eq(px2, 2)
+        test.eq(@bitmap.get(b2, 1, 0), 2)
         demo.editor.bitmap.deliver(m2, ui.event.pointer.up(point(16.0, 8.0)))
         db.command.execute(
             _
             ui.view.param.set(m2, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.eraser())
         )
         demo.editor.bitmap.deliver(m2, ui.event.pointer.down(point(16.0, 8.0)))
-        bitmap.get(px3, b2, 1, 0)
-        test.eq(px3, 0)
+        test.eq(@bitmap.get(b2, 1, 0), 0)
         demo.editor.bitmap.deliver(m2, ui.event.pointer.up(point(16.0, 8.0)))
         // rgba8: ink paints the converted color, eraser paints transparent
         uuid.now(b3)
@@ -10935,16 +10883,14 @@ demo.editor.bitmap.deliver(
             ]
         )
         demo.editor.bitmap.deliver(m3, ui.event.pointer.down(point(8.0, 8.0)))
-        bitmap.get(p1, b3, 0, 0)
-        test.eq(p1, [10, 20, 30, 128])
+        test.eq(@bitmap.get(b3, 0, 0), [10, 20, 30, 128])
         demo.editor.bitmap.deliver(m3, ui.event.pointer.up(point(8.0, 8.0)))
         db.command.execute(
             _
             ui.view.param.set(m3, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.eraser())
         )
         demo.editor.bitmap.deliver(m3, ui.event.pointer.down(point(8.0, 8.0)))
-        bitmap.get(p2, b3, 0, 0)
-        test.eq(p2, [0, 0, 0, 0])
+        test.eq(@bitmap.get(b3, 0, 0), [0, 0, 0, 0])
     end
 )
 
@@ -11009,8 +10955,7 @@ demo.editor.bitmap(
                     ch
                 ))
                 for
-                    range.through(i, 0, w)
-                    x = i * s * 1.0
+                    x = @range.through(0, w) * s * 1.0
             ]
             hgrid = [
                 ui.line({ui.line.style() => demo.bitmap.editor.grid.style()}, point(0.0, y), point(
@@ -11018,8 +10963,7 @@ demo.editor.bitmap(
                     y
                 ))
                 for
-                    range.through(j, 0, h)
-                    y = j * s * 1.0
+                    y = @range.through(0, h) * s * 1.0
             ]
             list.append(grid, vgrid, hgrid)
         else
@@ -11054,6 +10998,7 @@ demo.editor.bitmap(
         ])
     end
 
+    // lint:allow splat-idiom
     ui.view.inspector(sec, morph)::
         db.datom(ui.morph.value(morph, bmp))
         db.datom(bitmap.encoding(bmp, enc))
@@ -11109,12 +11054,14 @@ demo.editor.bitmap(
             try
                 enc = bitmap.encoding.rgba8()
             then
-                ui.view.param.of(rgba, morph, demo.bitmap.editor.color())
                 swatch = ui.rect({
                     ui.rect.position() => point(12.0, 20.0)
                     ui.rect.size() => size(24.0, 24.0)
                     ui.rect.style() => {
-                        ui.style.fill_color() => rgba
+                        ui.style.fill_color() => @ui.view.param.of(
+                            morph
+                            demo.bitmap.editor.color()
+                        )
                         ui.style.stroke_color() => color.foreground()
                         ui.style.stroke_width() => 1.0
                     }
@@ -11158,8 +11105,7 @@ demo.editor.bitmap(
                 tr = 60.0
             end
         end
-        string.render(zs, z)
-        string.concat(zlabel, zs, "x")
+        string.concat(zlabel, @string.render(z), "x")
         zcap = ui.section({
             ui.section.position() => point(12.0, zy)
             ui.section.size() => size(112.0, 14.0)
@@ -11209,8 +11155,7 @@ demo.editor.bitmap(
         ])
         demo.bitmap.editor.tool_rows(tool_secs, tool, tr)
         list.append(prims, [card], extra_prims)
-        list.append(secs1, color_secs, [zcap, zdown, zval, zup, tcap])
-        list.append(secs2, secs1, tool_secs)
+        list.append(secs2, @list.append(color_secs, [zcap, zdown, zval, zup, tcap]), tool_secs)
         list.append(kids, prims, secs2)
         sec = ui.section(
             {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(136.0, 128.0)}
@@ -11254,8 +11199,7 @@ demo.editor.bitmap(
                         then
                             enc = bitmap.encoding.theme2()
                             ui.view.param.of(_current, morph, demo.bitmap.editor.slot())
-                            demo.bitmap.editor.strip(rows)
-                            list.member([slot, _, x, y], rows)
+                            list.member([slot, _, x, y], @demo.bitmap.editor.strip())
                             px >= x
                             px < x + 24.0
                             py >= y
@@ -11303,32 +11247,27 @@ demo.editor.bitmap(
         apply([tree, m], clause)
         ui.section(_, rkids) = tree
         list.length(1, rkids)
-        list.first(canvas_sec, rkids)
-        ui.section(_, ckids) = canvas_sec
+        ui.section(_, ckids) = @list.first(rkids)
         // 8x: the image plus 33 + 33 grid lines; no text label
         list.length(67, ckids)
         db.transact(_, [[m, demo.bitmap.editor.scale(), 2]])
         apply([tree2, m], clause)
         ui.section(_, rkids2) = tree2
         list.length(1, rkids2)
-        list.first(canvas_sec2, rkids2)
-        ui.section(_, ckids2) = canvas_sec2
+        ui.section(_, ckids2) = @list.first(rkids2)
         list.length(1, ckids2)
-        list.first(img2, ckids2)
-        ui.image(_) = img2
+        ui.image(_) = @list.first(ckids2)
         db.command.execute(_, ui.view.param.set(m, demo.bitmap.editor.scale(), 1))
         apply([tree3, m], clause)
         ui.section(_, rkids3) = tree3
         list.length(1, rkids3)
-        list.first(canvas_sec3, rkids3)
-        ui.section(_, ckids3) = canvas_sec3
+        ui.section(_, ckids3) = @list.first(rkids3)
         list.length(1, ckids3)
         db.command.execute(_, ui.view.param.set(m, demo.bitmap.editor.scale(), 4))
         apply([tree4, m], clause)
         ui.section(_, rkids4) = tree4
         list.length(1, rkids4)
-        list.first(canvas_sec4, rkids4)
-        ui.section(_, ckids4) = canvas_sec4
+        ui.section(_, ckids4) = @list.first(rkids4)
         list.length(67, ckids4)
     end
 
@@ -11353,8 +11292,7 @@ demo.editor.bitmap(
         apply([sec0, m], iclause)
         ui.section(sp0, _) = sec0
         map.get(ok(size(136.0, 128.0)), sp0, ui.section.size())
-        ui.tree.tags(tags0, sec0)
-        test.eq({"zoom out", "zoom in", ink_tag, eraser_tag}, tags0)
+        test.eq({"zoom out", "zoom in", ink_tag, eraser_tag}, @ui.tree.tags(sec0))
         // zoom stepper through the extension walk: default 8 -> 4 -> 8
         demo.inspector.extension(
             insp
@@ -11399,8 +11337,7 @@ demo.editor.bitmap(
         )
         db.command.execute(_, ui.screen.select(screen, m2))
         apply([sec1, m2], iclause)
-        ui.tree.tags(tags1, sec1)
-        test.eq({"zoom out", "zoom in", ink_tag, eraser_tag}, tags1)
+        test.eq({"zoom out", "zoom in", ink_tag, eraser_tag}, @ui.tree.tags(sec1))
         // click the slot-2 swatch (x 68..92, y 20..44)
         demo.inspector.extension(insp, screen, ui.event.click(point(76.0, 208.0 + 30.0)))
         test.ok(db.datom(demo.bitmap.editor.slot(m2, 2)))
@@ -11425,8 +11362,7 @@ demo.editor.bitmap(
         )
         db.command.execute(_, ui.screen.select(screen, m3))
         apply([sec2, m3], iclause)
-        ui.tree.tags(tags2, sec2)
-        test.eq({"zoom out", "zoom in", ink_tag, eraser_tag, "palette"}, tags2)
+        test.eq({"zoom out", "zoom in", ink_tag, eraser_tag, "palette"}, @ui.tree.tags(sec2))
         demo.inspector.extension(insp, screen, ui.event.click(point(60.0, 208.0 + 30.0), "palette"))
         db.datom(pm, demo.palette.target(), m3)
         test.ok(db.datom(ui.morph.view(pm, demo.palette())))
@@ -11493,13 +11429,12 @@ demo.palette(
     ui.view.param(ui.view.param(demo.palette.rows()))
     ui.view.param(ui.view.param(demo.palette.target()))
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.datom(ui.morph.size(morph, size(w, h)))
         db.datom(ui.morph.value(morph, pal))
-        ui.view.param.of(rows_q, morph, demo.palette.rows())
-        ui.picker.query(rq, rows_q, pal)
-        db.query.run(colors, rq)
-        demo.palette.cells(cells, colors)
+        ui.picker.query(rq, @ui.view.param.of(morph, demo.palette.rows()), pal)
+        demo.palette.cells(cells, @db.query.run(rq))
         swatches = [
             ui.section({
                 ui.section.position() => point(x, y)
@@ -11535,15 +11470,14 @@ demo.palette(
         )
     end
 
+    // lint:allow splat-idiom
     ui.view.handle(morph, event)::
         try
             event = ui.event.click(point(px, py))
         then
             db.datom(ui.morph.value(morph, pal))
-            ui.view.param.of(rows_q, morph, demo.palette.rows())
-            ui.picker.query(rq, rows_q, pal)
-            db.query.run(colors, rq)
-            demo.palette.cells(cells, colors)
+            ui.picker.query(rq, @ui.view.param.of(morph, demo.palette.rows()), pal)
+            demo.palette.cells(cells, @db.query.run(rq))
             list.member([c, x, y], cells)
             px >= x
             px < x + 24.0
@@ -11557,6 +11491,7 @@ demo.palette(
         end
     end
 
+    // lint:allow splat-idiom
     test("the palette renders its grid, tears off, and returns the pick to the editor")::
         test.screen(s, b, 280.0, 140.0)
         uuid.now(pal)
@@ -11589,8 +11524,7 @@ demo.palette(
         test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
         // the card rect and two swatch sections
         list.length(3, kids)
-        list.rest(swatches, kids)
-        list.first(sw0, swatches)
+        list.first(sw0, @list.rest(kids))
         ui.section(sp, _sk) = sw0
         map.get(ok(point(8.0, 8.0)), sp, ui.section.position())
         map.get(ok(size(24.0, 24.0)), sp, ui.section.size())
@@ -11607,8 +11541,7 @@ demo.palette(
         test.fail(db.datom(ui.morph.value(m, _)))
         test.fail(db.datom(demo.palette.target(m, _)))
         // one transaction: undo restores the palette and the previous color
-        db.tx.log(txs)
-        list.reverse(rev, txs)
+        list.reverse(rev, @db.tx.log())
         list.first(pick_tx, rev)
         db.command.execute(_, db.tx.undo(pick_tx))
         test.ok(db.datom(ui.morph.view(m, demo.palette())))
@@ -11756,6 +11689,7 @@ demo.palette.query(
         list.member(row, colors)
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(p)
         db.transact(
@@ -11765,8 +11699,7 @@ demo.palette.query(
                 [p, demo.palette.colors(), [color.rgba(1, 2, 3, 1.0), color.rgba(4, 5, 6, 1.0)]]
             ]
         )
-        ui.picker.query(rq, demo.palette.query(), p)
-        db.query.run(rows, rq)
+        db.query.run(rows, @ui.picker.query(demo.palette.query(), p))
         test.eq([color.rgba(1, 2, 3, 1.0), color.rgba(4, 5, 6, 1.0)], rows)
     end
 )
@@ -11787,6 +11720,7 @@ demo.palette.cells(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [cells, colors]::
         cells = [
             [c, x, y]
@@ -11795,12 +11729,12 @@ demo.palette.cells(
                 list.at(c, colors, i)
                 type.check(color.rgba(), c)
                 int.div(q, i, 4)
-                int.mod(col, i, 4)
-                x = 8.0 + col * 28.0
+                x = 8.0 + @int.mod(i, 4) * 28.0
                 y = 8.0 + q * 28.0
         ]
     end
 
+    // lint:allow splat-idiom
     test("the grid cells are row-major four-column 28-pixel pitch")::
         demo.palette.cells(
             cells
@@ -11820,10 +11754,8 @@ demo.palette.cells(
             [color.rgba(5, 5, 5, 1.0), 8.0, 36.0]
         ]
         // the mount's height for a row count: 12 + rows × 28
-        demo.palette.height(h16, 16)
-        test.eq(h16, 124.0)
-        demo.palette.height(h5, 5)
-        test.eq(h5, 68.0)
+        test.eq(@demo.palette.height(16), 124.0)
+        test.eq(@demo.palette.height(5), 68.0)
     end
 )
 
@@ -11864,6 +11796,7 @@ demo.palette.open(
     db.schema(db.command())
     db.shape([ui.morph(), ui.morph()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, editor, menu)::
         ui.screen.of(screen, editor)
         ns = [
@@ -11876,10 +11809,8 @@ demo.palette.open(
         db.datom(ui.screen.origin(screen, point(ox, oy)))
         px = ox + 12.0 + 20.0 * np
         py = oy + 12.0 + 20.0 * np
-        ui.picker.query(rq, demo.palette.query(), demo.palette.swatches())
-        db.query.run(colors, rq)
-        list.length(nc, colors)
-        demo.palette.height(h, nc)
+        db.query.run(colors, @ui.picker.query(demo.palette.query(), demo.palette.swatches()))
+        demo.palette.height(h, @list.length(colors))
         moves = [
             [db.op.assert(), menu, ui.morph.value(), demo.palette.swatches()]
             [db.op.assert(), menu, ui.morph.view(), demo.palette()]
@@ -12086,6 +12017,7 @@ demo.pattern.editor.updates(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, cells, stride, data, bit, acc]::
         try
             cells = []
@@ -12100,8 +12032,7 @@ demo.pattern.editor.updates(
             shift = 7 - @int.and(x, 7)
             mask = @int.shl(1, shift)
             try bit = 1 then nv = @int.or(oldb, mask) else nv = @int.and(oldb, @int.not(mask)) end
-            map.put(acc2, acc, idx, nv)
-            demo.pattern.editor.updates(out, rest, stride, data, bit, acc2)
+            demo.pattern.editor.updates(out, rest, stride, data, bit, @map.put(acc, idx, nv))
         end
     end
 )
@@ -12136,6 +12067,7 @@ demo.pattern.editor.apply(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, cells, n, data, bit]::
         stride = @int.shr(n + 7, 3)
         demo.pattern.editor.updates(updates, cells, stride, data, bit, {})
@@ -12145,22 +12077,24 @@ demo.pattern.editor.apply(
     end
 
     test()::
-        demo.pattern.editor.apply(
-            next
-            [bitmap.position(0, 0), bitmap.position(1, 0), bitmap.position(2, 0)]
-            3
-            $00_00_00
-            1
-        )
-        test.eq(next, $E0_00_00)
-        demo.pattern.editor.apply(
-            clear
-            [bitmap.position(0, 0), bitmap.position(1, 0)]
-            3
+        test.eq(
+            @demo.pattern.editor.apply(
+                [bitmap.position(0, 0), bitmap.position(1, 0), bitmap.position(2, 0)]
+                3
+                $00_00_00
+                1
+            )
             $E0_00_00
-            0
         )
-        test.eq(clear, $20_00_00)
+        test.eq(
+            @demo.pattern.editor.apply(
+                [bitmap.position(0, 0), bitmap.position(1, 0)]
+                3
+                $E0_00_00
+                0
+            )
+            $20_00_00
+        )
     end
 )
 
@@ -12244,8 +12178,7 @@ demo.pattern.editor.stroke.end(
         db.datom(pattern.data(p, old))
         db.datom(demo.pattern.editor.last(morph, start))
         db.datom(demo.pattern.editor.ink(morph, bit))
-        bitmap.line(cells, start, cell)
-        demo.pattern.editor.apply(new, cells, n, old, bit)
+        demo.pattern.editor.apply(new, @bitmap.line(start, cell), n, old, bit)
         try
             new = old
         then
@@ -12270,8 +12203,7 @@ demo.pattern.editor.stroke.end(
         else
             im = []
         end
-        list.append(b1, dm, lm)
-        list.append(batch, b1, im)
+        list.append(batch, @list.append(dm, lm), im)
     end
 
     test()::
@@ -12315,10 +12247,11 @@ demo.pattern.editor.toggle(
         db.datom(pattern.size(p, bitmap.size(n, n)))
         db.datom(pattern.data(p, old))
         bitmap.position(x, y) = cell
-        pattern.get(b, p, x, y)
-        next = 1 - b
-        pattern.set(new, p, x, y, next)
-        dm = [[db.op.retract(), p, pattern.data(), old], [db.op.assert(), p, pattern.data(), new]]
+        next = 1 - @pattern.get(p, x, y)
+        dm = [
+            [db.op.retract(), p, pattern.data(), old]
+            [db.op.assert(), p, pattern.data(), @pattern.set(p, x, y, next)]
+        ]
         try
             db.datom(demo.pattern.editor.last(morph, old_last))
         then
@@ -12333,8 +12266,7 @@ demo.pattern.editor.toggle(
         else
             im = []
         end
-        list.append(b1, dm, lm)
-        list.append(batch, b1, im)
+        list.append(batch, @list.append(dm, lm), im)
     end
 
     test()::
@@ -12399,8 +12331,7 @@ demo.editor.pattern.deliver(
         then
             demo.editor.pattern.cell.at(cell, p, point(px - cx, py - cy), s)
             bitmap.position(x, y) = cell
-            pattern.get(b, p, x, y)
-            next = 1 - b
+            next = 1 - @pattern.get(p, x, y)
             db.command.execute(_, demo.pattern.editor.stroke(morph, cell, next))
         else
             try
@@ -12444,6 +12375,7 @@ demo.editor.pattern.deliver(
         end
     end
 
+    // lint:allow splat-idiom
     test("a click toggles one bit and a drag paints a run")::
         uuid.now(p)
         uuid.now(m)
@@ -12471,8 +12403,7 @@ demo.editor.pattern.deliver(
         test.ok(db.datom(pattern.data(p, $00_40_E0)))
         test.fail(db.datom(demo.pattern.editor.ink(m, _)))
         // undo steps the gesture's one data transaction back to the click state
-        db.tx.log(txs)
-        list.reverse(rev, txs)
+        list.reverse(rev, @db.tx.log())
         list.first(last_tx, rev)
         db.command.execute(_, db.tx.undo(last_tx))
         test.ok(db.datom(pattern.data(p, $00_40_00)))
@@ -12522,8 +12453,7 @@ demo.editor.pattern(
                 ui.rect.style() => ui.style.card()
             })
             string.display(ns, n)
-            string.concat(c1, ns, "×")
-            string.concat(caption, c1, ns)
+            string.concat(caption, @string.concat(ns, "×"), ns)
             label = ui.text(
                 {
                     ui.text.position() => point(4.0, ch + 10.0)
@@ -12540,8 +12470,7 @@ demo.editor.pattern(
                 for
                     range.to(x, 0, n)
                     range.to(y, 0, n)
-                    pattern.get(b, p, x, y)
-                    b = 1
+                    @pattern.get(p, x, y) = 1
             ]
             vgrid = [
                 ui.line({ui.line.style() => demo.pattern.editor.grid.style()}, point(
@@ -12559,8 +12488,7 @@ demo.editor.pattern(
                 for
                     range.through(j, 0, n)
             ]
-            list.append(grid, vgrid, hgrid)
-            list.append(kids, ink, grid)
+            list.append(kids, ink, @list.append(vgrid, hgrid))
             canvas = ui.section(
                 {
                     ui.section.position() => point(cx, cy)
@@ -12607,21 +12535,17 @@ demo.editor.pattern(
         ui.section(props, kids) = tree
         map.get(ok(extent), props, ui.section.size())
         test.eq(size(16.0, 36.0), extent)
-        list.length(nk, kids)
-        test.eq(3, nk)
-        list.at(canvas, kids, 2)
-        ui.section(cprops, ckids) = canvas
+        test.eq(3, @list.length(kids))
+        ui.section(cprops, ckids) = @list.at(kids, 2)
         map.get(ok(csize), cprops, ui.section.size())
         test.eq(size(16.0, 16.0), csize)
         map.get(ok(cap), cprops, ui.section.capture())
         ui.capture(kinds) = cap
         test.eq({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.pointer.up()}, kinds)
         // one ink cell plus 3 + 3 grid lines
-        list.length(nck, ckids)
-        test.eq(7, nck)
+        test.eq(7, @list.length(ckids))
         // absent zoom: the editor's declared default 8 reads
-        ui.view.param.of(sd, m, pattern.scale())
-        test.eq(8, sd)
+        test.eq(8, @ui.view.param.of(m, pattern.scale()))
     end
 )
 
@@ -13477,30 +13401,33 @@ demo.character.editor.caret.at(
         db.pull(ch, [ui.font.character.width(wd), ui.font.character.offset([ox, oy])])
         db.datom(ui.font.instance.ascent(font.headline.regular(), asc))
         top = asc - oy
-        demo.character.editor.caret.at(
-            c1
-            ch
-            font.headline.regular()
-            point(wd * 8.0 + 2.0, top * 8.0 + 32.0)
-            8
+        test.eq(
+            @demo.character.editor.caret.at(
+                ch
+                font.headline.regular()
+                point(wd * 8.0 + 2.0, top * 8.0 + 32.0)
+                8
+            )
+            demo.character.editor.caret.width()
         )
-        test.eq(c1, demo.character.editor.caret.width())
-        demo.character.editor.caret.at(
-            c2
-            ch
-            font.headline.regular()
-            point(ox * 8.0 + 2.0, top * 8.0 + 32.0)
-            8
+        test.eq(
+            @demo.character.editor.caret.at(
+                ch
+                font.headline.regular()
+                point(ox * 8.0 + 2.0, top * 8.0 + 32.0)
+                8
+            )
+            demo.character.editor.caret.bearing()
         )
-        test.eq(c2, demo.character.editor.caret.bearing())
-        demo.character.editor.caret.at(
-            c3
-            ch
-            font.headline.regular()
-            point(wd * 4.0, top * 8.0 + 2.0)
-            8
+        test.eq(
+            @demo.character.editor.caret.at(
+                ch
+                font.headline.regular()
+                point(wd * 4.0, top * 8.0 + 2.0)
+                8
+            )
+            demo.character.editor.caret.baseline()
         )
-        test.eq(c3, demo.character.editor.caret.baseline())
         test.fail(demo.character.editor.caret.at(
             _c4
             ch
@@ -13664,6 +13591,7 @@ demo.editor.character.view(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, morph]::
         db.pull(
             morph
@@ -13687,8 +13615,7 @@ demo.editor.character.view(
                 chh
             ))
             for
-                range.through(i, 0, cells_x)
-                x = i * s * 1.0
+                x = @range.through(0, cells_x) * s * 1.0
         ]
         hgrid = [
             ui.line({ui.line.style() => demo.bitmap.editor.grid.style()}, point(0.0, y), point(
@@ -13696,8 +13623,7 @@ demo.editor.character.view(
                 y
             ))
             for
-                range.through(j, 0, cells_y)
-                y = j * s * 1.0
+                y = @range.through(0, cells_y) * s * 1.0
         ]
         list.append(grid, vgrid, hgrid)
         base_f = a * s * 1.0
@@ -13736,10 +13662,8 @@ demo.editor.character.view(
         string.render(wd_text, wd)
         db.datom(ui.font.character.offset(ch, off))
         string.render(off_text, off)
-        string.concat(t1, "glyph ", cp_text)
-        string.concat(t2, t1, "  adv ")
-        string.concat(t3, t2, wd_text)
-        string.concat(t4, t3, "  off ")
+        string.concat(t2, @string.concat("glyph ", cp_text), "  adv ")
+        string.concat(t4, @string.concat(t2, wd_text), "  off ")
         string.concat(label, t4, off_text)
         demo.editor.character.canvas.at(point(cx, cy))
         out = ui.section({
@@ -13962,8 +13886,7 @@ demo.editor.character.deliver(
         paint_x = ox * 8.0 + 16.0
         paint_y = top * 8.0 + 32.0
         demo.editor.character.deliver(m, ui.event.pointer.down(point(paint_x + cx, paint_y + cy)))
-        bitmap.get(b0, ch, 2, 4)
-        test.eq(b0, 1)
+        test.eq(@bitmap.get(ch, 2, 4), 1)
         demo.editor.character.deliver(m, ui.event.pointer.up(point(0.0, 0.0)))
         test.fail(db.datom(demo.bitmap.editor.last(m, _)))
     end
@@ -14128,10 +14051,8 @@ demo.db.entity.table.tear(
     end
 
     test()::
-        demo.db.entity.table.tear(tv, demo.drop.specimen())
-        test.eq(demo.db.entity.table(), tv)
-        demo.db.entity.table.tear(sv, "plain")
-        test.eq(value(), sv)
+        test.eq(demo.db.entity.table(), @demo.db.entity.table.tear(demo.drop.specimen()))
+        test.eq(value(), @demo.db.entity.table.tear("plain"))
     end
 )
 
@@ -14160,8 +14081,7 @@ demo.db.entity.table.cells(
         id_text = @string.concat(q1, "\"")
         id_cell = [[], id_ref, id_text, 4.0, 4.0, cw, 14.0]
         datoms = [[a, v] for db.datom(e, a, v)]
-        demo.db.entity.table.cell_rest(rest, datoms, 0, 22.0, cw, attrw)
-        list.append(cells, [id_cell], rest)
+        list.append(cells, [id_cell], @demo.db.entity.table.cell_rest(datoms, 0, 22.0, cw, attrw))
     end
 
     test()::
@@ -14216,8 +14136,11 @@ demo.db.entity.table.cell_rest(
             value_text = @string.render.pretty(v, cw - attrw - 4.0, demo.style.body())
             attr_cell = [a, v, attr_text, 4.0, y, attrw, 14.0]
             value_cell = [a, v, value_text, 8.0 + attrw, y, cw - attrw - 4.0, 14.0]
-            demo.db.entity.table.cell_rest(next, datoms, i + 1, y + 18.0, cw, attrw)
-            list.append(cells, [attr_cell, value_cell], next)
+            list.append(
+                cells
+                [attr_cell, value_cell]
+                @demo.db.entity.table.cell_rest(datoms, i + 1, y + 18.0, cw, attrw)
+            )
         else
             cells = []
         end
@@ -14297,6 +14220,7 @@ demo.db.entity.table(
     ui.view.of(value())
     ui.view.param(ui.view.param(demo.db.entity.table.column(), 100.0))
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         ui.view.param.of(attrw, morph, demo.db.entity.table.column())
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
@@ -14320,14 +14244,14 @@ demo.db.entity.table(
         )
     end
 
+    // lint:allow splat-idiom
     ui.view.drop(cmd, morph, pt, value)::
         db.pull(morph, [ui.morph.size(size(w, _h)), ui.morph.value(val)])
         ui.view.param.of(attrw, morph, demo.db.entity.table.column())
         box(val, e, _)
         demo.db.entity.table.cells(all, e, w, attrw)
         point(px, py) = pt
-        list.member(d, all)
-        [a, _, _, x, y, cwid, ch] = d
+        [a, _, _, x, y, cwid, ch] = @list.member(all)
         px >= x
         px < x + cwid
         py >= y
@@ -14622,8 +14546,7 @@ demo.slideshow.status(
     test()::
         test.screen(_s, _b, 280.0, 140.0)
         uuid.now(show)
-        demo.slideshow.status(i0, n0, show)
-        test.eq(0, i0)
+        test.eq(0, @demo.slideshow.status(n0, show))
         test.eq(0, n0)
         uuid.now(one)
         db.transact(
@@ -14634,8 +14557,7 @@ demo.slideshow.status(
                 [show, demo.slideshow.cursor(), 1]
             ]
         )
-        demo.slideshow.status(i1, n1, show)
-        test.eq(1, i1)
+        test.eq(1, @demo.slideshow.status(n1, show))
         test.eq(2, n1)
     end
 )
@@ -14654,8 +14576,7 @@ demo.slideshow.on_deck(
 
     [screen, show]::
         db.datom(demo.slideshow.slides(show, slides))
-        demo.slideshow.status(i, _, show)
-        list.at(board, slides, i)
+        list.at(board, slides, @demo.slideshow.status(_, show))
         db.datom(ui.screen.board(screen, board))
     end
 
@@ -14781,8 +14702,7 @@ demo.slideshow.available(
     end
 
     db.query.rows(row, show)::
-        demo.slideshow.available(cands, show)
-        list.member(row, cands)
+        list.member(row, @demo.slideshow.available(show))
     end
 
     test()::
@@ -14804,8 +14724,7 @@ demo.slideshow.available(
         demo.slideshow.available(cands, show)
         test.ok(list.index(_, free, cands))
         test.fail(list.index(_, decked, cands))
-        db.query.run(rows, demo.slideshow.available(show))
-        test.eq(cands, rows)
+        test.eq(cands, @db.query.run(demo.slideshow.available(show)))
     end
 )
 
@@ -14845,19 +14764,19 @@ demo.slideshow.set_slides(
 
     test()::
         uuid.now(show)
-        demo.slideshow.set_slides(fresh, show, [])
-        test.eq([[db.op.assert(), show, demo.slideshow.slides(), []]], fresh)
+        test.eq(
+            [[db.op.assert(), show, demo.slideshow.slides(), []]]
+            @demo.slideshow.set_slides(show, [])
+        )
         uuid.now(b)
         db.transact(_, [[show, demo.slideshow.slides(), [b]]])
-        demo.slideshow.set_slides(same, show, [b])
-        test.eq([], same)
-        demo.slideshow.set_slides(swap, show, [b, b])
+        test.eq([], @demo.slideshow.set_slides(show, [b]))
         test.eq(
             [
                 [db.op.retract(), show, demo.slideshow.slides(), [b]]
                 [db.op.assert(), show, demo.slideshow.slides(), [b, b]]
             ]
-            swap
+            @demo.slideshow.set_slides(show, [b, b])
         )
     end
 )
@@ -14895,19 +14814,19 @@ demo.slideshow.set_cursor(
 
     test()::
         uuid.now(show)
-        demo.slideshow.set_cursor(absent, show, 0)
-        test.eq([[db.op.assert(), show, demo.slideshow.cursor(), 0]], absent)
+        test.eq(
+            [[db.op.assert(), show, demo.slideshow.cursor(), 0]]
+            @demo.slideshow.set_cursor(show, 0)
+        )
         db.transact(_, [[show, demo.slideshow.cursor(), 1]])
-        demo.slideshow.set_cursor(present, show, 2)
         test.eq(
             [
                 [db.op.retract(), show, demo.slideshow.cursor(), 1]
                 [db.op.assert(), show, demo.slideshow.cursor(), 2]
             ]
-            present
+            @demo.slideshow.set_cursor(show, 2)
         )
-        demo.slideshow.set_cursor(same, show, 1)
-        test.eq([], same)
+        test.eq([], @demo.slideshow.set_cursor(show, 1))
     end
 )
 
@@ -14932,8 +14851,7 @@ demo.slideshow.inserting(
             i > 0
             list.cons(l, head, rest)
             j = i - 1
-            demo.slideshow.inserting(rest_out, rest, j, x)
-            list.append(out, [head], rest_out)
+            list.append(out, [head], @demo.slideshow.inserting(rest, j, x))
         end
     end
 
@@ -14941,12 +14859,9 @@ demo.slideshow.inserting(
         uuid.now(a)
         uuid.now(b)
         uuid.now(x)
-        demo.slideshow.inserting(at0, [a, b], 0, x)
-        test.eq([x, a, b], at0)
-        demo.slideshow.inserting(at1, [a, b], 1, x)
-        test.eq([a, x, b], at1)
-        demo.slideshow.inserting(at2, [a, b], 2, x)
-        test.eq([a, b, x], at2)
+        test.eq([x, a, b], @demo.slideshow.inserting([a, b], 0, x))
+        test.eq([a, x, b], @demo.slideshow.inserting([a, b], 1, x))
+        test.eq([a, b, x], @demo.slideshow.inserting([a, b], 2, x))
         test.fail(demo.slideshow.inserting(_, [a, b], 3, x))
         test.fail(demo.slideshow.inserting(_, [a, b], -1, x))
     end
@@ -14973,8 +14888,7 @@ demo.slideshow.removing(
             i > 0
             list.cons(l, head, rest)
             j = i - 1
-            demo.slideshow.removing(rest_out, rest, j)
-            list.append(out, [head], rest_out)
+            list.append(out, [head], @demo.slideshow.removing(rest, j))
         end
     end
 
@@ -14982,14 +14896,10 @@ demo.slideshow.removing(
         uuid.now(a)
         uuid.now(b)
         uuid.now(c)
-        demo.slideshow.removing(first, [a, b, c], 0)
-        test.eq([b, c], first)
-        demo.slideshow.removing(mid, [a, b, c], 1)
-        test.eq([a, c], mid)
-        demo.slideshow.removing(last, [a, b, c], 2)
-        test.eq([a, b], last)
-        demo.slideshow.removing(only, [a], 0)
-        test.eq([], only)
+        test.eq([b, c], @demo.slideshow.removing([a, b, c], 0))
+        test.eq([a, c], @demo.slideshow.removing([a, b, c], 1))
+        test.eq([a, b], @demo.slideshow.removing([a, b, c], 2))
+        test.eq([], @demo.slideshow.removing([a], 0))
         test.fail(demo.slideshow.removing(_, [a], 1))
         test.fail(demo.slideshow.removing(_, [], 0))
         test.fail(demo.slideshow.removing(_, [a], -1))
@@ -15010,6 +14920,7 @@ demo.slideshow.put_slide(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [batch, show, board, i]::
         try db.datom(demo.slideshow.slides(show, old)) then ok() else old = [] end
         list.length(n, old)
@@ -15018,8 +14929,7 @@ demo.slideshow.put_slide(
         demo.slideshow.status(c, _, show)
         try i <= c then try c < n then c2 = c + 1 else c2 = c end else c2 = c end
         demo.slideshow.set_slides(sm, show, new)
-        demo.slideshow.set_cursor(cm, show, c2)
-        list.append(batch, sm, cm)
+        list.append(batch, sm, @demo.slideshow.set_cursor(show, c2))
     end
 
     test()::
@@ -15035,7 +14945,6 @@ demo.slideshow.put_slide(
             ]
         )
         uuid.now(x)
-        demo.slideshow.put_slide(before, show, x, 0)
         test.eq(
             [
                 [db.op.retract(), show, demo.slideshow.slides(), [a, b]]
@@ -15043,19 +14952,18 @@ demo.slideshow.put_slide(
                 [db.op.retract(), show, demo.slideshow.cursor(), 1]
                 [db.op.assert(), show, demo.slideshow.cursor(), 2]
             ]
-            before
+            @demo.slideshow.put_slide(show, x, 0)
         )
         db.command.execute(_, demo.slideshow.insert(show, x, 0))
         // the empty deck's first insert
         uuid.now(show2)
         db.transact(_, [[show2, db.schema(), demo.slideshow()]])
-        demo.slideshow.put_slide(first, show2, a, 0)
         test.eq(
             [
                 [db.op.assert(), show2, demo.slideshow.slides(), [a]]
                 [db.op.assert(), show2, demo.slideshow.cursor(), 0]
             ]
-            first
+            @demo.slideshow.put_slide(show2, a, 0)
         )
     end
 )
@@ -15072,6 +14980,7 @@ demo.slideshow.take_slide(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [batch, show, i]::
         try db.datom(demo.slideshow.slides(show, old)) then ok() else old = [] end
         list.length(n, old)
@@ -15093,8 +15002,7 @@ demo.slideshow.take_slide(
             end
         end
         demo.slideshow.set_slides(sm, show, new)
-        demo.slideshow.set_cursor(cm, show, c2)
-        list.append(batch, sm, cm)
+        list.append(batch, sm, @demo.slideshow.set_cursor(show, c2))
     end
 
     test()::
@@ -15111,7 +15019,6 @@ demo.slideshow.take_slide(
             ]
         )
         // removing the current (last) slide clamps to the new last index
-        demo.slideshow.take_slide(last, show, 2)
         test.eq(
             [
                 [db.op.retract(), show, demo.slideshow.slides(), [a, b, c]]
@@ -15119,7 +15026,7 @@ demo.slideshow.take_slide(
                 [db.op.retract(), show, demo.slideshow.cursor(), 2]
                 [db.op.assert(), show, demo.slideshow.cursor(), 1]
             ]
-            last
+            @demo.slideshow.take_slide(show, 2)
         )
     end
 )
@@ -15136,6 +15043,7 @@ demo.slideshow.shift_slide(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [batch, show, i, to]::
         try db.datom(demo.slideshow.slides(show, old)) then ok() else old = [] end
         list.length(n, old)
@@ -15143,8 +15051,7 @@ demo.slideshow.shift_slide(
         to < n
         to >= 0
         list.at(x, old, i)
-        demo.slideshow.removing(mid, old, i)
-        demo.slideshow.inserting(new, mid, to, x)
+        demo.slideshow.inserting(new, @demo.slideshow.removing(old, i), to, x)
         demo.slideshow.status(c, _, show)
         try
             i = c
@@ -15155,8 +15062,7 @@ demo.slideshow.shift_slide(
             try to <= c1 then c2 = c1 + 1 else c2 = c1 end
         end
         demo.slideshow.set_slides(sm, show, new)
-        demo.slideshow.set_cursor(cm, show, c2)
-        list.append(batch, sm, cm)
+        list.append(batch, sm, @demo.slideshow.set_cursor(show, c2))
     end
 
     test()::
@@ -15175,7 +15081,6 @@ demo.slideshow.shift_slide(
         )
         // a non-current slide crossing above the cursor: the current slide
         // shifts down with it
-        demo.slideshow.shift_slide(cross, show, 3, 1)
         test.eq(
             [
                 [db.op.retract(), show, demo.slideshow.slides(), [a, b, c, d]]
@@ -15183,7 +15088,7 @@ demo.slideshow.shift_slide(
                 [db.op.retract(), show, demo.slideshow.cursor(), 1]
                 [db.op.assert(), show, demo.slideshow.cursor(), 2]
             ]
-            cross
+            @demo.slideshow.shift_slide(show, 3, 1)
         )
     end
 )
@@ -15210,14 +15115,14 @@ demo.slideshow.go(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [batch, screen, show, i]::
         db.datom(demo.slideshow.slides(show, slides))
-        list.at(board, slides, i)
-        ui.screen.move(nav, screen, board, {})
-        demo.slideshow.set_cursor(cur, show, i)
-        list.append(batch, nav, cur)
+        ui.screen.move(nav, screen, @list.at(slides, i), {})
+        list.append(batch, nav, @demo.slideshow.set_cursor(show, i))
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(s, b, 280.0, 140.0)
         uuid.now(show)
@@ -15234,7 +15139,6 @@ demo.slideshow.go(
             _
             [[s, ui.screen.origin(), point(5.0, 6.0)], [s, ui.screen.history(), [[b], 0]]]
         )
-        demo.slideshow.go(next_batch, s, show, 1)
         test.eq(
             [
                 [db.op.retract(), s, ui.screen.board(), b]
@@ -15245,7 +15149,7 @@ demo.slideshow.go(
                 [db.op.assert(), s, ui.screen.history(), [[b, q], 1]]
                 [db.op.assert(), show, demo.slideshow.cursor(), 1]
             ]
-            next_batch
+            @demo.slideshow.go(s, show, 1)
         )
         test.fail(demo.slideshow.go(_, s, show, 2))
     end
@@ -15276,6 +15180,7 @@ demo.slideshow.goto(
         demo.slideshow.go(batch, screen, show, i)
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(show)
@@ -15309,11 +15214,11 @@ demo.slideshow.next(
     db.shape([ui.screen(), demo.slideshow()])
 
     db.command.batch(batch, screen, show)::
-        demo.slideshow.status(c, _, show)
-        i = c + 1
+        i = @demo.slideshow.status(_, show) + 1
         demo.slideshow.go(batch, screen, show, i)
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(show)
@@ -15360,8 +15265,7 @@ demo.slideshow.prev(
     db.shape([ui.screen(), demo.slideshow()])
 
     db.command.batch(batch, screen, show)::
-        demo.slideshow.status(c, _, show)
-        i = c - 1
+        i = @demo.slideshow.status(_, show) - 1
         demo.slideshow.go(batch, screen, show, i)
     end
 
@@ -15369,10 +15273,12 @@ demo.slideshow.prev(
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(show)
         uuid.now(p)
-        uuid.now(q)
         db.transact(
             _
-            [[show, db.schema(), demo.slideshow()], [show, demo.slideshow.slides(), [p, q]]]
+            [
+                [show, db.schema(), demo.slideshow()]
+                [show, demo.slideshow.slides(), [p, @uuid.now()]]
+            ]
         )
         db.command.execute(_, demo.slideshow.goto(s, show, 1))
         db.command.execute(_, demo.slideshow.prev(s, show))
@@ -15399,8 +15305,7 @@ demo.slideshow.resume(
     db.shape([ui.screen(), demo.slideshow()])
 
     db.command.batch(batch, screen, show)::
-        demo.slideshow.status(c, _, show)
-        demo.slideshow.go(batch, screen, show, c)
+        demo.slideshow.go(batch, screen, show, @demo.slideshow.status(_, show))
     end
 
     test()::
@@ -15443,14 +15348,17 @@ demo.slideshow.select(
         demo.slideshow.set_cursor(batch, show, i)
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(_s, _b, 280.0, 140.0)
         uuid.now(show)
         uuid.now(p)
-        uuid.now(q)
         db.transact(
             _
-            [[show, db.schema(), demo.slideshow()], [show, demo.slideshow.slides(), [p, q]]]
+            [
+                [show, db.schema(), demo.slideshow()]
+                [show, demo.slideshow.slides(), [p, @uuid.now()]]
+            ]
         )
         // absent cursor: the assert stands alone
         db.command.execute(_, demo.slideshow.select(show, 1))
@@ -15537,8 +15445,7 @@ demo.slideshow.add(
     db.command.batch(batch, picker, board)::
         db.datom(ui.morph.view(picker, ui.picker()))
         db.datom(ui.morph.value(picker, show))
-        demo.slideshow.status(c, n, show)
-        i = c + 1
+        i = @demo.slideshow.status(n, show) + 1
         try i <= n then ok() else i = n end
         demo.slideshow.put_slide(batch, show, board, i)
     end
@@ -15693,17 +15600,15 @@ demo.slideshow.new.board(
     db.shape([demo.slideshow(), ui.board()])
 
     db.command.batch(batch, show, board)::
-        demo.slideshow.status(c, n, show)
-        i = c + 1
+        i = @demo.slideshow.status(n, show) + 1
         try i <= n then ok() else i = n end
-        demo.slideshow.put_slide(ins, show, board, i)
         list.append(
             batch
             [
                 [db.op.assert(), board, db.schema(), ui.board()]
                 [db.op.assert(), board, db.label(), "new board"]
             ]
-            ins
+            @demo.slideshow.put_slide(show, board, i)
         )
     end
 
@@ -15746,6 +15651,7 @@ demo.slideshow.editor.rows(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [secs, slides, cursor, w, n, y, i]::
         try
             slides = []
@@ -15818,32 +15724,30 @@ demo.slideshow.editor.rows(
                 }
                 "rm"
             )
-            list.append(kids1, mark, [name_el])
-            list.append(kids2, kids1, [up_sec, dn_sec, rm_sec])
+            list.append(kids2, @list.append(mark, [name_el]), [up_sec, dn_sec, rm_sec])
             sec = ui.section(
                 {ui.section.position() => point(0.0, y), ui.section.size() => size(w, 24.0)}
                 kids2
             )
-            demo.slideshow.editor.rows(rest_secs, rest, cursor, w, n, y + 24.0, i + 1)
-            list.append(secs, [sec], rest_secs)
+            list.append(
+                secs
+                [sec]
+                @demo.slideshow.editor.rows(rest, cursor, w, n, y + 24.0, i + 1)
+            )
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(a)
-        uuid.now(b2)
-        demo.slideshow.editor.rows(rows, [a, b2], 1, 300.0, 2, 30.0, 0)
+        demo.slideshow.editor.rows(rows, [a, @uuid.now()], 1, 300.0, 2, 30.0, 0)
         list.length(2, rows)
-        list.first(row0, rows)
-        ui.section(p0, kids0) = row0
+        ui.section(p0, kids0) = @list.first(rows)
         map.get(ok(size(300.0, 24.0)), p0, ui.section.size())
         // row 0 is not the cursor's: no mark, the name first
-        list.first(name0, kids0)
-        ui.text(_, _) = name0
-        list.at(row1, rows, 1)
-        ui.section(_, kids1) = row1
-        list.first(mark1, kids1)
-        ui.rect(_) = mark1
+        ui.text(_, _) = @list.first(kids0)
+        ui.section(_, kids1) = @list.at(rows, 1)
+        ui.rect(_) = @list.first(kids1)
     end
 )
 
@@ -15872,6 +15776,7 @@ demo.slideshow.editor(
     db.schema(ui.view())
     ui.view.of(demo.slideshow())
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.datom(ui.morph.size(morph, size(w, h)))
         db.datom(ui.morph.value(morph, show))
@@ -16031,14 +15936,10 @@ demo.slideshow.editor(
         // bg, title, controls, add, new, and one row section per slide
         list.length(7, kids)
         list.reverse(rev, kids)
-        list.first(row1, rev)
-        ui.section(_, r1kids) = row1
-        list.first(mark1, r1kids)
-        ui.rect(_) = mark1
-        list.at(row0, rev, 1)
-        ui.section(_, r0kids) = row0
-        list.first(name0, r0kids)
-        ui.text(_, "one") = name0
+        ui.section(_, r1kids) = @list.first(rev)
+        ui.rect(_) = @list.first(r1kids)
+        ui.section(_, r0kids) = @list.at(rev, 1)
+        ui.text(_, "one") = @list.first(r0kids)
         // the row click points the cursor and does not navigate
         test.deliver(m, ui.event.click(point(60.0, 42.0)))
         db.datom(demo.slideshow.cursor(show, c))
@@ -16091,6 +15992,7 @@ demo.slideshow.picker.open(
     db.schema(db.command())
     db.shape([ui.morph(), demo.slideshow(), ui.morph()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, anchor, show, menu)::
         ui.screen.of(screen, anchor)
         config = [
@@ -16130,6 +16032,7 @@ demo.slideshow.picker.open(
         test.fail(db.datom(ui.screen.mode(s, _)))
     end
 
+    // lint:allow splat-idiom
     test("the picker renders the available boards over the card")::
         test.screen(_s, b, 320.0, 260.0)
         uuid.now(show)
@@ -16181,6 +16084,7 @@ demo.slideshow.remote(
     db.schema(ui.view())
     ui.view.of(demo.slideshow())
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.datom(ui.morph.size(morph, size(w, h)))
         db.datom(ui.morph.value(morph, show))
@@ -16195,8 +16099,7 @@ demo.slideshow.remote(
             i1 = c + 1
             string.render(is, i1)
             string.render(ns, n)
-            string.concat(t0, is, " / ")
-            string.concat(mid_label, t0, ns)
+            string.concat(mid_label, @string.concat(is, " / "), ns)
         end
         try
             c > 0
@@ -16311,6 +16214,7 @@ demo.slideshow.remote(
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(s, b, 480.0, 408.0)
         uuid.now(show)
@@ -16337,8 +16241,7 @@ demo.slideshow.remote(
         apply([tree, m], rclause)
         ui.section(_, kids) = tree
         list.length(4, kids)
-        list.at(mid, kids, 2)
-        ui.section(mprops, mkids) = mid
+        ui.section(mprops, mkids) = @list.at(kids, 2)
         test.ok(map.get(ok(_), mprops, ui.section.capture()))
         map.get(ok("resume"), mprops, ui.section.tag())
         mkids = [mid_rect, mtext]
@@ -16356,11 +16259,9 @@ demo.slideshow.remote(
         apply([tree2, m], rclause)
         ui.section(_, kids2) = tree2
         list.length(4, kids2)
-        list.at(mid2, kids2, 2)
-        ui.section(m2props, m2kids) = mid2
+        ui.section(m2props, m2kids) = @list.at(kids2, 2)
         test.fail(map.get(ok(_), m2props, ui.section.capture()))
-        list.rest(m2tail, m2kids)
-        list.first(m2text, m2tail)
+        list.first(m2text, @list.rest(m2kids))
         ui.text(_, mlbl2) = m2text
         test.eq("2 / 2", mlbl2)
         test.fail(test.deliver(m, ui.event.click(point(122.0, 13.0), "next")))
@@ -17288,6 +17189,7 @@ demo.match3(
     ui.view.of(demo.match3())
     ui.view.param(ui.view.param(demo.match3.tileset(), demo.match3.tileset.lofi()))
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(fw, fh)), ui.morph.value(val)])
         try
@@ -17301,20 +17203,20 @@ demo.match3(
             list.length(n, data)
             n = w * h
             valid_cells = [v for range.to(i, 0, n), list.at(v, data, i), v >= 0, v < k]
-            list.length(nc, valid_cells)
-            nc = n
-            ui.view.param.of(ts, morph, demo.match3.tileset())
-            db.datom(ts, demo.match3.tileset.items(), items)
-            list.length(ti, items)
-            ti = k
+            @list.length(valid_cells) = n
+            db.datom(
+                @ui.view.param.of(morph, demo.match3.tileset())
+                demo.match3.tileset.items()
+                items
+            )
+            @list.length(items) = k
             valid_tiles = [
                 b
                 for
                     list.member(b, items)
                     db.datom(b, bitmap.size(), bitmap.size(32, 32))
             ]
-            list.length(nv, valid_tiles)
-            nv = k
+            @list.length(valid_tiles) = k
             demo.match3.geometry(geo, sz)
             [margin, _tile, _gap, _pitch, bw, bh, tiles, _gaps] = geo
             fw >= bw + 2.0 * margin
@@ -17352,14 +17254,11 @@ demo.match3(
                     f
                     for
                         list.member(f, frames)
-                        list.length(fn, f)
-                        fn = n
+                        @list.length(f) = n
                         vc = [v for range.to(i, 0, n), list.at(v, f, i), v >= 0, v <= k]
-                        list.length(vn, vc)
-                        vn = n
+                        @list.length(vc) = n
                 ]
-                list.length(nfok, frame_ok)
-                nfok = nf
+                @list.length(frame_ok) = nf
                 frame_secs = [
                     sec
                     for
@@ -17395,8 +17294,7 @@ demo.match3(
                     ui.image({ui.image.position() => point(px, py), ui.image.image() => bmp})
                     for
                         list.member([x, y, px, py], tiles)
-                        list.at(v, data, y * w + x)
-                        list.at(bmp, items, v)
+                        list.at(bmp, items, @list.at(data, y * w + x))
                 ]
                 bg = ui.rect({
                     ui.rect.position() => point(margin, margin)
@@ -17491,6 +17389,7 @@ demo.match3(
         end
     end
 
+    // lint:allow splat-idiom
     ui.view.inspector(sec, morph)::
         db.datom(ui.morph.value(morph, val))
         box(val, game, _)
@@ -17501,8 +17400,7 @@ demo.match3(
             for
                 db.datom(db.schema(p, demo.match3.tileset()))
                 db.datom(p, demo.match3.tileset.items(), items)
-                list.length(n, items)
-                n = k
+                @list.length(items) = k
         ]
         demo.match3.tileset_rows(rows, presets, current, 22.0)
         caption = ui.section({
@@ -17543,8 +17441,7 @@ demo.match3(
             db.datom(ts, db.ident(), tag)
             db.datom(db.schema(ts, demo.match3.tileset()))
             db.datom(ts, demo.match3.tileset.items(), items)
-            list.length(n, items)
-            n = k
+            @list.length(items) = k
             cmd = ui.view.param.set(morph, demo.match3.tileset(), ts)
         else
             fail()
@@ -17576,15 +17473,12 @@ demo.match3(
         ui.capture(kinds) = cap
         test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
         map.get(ok("board"), props, ui.section.tag())
-        list.length(nk, kids)
-        test.eq(10, nk)
-        list.first(bg, kids)
-        ui.rect(bp) = bg
+        test.eq(10, @list.length(kids))
+        ui.rect(bp) = @list.first(kids)
         map.get(ok(bstyle), bp, ui.rect.style())
         map.get(ok(tint), bstyle, ui.style.fill_color())
         test.eq(color.tint(), tint)
-        list.at(img0, kids, 1)
-        ui.image(ip) = img0
+        ui.image(ip) = @list.at(kids, 1)
         map.get(ok(pos0), ip, ui.image.position())
         test.eq(point(8.0, 8.0), pos0)
         map.get(ok(ref0), ip, ui.image.image())
@@ -17606,10 +17500,8 @@ demo.match3(
         )
         apply([tree2, m2], rclause)
         ui.section(p2, k2) = tree2
-        list.length(n2, k2)
-        test.eq(1, n2)
-        list.first(card, k2)
-        ui.rect(cp) = card
+        test.eq(1, @list.length(k2))
+        ui.rect(cp) = @list.first(k2)
         map.get(ok(cstyle), cp, ui.rect.style())
         test.eq(ui.style.card(), cstyle)
         test.fail(map.get(ok(_), p2, ui.section.capture()))
@@ -17640,17 +17532,12 @@ demo.match3(
         map.get(ok(sv), props, ui.section.step())
         test.eq(ui.step(7, 3, 120), sv)
         map.get(ok("board"), props, ui.section.tag())
-        list.length(nk, kids)
-        test.eq(3, nk)
-        list.at(fs0, kids, 0)
-        ui.section(p0, k0) = fs0
+        test.eq(3, @list.length(kids))
+        ui.section(p0, k0) = @list.at(kids, 0)
         map.get(ok(size(120.0, 120.0)), p0, ui.section.size())
-        list.length(n0, k0)
-        test.eq(10, n0)
-        list.at(fs1, kids, 1)
-        ui.section(_, k1) = fs1
-        list.length(n1, k1)
-        test.eq(9, n1)
+        test.eq(10, @list.length(k0))
+        ui.section(_, k1) = @list.at(kids, 1)
+        test.eq(9, @list.length(k1))
         // a settled game (no anim datom) keeps the stepless board section
         uuid.now(g2)
         uuid.now(m2)
@@ -17671,6 +17558,7 @@ demo.match3(
         test.fail(map.get(ok(_), props2, ui.section.step()))
     end
 
+    // lint:allow splat-idiom
     test("a legal gap click swaps once, an illegal click commits nothing, and undo steps one move")::
         uuid.now(g)
         uuid.now(m)
@@ -17690,19 +17578,22 @@ demo.match3(
         )
         [x1, y1, x2, y2] = [1, 0, 2, 0]
         test.ok(demo.match3.swap_creates(sz, 6, board, x1, y1, x2, y2))
-        demo.match3.geometry(geo, sz)
-        [_, _, _, _, _, _, _, gaps] = geo
+        [_, _, _, _, _, _, _, gaps] = @demo.match3.geometry(sz)
         list.member([x1, y1, x2, y2, gx, gy, gw, gh], gaps)
         db.tx.log(txs0)
         db.datom(ui.view.handle(demo.match3(), hclause))
         apply([m, ui.event.click(point(gx + gw / 2.0, gy + gh / 2.0), "board")], hclause)
         db.tx.log(txs1)
         list.length(n0, txs0)
-        list.length(n1, txs1)
-        test.eq(n0 + 1, n1)
+        test.eq(n0 + 1, @list.length(txs1))
         db.datom(tx, db.tx.command(), demo.match3.swap(g, seed, x1, y1, x2, y2))
-        demo.match3.swapped(s2, sz, board, x1, y1, x2, y2)
-        demo.match3.cascade([settled, frames], sz, 6, seed, s2)
+        demo.match3.cascade(
+            [settled, frames]
+            sz
+            6
+            seed
+            @demo.match3.swapped(sz, board, x1, y1, x2, y2)
+        )
         test.ok(db.datom(demo.match3.data(g, settled)))
         test.ok(db.datom(demo.match3.anim(g, demo.match3.anim(seed, frames))))
         db.command.execute(_, db.tx.undo(tx))
@@ -17737,6 +17628,7 @@ demo.match3(
         test.fail(db.datom(demo.match3.anim(g2, _)))
     end
 
+    // lint:allow splat-idiom
     test("a deadlocked board renders the overlay and a click re-deals")::
         uuid.now(g)
         uuid.now(m)
@@ -17757,29 +17649,25 @@ demo.match3(
         db.datom(ui.view.render(demo.match3(), rclause))
         apply([tree, m], rclause)
         ui.section(_props, kids) = tree
-        list.length(nk, kids)
-        test.eq(11, nk)
-        ui.tree.tagged(ov, tree, "overlay")
-        ui.section(_, ovkids) = ov
-        list.first(orect, ovkids)
-        ui.rect(op) = orect
+        test.eq(11, @list.length(kids))
+        ui.section(_, ovkids) = @ui.tree.tagged(tree, "overlay")
+        ui.rect(op) = @list.first(ovkids)
         map.get(ok(ost), op, ui.rect.style())
         test.eq(demo.style.match3.overlay(), ost)
-        list.at(txt, ovkids, 1)
-        ui.text(_, "No more moves!") = txt
+        ui.text(_, "No more moves!") = @list.at(ovkids, 1)
         db.tx.log(txs0)
         db.datom(ui.view.handle(demo.match3(), hclause))
         apply([m, ui.event.click(point(60.0, 60.0), "overlay")], hclause)
         db.tx.log(txs1)
         list.length(n0, txs0)
-        list.length(n1, txs1)
-        test.eq(n0 + 1, n1)
+        test.eq(n0 + 1, @list.length(txs1))
         db.datom(_tx, db.tx.command(), demo.match3.deal(g, seed))
         demo.match3.deal_board(expected, sz, 6, seed)
         test.ok(db.datom(demo.match3.data(g, expected)))
         test.fail(db.datom(demo.match3.anim(g, _)))
     end
 
+    // lint:allow splat-idiom
     test("the inspector renders matching tileset rows and picks through param.set")::
         uuid.now(g)
         uuid.now(m)
@@ -17836,10 +17724,8 @@ demo.match3(
         test.fail(apply([_, m, ui.event.click(point(60.0, 30.0), "short")], hclause))
         // the pick re-renders with the current row marked
         apply([sec2, m], iclause)
-        ui.tree.tagged(row2, sec2, "alt")
-        ui.section(_, rkids) = row2
-        list.first(mark2, rkids)
-        ui.rect(_) = mark2
+        ui.section(_, rkids) = @ui.tree.tagged(sec2, "alt")
+        ui.rect(_) = @list.first(rkids)
     end
 )
 
@@ -17950,8 +17836,7 @@ demo.match3.cell(
     end
 
     test()::
-        demo.match3.cell(c, demo.match3.size(3, 2), [0, 1, 2, 3, 4, 5], 2, 1)
-        test.eq(5, c)
+        test.eq(5, @demo.match3.cell(demo.match3.size(3, 2), [0, 1, 2, 3, 4, 5], 2, 1))
         test.fail(demo.match3.cell(_, demo.match3.size(3, 2), [0, 1, 2, 3, 4, 5], 3, 0))
         test.fail(demo.match3.cell(_, demo.match3.size(3, 2), [0, 1, 2, 3, 4, 5], 0, 2))
         test.fail(demo.match3.cell(_, demo.match3.size(3, 2), [0, 1, 2, 3, 4, 5], -1, 0))
@@ -17976,49 +17861,37 @@ demo.match3.matched(
         demo.match3.cell(v, size, data, x, y)
         v != k
         try
-            demo.match3.cell(a1, size, data, x - 1, y)
-            a1 = v
-            demo.match3.cell(b1, size, data, x - 2, y)
-            b1 = v
+            @demo.match3.cell(size, data, x - 1, y) = v
+            @demo.match3.cell(size, data, x - 2, y) = v
         then
             ok()
         else
             try
-                demo.match3.cell(a2, size, data, x - 1, y)
-                a2 = v
-                demo.match3.cell(b2, size, data, x + 1, y)
-                b2 = v
+                @demo.match3.cell(size, data, x - 1, y) = v
+                @demo.match3.cell(size, data, x + 1, y) = v
             then
                 ok()
             else
                 try
-                    demo.match3.cell(a3, size, data, x + 1, y)
-                    a3 = v
-                    demo.match3.cell(b3, size, data, x + 2, y)
-                    b3 = v
+                    @demo.match3.cell(size, data, x + 1, y) = v
+                    @demo.match3.cell(size, data, x + 2, y) = v
                 then
                     ok()
                 else
                     try
-                        demo.match3.cell(a4, size, data, x, y - 1)
-                        a4 = v
-                        demo.match3.cell(b4, size, data, x, y - 2)
-                        b4 = v
+                        @demo.match3.cell(size, data, x, y - 1) = v
+                        @demo.match3.cell(size, data, x, y - 2) = v
                     then
                         ok()
                     else
                         try
-                            demo.match3.cell(a5, size, data, x, y - 1)
-                            a5 = v
-                            demo.match3.cell(b5, size, data, x, y + 1)
-                            b5 = v
+                            @demo.match3.cell(size, data, x, y - 1) = v
+                            @demo.match3.cell(size, data, x, y + 1) = v
                         then
                             ok()
                         else
-                            demo.match3.cell(a6, size, data, x, y + 1)
-                            a6 = v
-                            demo.match3.cell(b6, size, data, x, y + 2)
-                            b6 = v
+                            @demo.match3.cell(size, data, x, y + 1) = v
+                            @demo.match3.cell(size, data, x, y + 2) = v
                         end
                     end
                 end
@@ -18055,18 +17928,18 @@ demo.match3.matches(
     end
 
     test("horizontal, vertical, crossing, and whole-run matches")::
-        demo.match3.matches(h3, demo.match3.size(3, 2), 6, [0, 0, 0, 1, 2, 3])
-        test.eq([0, 1, 2], h3)
-        demo.match3.matches(v4, demo.match3.size(3, 4), 6, [0, 1, 2, 0, 3, 4, 0, 5, 1, 0, 2, 3])
-        test.eq([0, 3, 6, 9], v4)
-        demo.match3.matches(run, demo.match3.size(4, 1), 6, [1, 1, 1, 1])
-        test.eq([0, 1, 2, 3], run)
-        demo.match3.matches(cross, demo.match3.size(3, 3), 6, [2, 1, 3, 1, 1, 1, 4, 1, 5])
-        test.eq([1, 3, 4, 5, 7], cross)
-        demo.match3.matches(none, demo.match3.size(3, 2), 6, [0, 1, 2, 3, 4, 5])
-        test.eq([], none)
-        demo.match3.matches(empties, demo.match3.size(3, 2), 6, [6, 6, 6, 0, 1, 2])
-        test.eq([], empties)
+        test.eq([0, 1, 2], @demo.match3.matches(demo.match3.size(3, 2), 6, [0, 0, 0, 1, 2, 3]))
+        test.eq(
+            [0, 3, 6, 9]
+            @demo.match3.matches(demo.match3.size(3, 4), 6, [0, 1, 2, 0, 3, 4, 0, 5, 1, 0, 2, 3])
+        )
+        test.eq([0, 1, 2, 3], @demo.match3.matches(demo.match3.size(4, 1), 6, [1, 1, 1, 1]))
+        test.eq(
+            [1, 3, 4, 5, 7]
+            @demo.match3.matches(demo.match3.size(3, 3), 6, [2, 1, 3, 1, 1, 1, 4, 1, 5])
+        )
+        test.eq([], @demo.match3.matches(demo.match3.size(3, 2), 6, [0, 1, 2, 3, 4, 5]))
+        test.eq([], @demo.match3.matches(demo.match3.size(3, 2), 6, [6, 6, 6, 0, 1, 2]))
     end
 )
 
@@ -18084,12 +17957,12 @@ demo.match3.fall_col(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, size, k, data, x]::
         size = demo.match3.size(_w, h)
         vals
         = @list.collect([v]:: range.to(y, 0, h), demo.match3.cell(v, size, data, x, y), v != k end)
-        list.length(n, vals)
-        top = h - n
+        top = h - @list.length(vals)
         out
         = @list.collect(
             [v]:: range.to(y, 0, h), try y < top then v = k else list.at(v, vals, y - top) end end
@@ -18109,25 +17982,23 @@ demo.match3.fall(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, size, k, data]::
         size = demo.match3.size(w, h)
         cols
         = @list.collect([col]:: range.to(x, 0, w), demo.match3.fall_col(col, size, k, data, x) end)
-        out = [
-            c
-            for
-                range.to(y, 0, h)
-                range.to(x, 0, w)
-                list.at(col, cols, x)
-                list.at(c, col, y)
-        ]
+        out = [c for range.to(y, 0, h), list.at(col, cols, @range.to(0, w)), list.at(c, col, y)]
     end
 
     test()::
-        demo.match3.fall(fallen, demo.match3.size(3, 3), 6, [0, 6, 1, 6, 2, 6, 3, 4, 5])
-        test.eq([6, 6, 6, 0, 2, 1, 3, 4, 5], fallen)
-        demo.match3.fall(same, demo.match3.size(3, 2), 6, [0, 1, 2, 3, 4, 5])
-        test.eq([0, 1, 2, 3, 4, 5], same)
+        test.eq(
+            [6, 6, 6, 0, 2, 1, 3, 4, 5]
+            @demo.match3.fall(demo.match3.size(3, 3), 6, [0, 6, 1, 6, 2, 6, 3, 4, 5])
+        )
+        test.eq(
+            [0, 1, 2, 3, 4, 5]
+            @demo.match3.fall(demo.match3.size(3, 2), 6, [0, 1, 2, 3, 4, 5])
+        )
     end
 )
 
@@ -18156,10 +18027,8 @@ demo.match3.clear(
     end
 
     test()::
-        demo.match3.clear(c, 6, [0, 1, 2, 3, 4, 5], [1, 4])
-        test.eq([0, 6, 2, 3, 6, 5], c)
-        demo.match3.clear(same, 6, [0, 1], [])
-        test.eq([0, 1], same)
+        test.eq([0, 6, 2, 3, 6, 5], @demo.match3.clear(6, [0, 1, 2, 3, 4, 5], [1, 4]))
+        test.eq([0, 1], @demo.match3.clear(6, [0, 1], []))
     end
 )
 
@@ -18197,8 +18066,10 @@ demo.match3.swapped(
     end
 
     test()::
-        demo.match3.swapped(s, demo.match3.size(3, 2), [0, 1, 2, 3, 4, 5], 0, 0, 2, 1)
-        test.eq([5, 1, 2, 3, 4, 0], s)
+        test.eq(
+            [5, 1, 2, 3, 4, 0]
+            @demo.match3.swapped(demo.match3.size(3, 2), [0, 1, 2, 3, 4, 5], 0, 0, 2, 1)
+        )
         test.fail(demo.match3.swapped(_, demo.match3.size(3, 2), [0, 1, 2, 3, 4, 5], 0, 0, 3, 0))
     end
 )
@@ -18282,6 +18153,7 @@ demo.match3.roll(
         out = @int.mod(h, k)
     end
 
+    // lint:allow splat-idiom
     test()::
         test.eq(3, @demo.match3.roll(7, 0, 6))
         test.eq(5, @demo.match3.roll(7, 1, 6))
@@ -18293,8 +18165,7 @@ demo.match3.roll(
         test.eq(@demo.match3.roll(7, 3, 6), @demo.match3.roll(7, 3, 6))
         // range over a broad sample: every draw lands in 0..k-1
         draws = [d for range.to(i, 0, 40), demo.match3.roll(d, 19, i, 6), d >= 0, d < 6]
-        list.length(n, draws)
-        test.eq(40, n)
+        test.eq(40, @list.length(draws))
         test.fail(demo.match3.roll(_, 7, 0, 0))
         test.fail(demo.match3.roll(_, 7, -1, 6))
     end
@@ -18327,10 +18198,8 @@ demo.match3.refill(
     end
 
     test()::
-        demo.match3.refill(f, demo.match3.size(3, 1), 6, 7, 0, [6, 2, 6])
-        test.eq([3, 2, 3], f)
-        demo.match3.refill(same, demo.match3.size(3, 1), 6, 7, 0, [0, 1, 2])
-        test.eq([0, 1, 2], same)
+        test.eq([3, 2, 3], @demo.match3.refill(demo.match3.size(3, 1), 6, 7, 0, [6, 2, 6]))
+        test.eq([0, 1, 2], @demo.match3.refill(demo.match3.size(3, 1), 6, 7, 0, [0, 1, 2]))
     end
 )
 
@@ -18383,14 +18252,13 @@ demo.match3.cascade(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, size, k, seed, data]::
         demo.match3.cascade_loop(settled, rest, size, k, seed, 0, data)
-        list.append(frames, [data], rest)
-        out = [settled, frames]
+        out = [settled, @list.append([data], rest)]
     end
 
     test("one round pins swap, clear, fall, and refill frames")::
-        demo.match3.cascade(result, demo.match3.size(3, 3), 6, 0, [4, 2, 5, 5, 5, 5, 2, 4, 0])
         test.eq(
             [
                 [0, 2, 3, 4, 2, 5, 2, 4, 0]
@@ -18401,12 +18269,11 @@ demo.match3.cascade(
                     [0, 2, 3, 4, 2, 5, 2, 4, 0]
                 ]
             ]
-            result
+            @demo.match3.cascade(demo.match3.size(3, 3), 6, 0, [4, 2, 5, 5, 5, 5, 2, 4, 0])
         )
     end
 
     test("two rounds loop to quiescence")::
-        demo.match3.cascade(result2, demo.match3.size(3, 3), 6, 3, [1, 1, 3, 2, 5, 3, 5, 2, 3])
         test.eq(
             [
                 [0, 5, 1, 2, 5, 5, 5, 2, 0]
@@ -18420,13 +18287,15 @@ demo.match3.cascade(
                     [0, 5, 1, 2, 5, 5, 5, 2, 0]
                 ]
             ]
-            result2
+            @demo.match3.cascade(demo.match3.size(3, 3), 6, 3, [1, 1, 3, 2, 5, 3, 5, 2, 3])
         )
     end
 
     test("a settled board yields one frame and itself")::
-        demo.match3.cascade(q, demo.match3.size(3, 2), 6, 0, [0, 1, 2, 3, 4, 5])
-        test.eq([[0, 1, 2, 3, 4, 5], [[0, 1, 2, 3, 4, 5]]], q)
+        test.eq(
+            [[0, 1, 2, 3, 4, 5], [[0, 1, 2, 3, 4, 5]]]
+            @demo.match3.cascade(demo.match3.size(3, 2), 6, 0, [0, 1, 2, 3, 4, 5])
+        )
     end
 )
 
@@ -18500,14 +18369,19 @@ demo.match3.moves(
     end
 
     test("legal moves, horizontal-first order, and deadlock")::
-        demo.match3.moves(ms1, demo.match3.size(3, 3), 6, [1, 3, 1, 2, 5, 3, 5, 2, 3])
-        test.eq([[1, 0, 2, 0]], ms1)
-        demo.match3.moves(ms2, demo.match3.size(3, 3), 6, [4, 2, 0, 0, 4, 0, 3, 0, 2])
-        test.eq([[1, 2, 2, 2], [1, 1, 1, 2]], ms2)
-        demo.match3.moves(ms3, demo.match3.size(3, 3), 6, [0, 1, 0, 1, 2, 1, 2, 3, 2])
-        test.eq([[1, 0, 1, 1], [1, 1, 1, 2]], ms3)
-        demo.match3.moves(dead, demo.match3.size(3, 3), 6, [3, 5, 4, 2, 4, 3, 4, 2, 0])
-        test.eq([], dead)
+        test.eq(
+            [[1, 0, 2, 0]]
+            @demo.match3.moves(demo.match3.size(3, 3), 6, [1, 3, 1, 2, 5, 3, 5, 2, 3])
+        )
+        test.eq(
+            [[1, 2, 2, 2], [1, 1, 1, 2]]
+            @demo.match3.moves(demo.match3.size(3, 3), 6, [4, 2, 0, 0, 4, 0, 3, 0, 2])
+        )
+        test.eq(
+            [[1, 0, 1, 1], [1, 1, 1, 2]]
+            @demo.match3.moves(demo.match3.size(3, 3), 6, [0, 1, 0, 1, 2, 1, 2, 3, 2])
+        )
+        test.eq([], @demo.match3.moves(demo.match3.size(3, 3), 6, [3, 5, 4, 2, 4, 3, 4, 2, 0]))
     end
 )
 
@@ -18530,18 +18404,14 @@ demo.match3.bad_cell(
         i = y * w + x
         try
             x >= 2
-            list.at(a1, acc, i - 1)
-            a1 = v
-            list.at(b1, acc, i - 2)
-            b1 = v
+            @list.at(acc, i - 1) = v
+            @list.at(acc, i - 2) = v
         then
             ok()
         else
             y >= 2
-            list.at(a2, acc, i - w)
-            a2 = v
-            list.at(b2, acc, i - 2 * w)
-            b2 = v
+            @list.at(acc, i - w) = v
+            @list.at(acc, i - 2 * w) = v
         end
     end
 )
@@ -18566,8 +18436,7 @@ demo.match3.pick(
         size = demo.match3.size(w, _h)
         off < k
         i = y * w + x
-        demo.match3.roll(v0, seed, base + i, k)
-        cand = v0 + off
+        cand = @demo.match3.roll(seed, base + i, k) + off
         try cand >= k then c = cand - k else c = cand end
         try
             demo.match3.bad_cell(size, acc, x, y, c)
@@ -18595,6 +18464,7 @@ demo.match3.repair(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, size, k, seed, base, x, y, acc]::
         size = demo.match3.size(w, h)
         try
@@ -18679,14 +18549,10 @@ demo.match3.deal_board(
 
     test("deals are match-free, move-bearing, and deterministic")::
         demo.match3.deal_board(b1, demo.match3.size(3, 3), 6, 42)
-        demo.match3.deal_board(b2, demo.match3.size(3, 3), 6, 42)
-        test.eq(b1, b2)
-        list.length(n1, b1)
-        test.eq(9, n1)
-        demo.match3.matches(ms, demo.match3.size(3, 3), 6, b1)
-        test.eq([], ms)
-        demo.match3.moves(mv, demo.match3.size(3, 3), 6, b1)
-        list.first(_, mv)
+        test.eq(b1, @demo.match3.deal_board(demo.match3.size(3, 3), 6, 42))
+        test.eq(9, @list.length(b1))
+        test.eq([], @demo.match3.matches(demo.match3.size(3, 3), 6, b1))
+        list.first(_, @demo.match3.moves(demo.match3.size(3, 3), 6, b1))
         // a different seed draws a different board
         demo.match3.deal_board(b3, demo.match3.size(3, 3), 6, 43)
         test.fail(b1 = b3)
@@ -18729,13 +18595,10 @@ demo.match3.swap(
     db.command.batch(batch, game, seed, x1, y1, x2, y2)::
         db.pull(game, [demo.match3.size(size), demo.match3.kind_count(k), demo.match3.data(data)])
         demo.match3.adjacent(x1, y1, x2, y2)
-        demo.match3.matches(standing, size, k, data)
-        standing = []
+        @demo.match3.matches(size, k, data) = []
         demo.match3.swapped(s2, size, data, x1, y1, x2, y2)
-        demo.match3.matches(ms, size, k, s2)
-        list.first(_, ms)
-        demo.match3.cascade(result, size, k, seed, s2)
-        [settled, frames] = result
+        list.first(_, @demo.match3.matches(size, k, s2))
+        [settled, frames] = @demo.match3.cascade(size, k, seed, s2)
         try
             data = settled
         then
@@ -18902,8 +18765,7 @@ demo.match3.deal(
         db.command.execute(tx, demo.match3.deal(g, 7))
         test.ok(db.datom(demo.match3.data(g, expected)))
         test.fail(db.datom(demo.match3.anim(g, _)))
-        demo.match3.matches(ms, demo.match3.size(3, 3), 6, expected)
-        test.eq([], ms)
+        test.eq([], @demo.match3.matches(demo.match3.size(3, 3), 6, expected))
         db.command.execute(_, db.tx.undo(tx))
         test.ok(db.datom(demo.match3.data(g, [0, 1, 2, 3, 4, 5, 0, 1, 2])))
         test.ok(db.datom(demo.match3.anim(g, old_anim)))
@@ -19017,12 +18879,9 @@ demo.match3.opening(
         ])
         test.eq(demo.match3.size(8, 8), size)
         test.eq(6, k)
-        list.length(n, data)
-        test.eq(64, n)
-        demo.match3.matches(ms, size, k, data)
-        test.eq([], ms)
-        demo.match3.moves(mv, size, k, data)
-        list.first(_, mv)
+        test.eq(64, @list.length(data))
+        test.eq([], @demo.match3.matches(size, k, data))
+        list.first(_, @demo.match3.moves(size, k, data))
     end
 )
 
@@ -19061,8 +18920,7 @@ demo.match3.tileset(
 
     test()::
         db.datom(demo.match3.tileset.lofi(), demo.match3.tileset.items(), items)
-        list.length(n, items)
-        test.eq(6, n)
+        test.eq(6, @list.length(items))
         valid = [
             b
             for
@@ -19070,8 +18928,7 @@ demo.match3.tileset(
                 db.datom(b, bitmap.size(), bitmap.size(32, 32))
                 db.datom(b, bitmap.encoding(), bitmap.encoding.mono1())
         ]
-        list.length(nv, valid)
-        test.eq(6, nv)
+        test.eq(6, @list.length(valid))
         uuid.now(t)
         db.transact(
             _
@@ -19299,8 +19156,7 @@ demo.match3.geometry(
                 y2 < h
                 range.to(x, 0, w)
         ]
-        list.append(gaps, hgaps, vgaps)
-        out = [margin, tile, gap, pitch, bw, bh, tiles, gaps]
+        out = [margin, tile, gap, pitch, bw, bh, tiles, @list.append(hgaps, vgaps)]
     end
 
     test()::
@@ -19312,24 +19168,16 @@ demo.match3.geometry(
         test.eq(36.0, pitch)
         test.eq(68.0, bw)
         test.eq(68.0, bh)
-        list.length(nt, tiles)
-        test.eq(4, nt)
-        list.first(t0, tiles)
-        test.eq([0, 0, 8.0, 8.0], t0)
-        list.at(t1, tiles, 1)
-        test.eq([1, 0, 44.0, 8.0], t1)
-        list.length(ng, gaps)
-        test.eq(4, ng)
-        list.first(g0, gaps)
-        test.eq([0, 0, 1, 0, 40.0, 8.0, 4.0, 32.0], g0)
-        list.at(g2, gaps, 2)
-        test.eq([0, 0, 0, 1, 8.0, 40.0, 32.0, 4.0], g2)
+        test.eq(4, @list.length(tiles))
+        test.eq([0, 0, 8.0, 8.0], @list.first(tiles))
+        test.eq([1, 0, 44.0, 8.0], @list.at(tiles, 1))
+        test.eq(4, @list.length(gaps))
+        test.eq([0, 0, 1, 0, 40.0, 8.0, 4.0, 32.0], @list.first(gaps))
+        test.eq([0, 0, 0, 1, 8.0, 40.0, 32.0, 4.0], @list.at(gaps, 2))
         // a gap center names the adjacent pair; a tile center and a gap
         // corner decline
-        demo.match3.gap_at(p0, geo, point(42.0, 20.0))
-        test.eq([0, 0, 1, 0], p0)
-        demo.match3.gap_at(p1, geo, point(20.0, 42.0))
-        test.eq([0, 0, 0, 1], p1)
+        test.eq([0, 0, 1, 0], @demo.match3.gap_at(geo, point(42.0, 20.0)))
+        test.eq([0, 0, 0, 1], @demo.match3.gap_at(geo, point(20.0, 42.0)))
         test.fail(demo.match3.gap_at(_, geo, point(20.0, 20.0)))
         test.fail(demo.match3.gap_at(_, geo, point(40.0, 40.0)))
     end
@@ -19489,8 +19337,7 @@ demo.match3.tileset_rows(
                 }
                 kids1
             )
-            demo.match3.tileset_rows(rest_secs, rest, current, y + 16.0)
-            list.append(secs, [sec], rest_secs)
+            list.append(secs, [sec], @demo.match3.tileset_rows(rest, current, y + 16.0))
         end
     end
 )
@@ -19693,8 +19540,11 @@ demo.morph.new.match3(
             [db.op.assert(), game, demo.match3.data(), data]
         ]
         params = [[ui.morph.size(), size(300.0, 300.0)]]
-        demo.create.mount(mounted, new, game, demo.match3(), screen, params, [demo.match3()])
-        list.append(batch, game_moves, mounted)
+        list.append(
+            batch
+            game_moves
+            @demo.create.mount(new, game, demo.match3(), screen, params, [demo.match3()])
+        )
     end
 
     test("the constructor mints the opening attrs, mounts the punned view, and undoes in one step")::
@@ -19849,6 +19699,7 @@ demo.animation.loop(
     db.schema(ui.view())
     ui.view.of(value())
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(
             morph
@@ -19894,10 +19745,8 @@ demo.animation.loop(
         ui.section(props, kids) = tree
         map.get(ok(sv), props, ui.section.step())
         test.eq(ui.step(1, 2, 160, ui.step.wrap()), sv)
-        list.length(nk, kids)
-        test.eq(3, nk)
-        list.at(fs0, kids, 1)
-        ui.section(_, [img0]) = fs0
+        test.eq(3, @list.length(kids))
+        ui.section(_, [img0]) = @list.at(kids, 1)
         ui.image(ip0) = img0
         map.get(ok(ref0), ip0, ui.image.image())
         test.eq(demo.animation.sprite.0(), ref0)
@@ -19994,8 +19843,7 @@ demo.animation.mixed(
         ui.section(props, kids) = tree
         map.get(ok(sv), props, ui.section.step())
         test.eq(ui.step(1, 3, 200, ui.step.wrap()), sv)
-        list.length(nk, kids)
-        test.eq(3, nk)
+        test.eq(3, @list.length(kids))
     end
 )
 
@@ -20271,10 +20119,8 @@ demo.animation.cycle(
         ui.section(props, kids) = tree
         map.get(ok(cv), props, ui.section.cycle())
         test.eq(ui.cycle(200, 0, 4), cv)
-        list.length(nk, kids)
-        test.eq(2, nk)
-        list.at(img_el, kids, 1)
-        ui.image(ip) = img_el
+        test.eq(2, @list.length(kids))
+        ui.image(ip) = @list.at(kids, 1)
         map.get(ok(ref), ip, ui.image.image())
         test.eq(demo.animation.bitmap.water(), ref)
         map.get(ok(pos), ip, ui.image.position())

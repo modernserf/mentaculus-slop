@@ -554,6 +554,27 @@ pub const HEAD_NAMES: &[&str] = &[
     "int.mod",
 ];
 
+/// The splat-slot deny-list (ADR-0243): builtin heads whose binding slot is
+/// not the head slot, so a splat would desugar with the fresh output variable
+/// in the wrong position. The builtin set is output-first by ADR-0006
+/// convention except these documented exceptions; the list lives beside the
+/// builtin head tables so a new multi-mode or pattern-ordered builtin edits
+/// both together.
+pub const SPLAT_DENY_HEADS: &[&str] = &[
+    // Pattern-ordered `(entity, attr, value)` — the binding slot is
+    // value-last, so `@db.datom(m, a)` puts `out` in the entity slot.
+    "db.datom",
+    // Multi-mode structural view: `box(v, id, items)` reads when `v` is
+    // resolved and constructs only when it is fresh — a splat cannot choose
+    // the output-first construction reading safely.
+    "box",
+];
+
+/// Whether `head` is on the splat-slot deny-list (ADR-0243).
+pub fn is_splat_denied_head(head: &str) -> bool {
+    SPLAT_DENY_HEADS.contains(&head)
+}
+
 /// Extra head names constructed by the engine as values (not callables):
 /// the clause box clause literals materialize to, and the standard error
 /// cases (ADR-0016) — seeded so error *values* render by name (the printer's

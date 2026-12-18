@@ -223,6 +223,7 @@ repl.session(
         repl.session.deliver(morph, session, event)
     end
 
+    // lint:allow splat-idiom
     [out, _morph, session, w, h]::
         db.pull(session, [repl.session.input(buffer), repl.session.caret(caret)])
         try db.datom(repl.session.anchor(session, anchor)) then ok() else anchor = 0 end
@@ -481,6 +482,7 @@ repl.session.define(
     db.schema(db.command())
     db.shape([repl.session(), string(), box()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, _session, name, definition)::
         try
             db.datom(head, db.ident(), name)
@@ -499,8 +501,7 @@ repl.session.define(
             for
                 db.datom(predicate(head, existing))
                 clause(fparams, _, _) = existing
-                list.length(fa, fparams)
-                fa = arity
+                @list.length(fparams) = arity
                 existing != definition
         ]
         try
@@ -510,8 +511,7 @@ repl.session.define(
         else
             clause_move = []
         end
-        list.append(a, head_move, pmoves)
-        list.append(b, a, family)
+        list.append(b, @list.append(head_move, pmoves), family)
         list.append(batch, b, clause_move)
     end
 
@@ -559,6 +559,7 @@ repl.session.define.prefix.moves(
         ])
     ])
 
+    // lint:allow splat-idiom
     [out, parts, i, n]::
         try
             i >= n
@@ -576,17 +577,18 @@ repl.session.define.prefix.moves(
                 moves = [[db.op.assert(), stem_entity, db.ident(), stem]]
             end
             i1 = i + 1
-            repl.session.define.prefix.moves(rest, parts, i1, n)
-            list.append(out, moves, rest)
+            list.append(out, moves, @repl.session.define.prefix.moves(parts, i1, n))
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.derive(e1, "deep")
-        repl.session.define.prefix.moves(moves, ["deep", "define"], 1, 2)
-        test.eq([[db.op.assert(), e1, db.ident(), "deep"]], moves)
-        repl.session.define.prefix.moves(none, ["deep", "define"], 2, 2)
-        test.eq([], none)
+        test.eq(
+            [[db.op.assert(), e1, db.ident(), "deep"]]
+            @repl.session.define.prefix.moves(["deep", "define"], 1, 2)
+        )
+        test.eq([], @repl.session.define.prefix.moves(["deep", "define"], 2, 2))
     end
 )
 
@@ -692,8 +694,7 @@ repl.session.down(
     [morph, session, point(px, _)]::
         ui.focus(morph)
         db.datom(repl.session.input(session, s))
-        repl.session.field.inset(inset)
-        ui.field.index.at(i, px - inset, ui.input.body.text(), s)
+        ui.field.index.at(i, px - @repl.session.field.inset(), ui.input.body.text(), s)
         repl.session.write(session, s, i, i)
     end
 
@@ -701,8 +702,11 @@ repl.session.down(
         uuid.now(s)
         uuid.now(m)
         repl.session.write(s, "hello world", 0, 0)
-        repl.session.field.inset(inset)
-        repl.session.down(m, s, point(inset + @font.measure("h", ui.input.body.text()), 0.0))
+        repl.session.down(
+            m
+            s
+            point(@repl.session.field.inset() + @font.measure("h", ui.input.body.text()), 0.0)
+        )
         db.pull(s, [repl.session.caret(c), repl.session.anchor(a)])
         test.eq(c, 1)
         test.eq(a, 1)
@@ -725,10 +729,10 @@ repl.session.drag(
         ])
     ])
 
+    // lint:allow splat-idiom
     [_morph, session, point(px, _)]::
         db.pull(session, [repl.session.input(s), repl.session.anchor(a)])
-        repl.session.field.inset(inset)
-        ui.field.index.at(i, px - inset, ui.input.body.text(), s)
+        ui.field.index.at(i, px - @repl.session.field.inset(), ui.input.body.text(), s)
         repl.session.write(session, s, i, a)
     end
 
@@ -820,8 +824,7 @@ repl.session.edit(
         else
             anchor_moves = [[db.op.assert(), session, repl.session.anchor(), anchor]]
         end
-        list.append(a, buffer_moves, caret_moves)
-        list.append(batch, a, anchor_moves)
+        list.append(batch, @list.append(buffer_moves, caret_moves), anchor_moves)
     end
 
     test()::
@@ -959,6 +962,7 @@ repl.session.entry.lines(
         ])
     ])
 
+    // lint:allow splat-idiom
     [out, entry]::
         db.pull(entry, [repl.entry.kind(k), repl.entry.value(v)])
         try
@@ -981,12 +985,10 @@ repl.session.entry.lines(
                         for
                             map.item(bk, bv, v)
                             string.render(bvs, bv)
-                            string.concat(p1, bk, " = ")
-                            string.concat(line2, p1, bvs)
+                            string.concat(line2, @string.concat(bk, " = "), bvs)
                     ]
                 else
-                    string.render(line3, v)
-                    out = [line3]
+                    out = [@string.render(v)]
                 end
             end
         end
@@ -1004,8 +1006,7 @@ repl.session.entry.lines(
                 [ein, repl.entry.value(), "1 + 2"]
             ]
         )
-        repl.session.entry.lines(lin, ein)
-        test.eq(["> 1 + 2"], lin)
+        test.eq(["> 1 + 2"], @repl.session.entry.lines(ein))
         uuid.now(emap)
         db.transact(
             _
@@ -1016,8 +1017,7 @@ repl.session.entry.lines(
                 [emap, repl.entry.value(), {"x" => 3}]
             ]
         )
-        repl.session.entry.lines(lmap, emap)
-        test.eq(["x = 3"], lmap)
+        test.eq(["x = 3"], @repl.session.entry.lines(emap))
         uuid.now(eok)
         db.transact(
             _
@@ -1028,8 +1028,7 @@ repl.session.entry.lines(
                 [eok, repl.entry.value(), ok()]
             ]
         )
-        repl.session.entry.lines(lo, eok)
-        test.eq(["ok()"], lo)
+        test.eq(["ok()"], @repl.session.entry.lines(eok))
         uuid.now(eerr)
         db.transact(
             _
@@ -1089,11 +1088,9 @@ repl.session.error.line(
     end
 
     test()::
-        repl.session.error.line(l1, db.error.unhandled("boom"))
-        string.length(n, l1)
+        string.length(n, @repl.session.error.line(db.error.unhandled("boom")))
         test.ok(n > 0)
-        repl.session.error.line(l2, "plain")
-        test.eq("\"plain\"", l2)
+        test.eq("\"plain\"", @repl.session.error.line("plain"))
     end
 )
 
@@ -1129,6 +1126,7 @@ repl.session.eval(
         batch = []
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(s)
         uuid.now(e)
@@ -1159,8 +1157,7 @@ repl.session.field.inset(
     end
 
     test()::
-        repl.session.field.inset(ix)
-        test.eq(ix, 4.0 + @font.measure("> ", ui.doc.style.body()) + 4.0)
+        test.eq(@repl.session.field.inset(), 4.0 + @font.measure("> ", ui.doc.style.body()) + 4.0)
     end
 )
 
@@ -1190,10 +1187,8 @@ repl.session.insert(
     [session, text]::
         db.pull(session, [repl.session.anchor(a), repl.session.caret(c), repl.session.input(s)])
         ord.min(lo, a, c)
-        string.length(w, text)
-        caret = lo + w
-        repl.session.splice(spliced, s, lo, @ord.max(a, c), text)
-        repl.session.write(session, spliced, caret, caret)
+        caret = lo + @string.length(text)
+        repl.session.write(session, @repl.session.splice(s, lo, @ord.max(a, c), text), caret, caret)
     end
 
     test()::
@@ -1318,18 +1313,17 @@ repl.session.lines(
         ])
     ])
 
+    // lint:allow splat-idiom
     [out, pairs, i, n]::
         try
             i >= n
         then
             out = []
         else
-            list.at(pair, pairs, i)
-            pair = [_, entry]
+            @list.at(pairs, i) = [_, entry]
             repl.session.entry.lines(lines, entry)
             i1 = i + 1
-            repl.session.lines(rest, pairs, i1, n)
-            list.append(out, lines, rest)
+            list.append(out, lines, @repl.session.lines(pairs, i1, n))
         end
     end
 
@@ -1351,8 +1345,7 @@ repl.session.lines(
             ]
         )
         pairs = [[1, ea], [2, eb]]
-        repl.session.lines(all, pairs, 0, 2)
-        test.eq(["> x", "ok()"], all)
+        test.eq(["> x", "ok()"], @repl.session.lines(pairs, 0, 2))
     end
 )
 
@@ -1496,26 +1489,25 @@ repl.session.splice(
         ])
     ])
 
+    // lint:allow splat-idiom
     [out, s, i, j, insertion]::
         string.graphemes(gs, s)
         string.length(n, s)
         before = [g for range.to(k, 0, i), list.at(g, gs, k)]
         after = [g for range.to(k, j, n), list.at(g, gs, k)]
-        string.concat(left, @string.join(before, ""), insertion)
-        string.concat(out, left, @string.join(after, ""))
+        string.concat(
+            out
+            @string.concat(@string.join(before, ""), insertion)
+            @string.join(after, "")
+        )
     end
 
     test()::
-        repl.session.splice(out, "hello", 1, 3, "L")
-        test.eq("hLlo", out)
-        repl.session.splice(ins, "hello", 2, 2, ", world")
-        test.eq("he, worldllo", ins)
-        repl.session.splice(app, "hello", 5, 5, "!")
-        test.eq("hello!", app)
-        repl.session.splice(del, "hello", 1, 4, "")
-        test.eq("ho", del)
-        repl.session.splice(nl, "foo(", 4, 4, "\n")
-        test.eq("foo(\n", nl)
+        test.eq("hLlo", @repl.session.splice("hello", 1, 3, "L"))
+        test.eq("he, worldllo", @repl.session.splice("hello", 2, 2, ", world"))
+        test.eq("hello!", @repl.session.splice("hello", 5, 5, "!"))
+        test.eq("ho", @repl.session.splice("hello", 1, 4, ""))
+        test.eq("foo(\n", @repl.session.splice("foo(", 4, 4, "\n"))
     end
 )
 
@@ -1556,6 +1548,7 @@ repl.session.submit(
     db.schema(db.command())
     db.shape([repl.session(), repl.entry(), repl.entry()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, session, entry, error_entry)::
         try
             db.datom(repl.session.input(session, src))
@@ -1639,10 +1632,8 @@ repl.session.submit(
         else
             error_moves = []
         end
-        list.append(a, input_entry_moves, input_moves)
-        list.append(b, a, caret_moves)
-        list.append(c, b, anchor_moves)
-        list.append(d, c, seq_moves)
+        list.append(b, @list.append(input_entry_moves, input_moves), caret_moves)
+        list.append(d, @list.append(b, anchor_moves), seq_moves)
         list.append(batch, d, error_moves)
     end
 

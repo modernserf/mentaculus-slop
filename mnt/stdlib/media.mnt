@@ -70,7 +70,6 @@ bitmap(
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(fw, fh)), ui.morph.value(bmp)])
         db.datom(bitmap.size(bmp, bitmap.size(_w, _h)))
-        ui.view.param.of(s, morph, bitmap.scale())
         tree = ui.section({
             ui.section.position() => point(0.0, 0.0)
             ui.section.size() => size(fw, fh)
@@ -78,7 +77,7 @@ bitmap(
             ui.image({
                 ui.image.position() => point(0.0, 0.0)
                 ui.image.image() => bmp
-                ui.image.scale() => s
+                ui.image.scale() => @ui.view.param.of(morph, bitmap.scale())
             })
         ])
     end
@@ -162,126 +161,136 @@ bitmap.blit(
     db.schema(predicate.builtin())
 
     test()::
-        bitmap.blit(
-            full
-            bitmap.size(4, 2)
-            bitmap.encoding.mono1()
+        test.eq(
+            @bitmap.blit(
+                bitmap.size(4, 2)
+                bitmap.encoding.mono1()
+                $F0_F0
+                bitmap.size(4, 2)
+                $00_00
+                bitmap.position(0, 0)
+                bitmap.position(4, 2)
+                bitmap.position(0, 0)
+            )
             $F0_F0
-            bitmap.size(4, 2)
-            $00_00
-            bitmap.position(0, 0)
-            bitmap.position(4, 2)
-            bitmap.position(0, 0)
         )
-        test.eq(full, $F0_F0)
-        bitmap.blit(
-            replace
-            bitmap.size(4, 2)
-            bitmap.encoding.mono1()
+        test.eq(
+            @bitmap.blit(
+                bitmap.size(4, 2)
+                bitmap.encoding.mono1()
+                $30_30
+                bitmap.size(4, 2)
+                $C0_C0
+                bitmap.position(0, 0)
+                bitmap.position(4, 2)
+                bitmap.position(0, 0)
+            )
             $30_30
-            bitmap.size(4, 2)
-            $C0_C0
-            bitmap.position(0, 0)
-            bitmap.position(4, 2)
-            bitmap.position(0, 0)
         )
-        test.eq(replace, $30_30)
-        bitmap.blit(
-            same
-            bitmap.size(4, 2)
-            bitmap.encoding.mono1()
-            $F0_F0
-            bitmap.size(4, 2)
+        test.eq(
+            @bitmap.blit(
+                bitmap.size(4, 2)
+                bitmap.encoding.mono1()
+                $F0_F0
+                bitmap.size(4, 2)
+                $AB_CD
+                bitmap.position(2, 1)
+                bitmap.position(2, 3)
+                bitmap.position(0, 0)
+            )
             $AB_CD
-            bitmap.position(2, 1)
-            bitmap.position(2, 3)
-            bitmap.position(0, 0)
         )
-        test.eq(same, $AB_CD)
-        bitmap.blit(
-            clip_src
-            bitmap.size(4, 2)
-            bitmap.encoding.mono1()
-            $F0_F0
-            bitmap.size(4, 2)
-            $00_00
-            bitmap.position(2, 1)
-            bitmap.position(9, 4)
-            bitmap.position(0, 0)
+        test.eq(
+            @bitmap.blit(
+                bitmap.size(4, 2)
+                bitmap.encoding.mono1()
+                $F0_F0
+                bitmap.size(4, 2)
+                $00_00
+                bitmap.position(2, 1)
+                bitmap.position(9, 4)
+                bitmap.position(0, 0)
+            )
+            $C0_00
         )
-        test.eq(clip_src, $C0_00)
-        bitmap.blit(
-            clip_dst
-            bitmap.size(4, 2)
-            bitmap.encoding.mono1()
-            $F0_F0
-            bitmap.size(4, 2)
-            $00_00
-            bitmap.position(0, 0)
-            bitmap.position(4, 2)
-            bitmap.position(3, 1)
+        test.eq(
+            @bitmap.blit(
+                bitmap.size(4, 2)
+                bitmap.encoding.mono1()
+                $F0_F0
+                bitmap.size(4, 2)
+                $00_00
+                bitmap.position(0, 0)
+                bitmap.position(4, 2)
+                bitmap.position(3, 1)
+            )
+            $00_10
         )
-        test.eq(clip_dst, $00_10)
-        bitmap.blit(
-            out_both
-            bitmap.size(4, 2)
-            bitmap.encoding.mono1()
-            $F0_F0
-            bitmap.size(4, 2)
+        test.eq(
+            @bitmap.blit(
+                bitmap.size(4, 2)
+                bitmap.encoding.mono1()
+                $F0_F0
+                bitmap.size(4, 2)
+                $AB_CD
+                bitmap.position(9, 9)
+                bitmap.position(12, 12)
+                bitmap.position(0, 0)
+            )
             $AB_CD
-            bitmap.position(9, 9)
-            bitmap.position(12, 12)
-            bitmap.position(0, 0)
         )
-        test.eq(out_both, $AB_CD)
-        bitmap.blit(
-            neg_dst
-            bitmap.size(4, 2)
-            bitmap.encoding.mono1()
+        test.eq(
+            @bitmap.blit(
+                bitmap.size(4, 2)
+                bitmap.encoding.mono1()
+                $F0_F0
+                bitmap.size(4, 2)
+                $00_00
+                bitmap.position(0, 0)
+                bitmap.position(4, 2)
+                bitmap.position(-3, -1)
+            )
+            $80_00
+        )
+        test.eq(
+            @bitmap.blit(
+                bitmap.size(10, 2)
+                bitmap.encoding.mono1()
+                $FF_C0_FF_C0
+                bitmap.size(4, 2)
+                $00_00
+                bitmap.position(6, 0)
+                bitmap.position(10, 2)
+                bitmap.position(0, 0)
+            )
             $F0_F0
-            bitmap.size(4, 2)
-            $00_00
-            bitmap.position(0, 0)
-            bitmap.position(4, 2)
-            bitmap.position(-3, -1)
         )
-        test.eq(neg_dst, $80_00)
-        bitmap.blit(
-            stride
-            bitmap.size(10, 2)
-            bitmap.encoding.mono1()
-            $FF_C0_FF_C0
-            bitmap.size(4, 2)
-            $00_00
-            bitmap.position(6, 0)
-            bitmap.position(10, 2)
-            bitmap.position(0, 0)
-        )
-        test.eq(stride, $F0_F0)
-        bitmap.blit(
-            red
-            bitmap.size(1, 1)
-            bitmap.encoding.rgba8()
+        test.eq(
+            @bitmap.blit(
+                bitmap.size(1, 1)
+                bitmap.encoding.rgba8()
+                $FF_00_00_FF
+                bitmap.size(1, 1)
+                $00_00_FF_FF
+                bitmap.position(0, 0)
+                bitmap.position(1, 1)
+                bitmap.position(0, 0)
+            )
             $FF_00_00_FF
-            bitmap.size(1, 1)
-            $00_00_FF_FF
-            bitmap.position(0, 0)
-            bitmap.position(1, 1)
-            bitmap.position(0, 0)
         )
-        test.eq(red, $FF_00_00_FF)
-        bitmap.blit(
-            veil
-            bitmap.size(1, 1)
-            bitmap.encoding.rgba8()
-            $FF_00_00_80
-            bitmap.size(1, 1)
-            $00_00_FF_FF
-            bitmap.position(0, 0)
-            bitmap.position(1, 1)
-            bitmap.position(0, 0)
+        test.eq(
+            @bitmap.blit(
+                bitmap.size(1, 1)
+                bitmap.encoding.rgba8()
+                $FF_00_00_80
+                bitmap.size(1, 1)
+                $00_00_FF_FF
+                bitmap.position(0, 0)
+                bitmap.position(1, 1)
+                bitmap.position(0, 0)
+            )
+            $80_00_7F_FF
         )
-        test.eq(veil, $80_00_7F_FF)
         catch(
             db.error.type_mismatch(exp1, got1)::
                 test.eq(exp1, "bitmap.data of length 2")
@@ -339,30 +348,32 @@ bitmap.blit.bic(
     db.schema(predicate.builtin())
 
     test()::
-        bitmap.blit.bic(
-            erase
-            bitmap.size(4, 2)
-            bitmap.encoding.mono1()
-            $60_60
-            bitmap.size(4, 2)
-            $A0_A0
-            bitmap.position(0, 0)
-            bitmap.position(4, 2)
-            bitmap.position(0, 0)
+        test.eq(
+            @bitmap.blit.bic(
+                bitmap.size(4, 2)
+                bitmap.encoding.mono1()
+                $60_60
+                bitmap.size(4, 2)
+                $A0_A0
+                bitmap.position(0, 0)
+                bitmap.position(4, 2)
+                bitmap.position(0, 0)
+            )
+            $80_80
         )
-        test.eq(erase, $80_80)
-        bitmap.blit.bic(
-            partial
-            bitmap.size(4, 2)
-            bitmap.encoding.mono1()
-            $C0_00
-            bitmap.size(4, 2)
-            $FF_00
-            bitmap.position(0, 0)
-            bitmap.position(4, 1)
-            bitmap.position(0, 0)
+        test.eq(
+            @bitmap.blit.bic(
+                bitmap.size(4, 2)
+                bitmap.encoding.mono1()
+                $C0_00
+                bitmap.size(4, 2)
+                $FF_00
+                bitmap.position(0, 0)
+                bitmap.position(4, 1)
+                bitmap.position(0, 0)
+            )
+            $3F_00
         )
-        test.eq(partial, $3F_00)
         catch(
             db.error.type_mismatch(exp1, got1)::
                 test.eq(exp1, "bitmap.encoding.mono1")
@@ -401,30 +412,32 @@ bitmap.blit.or(
     db.schema(predicate.builtin())
 
     test()::
-        bitmap.blit.or(
-            paint
-            bitmap.size(4, 2)
-            bitmap.encoding.mono1()
-            $60_60
-            bitmap.size(4, 2)
-            $A0_A0
-            bitmap.position(0, 0)
-            bitmap.position(4, 2)
-            bitmap.position(0, 0)
+        test.eq(
+            @bitmap.blit.or(
+                bitmap.size(4, 2)
+                bitmap.encoding.mono1()
+                $60_60
+                bitmap.size(4, 2)
+                $A0_A0
+                bitmap.position(0, 0)
+                bitmap.position(4, 2)
+                bitmap.position(0, 0)
+            )
+            $E0_E0
         )
-        test.eq(paint, $E0_E0)
-        bitmap.blit.or(
-            kept
-            bitmap.size(4, 2)
-            bitmap.encoding.mono1()
-            $60_60
-            bitmap.size(4, 2)
-            $80_80
-            bitmap.position(0, 0)
-            bitmap.position(4, 2)
-            bitmap.position(0, 0)
+        test.eq(
+            @bitmap.blit.or(
+                bitmap.size(4, 2)
+                bitmap.encoding.mono1()
+                $60_60
+                bitmap.size(4, 2)
+                $80_80
+                bitmap.position(0, 0)
+                bitmap.position(4, 2)
+                bitmap.position(0, 0)
+            )
+            $E0_E0
         )
-        test.eq(kept, $E0_E0)
         catch(
             db.error.type_mismatch(exp1, got1)::
                 test.eq(exp1, "bitmap.encoding.mono1")
@@ -463,30 +476,32 @@ bitmap.blit.xor(
     db.schema(predicate.builtin())
 
     test()::
-        bitmap.blit.xor(
-            invert
-            bitmap.size(4, 2)
-            bitmap.encoding.mono1()
-            $60_60
-            bitmap.size(4, 2)
-            $A0_A0
-            bitmap.position(0, 0)
-            bitmap.position(4, 2)
-            bitmap.position(0, 0)
+        test.eq(
+            @bitmap.blit.xor(
+                bitmap.size(4, 2)
+                bitmap.encoding.mono1()
+                $60_60
+                bitmap.size(4, 2)
+                $A0_A0
+                bitmap.position(0, 0)
+                bitmap.position(4, 2)
+                bitmap.position(0, 0)
+            )
+            $C0_C0
         )
-        test.eq(invert, $C0_C0)
-        bitmap.blit.xor(
-            paper
-            bitmap.size(4, 2)
-            bitmap.encoding.mono1()
+        test.eq(
+            @bitmap.blit.xor(
+                bitmap.size(4, 2)
+                bitmap.encoding.mono1()
+                $F0_F0
+                bitmap.size(4, 2)
+                $00_00
+                bitmap.position(0, 0)
+                bitmap.position(4, 2)
+                bitmap.position(0, 0)
+            )
             $F0_F0
-            bitmap.size(4, 2)
-            $00_00
-            bitmap.position(0, 0)
-            bitmap.position(4, 2)
-            bitmap.position(0, 0)
         )
-        test.eq(paper, $F0_F0)
         catch(
             db.error.type_mismatch(exp1, got1)::
                 test.eq(exp1, "bitmap.encoding.mono1")
@@ -655,12 +670,9 @@ bitmap.encoding.theme2(
 
     test()::
         // packing: width 5 -> stride ceil(10/8) = 2, pad bits 0
-        bitmap.fill(five, bitmap.size(5, 1), bitmap.encoding.theme2(), 2)
-        test.eq(five, $AA_80)
-        bitmap.fill(twobyfour, bitmap.size(4, 2), bitmap.encoding.theme2(), 3)
-        test.eq(twobyfour, $FF_FF)
-        bitmap.of(gate, bitmap.size(5, 1), bitmap.encoding.theme2(), $AA_80)
-        test.eq(gate, $AA_80)
+        test.eq(@bitmap.fill(bitmap.size(5, 1), bitmap.encoding.theme2(), 2), $AA_80)
+        test.eq(@bitmap.fill(bitmap.size(4, 2), bitmap.encoding.theme2(), 3), $FF_FF)
+        test.eq(@bitmap.of(bitmap.size(5, 1), bitmap.encoding.theme2(), $AA_80), $AA_80)
         catch(
             db.error.type_mismatch(exp1, got1)::
                 test.eq(exp1, "bitmap.data of length 2")
@@ -677,29 +689,23 @@ bitmap.encoding.theme2(
                 [canvas, bitmap.data(), $1B_00]
             ]
         )
-        bitmap.get(c0, canvas, 0, 0)
-        test.eq(c0, 0)
-        bitmap.get(c1, canvas, 1, 0)
-        test.eq(c1, 1)
-        bitmap.get(c2, canvas, 2, 0)
-        test.eq(c2, 2)
-        bitmap.get(c3, canvas, 3, 0)
-        test.eq(c3, 3)
-        bitmap.get(c4, canvas, 4, 0)
-        test.eq(c4, 0)
-        bitmap.set(set4, canvas, 4, 0, 1)
-        test.eq(set4, $1B_40)
-        bitmap.put(
-            put2
-            bitmap.size(5, 1)
-            bitmap.encoding.theme2()
-            $00_00
-            [bitmap.position(1, 0), bitmap.position(3, 0)]
-            2
+        test.eq(@bitmap.get(canvas, 0, 0), 0)
+        test.eq(@bitmap.get(canvas, 1, 0), 1)
+        test.eq(@bitmap.get(canvas, 2, 0), 2)
+        test.eq(@bitmap.get(canvas, 3, 0), 3)
+        test.eq(@bitmap.get(canvas, 4, 0), 0)
+        test.eq(@bitmap.set(canvas, 4, 0, 1), $1B_40)
+        test.eq(
+            @bitmap.put(
+                bitmap.size(5, 1)
+                bitmap.encoding.theme2()
+                $00_00
+                [bitmap.position(1, 0), bitmap.position(3, 0)]
+                2
+            )
+            $22_00
         )
-        test.eq(put2, $22_00)
-        bitmap.put(same, bitmap.size(5, 1), bitmap.encoding.theme2(), $1B_00, [], 1)
-        test.eq(same, $1B_00)
+        test.eq(@bitmap.put(bitmap.size(5, 1), bitmap.encoding.theme2(), $1B_00, [], 1), $1B_00)
         test.fail(bitmap.put(
             _x
             bitmap.size(5, 1)
@@ -731,18 +737,19 @@ bitmap.encoding.theme2(
         )
         // the plain blit copies slot indices with clipping; the bit-op
         // siblings stay mono1-only
-        bitmap.blit(
-            copied
-            bitmap.size(4, 1)
-            bitmap.encoding.theme2()
-            $1B
-            bitmap.size(4, 1)
-            $00
-            bitmap.position(2, 0)
-            bitmap.position(6, 1)
-            bitmap.position(0, 0)
+        test.eq(
+            @bitmap.blit(
+                bitmap.size(4, 1)
+                bitmap.encoding.theme2()
+                $1B
+                bitmap.size(4, 1)
+                $00
+                bitmap.position(2, 0)
+                bitmap.position(6, 1)
+                bitmap.position(0, 0)
+            )
+            $B0
         )
-        test.eq(copied, $B0)
         catch(
             db.error.type_mismatch(exp5, got5)::
                 test.eq(exp5, "bitmap.encoding.mono1")
@@ -794,27 +801,23 @@ bitmap.fill(
     db.schema(predicate.builtin())
 
     test()::
-        bitmap.fill(blank, bitmap.size(3, 2), bitmap.encoding.mono1(), 0)
-        test.eq(blank, $00_00)
+        test.eq(@bitmap.fill(bitmap.size(3, 2), bitmap.encoding.mono1(), 0), $00_00)
         bitmap.fill(ink, bitmap.size(3, 2), bitmap.encoding.mono1(), 1)
         test.eq(ink, $E0_E0)
-        bitmap.of(gate, bitmap.size(3, 2), bitmap.encoding.mono1(), ink)
-        test.eq(gate, $E0_E0)
-        bitmap.fill(whole, bitmap.size(8, 1), bitmap.encoding.mono1(), 1)
-        test.eq(whole, $FF)
-        bitmap.fill(nine, bitmap.size(9, 1), bitmap.encoding.mono1(), 1)
-        test.eq(nine, $FF_80)
-        bitmap.fill(sixteen, bitmap.size(16, 1), bitmap.encoding.mono1(), 1)
-        test.eq(sixteen, $FF_FF)
-        bitmap.put(
-            touched
-            bitmap.size(3, 2)
-            bitmap.encoding.mono1()
-            @bitmap.fill(bitmap.size(3, 2), bitmap.encoding.mono1(), 0)
-            [bitmap.position(1, 0)]
-            1
+        test.eq(@bitmap.of(bitmap.size(3, 2), bitmap.encoding.mono1(), ink), $E0_E0)
+        test.eq(@bitmap.fill(bitmap.size(8, 1), bitmap.encoding.mono1(), 1), $FF)
+        test.eq(@bitmap.fill(bitmap.size(9, 1), bitmap.encoding.mono1(), 1), $FF_80)
+        test.eq(@bitmap.fill(bitmap.size(16, 1), bitmap.encoding.mono1(), 1), $FF_FF)
+        test.eq(
+            @bitmap.put(
+                bitmap.size(3, 2)
+                bitmap.encoding.mono1()
+                @bitmap.fill(bitmap.size(3, 2), bitmap.encoding.mono1(), 0)
+                [bitmap.position(1, 0)]
+                1
+            )
+            $40_00
         )
-        test.eq(touched, $40_00)
         uuid.now(canvas)
         db.transact(
             _
@@ -824,10 +827,11 @@ bitmap.fill(
                 [canvas, bitmap.data(), ink]
             ]
         )
-        bitmap.get(filled, canvas, 2, 1)
-        test.eq(filled, 1)
-        bitmap.fill(color, bitmap.size(2, 1), bitmap.encoding.rgba8(), [10, 20, 30, 40])
-        test.eq(color, $0A_14_1E_28_0A_14_1E_28)
+        test.eq(@bitmap.get(canvas, 2, 1), 1)
+        test.eq(
+            @bitmap.fill(bitmap.size(2, 1), bitmap.encoding.rgba8(), [10, 20, 30, 40])
+            $0A_14_1E_28_0A_14_1E_28
+        )
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end
             [bitmap.fill(_probe1, bitmap.size(3, 2), bitmap.encoding.mono1(), 7)]
@@ -873,14 +877,10 @@ bitmap.get(
                 [b, bitmap.data(), $A0_80]
             ]
         )
-        bitmap.get(ink, b, 0, 0)
-        test.eq(ink, 1)
-        bitmap.get(paper, b, 1, 0)
-        test.eq(paper, 0)
-        bitmap.get(last, b, 2, 0)
-        test.eq(last, 1)
-        bitmap.get(row1, b, 0, 1)
-        test.eq(row1, 1)
+        test.eq(@bitmap.get(b, 0, 0), 1)
+        test.eq(@bitmap.get(b, 1, 0), 0)
+        test.eq(@bitmap.get(b, 2, 0), 1)
+        test.eq(@bitmap.get(b, 0, 1), 1)
         test.fail(bitmap.get(x, b, 3, 0))
         test.fail(bitmap.get(x, b, 0, 2))
         test.fail(bitmap.get(x, b, -1, 0))
@@ -922,26 +922,23 @@ bitmap.line(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, from, to]::
         bitmap.position(x0, y0) = from
         bitmap.position(x1, y1) = to
         ord.max(mx, x0, x1)
-        ord.min(mn, x0, x1)
-        dx = mx - mn
+        dx = mx - @ord.min(x0, x1)
         ord.max(my, y0, y1)
-        ord.min(ny, y0, y1)
-        dy = ny - my
+        dy = @ord.min(y0, y1) - my
         try x0 < x1 then sx = 1 else sx = -1 end
         try y0 < y1 then sy = 1 else sy = -1 end
         bitmap.line.walk(out, [from], from, to, dx, dy, sx, sy, dx + dy)
     end
 
     test()::
-        bitmap.line(px, bitmap.position(2, 2), bitmap.position(2, 2))
-        test.eq(px, [bitmap.position(2, 2)])
-        bitmap.line(hline, bitmap.position(0, 0), bitmap.position(3, 0))
+        test.eq(@bitmap.line(bitmap.position(2, 2), bitmap.position(2, 2)), [bitmap.position(2, 2)])
         test.eq(
-            hline
+            @bitmap.line(bitmap.position(0, 0), bitmap.position(3, 0))
             [
                 bitmap.position(0, 0)
                 bitmap.position(1, 0)
@@ -949,9 +946,8 @@ bitmap.line(
                 bitmap.position(3, 0)
             ]
         )
-        bitmap.line(diag, bitmap.position(0, 0), bitmap.position(3, 3))
         test.eq(
-            diag
+            @bitmap.line(bitmap.position(0, 0), bitmap.position(3, 3))
             [
                 bitmap.position(0, 0)
                 bitmap.position(1, 1)
@@ -959,9 +955,8 @@ bitmap.line(
                 bitmap.position(3, 3)
             ]
         )
-        bitmap.line(shallow, bitmap.position(0, 0), bitmap.position(4, 2))
         test.eq(
-            shallow
+            @bitmap.line(bitmap.position(0, 0), bitmap.position(4, 2))
             [
                 bitmap.position(0, 0)
                 bitmap.position(1, 0)
@@ -970,9 +965,8 @@ bitmap.line(
                 bitmap.position(4, 2)
             ]
         )
-        bitmap.line(back, bitmap.position(4, 2), bitmap.position(0, 0))
         test.eq(
-            back
+            @bitmap.line(bitmap.position(4, 2), bitmap.position(0, 0))
             [
                 bitmap.position(4, 2)
                 bitmap.position(3, 2)
@@ -1011,14 +1005,15 @@ bitmap.line.walk(
             try e2 > dy then nx = x + sx, e1 = err + dy else nx = x, e1 = err end
             try e2 < dx then ny = y + sy, ne = e1 + dx else ny = y, ne = e1 end
             nc = bitmap.position(nx, ny)
-            list.append(acc2, acc, [nc])
-            bitmap.line.walk(out, acc2, nc, t, dx, dy, sx, sy, ne)
+            bitmap.line.walk(out, @list.append(acc, [nc]), nc, t, dx, dy, sx, sy, ne)
         end
     end
 
     test()::
-        bitmap.line.walk(tail, [], bitmap.position(0, 1), bitmap.position(2, 1), 2, 0, 1, 1, 2)
-        test.eq(tail, [bitmap.position(1, 1), bitmap.position(2, 1)])
+        test.eq(
+            @bitmap.line.walk([], bitmap.position(0, 1), bitmap.position(2, 1), 2, 0, 1, 1, 2)
+            [bitmap.position(1, 1), bitmap.position(2, 1)]
+        )
     end
 )
 
@@ -1041,8 +1036,7 @@ bitmap.of(
     db.schema(predicate.builtin())
 
     test()::
-        bitmap.of(data, bitmap.size(3, 2), bitmap.encoding.mono1(), $A0_80)
-        test.eq(data, $A0_80)
+        test.eq(@bitmap.of(bitmap.size(3, 2), bitmap.encoding.mono1(), $A0_80), $A0_80)
         test.fail(bitmap.of($01, bitmap.size(3, 2), bitmap.encoding.mono1(), $A0_80))
         catch(
             db.error.type_mismatch(exp1, got1)::
@@ -1101,26 +1095,27 @@ bitmap.put(
     db.schema(predicate.builtin())
 
     test()::
-        bitmap.put(
-            next
-            bitmap.size(3, 2)
-            bitmap.encoding.mono1()
-            $80_80
-            [bitmap.position(2, 1), bitmap.position(0, 0)]
-            1
+        test.eq(
+            @bitmap.put(
+                bitmap.size(3, 2)
+                bitmap.encoding.mono1()
+                $80_80
+                [bitmap.position(2, 1), bitmap.position(0, 0)]
+                1
+            )
+            $80_A0
         )
-        test.eq(next, $80_A0)
-        bitmap.put(same, bitmap.size(3, 2), bitmap.encoding.mono1(), $80_80, [], 1)
-        test.eq(same, $80_80)
-        bitmap.put(
-            erase
-            bitmap.size(3, 2)
-            bitmap.encoding.mono1()
-            $A0_A0
-            [bitmap.position(0, 0)]
-            0
+        test.eq(@bitmap.put(bitmap.size(3, 2), bitmap.encoding.mono1(), $80_80, [], 1), $80_80)
+        test.eq(
+            @bitmap.put(
+                bitmap.size(3, 2)
+                bitmap.encoding.mono1()
+                $A0_A0
+                [bitmap.position(0, 0)]
+                0
+            )
+            $20_A0
         )
-        test.eq(erase, $20_A0)
         test.fail(bitmap.put(
             _
             bitmap.size(3, 2)
@@ -1182,12 +1177,9 @@ bitmap.set(
                 [b, bitmap.data(), $A0_80]
             ]
         )
-        bitmap.set(next, b, 1, 0, 1)
-        test.eq(next, $E0_80)
-        bitmap.set(clear, b, 0, 0, 0)
-        test.eq(clear, $20_80)
-        bitmap.set(same, b, 0, 0, 1)
-        test.eq(same, $A0_80)
+        test.eq(@bitmap.set(b, 1, 0, 1), $E0_80)
+        test.eq(@bitmap.set(b, 0, 0, 0), $20_80)
+        test.eq(@bitmap.set(b, 0, 0, 1), $A0_80)
         test.fail(bitmap.set(x, b, 3, 0, 1))
         test.fail(bitmap.set(x, b, 0, -1, 1))
         catch(
@@ -1203,10 +1195,8 @@ bitmap.set(
                 [px, bitmap.data(), $FF_00_00_FF_00_FF_00_FF]
             ]
         )
-        bitmap.set(blue, px, 0, 0, [0, 0, 255, 255])
-        test.eq(blue, $00_00_FF_FF_00_FF_00_FF)
-        bitmap.get(check, px, 1, 0)
-        test.eq(check, [0, 255, 0, 255])
+        test.eq(@bitmap.set(px, 0, 0, [0, 0, 255, 255]), $00_00_FF_FF_00_FF_00_FF)
+        test.eq(@bitmap.get(px, 1, 0), [0, 255, 0, 255])
         catch(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "0-255"), test.eq(got2, "int") end
             [bitmap.set(_probe2, px, 0, 0, [0, 0, 300, 255])]
@@ -1511,6 +1501,7 @@ color.editor(
     ui.view.param(ui.view.param(color.editor.focus(), 0))
     ui.view.param(ui.view.param(color.editor.error()))
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
         card = ui.rect({
@@ -1561,7 +1552,6 @@ color.editor(
                 slider
                 for
                     list.member([i, label, y, _, sx, sw, _, _, dom], geoms)
-                    list.at(v, vals, i)
                     ui.slider(
                         slider
                         {
@@ -1570,7 +1560,7 @@ color.editor(
                             ui.slider.range() => dom
                             ui.slider.tag() => label
                         }
-                        v
+                        @list.at(vals, i)
                     )
             ]
             fields = [
@@ -1610,10 +1600,8 @@ color.editor(
                     err_text
                 )
             ])
-            list.append(top1, [card], labels)
-            list.append(top2, top1, [swatch])
-            list.append(mid1, top2, sliders)
-            list.append(mid2, mid1, fields)
+            list.append(top2, @list.append([card], labels), [swatch])
+            list.append(mid2, @list.append(top2, sliders), fields)
             list.append(kids, mid2, [error_band])
         else
             kids = [card]
@@ -1630,6 +1618,7 @@ color.editor(
         )
     end
 
+    // lint:allow splat-idiom
     ui.view.handle(morph, event)::
         try
             event = ui.event.slid(pos, channel)
@@ -1645,8 +1634,7 @@ color.editor(
                     event = ui.event.key("enter", _)
                 then
                     ui.view.param.of(f0, morph, color.editor.focus())
-                    color.editor.channels(chs)
-                    list.at(channel_row, chs, f0)
+                    list.at(channel_row, @color.editor.channels(), f0)
                     [_, channel, _] = channel_row
                     db.command.execute(_, color.editor.submit(morph, channel))
                 else
@@ -1655,8 +1643,7 @@ color.editor(
                     then
                         ui.view.param.of(f0, morph, color.editor.focus())
                         color.editor.rows.of(rows0, morph)
-                        list.at(row, rows0, f0)
-                        [buf, c, a] = row
+                        [buf, c, a] = @list.at(rows0, f0)
                         ui.field.edit(
                             [nb, nc, na]
                             buf
@@ -1766,8 +1753,7 @@ color.editor(
         // float; the derived buffer is the canonical text
         s3 = ui.section(s3p, _)
         map.get(ok(range.to(0, 101)), s3p, ui.section.slider())
-        color.editor.rows.of(rows, m)
-        rows = [["10", 0, 0], ["20", 0, 0], ["30", 0, 0], ["0.5", 0, 0]]
+        @color.editor.rows.of(m) = [["10", 0, 0], ["20", 0, 0], ["30", 0, 0], ["0.5", 0, 0]]
         // the slide: one typed command, the value composed, the row state
         // disposed
         test.deliver(m, ui.event.slid(99, "r"))
@@ -1986,10 +1972,11 @@ color.editor.compose(
     end
 
     test()::
-        color.editor.compose(o, color.rgba(1, 2, 3, 0.5), "r", 9)
-        test.eq(color.rgba(9, 2, 3, 0.5), o)
-        color.editor.compose(o2, color.rgba(1, 2, 3, 0.5), "a", 0.25)
-        test.eq(color.rgba(1, 2, 3, 0.25), o2)
+        test.eq(color.rgba(9, 2, 3, 0.5), @color.editor.compose(color.rgba(1, 2, 3, 0.5), "r", 9))
+        test.eq(
+            color.rgba(1, 2, 3, 0.25)
+            @color.editor.compose(color.rgba(1, 2, 3, 0.5), "a", 0.25)
+        )
         test.fail(color.editor.compose(_, color.rgba(1, 2, 3, 0.5), "x", 1))
         test.fail(color.editor.compose(_, color.tint(), "r", 1))
     end
@@ -2012,14 +1999,12 @@ color.editor.drag(
     db.schema(predicate())
 
     [[rows2, focus2], rows0, w, focus0, point(px, py)]::
-        color.editor.layout(geoms, w)
-        list.at([_, _, ry, _, _, _, fx, fw, _], geoms, focus0)
+        list.at([_, _, ry, _, _, _, fx, fw, _], @color.editor.layout(w), focus0)
         px >= fx
         px < fx + fw
         py >= ry
         py < ry + 20.0
-        list.at(row, rows0, focus0)
-        [buf, _, anchor] = row
+        [buf, _, anchor] = @list.at(rows0, focus0)
         ui.field.index.at(ci, px - fx - 4.0, ui.input.body.text(), buf)
         rows2 = [
             nrow
@@ -2171,8 +2156,7 @@ color.editor.layout(
     end
 
     test()::
-        color.editor.layout(rows, 200.0)
-        rows = [
+        @color.editor.layout(200.0) = [
             [0, "r", 40.0, 4.0, 16.0, 132.0, 152.0, 44.0, range.to(0, 256)]
             [1, "g", 64.0, 4.0, 16.0, 132.0, 152.0, 44.0, range.to(0, 256)]
             [2, "b", 88.0, 4.0, 16.0, 132.0, 152.0, 44.0, range.to(0, 256)]
@@ -2243,14 +2227,12 @@ color.editor.press(
     db.schema(predicate())
 
     [[rows2, focus2], rows0, w, point(px, py)]::
-        color.editor.layout(geoms, w)
-        list.member([i, _, ry, _, _, _, fx, fw, _], geoms)
+        list.member([i, _, ry, _, _, _, fx, fw, _], @color.editor.layout(w))
         px >= fx
         px < fx + fw
         py >= ry
         py < ry + 20.0
-        list.at(row, rows0, i)
-        [buf, _, _] = row
+        [buf, _, _] = @list.at(rows0, i)
         ui.field.index.at(ci, px - fx - 4.0, ui.input.body.text(), buf)
         rows2 = [
             nrow
@@ -2319,6 +2301,7 @@ color.editor.rows.of(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, morph]::
         try
             db.datom(color.editor.rows(morph, out))
@@ -2334,8 +2317,7 @@ color.editor.rows.of(
     test()::
         uuid.now(m)
         db.transact(_, [[m, ui.morph.value(), color.rgba(10, 20, 30, 0.5)]])
-        color.editor.rows.of(rows, m)
-        test.eq([["10", 0, 0], ["20", 0, 0], ["30", 0, 0], ["0.5", 0, 0]], rows)
+        test.eq([["10", 0, 0], ["20", 0, 0], ["30", 0, 0], ["0.5", 0, 0]], @color.editor.rows.of(m))
         db.command.execute(
             _
             color.editor.edit(m, [["1", 0, 0], ["2", 0, 0], ["3", 0, 0], ["4", 0, 0]], 2)
@@ -2435,21 +2417,19 @@ color.editor.submit(
     db.schema(db.command())
     db.shape([ui.morph(), string()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, morph, channel)::
         db.datom(ui.morph.value(morph, old))
         box(old, color.rgba(), [_, _, _, _])
-        color.editor.channels(chs)
-        list.member([i, channel, _], chs)
-        color.editor.rows.of(rows, morph)
-        list.at(row, rows, i)
+        list.member([i, channel, _], @color.editor.channels())
+        list.at(row, @color.editor.rows.of(morph), i)
         [buf, _, _] = row
         try
             color.editor.parse(channel, buf, v)
         then
-            color.editor.compose(next, old, channel, v)
             moves = [
                 [db.op.retract(), morph, ui.morph.value(), old]
-                [db.op.assert(), morph, ui.morph.value(), next]
+                [db.op.assert(), morph, ui.morph.value(), @color.editor.compose(old, channel, v)]
             ]
             try
                 db.datom(color.editor.rows(morph, old_rows))
@@ -2543,15 +2523,12 @@ color.editor.values(
 
     [vals, val]::
         box(val, color.rgba(), [r, g, b, a])
-        float.floor(ap, a * 100.0 + 0.5)
-        vals = [r, g, b, ap]
+        vals = [r, g, b, @float.floor(a * 100.0 + 0.5)]
     end
 
     test()::
-        color.editor.values(vals, color.rgba(10, 20, 30, 0.5))
-        test.eq([10, 20, 30, 50], vals)
-        color.editor.values(vals2, color.rgba(1, 2, 3, 1.0))
-        test.eq([1, 2, 3, 100], vals2)
+        test.eq([10, 20, 30, 50], @color.editor.values(color.rgba(10, 20, 30, 0.5)))
+        test.eq([1, 2, 3, 100], @color.editor.values(color.rgba(1, 2, 3, 1.0)))
     end
 )
 
@@ -2729,13 +2706,16 @@ color.theme(
             db.pull(morph, [ui.morph.value(val)])
             box(val, theme, _)
             db.datom(theme, db.schema(), color.theme())
-            ui.view.complete(full, ui.screen.set_theme(theme), db.command.batch(), morph)
-            db.command.execute(_, full)
+            db.command.execute(
+                _
+                @ui.view.complete(ui.screen.set_theme(theme), db.command.batch(), morph)
+            )
         else
             fail()
         end
     end
 
+    // lint:allow splat-idiom
     ui.view.drop(cmd, morph, pt, value)::
         db.pull(morph, [ui.morph.value(val)])
         box(val, theme, _)
@@ -3034,8 +3014,7 @@ color.theme.slots(
                 [t, color.foreground(), color.rgba(10, 11, 12, 1.0)]
             ]
         )
-        color.theme.slots(rows, t)
-        rows = [
+        @color.theme.slots(t) = [
             [color.background(), color.rgba(1, 2, 3, 1.0), "bg", 4.0, 22.0, color.foreground()]
             [color.tint(), color.rgba(4, 5, 6, 1.0), "ti", 40.0, 22.0, color.foreground()]
             [color.tone(), color.rgba(7, 8, 9, 1.0), "to", 76.0, 22.0, color.foreground()]
@@ -3159,8 +3138,7 @@ font.characters(
                 [empty_inst, ui.font.instance.blank_advance(), 5]
             ]
         )
-        font.characters(none, empty_inst)
-        test.eq([], none)
+        test.eq([], @font.characters(empty_inst))
     end
 )
 
@@ -3360,6 +3338,7 @@ pattern(
     ui.view.of(pattern())
     ui.view.param(ui.view.param(pattern.scale(), 1))
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
         try
@@ -3371,8 +3350,7 @@ pattern(
             n > 0
             s > 0
             stride = @int.shr(n + 7, 3)
-            bytes.length(len, data)
-            len = stride * n
+            @bytes.length(data) = stride * n
             float.floor(iw, w)
             float.floor(ih, h)
             aw = iw - 8
@@ -3396,14 +3374,12 @@ pattern(
                     list.member([x, y, cw, ch], rects)
             ]
             string.display(ns, n)
-            string.concat(c1, ns, "×")
-            string.concat(caption, c1, ns)
+            string.concat(caption, @string.concat(ns, "×"), ns)
             label = ui.text(
                 {ui.text.position() => point(4.0, h - 18.0), ui.text.style() => ui.doc.style.body()}
                 caption
             )
-            list.append(kids, [card], tiles)
-            list.append(all, kids, [label])
+            list.append(all, @list.append([card], tiles), [label])
         else
             all = [
                 ui.rect({
@@ -3448,14 +3424,11 @@ pattern(
         ui.section(props, kids) = tree
         map.get(ok(extent), props, ui.section.size())
         test.eq(size(16.0, 28.0), extent)
-        list.length(nk, kids)
-        test.eq(4, nk)
-        list.first(card, kids)
-        card = ui.rect(cp)
+        test.eq(4, @list.length(kids))
+        @list.first(kids) = ui.rect(cp)
         map.get(ok(cstyle), cp, ui.rect.style())
         test.eq(ui.style.card(), cstyle)
-        list.at(tile1, kids, 1)
-        tile1 = ui.rect(t1p)
+        @list.at(kids, 1) = ui.rect(t1p)
         map.get(ok(t1pos), t1p, ui.rect.position())
         test.eq(point(4.0, 4.0), t1pos)
         map.get(ok(t1sz), t1p, ui.rect.size())
@@ -3463,18 +3436,14 @@ pattern(
         map.get(ok(t1style), t1p, ui.rect.style())
         map.get(ok(t1fill), t1style, ui.style.fill_color())
         test.eq(color.foreground(), t1fill)
-        list.at(tile2, kids, 2)
-        tile2 = ui.rect(t2p)
+        @list.at(kids, 2) = ui.rect(t2p)
         map.get(ok(t2pos), t2p, ui.rect.position())
         test.eq(point(8.0, 4.0), t2pos)
-        list.at(capt, kids, 3)
-        ui.text(_, text) = capt
+        ui.text(_, text) = @list.at(kids, 3)
         test.eq("2×2", text)
         // the declared zoom: default 1, morph override 3
-        ui.view.param.of(s0, bare, pattern.scale())
-        test.eq(1, s0)
-        ui.view.param.of(s3, m3, pattern.scale())
-        test.eq(3, s3)
+        test.eq(1, @ui.view.param.of(bare, pattern.scale()))
+        test.eq(3, @ui.view.param.of(m3, pattern.scale()))
         // non-square size degrades to the empty card (no stretching)
         uuid.now(sq)
         uuid.now(m2)
@@ -3491,18 +3460,15 @@ pattern(
         )
         apply([tree2, m2], rclause)
         ui.section(_, kids2) = tree2
-        list.length(nk2, kids2)
-        test.eq(1, nk2)
-        list.first(empty_card, kids2)
-        empty_card = ui.rect(ecp)
+        test.eq(1, @list.length(kids2))
+        @list.first(kids2) = ui.rect(ecp)
         map.get(ok(ecstyle), ecp, ui.rect.style())
         test.eq(ui.style.card(), ecstyle)
         test.ok(db.datom(ui.view.of(pattern(), pattern())))
     end
 
     test("pattern.view.tiles pins the tiling arithmetic")::
-        pattern.view.tiles(rects, 2, $80_00, 8, 4, 2)
-        test.eq([[0, 0, 2, 2], [4, 0, 2, 2]], rects)
+        test.eq([[0, 0, 2, 2], [4, 0, 2, 2]], @pattern.view.tiles(2, $80_00, 8, 4, 2))
     end
 )
 
@@ -3530,14 +3496,13 @@ pattern.fill(
     db.schema(predicate.builtin())
 
     test()::
-        pattern.fill(blank, bitmap.size(3, 3), 0)
-        test.eq(blank, $00_00_00)
-        pattern.fill(solid, bitmap.size(3, 3), 1)
-        test.eq(solid, $E0_E0_E0)
-        pattern.fill(eight, bitmap.size(8, 8), 1)
-        test.eq(eight, $FF_FF_FF_FF_FF_FF_FF_FF)
-        pattern.fill(nine, bitmap.size(9, 9), 1)
-        test.eq(nine, $FF_80_FF_80_FF_80_FF_80_FF_80_FF_80_FF_80_FF_80_FF_80)
+        test.eq(@pattern.fill(bitmap.size(3, 3), 0), $00_00_00)
+        test.eq(@pattern.fill(bitmap.size(3, 3), 1), $E0_E0_E0)
+        test.eq(@pattern.fill(bitmap.size(8, 8), 1), $FF_FF_FF_FF_FF_FF_FF_FF)
+        test.eq(
+            @pattern.fill(bitmap.size(9, 9), 1)
+            $FF_80_FF_80_FF_80_FF_80_FF_80_FF_80_FF_80_FF_80_FF_80
+        )
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end
             [pattern.fill(_probe1, bitmap.size(3, 3), 7)]
@@ -3579,16 +3544,11 @@ pattern.get(
                 [p, pattern.data(), $A0_40_20]
             ]
         )
-        pattern.get(b00, p, 0, 0)
-        test.eq(1, b00)
-        pattern.get(b10, p, 1, 0)
-        test.eq(0, b10)
-        pattern.get(b20, p, 2, 0)
-        test.eq(1, b20)
-        pattern.get(b11, p, 1, 1)
-        test.eq(1, b11)
-        pattern.get(b22, p, 2, 2)
-        test.eq(1, b22)
+        test.eq(1, @pattern.get(p, 0, 0))
+        test.eq(0, @pattern.get(p, 1, 0))
+        test.eq(1, @pattern.get(p, 2, 0))
+        test.eq(1, @pattern.get(p, 1, 1))
+        test.eq(1, @pattern.get(p, 2, 2))
         test.fail(pattern.get(x, p, 3, 0))
         test.fail(pattern.get(x, p, 0, 3))
         test.fail(pattern.get(x, p, -1, 0))
@@ -3656,12 +3616,9 @@ pattern.set(
                 [p, pattern.data(), $A0_40_20]
             ]
         )
-        pattern.set(ink, p, 1, 0, 1)
-        test.eq(ink, $E0_40_20)
-        pattern.set(clear, p, 0, 0, 0)
-        test.eq(clear, $20_40_20)
-        pattern.set(same, p, 0, 0, 1)
-        test.eq(same, $A0_40_20)
+        test.eq(@pattern.set(p, 1, 0, 1), $E0_40_20)
+        test.eq(@pattern.set(p, 0, 0, 0), $20_40_20)
+        test.eq(@pattern.set(p, 0, 0, 1), $A0_40_20)
         test.fail(pattern.set(x, p, 3, 0, 1))
         test.fail(pattern.set(x, p, 0, -1, 1))
         catch(
@@ -3707,6 +3664,7 @@ pattern.view.tiles(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, n, data, aw, ah, s]::
         stride = @int.shr(n + 7, 3)
         t = n * s
@@ -3798,17 +3756,15 @@ song(
     db.schema(ui.view())
     ui.view.of(song())
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(fw, fh)), ui.morph.value(sng)])
         db.pull(sng, [song.rate(rate), song.frames(frames), song.events(events)])
-        list.length(n, events)
-        string.display(n_s, n)
+        string.display(n_s, @list.length(events))
         string.display(rate_s, rate)
         string.display(frames_s, frames)
-        string.concat(r1, n_s, " cues, ")
-        string.concat(r2, r1, rate_s)
-        string.concat(r3, r2, " Hz, ")
-        string.concat(r4, r3, frames_s)
+        string.concat(r2, @string.concat(n_s, " cues, "), rate_s)
+        string.concat(r4, @string.concat(r2, " Hz, "), frames_s)
         string.concat(readout, r4, " frames")
         // geometry: a readout band, the cue strip, and a transport row --
         // too small a frame degrades to the empty card
@@ -3829,7 +3785,6 @@ song(
             else
                 start = 0
             end
-            ui.view.song.marks(marks, events, frames, inner_w)
             list.append(
                 strip_kids
                 [
@@ -3843,7 +3798,7 @@ song(
                         }
                     })
                 ]
-                marks
+                @ui.view.song.marks(events, frames, inner_w)
             )
             tree = ui.section({
                 ui.section.position() => point(0.0, 0.0)
@@ -4040,12 +3995,15 @@ song.add(
         uuid.now(a)
         uuid.now(b)
         uuid.now(c)
-        song.add(one, [], song.event(a, 10, 1.0))
-        test.eq(one, [song.event(a, 10, 1.0)])
-        song.add(two, [song.event(a, 10, 1.0)], song.event(b, 5, 0.5))
-        test.eq(two, [song.event(b, 5, 0.5), song.event(a, 10, 1.0)])
-        song.add(three, [song.event(a, 10, 1.0), song.event(c, 20, 1.0)], song.event(b, 10, 0.5))
-        test.eq(three, [song.event(a, 10, 1.0), song.event(b, 10, 0.5), song.event(c, 20, 1.0)])
+        test.eq(@song.add([], song.event(a, 10, 1.0)), [song.event(a, 10, 1.0)])
+        test.eq(
+            @song.add([song.event(a, 10, 1.0)], song.event(b, 5, 0.5))
+            [song.event(b, 5, 0.5), song.event(a, 10, 1.0)]
+        )
+        test.eq(
+            @song.add([song.event(a, 10, 1.0), song.event(c, 20, 1.0)], song.event(b, 10, 0.5))
+            [song.event(a, 10, 1.0), song.event(b, 10, 0.5), song.event(c, 20, 1.0)]
+        )
     end
 )
 
@@ -4073,8 +4031,7 @@ song.add.into(
             then
                 list.cons(out, ev, events)
             else
-                song.add.into(rest, tail, ev, at)
-                list.cons(out, head, rest)
+                list.cons(out, head, @song.add.into(tail, ev, at))
             end
         else
             out = [ev]
@@ -4104,10 +4061,11 @@ song.at(
         uuid.now(a)
         uuid.now(b)
         uuid.now(c)
-        song.at(chord, [song.event(a, 10, 1.0), song.event(b, 10, 0.5), song.event(c, 20, 1.0)], 10)
-        test.eq(chord, [song.event(a, 10, 1.0), song.event(b, 10, 0.5)])
-        song.at(none, [song.event(a, 10, 1.0)], 11)
-        test.eq(none, [])
+        test.eq(
+            @song.at([song.event(a, 10, 1.0), song.event(b, 10, 0.5), song.event(c, 20, 1.0)], 10)
+            [song.event(a, 10, 1.0), song.event(b, 10, 0.5)]
+        )
+        test.eq(@song.at([song.event(a, 10, 1.0)], 11), [])
     end
 )
 
@@ -4239,21 +4197,21 @@ song.move(
 
     [out, events, i, at]::
         list.at(song.event(snd, _, gain), events, i)
-        song.remove(mid, events, i)
-        song.add(out, mid, song.event(snd, at, gain))
+        song.add(out, @song.remove(events, i), song.event(snd, at, gain))
     end
 
     test()::
         uuid.now(a)
         uuid.now(b)
         uuid.now(c)
-        song.move(
-            early
-            [song.event(a, 10, 1.0), song.event(b, 20, 0.5), song.event(c, 30, 1.0)]
-            2
-            5
+        test.eq(
+            @song.move(
+                [song.event(a, 10, 1.0), song.event(b, 20, 0.5), song.event(c, 30, 1.0)]
+                2
+                5
+            )
+            [song.event(c, 5, 1.0), song.event(a, 10, 1.0), song.event(b, 20, 0.5)]
         )
-        test.eq(early, [song.event(c, 5, 1.0), song.event(a, 10, 1.0), song.event(b, 20, 0.5)])
         test.fail(song.move(_, [song.event(a, 10, 1.0)], 1, 5))
     end
 )
@@ -4305,8 +4263,10 @@ song.of(
             ]
         )
         // the gate composes with unification: out is the list
-        song.of(ok_events, 1000, 100, [song.event(snd, 10, 1.0), song.event(snd2, 50, 0.5)])
-        test.eq(ok_events, [song.event(snd, 10, 1.0), song.event(snd2, 50, 0.5)])
+        test.eq(
+            @song.of(1000, 100, [song.event(snd, 10, 1.0), song.event(snd2, 50, 0.5)])
+            [song.event(snd, 10, 1.0), song.event(snd2, 50, 0.5)]
+        )
         // the pure-check reading
         test.ok(song.of(_, 1000, 100, []))
         // a non-matching out fails
@@ -4453,18 +4413,20 @@ song.plan(
             ]
         )
         // a window inside the song: both cues, absolute times from epoch 0
-        song.plan(inside, sng, 0, 60, 0)
-        test.eq([song.plan.play(snd, 10, 1.0), song.plan.play(snd2, 50, 0.5)], inside)
+        test.eq(
+            [song.plan.play(snd, 10, 1.0), song.plan.play(snd2, 50, 0.5)]
+            @song.plan(sng, 0, 60, 0)
+        )
         // a window spanning the loop wrap: the later cue first, then the
         // wrapped cue at its raw absolute time (110 = 100 + 10)
-        song.plan(wrap, sng, 50, 120, 0)
-        test.eq([song.plan.play(snd2, 50, 0.5), song.plan.play(snd, 110, 1.0)], wrap)
+        test.eq(
+            [song.plan.play(snd2, 50, 0.5), song.plan.play(snd, 110, 1.0)]
+            @song.plan(sng, 50, 120, 0)
+        )
         // an empty window is the empty answer, not a failure
-        song.plan(empty, sng, 60, 60, 0)
-        test.eq([], empty)
+        test.eq([], @song.plan(sng, 60, 60, 0))
         // a seek offset and a nonzero epoch: absolute times shift together
-        song.plan(seek, sng, 40, 70, 3)
-        test.eq([song.plan.play(snd2, 53, 0.5)], seek)
+        test.eq([song.plan.play(snd2, 53, 0.5)], @song.plan(sng, 40, 70, 3))
         // an edit mid-flight lands at the next plan (the boundary re-reads
         // the store each request)
         db.command.commit(
@@ -4480,8 +4442,7 @@ song.plan(
                 [db.op.assert(), sng, song.events(), [song.event(snd, 20, 1.0)]]
             ]
         )
-        song.plan(edited, sng, 0, 60, 0)
-        test.eq([song.plan.play(snd, 20, 1.0)], edited)
+        test.eq([song.plan.play(snd, 20, 1.0)], @song.plan(sng, 0, 60, 0))
         // absence fails; a malformed song throws
         uuid.now(nope)
         test.fail(song.plan(_none, nope, 0, 10, 0))
@@ -4552,6 +4513,7 @@ song.plan.blocks(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, events, from, to, epoch, frames, k, k1]::
         try
             k > k1
@@ -4563,8 +4525,7 @@ song.plan.blocks(
             try from > base then lo = from - base else lo = 0 end
             try to < limit then hi = to - base else hi = frames end
             song.plan.block(head, events, lo, hi, epoch + base)
-            song.plan.blocks(tail, events, from, to, epoch, frames, k + 1, k1)
-            list.append(out, head, tail)
+            list.append(out, head, @song.plan.blocks(events, from, to, epoch, frames, k + 1, k1))
         end
     end
 )
@@ -4601,6 +4562,7 @@ song.play(
     db.schema(db.command())
     db.shape([ui.screen(), song()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, scr, sng)::
         // the song change (and the start reset) only when the selection moved
         try
@@ -4636,8 +4598,7 @@ song.play(
             play = [[db.op.assert(), scr, ui.screen.song_playing(), ui.screen.song_playing()]]
         end
         song.restart(run, scr)
-        list.append(b1, set_song, clear_start)
-        list.append(b2, b1, play)
+        list.append(b2, @list.append(set_song, clear_start), play)
         list.append(batch, b2, run)
     end
 
@@ -4737,14 +4698,14 @@ song.remove(
         uuid.now(a)
         uuid.now(b)
         uuid.now(c)
-        song.remove(
-            mid
-            [song.event(a, 10, 1.0), song.event(b, 20, 1.0), song.event(c, 30, 1.0)]
-            1
+        test.eq(
+            @song.remove(
+                [song.event(a, 10, 1.0), song.event(b, 20, 1.0), song.event(c, 30, 1.0)]
+                1
+            )
+            [song.event(a, 10, 1.0), song.event(c, 30, 1.0)]
         )
-        test.eq(mid, [song.event(a, 10, 1.0), song.event(c, 30, 1.0)])
-        song.remove(first, [song.event(a, 10, 1.0)], 0)
-        test.eq(first, [])
+        test.eq(@song.remove([song.event(a, 10, 1.0)], 0), [])
         test.fail(song.remove(_, [song.event(a, 10, 1.0)], 1))
     end
 )
@@ -4770,8 +4731,7 @@ song.remove.at(
             list.rest(out, events)
         else
             list.cons(events, head, tail)
-            song.remove.at(rest, tail, i, n + 1)
-            list.cons(out, head, rest)
+            list.cons(out, head, @song.remove.at(tail, i, n + 1))
         end
     end
 )
@@ -5103,6 +5063,7 @@ sound(
     db.schema(ui.view())
     ui.view.of(sound())
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(fw, fh)), ui.morph.value(snd)])
         db.pull(
@@ -5126,14 +5087,10 @@ sound(
         string.display(frames_s, frames)
         string.display(rate_s, rate)
         string.display(dur_s, dur)
-        string.concat(r1, frames_s, " frames, ")
-        string.concat(r2, r1, rate_s)
-        string.concat(r3, r2, " Hz, ")
-        string.concat(r4, r3, layout)
-        string.concat(r5, r4, ", ")
-        string.concat(r6, r5, enc_label)
-        string.concat(r7, r6, ", ")
-        string.concat(r8, r7, dur_s)
+        string.concat(r2, @string.concat(frames_s, " frames, "), rate_s)
+        string.concat(r4, @string.concat(r2, " Hz, "), layout)
+        string.concat(r6, @string.concat(r4, ", "), enc_label)
+        string.concat(r8, @string.concat(r6, ", "), dur_s)
         string.concat(readout, r8, " s")
         // geometry: pad, a one-line readout band, a transport strip, and the
         // waveform filling what is left -- too small a frame degrades to the
@@ -5263,18 +5220,15 @@ sound(
         ui.section(_, kids) = tree
         // the readout names the format and the duration (primitives precede
         // child sections, so it leads the children list)
-        list.at(readout_item, kids, 0)
-        ui.text(readout_props, readout_text) = readout_item
+        ui.text(readout_props, readout_text) = @list.at(kids, 0)
         map.get(ok(readout_style), readout_props, ui.text.style())
         test.eq(readout_style, ui.doc.style.body())
         test.eq(readout_text, "8 frames, 8000 Hz, mono, pcm8u, 0.001 s")
-        list.at(wave_item, kids, 1)
-        ui.section(wave_props, _) = wave_item
+        ui.section(wave_props, _) = @list.at(kids, 1)
         map.get(ok(wave_size), wave_props, ui.section.size())
         test.eq(wave_size, size(232.0, 74.0))
         // the transport strip: tagged, capturing the press
-        list.at(strip_item, kids, 2)
-        ui.section(strip_props, _) = strip_item
+        ui.section(strip_props, _) = @list.at(kids, 2)
         map.get(ok(tag), strip_props, ui.section.tag())
         test.eq(tag, "play")
         // the press plays; the click rides beside it as the pressed-chrome
@@ -5417,12 +5371,9 @@ sound.duration(
     end
 
     test()::
-        sound.duration(d, 11025, 22050)
-        test.eq(d, 0.5)
-        sound.duration(z, 0, 8000)
-        test.eq(z, 0.0)
-        sound.duration(half, 1, 2)
-        test.eq(half, 0.5)
+        test.eq(@sound.duration(11025, 22050), 0.5)
+        test.eq(@sound.duration(0, 8000), 0.0)
+        test.eq(@sound.duration(1, 2), 0.5)
     end
 )
 
@@ -5517,8 +5468,7 @@ sound.envelope(
                 [snd, sound.data(), $80_00_FF_40]
             ]
         )
-        sound.envelope(env, 2, snd)
-        test.eq(env, [[-1.0, 0.0], [-0.5, 0.9921875]])
+        test.eq(@sound.envelope(2, snd), [[-1.0, 0.0], [-0.5, 0.9921875]])
         // little-endian pairs read as signed: -32768, 32767
         uuid.now(stereo)
         db.transact(
@@ -5531,8 +5481,7 @@ sound.envelope(
                 [stereo, sound.data(), $00_80_FF_7F]
             ]
         )
-        sound.envelope(env2, 1, stereo)
-        test.eq(env2, [[-1.0, 0.999969482421875]])
+        test.eq(@sound.envelope(1, stereo), [[-1.0, 0.999969482421875]])
         // more columns than frames: an empty range reads the baseline, and
         // a one-frame range reads that frame alone
         sound.envelope(env3, 8, snd)
@@ -5591,11 +5540,12 @@ sound.of(
     db.schema(predicate.builtin())
 
     test()::
-        sound.of(same, 4, 1, 8000, sound.encoding.pcm8u(), $80_80_80_80)
-        test.eq(same, $80_80_80_80)
+        test.eq(@sound.of(4, 1, 8000, sound.encoding.pcm8u(), $80_80_80_80), $80_80_80_80)
         // a stride-crossing stereo pcm16le triple: 2 frames, 2 channels, 2 bytes
-        sound.of(stereo, 2, 2, 44100, sound.encoding.pcm16le(), $00_80_00_80_FF_7F_FF_7F)
-        test.eq(stereo, $00_80_00_80_FF_7F_FF_7F)
+        test.eq(
+            @sound.of(2, 2, 44100, sound.encoding.pcm16le(), $00_80_00_80_FF_7F_FF_7F)
+            $00_80_00_80_FF_7F_FF_7F
+        )
         test.fail(sound.of($00, 4, 1, 8000, sound.encoding.pcm8u(), $80_80_80_80))
         catch(
             db.error.type_mismatch(exp1, got1)::
@@ -5810,14 +5760,11 @@ sound.silence(
     test()::
         sound.silence(s8, 3, 1, sound.encoding.pcm8u())
         test.eq(s8, $80_80_80)
-        sound.silence(s16, 2, 2, sound.encoding.pcm16le())
-        test.eq(s16, $00_00_00_00_00_00_00_00)
-        sound.silence(empty, 0, 1, sound.encoding.pcm8u())
-        test.eq(empty, $)
+        test.eq(@sound.silence(2, 2, sound.encoding.pcm16le()), $00_00_00_00_00_00_00_00)
+        test.eq(@sound.silence(0, 1, sound.encoding.pcm8u()), $)
         // the constructor lands on the gate's invariant: silence authored
         // through the gate round-trips
-        sound.of(round, 3, 1, 8000, sound.encoding.pcm8u(), s8)
-        test.eq(round, s8)
+        test.eq(@sound.of(3, 1, 8000, sound.encoding.pcm8u(), s8), s8)
         catch(
             db.error.type_mismatch(exp1, got1)::
                 test.eq(exp1, "positive int")
@@ -5889,14 +5836,12 @@ sound.view.bar(
     end
 
     test()::
-        sound.view.bar(bar, 0.0, 0.0, 10.0, 50.0, 20.0)
-        bar = ui.rect(props)
+        @sound.view.bar(0.0, 0.0, 10.0, 50.0, 20.0) = ui.rect(props)
         map.get(ok(pos), props, ui.rect.position())
         test.eq(pos, point(10.0, 50.0))
         map.get(ok(ext), props, ui.rect.size())
         test.eq(ext, size(1.0, 1.0))
-        sound.view.bar(tall, -1.0, 1.0, 0.0, 50.0, 20.0)
-        tall = ui.rect(props2)
+        @sound.view.bar(-1.0, 1.0, 0.0, 50.0, 20.0) = ui.rect(props2)
         map.get(ok(pos2), props2, ui.rect.position())
         test.eq(pos2, point(0.0, 30.0))
         map.get(ok(ext2), props2, ui.rect.size())

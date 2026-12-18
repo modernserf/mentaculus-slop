@@ -14,7 +14,7 @@ use crate::interp::lower;
 use crate::interp::printer::Idents;
 use crate::lexer::{Comment, Span, Tok, TokType, Trivia, lex};
 use crate::validator::{Entry, parse_entries};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// One registered lint rule: its frozen kebab-case name (directives embed
@@ -42,6 +42,14 @@ pub const RULES: &[Rule] = &[
     Rule {
         name: "splat-in-test",
         description: "splat-hoisted calls (@head(...)) never sit inside test.ok/test.fail arguments",
+    },
+    Rule {
+        name: "splat-slot",
+        description: "a splat-hoisted call's producer binds through its head slot (output-first, ADR-0117)",
+    },
+    Rule {
+        name: "splat-idiom",
+        description: "a bind-once/read-once output variable uses the splat idiom in splat-eligible positions (ADR-0117)",
     },
     Rule {
         name: "singleton-var",
@@ -552,6 +560,1241 @@ fn check_splat_in_test(entries: &[Entry], out: &mut Vec<Diagnostic>) {
     }
 }
 
+fn check_splat_slot(entries: &[Entry], out: &mut Vec<Diagnostic>) {
+    for entry in entries {
+        for item in &entry.items {
+            walk_ast(item, &mut |node| {
+                if let Ast::PrefixOp { op, operand } = &node.node
+                    && op == "@"
+                    && let Ast::Box { head, .. } = &operand.node
+                    && crate::interp::builtins::is_splat_denied_head(head)
+                {
+                    out.push(Diagnostic::warning(
+                        node.span,
+                        "splat-slot",
+                        format!(
+                            "splat @{head}(...) does not bind through {head}'s head slot (ADR-0117: splat only output-first producers)"
+                        ),
+                    ));
+                }
+            });
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SplatReadPlace {
+    Allowed,
+    Exempt,
+}
+
+#[derive(Debug, Clone)]
+struct SplatReadMeta {
+    place: SplatReadPlace,
+    cmp_sibling: Option<String>,
+    unify_other_head: Option<String>,
+}
+
+impl SplatReadMeta {
+    fn allowed() -> Self {
+        Self {
+            place: SplatReadPlace::Allowed,
+            cmp_sibling: None,
+            unify_other_head: None,
+        }
+    }
+
+    fn exempt() -> Self {
+        Self {
+            place: SplatReadPlace::Exempt,
+            cmp_sibling: None,
+            unify_other_head: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+enum SplatOccKind {
+    Head,
+    Bind { call_head: String },
+    Read(SplatReadMeta),
+    PatternBind,
+}
+
+#[derive(Debug, Clone)]
+struct SplatOcc {
+    span: Span,
+    order: usize,
+    item_id: usize,
+    path: Vec<usize>,
+    kind: SplatOccKind,
+}
+
+#[derive(Debug, Default)]
+struct SplatIdiomClause {
+    occs: HashMap<String, Vec<SplatOcc>>,
+    bound: HashSet<String>,
+    order: usize,
+    item_id: usize,
+    branch_id: usize,
+}
+
+fn is_splat_underscore(name: &str) -> bool {
+    name == "_" || name.starts_with('_')
+}
+
+fn is_comparison_op(op: &str) -> bool {
+    matches!(op, "=" | "==" | "!=" | "<" | ">" | "<=" | ">=")
+}
+
+fn is_nonproducer_call_head(head: &str) -> bool {
+    matches!(
+        head,
+        "=" | "=="
+            | "!="
+            | "<"
+            | ">"
+            | "<="
+            | ">="
+            | "test.ok"
+            | "test.fail"
+            | "test.eq"
+            | "catch"
+            | "provide"
+    )
+}
+
+impl SplatIdiomClause {
+    fn record(
+        &mut self,
+        name: &str,
+        span: Span,
+        kind: SplatOccKind,
+        item_id: usize,
+        path: &[usize],
+    ) {
+        if is_splat_underscore(name) {
+            return;
+        }
+        self.order += 1;
+        let occ = SplatOcc {
+            span,
+            order: self.order,
+            item_id,
+            path: path.to_vec(),
+            kind,
+        };
+        self.occs.entry(name.to_string()).or_default().push(occ);
+    }
+
+    fn mark_bound(&mut self, name: &str) {
+        if !is_splat_underscore(name) {
+            self.bound.insert(name.to_string());
+        }
+    }
+
+    fn record_outer_captures(&mut self, e: &Spanned<Ast>, item_id: usize, path: &[usize]) {
+        match &e.node {
+            Ast::Ident(name) => {
+                if self.bound.contains(name) {
+                    self.record(
+                        name,
+                        e.span,
+                        SplatOccKind::Read(SplatReadMeta::exempt()),
+                        item_id,
+                        path,
+                    );
+                }
+            }
+            Ast::List(items) => {
+                for i in items {
+                    self.record_outer_captures(i, item_id, path);
+                }
+            }
+            Ast::Map(items) => {
+                for i in items {
+                    match &i.node {
+                        MapItem::Bare(k) => self.record_outer_captures(k, item_id, path),
+                        MapItem::Pair { key, value } => {
+                            self.record_outer_captures(key, item_id, path);
+                            self.record_outer_captures(value, item_id, path);
+                        }
+                    }
+                }
+            }
+            Ast::Box { items, .. } => {
+                for i in items {
+                    self.record_outer_captures(i, item_id, path);
+                }
+            }
+            Ast::ListClause(params, body) => {
+                for p in params.iter().chain(body.iter()) {
+                    self.record_outer_captures(p, item_id, path);
+                }
+            }
+            Ast::BoxClause(_, params, body) => {
+                for p in params.iter().chain(body.iter()) {
+                    self.record_outer_captures(p, item_id, path);
+                }
+            }
+            Ast::VarClause(_, body) => {
+                for p in body {
+                    self.record_outer_captures(p, item_id, path);
+                }
+            }
+            Ast::BinaryOp { lhs, rhs, .. } => {
+                self.record_outer_captures(lhs, item_id, path);
+                self.record_outer_captures(rhs, item_id, path);
+            }
+            Ast::PrefixOp { operand, .. } => {
+                self.record_outer_captures(operand, item_id, path);
+            }
+            Ast::ListComp {
+                binding,
+                predicates,
+            }
+            | Ast::SetComp {
+                binding,
+                predicates,
+            } => {
+                self.record_outer_captures(binding, item_id, path);
+                for p in predicates {
+                    self.record_outer_captures(p, item_id, path);
+                }
+            }
+            Ast::MapComp {
+                key,
+                value,
+                predicates,
+            } => {
+                self.record_outer_captures(key, item_id, path);
+                self.record_outer_captures(value, item_id, path);
+                for p in predicates {
+                    self.record_outer_captures(p, item_id, path);
+                }
+            }
+            Ast::TryAnd { blocks } => {
+                for b in blocks {
+                    for i in b {
+                        self.record_outer_captures(i, item_id, path);
+                    }
+                }
+            }
+            Ast::TryThenElse {
+                try_block,
+                then_block,
+                else_block,
+            } => {
+                for i in try_block.iter().chain(then_block.iter()) {
+                    self.record_outer_captures(i, item_id, path);
+                }
+                if let Some(else_block) = else_block {
+                    for i in else_block {
+                        self.record_outer_captures(i, item_id, path);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn remember_anonymous_clause(
+        &mut self,
+        params: &[Spanned<Ast>],
+        body: &[Spanned<Ast>],
+        item_id: usize,
+        path: &[usize],
+    ) {
+        for p in params.iter().chain(body.iter()) {
+            self.record_outer_captures(p, item_id, path);
+        }
+    }
+
+    fn visit_head_param(
+        &mut self,
+        e: &Spanned<Ast>,
+        item_id: usize,
+        path: &[usize],
+        out: &mut Vec<Diagnostic>,
+    ) {
+        match &e.node {
+            Ast::Ident(name) => {
+                self.record(name, e.span, SplatOccKind::Head, item_id, path);
+                self.mark_bound(name);
+            }
+            Ast::List(items) => {
+                for i in items {
+                    self.visit_head_param(i, item_id, path, out);
+                }
+            }
+            Ast::Map(items) => {
+                for i in items {
+                    match &i.node {
+                        MapItem::Bare(k) => self.visit_head_param(k, item_id, path, out),
+                        MapItem::Pair { key, value } => {
+                            self.visit_head_param(key.as_ref(), item_id, path, out);
+                            self.visit_head_param(value.as_ref(), item_id, path, out);
+                        }
+                    }
+                }
+            }
+            Ast::Box { items, .. } => {
+                for i in items {
+                    self.visit_head_param(i, item_id, path, out);
+                }
+            }
+            Ast::ListClause(params, body) => {
+                self.remember_anonymous_clause(params, body, item_id, path);
+                analyze_splat_clause(params, body, out);
+            }
+            Ast::BoxClause(_, params, body) => analyze_splat_clause(params, body, out),
+            Ast::VarClause(_, body) => analyze_splat_clause(&[], body, out),
+            Ast::BinaryOp { lhs, rhs, .. } => {
+                self.visit_head_param(lhs, item_id, path, out);
+                self.visit_head_param(rhs, item_id, path, out);
+            }
+            Ast::PrefixOp { operand, .. } => {
+                self.visit_head_param(operand, item_id, path, out);
+            }
+            Ast::ListComp {
+                binding,
+                predicates,
+            }
+            | Ast::SetComp {
+                binding,
+                predicates,
+            } => {
+                self.visit_head_param(binding, item_id, path, out);
+                let params = std::slice::from_ref(binding.as_ref());
+                self.remember_anonymous_clause(params, predicates, item_id, path);
+                analyze_splat_clause(params, predicates, out);
+            }
+            Ast::MapComp {
+                key,
+                value,
+                predicates,
+            } => {
+                self.visit_head_param(key, item_id, path, out);
+                self.visit_head_param(value, item_id, path, out);
+                let params = [key.as_ref().clone(), value.as_ref().clone()];
+                self.remember_anonymous_clause(&params, predicates, item_id, path);
+                analyze_splat_clause(&params, predicates, out);
+            }
+            Ast::TryAnd { blocks } => {
+                for b in blocks {
+                    for i in b {
+                        self.visit_head_param(i, item_id, path, out);
+                    }
+                }
+            }
+            Ast::TryThenElse {
+                try_block,
+                then_block,
+                else_block,
+            } => {
+                for i in try_block.iter().chain(then_block.iter()) {
+                    self.visit_head_param(i, item_id, path, out);
+                }
+                if let Some(else_block) = else_block {
+                    for i in else_block {
+                        self.visit_head_param(i, item_id, path, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn process_sequence(
+        &mut self,
+        items: &[Spanned<Ast>],
+        path: &[usize],
+        out: &mut Vec<Diagnostic>,
+    ) {
+        for item in items {
+            self.item_id += 1;
+            let id = self.item_id;
+            self.process_goal_item(item, id, path, out);
+        }
+    }
+
+    fn next_branch(&mut self) -> usize {
+        self.branch_id += 1;
+        self.branch_id
+    }
+
+    fn process_goal_item(
+        &mut self,
+        item: &Spanned<Ast>,
+        item_id: usize,
+        path: &[usize],
+        out: &mut Vec<Diagnostic>,
+    ) {
+        match &item.node {
+            Ast::TryAnd { blocks } => {
+                for block in blocks {
+                    let seg = self.next_branch();
+                    let mut p = path.to_vec();
+                    p.push(seg);
+                    self.process_sequence(block, &p, out);
+                }
+            }
+            Ast::TryThenElse {
+                try_block,
+                then_block,
+                else_block,
+            } => {
+                let t = self.next_branch();
+                let mut tp = path.to_vec();
+                tp.push(t);
+                self.process_sequence(try_block, &tp, out);
+                let th = self.next_branch();
+                let mut thp = path.to_vec();
+                thp.push(th);
+                self.process_sequence(then_block, &thp, out);
+                if let Some(else_block) = else_block {
+                    let e = self.next_branch();
+                    let mut ep = path.to_vec();
+                    ep.push(e);
+                    self.process_sequence(else_block, &ep, out);
+                }
+            }
+            Ast::Box { head, items } if head == "catch" || head == "provide" => {
+                if let Some(handler) = items.first() {
+                    match &handler.node {
+                        Ast::BoxClause(_, params, body) => {
+                            self.remember_anonymous_clause(params, body, item_id, path);
+                            analyze_splat_clause(params, body, out);
+                        }
+                        Ast::ListClause(params, body) => {
+                            self.remember_anonymous_clause(params, body, item_id, path);
+                            analyze_splat_clause(params, body, out);
+                        }
+                        Ast::VarClause(_, body) => {
+                            self.remember_anonymous_clause(&[], body, item_id, path);
+                            analyze_splat_clause(&[], body, out);
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(Ast::List(body_items)) = items.get(1).map(|i| &i.node) {
+                    let seg = self.next_branch();
+                    let mut p = path.to_vec();
+                    p.push(seg);
+                    self.process_sequence(body_items, &p, out);
+                }
+            }
+            Ast::BoxClause(_, params, body) => {
+                analyze_splat_clause(params, body, out);
+            }
+            Ast::ListClause(params, body) => {
+                self.remember_anonymous_clause(params, body, item_id, path);
+                analyze_splat_clause(params, body, out);
+            }
+            Ast::VarClause(_, body) => {
+                analyze_splat_clause(&[], body, out);
+            }
+            Ast::Box { head, items } => {
+                if head == "test.ok" || head == "test.fail" {
+                    for arg in items {
+                        self.visit_expr_with_meta(
+                            arg,
+                            item_id,
+                            path,
+                            true,
+                            false,
+                            SplatReadMeta::exempt(),
+                            out,
+                        );
+                    }
+                    return;
+                }
+                if head == "test.eq" && items.len() == 2 {
+                    let lhs_sib = match &items[1].node {
+                        Ast::Ident(n) => Some(n.clone()),
+                        _ => None,
+                    };
+                    let rhs_sib = match &items[0].node {
+                        Ast::Ident(n) => Some(n.clone()),
+                        _ => None,
+                    };
+                    let lhs_unify = match &items[1].node {
+                        Ast::Box { head, .. } if head == "ok" || head == "fail" => {
+                            Some(head.clone())
+                        }
+                        _ => None,
+                    };
+                    let rhs_unify = match &items[0].node {
+                        Ast::Box { head, .. } if head == "ok" || head == "fail" => {
+                            Some(head.clone())
+                        }
+                        _ => None,
+                    };
+                    let mut lm = SplatReadMeta::allowed();
+                    lm.cmp_sibling = lhs_sib;
+                    lm.unify_other_head = lhs_unify;
+                    let mut rm = SplatReadMeta::allowed();
+                    rm.cmp_sibling = rhs_sib;
+                    rm.unify_other_head = rhs_unify;
+                    self.visit_pattern_with_meta(&items[0], item_id, path, false, lm, out);
+                    self.visit_pattern_with_meta(&items[1], item_id, path, false, rm, out);
+                    return;
+                }
+                let producer = !is_nonproducer_call_head(head)
+                    && !crate::interp::builtins::is_splat_denied_head(head);
+                if let Some(first) = items.first() {
+                    if producer {
+                        if let Ast::Ident(name) = &first.node
+                            && !is_splat_underscore(name)
+                        {
+                            if self.bound.contains(name) {
+                                self.record(
+                                    name,
+                                    first.span,
+                                    SplatOccKind::Read(SplatReadMeta::allowed()),
+                                    item_id,
+                                    path,
+                                );
+                            } else {
+                                self.record(
+                                    name,
+                                    first.span,
+                                    SplatOccKind::Bind {
+                                        call_head: head.clone(),
+                                    },
+                                    item_id,
+                                    path,
+                                );
+                                self.mark_bound(name);
+                            }
+                        } else {
+                            self.visit_pattern_with_meta(
+                                first,
+                                item_id,
+                                path,
+                                false,
+                                SplatReadMeta::allowed(),
+                                out,
+                            );
+                        }
+                    } else if is_comparison_op(head) {
+                        self.visit_pattern_with_meta(
+                            first,
+                            item_id,
+                            path,
+                            false,
+                            SplatReadMeta::allowed(),
+                            out,
+                        );
+                    } else {
+                        self.visit_expr_with_meta(
+                            first,
+                            item_id,
+                            path,
+                            false,
+                            false,
+                            SplatReadMeta::allowed(),
+                            out,
+                        );
+                    }
+                }
+                for arg in items.iter().skip(1) {
+                    self.visit_expr_with_meta(
+                        arg,
+                        item_id,
+                        path,
+                        false,
+                        false,
+                        SplatReadMeta::allowed(),
+                        out,
+                    );
+                }
+            }
+            Ast::BinaryOp { op, lhs, rhs } if is_comparison_op(op) => {
+                let lhs_sib = match &rhs.node {
+                    Ast::Ident(n) => Some(n.clone()),
+                    _ => None,
+                };
+                let rhs_sib = match &lhs.node {
+                    Ast::Ident(n) => Some(n.clone()),
+                    _ => None,
+                };
+                let lhs_unify = if op == "=" {
+                    match &rhs.node {
+                        Ast::Box { head, .. } if head == "ok" || head == "fail" => {
+                            Some(head.clone())
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let rhs_unify = if op == "=" {
+                    match &lhs.node {
+                        Ast::Box { head, .. } if head == "ok" || head == "fail" => {
+                            Some(head.clone())
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let mut lm = SplatReadMeta::allowed();
+                lm.cmp_sibling = lhs_sib;
+                lm.unify_other_head = lhs_unify;
+                let mut rm = SplatReadMeta::allowed();
+                rm.cmp_sibling = rhs_sib;
+                rm.unify_other_head = rhs_unify;
+                if op == "=" {
+                    self.visit_pattern_with_meta(lhs, item_id, path, false, lm, out);
+                    self.visit_pattern_with_meta(rhs, item_id, path, false, rm, out);
+                } else {
+                    self.visit_expr_with_meta(lhs, item_id, path, false, false, lm, out);
+                    self.visit_expr_with_meta(rhs, item_id, path, false, false, rm, out);
+                }
+            }
+            Ast::BinaryOp { lhs, rhs, .. } => {
+                self.visit_expr_with_meta(
+                    lhs,
+                    item_id,
+                    path,
+                    false,
+                    false,
+                    SplatReadMeta::allowed(),
+                    out,
+                );
+                self.visit_expr_with_meta(
+                    rhs,
+                    item_id,
+                    path,
+                    false,
+                    false,
+                    SplatReadMeta::allowed(),
+                    out,
+                );
+            }
+            Ast::PrefixOp { op, operand } if op == "@" => {
+                self.visit_expr_with_meta(
+                    operand,
+                    item_id,
+                    path,
+                    false,
+                    false,
+                    SplatReadMeta::allowed(),
+                    out,
+                );
+            }
+            Ast::PrefixOp { operand, .. } => {
+                self.visit_expr_with_meta(
+                    operand,
+                    item_id,
+                    path,
+                    false,
+                    false,
+                    SplatReadMeta::allowed(),
+                    out,
+                );
+            }
+            Ast::ListComp {
+                binding,
+                predicates,
+            }
+            | Ast::SetComp {
+                binding,
+                predicates,
+            } => {
+                let params = std::slice::from_ref(binding.as_ref());
+                self.remember_anonymous_clause(params, predicates, item_id, path);
+                analyze_splat_clause(params, predicates, out);
+            }
+            Ast::MapComp {
+                key,
+                value,
+                predicates,
+            } => {
+                let params = [key.as_ref().clone(), value.as_ref().clone()];
+                self.remember_anonymous_clause(&params, predicates, item_id, path);
+                analyze_splat_clause(&params, predicates, out);
+            }
+            Ast::Ident(name) => {
+                self.record(
+                    name,
+                    item.span,
+                    SplatOccKind::Read(SplatReadMeta::exempt()),
+                    item_id,
+                    path,
+                );
+            }
+            _ => {
+                self.visit_expr_with_meta(
+                    item,
+                    item_id,
+                    path,
+                    false,
+                    false,
+                    SplatReadMeta::allowed(),
+                    out,
+                );
+            }
+        }
+    }
+
+    fn visit_expr_with_meta(
+        &mut self,
+        e: &Spanned<Ast>,
+        item_id: usize,
+        path: &[usize],
+        in_assertion: bool,
+        direct_exempt: bool,
+        meta: SplatReadMeta,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        let effective = if in_assertion || direct_exempt {
+            SplatReadMeta {
+                place: SplatReadPlace::Exempt,
+                ..meta
+            }
+        } else {
+            meta
+        };
+        match &e.node {
+            Ast::Ident(name) => {
+                self.record(name, e.span, SplatOccKind::Read(effective), item_id, path);
+            }
+            Ast::List(items) => {
+                for i in items {
+                    self.visit_expr_with_meta(
+                        i,
+                        item_id,
+                        path,
+                        in_assertion,
+                        false,
+                        SplatReadMeta::allowed(),
+                        out,
+                    );
+                }
+            }
+            Ast::Map(items) => {
+                for i in items {
+                    match &i.node {
+                        MapItem::Bare(k) => self.visit_expr_with_meta(
+                            k,
+                            item_id,
+                            path,
+                            in_assertion,
+                            false,
+                            SplatReadMeta::allowed(),
+                            out,
+                        ),
+                        MapItem::Pair { key, value } => {
+                            self.visit_expr_with_meta(
+                                key,
+                                item_id,
+                                path,
+                                in_assertion,
+                                false,
+                                SplatReadMeta::allowed(),
+                                out,
+                            );
+                            self.visit_expr_with_meta(
+                                value,
+                                item_id,
+                                path,
+                                in_assertion,
+                                false,
+                                SplatReadMeta::allowed(),
+                                out,
+                            );
+                        }
+                    }
+                }
+            }
+            Ast::Box { items, .. } => {
+                for i in items {
+                    self.visit_expr_with_meta(
+                        i,
+                        item_id,
+                        path,
+                        in_assertion,
+                        true,
+                        SplatReadMeta::allowed(),
+                        out,
+                    );
+                }
+            }
+            Ast::ListClause(params, body) => {
+                self.remember_anonymous_clause(params, body, item_id, path);
+                analyze_splat_clause(params, body, out);
+            }
+            Ast::BoxClause(_, params, body) => analyze_splat_clause(params, body, out),
+            Ast::VarClause(_, body) => analyze_splat_clause(&[], body, out),
+            Ast::BinaryOp { op, lhs, rhs } => {
+                let lhs_sib = if is_comparison_op(op) {
+                    match &rhs.node {
+                        Ast::Ident(n) => Some(n.clone()),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let rhs_sib = if is_comparison_op(op) {
+                    match &lhs.node {
+                        Ast::Ident(n) => Some(n.clone()),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let lhs_unify = if op == "=" {
+                    match &rhs.node {
+                        Ast::Box { head, .. } if head == "ok" || head == "fail" => {
+                            Some(head.clone())
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let rhs_unify = if op == "=" {
+                    match &lhs.node {
+                        Ast::Box { head, .. } if head == "ok" || head == "fail" => {
+                            Some(head.clone())
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let mut lm = SplatReadMeta::allowed();
+                lm.cmp_sibling = lhs_sib;
+                lm.unify_other_head = lhs_unify;
+                let mut rm = SplatReadMeta::allowed();
+                rm.cmp_sibling = rhs_sib;
+                rm.unify_other_head = rhs_unify;
+                self.visit_expr_with_meta(lhs, item_id, path, in_assertion, false, lm, out);
+                self.visit_expr_with_meta(rhs, item_id, path, in_assertion, false, rm, out);
+            }
+            Ast::PrefixOp { op, operand } => {
+                if op == "@"
+                    && let Ast::Box { items, .. } = &operand.node
+                {
+                    for i in items {
+                        self.visit_expr_with_meta(
+                            i,
+                            item_id,
+                            path,
+                            in_assertion,
+                            false,
+                            SplatReadMeta::allowed(),
+                            out,
+                        );
+                    }
+                } else {
+                    self.visit_expr_with_meta(
+                        operand,
+                        item_id,
+                        path,
+                        in_assertion,
+                        false,
+                        SplatReadMeta::allowed(),
+                        out,
+                    );
+                }
+            }
+            Ast::ListComp {
+                binding,
+                predicates,
+            }
+            | Ast::SetComp {
+                binding,
+                predicates,
+            } => {
+                let params = std::slice::from_ref(binding.as_ref());
+                self.remember_anonymous_clause(params, predicates, item_id, path);
+                analyze_splat_clause(params, predicates, out);
+            }
+            Ast::MapComp {
+                key,
+                value,
+                predicates,
+            } => {
+                let params = [key.as_ref().clone(), value.as_ref().clone()];
+                self.remember_anonymous_clause(&params, predicates, item_id, path);
+                analyze_splat_clause(&params, predicates, out);
+            }
+            Ast::TryAnd { blocks } => {
+                for block in blocks {
+                    let seg = self.next_branch();
+                    let mut p = path.to_vec();
+                    p.push(seg);
+                    self.process_sequence(block, &p, out);
+                }
+            }
+            Ast::TryThenElse {
+                try_block,
+                then_block,
+                else_block,
+            } => {
+                let t = self.next_branch();
+                let mut tp = path.to_vec();
+                tp.push(t);
+                self.process_sequence(try_block, &tp, out);
+                let th = self.next_branch();
+                let mut thp = path.to_vec();
+                thp.push(th);
+                self.process_sequence(then_block, &thp, out);
+                if let Some(else_block) = else_block {
+                    let e = self.next_branch();
+                    let mut ep = path.to_vec();
+                    ep.push(e);
+                    self.process_sequence(else_block, &ep, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn visit_pattern_with_meta(
+        &mut self,
+        e: &Spanned<Ast>,
+        item_id: usize,
+        path: &[usize],
+        direct_exempt: bool,
+        meta: SplatReadMeta,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        let effective = if direct_exempt {
+            SplatReadMeta {
+                place: SplatReadPlace::Exempt,
+                ..meta
+            }
+        } else {
+            meta
+        };
+        match &e.node {
+            Ast::Ident(name) => {
+                if is_splat_underscore(name) {
+                    return;
+                }
+                if self.bound.contains(name) {
+                    self.record(name, e.span, SplatOccKind::Read(effective), item_id, path);
+                } else {
+                    self.record(name, e.span, SplatOccKind::PatternBind, item_id, path);
+                    self.mark_bound(name);
+                }
+            }
+            Ast::List(items) => {
+                for i in items {
+                    self.visit_pattern_with_meta(
+                        i,
+                        item_id,
+                        path,
+                        false,
+                        SplatReadMeta::allowed(),
+                        out,
+                    );
+                }
+            }
+            Ast::Map(items) => {
+                for i in items {
+                    match &i.node {
+                        MapItem::Bare(k) => self.visit_pattern_with_meta(
+                            k,
+                            item_id,
+                            path,
+                            false,
+                            SplatReadMeta::allowed(),
+                            out,
+                        ),
+                        MapItem::Pair { key, value } => {
+                            self.visit_pattern_with_meta(
+                                key,
+                                item_id,
+                                path,
+                                false,
+                                SplatReadMeta::allowed(),
+                                out,
+                            );
+                            self.visit_pattern_with_meta(
+                                value,
+                                item_id,
+                                path,
+                                false,
+                                SplatReadMeta::allowed(),
+                                out,
+                            );
+                        }
+                    }
+                }
+            }
+            Ast::Box { items, .. } => {
+                for i in items {
+                    self.visit_pattern_with_meta(
+                        i,
+                        item_id,
+                        path,
+                        true,
+                        SplatReadMeta::allowed(),
+                        out,
+                    );
+                }
+            }
+            Ast::ListClause(params, body) => {
+                self.remember_anonymous_clause(params, body, item_id, path);
+                analyze_splat_clause(params, body, out);
+            }
+            Ast::BoxClause(_, params, body) => analyze_splat_clause(params, body, out),
+            Ast::VarClause(_, body) => analyze_splat_clause(&[], body, out),
+            Ast::BinaryOp { lhs, rhs, .. } => {
+                self.visit_pattern_with_meta(
+                    lhs,
+                    item_id,
+                    path,
+                    false,
+                    SplatReadMeta::allowed(),
+                    out,
+                );
+                self.visit_pattern_with_meta(
+                    rhs,
+                    item_id,
+                    path,
+                    false,
+                    SplatReadMeta::allowed(),
+                    out,
+                );
+            }
+            Ast::PrefixOp { op, operand } => {
+                if op == "@" {
+                    self.visit_expr_with_meta(
+                        operand,
+                        item_id,
+                        path,
+                        false,
+                        false,
+                        SplatReadMeta::allowed(),
+                        out,
+                    );
+                } else {
+                    self.visit_pattern_with_meta(
+                        operand,
+                        item_id,
+                        path,
+                        false,
+                        SplatReadMeta::allowed(),
+                        out,
+                    );
+                }
+            }
+            Ast::ListComp {
+                binding,
+                predicates,
+            }
+            | Ast::SetComp {
+                binding,
+                predicates,
+            } => {
+                let params = std::slice::from_ref(binding.as_ref());
+                self.remember_anonymous_clause(params, predicates, item_id, path);
+                analyze_splat_clause(params, predicates, out);
+            }
+            Ast::MapComp {
+                key,
+                value,
+                predicates,
+            } => {
+                let params = [key.as_ref().clone(), value.as_ref().clone()];
+                self.remember_anonymous_clause(&params, predicates, item_id, path);
+                analyze_splat_clause(&params, predicates, out);
+            }
+            _ => {}
+        }
+    }
+
+    fn finish(self, out: &mut Vec<Diagnostic>) {
+        struct Candidate {
+            name: String,
+            bind_span: Span,
+            bind_head: String,
+            read_meta: SplatReadMeta,
+            bind_order: usize,
+            bind_item: usize,
+            bind_path: Vec<usize>,
+            read_order: usize,
+            read_item: usize,
+            read_path: Vec<usize>,
+        }
+        let mut raw: Vec<Candidate> = Vec::new();
+        for (name, occs) in &self.occs {
+            if occs.len() != 2 {
+                continue;
+            }
+            let bind = occs
+                .iter()
+                .find(|o| matches!(o.kind, SplatOccKind::Bind { .. }));
+            let read = occs
+                .iter()
+                .find(|o| matches!(o.kind, SplatOccKind::Read(_)));
+            let (Some(bind), Some(read)) = (bind, read) else {
+                continue;
+            };
+            let SplatOccKind::Bind { call_head } = &bind.kind else {
+                unreachable!()
+            };
+            let SplatOccKind::Read(read_meta) = &read.kind else {
+                unreachable!()
+            };
+            if bind.order >= read.order {
+                continue;
+            }
+            if bind.item_id == read.item_id {
+                continue;
+            }
+            if bind.path != read.path {
+                continue;
+            }
+            if read_meta.place != SplatReadPlace::Allowed {
+                continue;
+            }
+            raw.push(Candidate {
+                name: name.clone(),
+                bind_span: bind.span,
+                bind_head: call_head.clone(),
+                read_meta: read_meta.clone(),
+                bind_order: bind.order,
+                bind_item: bind.item_id,
+                bind_path: bind.path.clone(),
+                read_order: read.order,
+                read_item: read.item_id,
+                read_path: read.path.clone(),
+            });
+        }
+        raw.sort_by_key(|c| (c.bind_span.start, c.bind_span.end));
+        let raw_names: HashSet<String> = raw.iter().map(|c| c.name.clone()).collect();
+        for c in raw {
+            // Not a comparison/equality pair between two such bindings.
+            if let Some(sib) = &c.read_meta.cmp_sibling
+                && raw_names.contains(sib)
+            {
+                continue;
+            }
+            // Not an option-unwrap two-step (`ok(v) = opt` / `opt = ok(v)`).
+            if let Some(head) = &c.read_meta.unify_other_head
+                && (head == "ok" || head == "fail")
+            {
+                continue;
+            }
+            let _ = (
+                &c.bind_order,
+                &c.bind_item,
+                &c.bind_path,
+                &c.read_order,
+                &c.read_item,
+                &c.read_path,
+            );
+            out.push(Diagnostic::warning(
+                c.bind_span,
+                "splat-idiom",
+                format!(
+                    "variable {} is bound once by {}() and read once; use a splat (@{}()) or keep it with // lint:allow splat-idiom (ADR-0117)",
+                    c.name, c.bind_head, c.bind_head
+                ),
+            ));
+        }
+    }
+}
+
+fn analyze_splat_clause(params: &[Spanned<Ast>], body: &[Spanned<Ast>], out: &mut Vec<Diagnostic>) {
+    let mut analyzer = SplatIdiomClause::default();
+    for p in params {
+        analyzer.visit_head_param(p, 0, &[], out);
+    }
+    analyzer.process_sequence(body, &[], out);
+    analyzer.finish(out);
+}
+
+fn scan_item_for_splat_clauses(ast: &Spanned<Ast>, out: &mut Vec<Diagnostic>) {
+    match &ast.node {
+        Ast::ListClause(params, body) => analyze_splat_clause(params, body, out),
+        Ast::BoxClause(_, params, body) => analyze_splat_clause(params, body, out),
+        Ast::VarClause(_, body) => analyze_splat_clause(&[], body, out),
+        Ast::ListComp {
+            binding,
+            predicates,
+        }
+        | Ast::SetComp {
+            binding,
+            predicates,
+        } => {
+            let params = std::slice::from_ref(binding.as_ref());
+            analyze_splat_clause(params, predicates, out);
+        }
+        Ast::MapComp {
+            key,
+            value,
+            predicates,
+        } => {
+            let params = [key.as_ref().clone(), value.as_ref().clone()];
+            analyze_splat_clause(&params, predicates, out);
+        }
+        Ast::List(items) => {
+            for i in items {
+                scan_item_for_splat_clauses(i, out);
+            }
+        }
+        Ast::Map(items) => {
+            for i in items {
+                match &i.node {
+                    MapItem::Bare(k) => scan_item_for_splat_clauses(k, out),
+                    MapItem::Pair { key, value } => {
+                        scan_item_for_splat_clauses(key, out);
+                        scan_item_for_splat_clauses(value, out);
+                    }
+                }
+            }
+        }
+        Ast::Box { items, .. } => {
+            for i in items {
+                scan_item_for_splat_clauses(i, out);
+            }
+        }
+        Ast::BinaryOp { lhs, rhs, .. } => {
+            scan_item_for_splat_clauses(lhs, out);
+            scan_item_for_splat_clauses(rhs, out);
+        }
+        Ast::PrefixOp { operand, .. } => scan_item_for_splat_clauses(operand, out),
+        Ast::TryAnd { blocks } => {
+            for b in blocks {
+                for i in b {
+                    scan_item_for_splat_clauses(i, out);
+                }
+            }
+        }
+        Ast::TryThenElse {
+            try_block,
+            then_block,
+            else_block,
+        } => {
+            for i in try_block.iter().chain(then_block.iter()) {
+                scan_item_for_splat_clauses(i, out);
+            }
+            if let Some(else_block) = else_block {
+                for i in else_block {
+                    scan_item_for_splat_clauses(i, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn check_splat_idiom(entries: &[Entry], out: &mut Vec<Diagnostic>) {
+    for entry in entries {
+        for item in &entry.items {
+            scan_item_for_splat_clauses(item, out);
+        }
+    }
+}
+
 /// The complete wave-1 syntactic pass over parsed entries.
 fn check_wave1(
     path: &Path,
@@ -566,6 +1809,7 @@ fn check_wave1(
         check_doc_bare_string(entries, out);
     }
     check_splat_in_test(entries, out);
+    check_splat_slot(entries, out);
 }
 
 fn has_db_schema(entry: &Entry) -> bool {
@@ -695,6 +1939,7 @@ pub fn lint_file(path: impl AsRef<Path>, src: &str) -> Vec<Diagnostic> {
     let (directives, mut diagnostics) = collect_directives(&entries, &attached);
     check_wave1(path, &entries, &attached, &mut diagnostics);
     check_wave2(&entries, &mut diagnostics);
+    check_splat_idiom(&entries, &mut diagnostics);
     apply_suppression(&directives, &mut diagnostics);
     diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
     diagnostics
@@ -769,6 +2014,8 @@ mod tests {
             "refs-block",
             "doc-bare-string",
             "splat-in-test",
+            "splat-slot",
+            "splat-idiom",
             "singleton-var",
             "unused-param",
             "reserved-shadow",
@@ -923,6 +2170,114 @@ mod tests {
                 .any(|d| d.rule == "singleton-var" || d.rule == "unused-param"),
             "{diags:?}"
         );
+    }
+
+    #[test]
+    fn splat_slot_flags_denied_heads_and_passes_user_clauses() {
+        let hazard = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) test():: test.eq(@db.datom(m, a), x) end)\n";
+        let diags = lint_source(hazard);
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.rule == "splat-slot" && d.message.contains("db.datom")),
+            "{diags:?}"
+        );
+        let box_read = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) test():: foo(@box(v, h, items), x) end)\n";
+        let diags = lint_source(box_read);
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.rule == "splat-slot" && d.message.contains("box")),
+            "{diags:?}"
+        );
+        let user = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) test():: foo(@my.producer(x)) end)\n";
+        assert!(!lint_source(user).iter().any(|d| d.rule == "splat-slot"));
+    }
+
+    #[test]
+    fn splat_slot_suppression() {
+        let src = "// lint:allow splat-slot\n// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) test():: test.eq(@db.datom(m, a), x) end)\n";
+        assert!(!lint_source(src).iter().any(|d| d.rule == "splat-slot"));
+    }
+
+    #[test]
+    fn splat_idiom_flags_signature_conversion() {
+        let src = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) test():: list.length(n, xs) test.eq(n, 3) end)\n";
+        let diags = lint_source(src);
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.rule == "splat-idiom" && d.message.contains("n")),
+            "{diags:?}"
+        );
+    }
+
+    #[test]
+    fn splat_idiom_keeps_comparison_pair() {
+        let src = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) test():: list.length(n1, xs) list.length(n2, ys) test.eq(n1, n2) end)\n";
+        let diags = lint_source(src);
+        assert!(!diags.iter().any(|d| d.rule == "splat-idiom"), "{diags:?}");
+        let unify = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) [n1, n2]:: list.length(n1, xs) list.length(n2, ys) n1 = n2 end)\n";
+        let diags = lint_source(unify);
+        assert!(!diags.iter().any(|d| d.rule == "splat-idiom"), "{diags:?}");
+    }
+
+    #[test]
+    fn splat_idiom_keeps_option_unwrap_two_steps() {
+        let pattern = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) test():: map.get(ok(size), props, key) test.eq(size, 3) end)\n";
+        let diags = lint_source(pattern);
+        assert!(!diags.iter().any(|d| d.rule == "splat-idiom"), "{diags:?}");
+        let two_step = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) test():: map.get(opt, props, key) ok(size) = opt test.eq(size, 3) end)\n";
+        let diags = lint_source(two_step);
+        assert!(!diags.iter().any(|d| d.rule == "splat-idiom"), "{diags:?}");
+    }
+
+    #[test]
+    fn splat_idiom_keeps_conditionality_mismatch() {
+        let src = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) test():: try list.length(n, xs) then ok() else ok() end test.eq(n, 3) end)\n";
+        let diags = lint_source(src);
+        assert!(!diags.iter().any(|d| d.rule == "splat-idiom"), "{diags:?}");
+        let inside = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) test():: list.length(n, xs) try test.eq(n, 3) then ok() else ok() end end)\n";
+        let diags = lint_source(inside);
+        assert!(!diags.iter().any(|d| d.rule == "splat-idiom"), "{diags:?}");
+    }
+
+    #[test]
+    fn splat_idiom_exempts_head_params_and_tree_items() {
+        let head =
+            "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) [n]:: list.length(n, xs) end)\n";
+        assert!(!lint_source(head).iter().any(|d| d.rule == "splat-idiom"));
+        let tree = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) test():: list.length(n, xs) tree = ui.section(props, n) end)\n";
+        let diags = lint_source(tree);
+        assert!(!diags.iter().any(|d| d.rule == "splat-idiom"), "{diags:?}");
+    }
+
+    #[test]
+    fn splat_idiom_exempts_assertion_wrapper_reads() {
+        let src = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) test():: list.length(n, xs) test.ok(n > 0) end)\n";
+        let diags = lint_source(src);
+        assert!(!diags.iter().any(|d| d.rule == "splat-idiom"), "{diags:?}");
+    }
+
+    #[test]
+    fn splat_idiom_readability_directive_and_formatter_idempotence() {
+        let src = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) test():: list.length(n, xs) test.eq(n, 3) end)\n";
+        let suppressed = "// lint:allow splat-idiom\n// Refs: stdlib.md\na(db.doc([text.para([\"x\"])]) test():: list.length(n, xs) test.eq(n, 3) end)\n";
+        assert!(
+            !lint_source(suppressed)
+                .iter()
+                .any(|d| d.rule == "splat-idiom")
+        );
+        // Attr-level directive inside the entry covers the test attr.
+        let attr = "// Refs: stdlib.md\na(db.doc([text.para([\"x\"])])\n    // lint:allow splat-idiom\n    test():: list.length(n, xs) test.eq(n, 3) end)\n";
+        assert!(!lint_source(attr).iter().any(|d| d.rule == "splat-idiom"));
+        let formatted = crate::formatter::format_source(suppressed).expect("formats");
+        assert!(formatted.contains("// lint:allow splat-idiom"));
+        assert_eq!(
+            crate::formatter::format_source(&formatted).expect("reformats"),
+            formatted
+        );
+        let _ = src;
     }
 
     #[test]

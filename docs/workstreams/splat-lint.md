@@ -42,3 +42,5 @@ Commit: `splat-lint: the splat-slot and splat-idiom rules`
 - `src/lint.rs` (registry + rules + fixtures), the builtin-head table's registry rider, `mnt/` conformance edits.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 - Merge-order note: the corpus edits here are clause-body rewrites; they rebase cleanly against the hug workstream's layout-only churn (different hunks), but if both are in flight, land hug first and re-run this slice's gates on the rebased result.
+
+Status: merged into main on 2026-12-19.

@@ -82,8 +82,7 @@ ui.board(
         ui.rect(bprops) = border
         map.get(ok(ui.board.window.style()), bprops, ui.rect.style())
         // absent viewport: the declared default reads, and the mark stays off
-        ui.view.param.of(v, m, ui.board.viewport())
-        test.eq(point(0.0, 0.0), v)
+        test.eq(point(0.0, 0.0), @ui.view.param.of(m, ui.board.viewport()))
         db.transact(_, [[m, ui.board.viewport(), point(30.0, 20.0)]])
         apply([panned, m], rclause)
         ui.section(_, [border, mark]) = panned
@@ -128,26 +127,28 @@ ui.board.export(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, board]::
         try
             db.datom(board, db.ident(), _)
         then
             ok()
         else
-            uuid.format(bid, board)
-            string.concat(m1, "cannot export board ", bid)
-            string.concat(
-                m2
-                m1
-                ": it has no db.ident; give the board a db.ident before exporting"
+            string.concat(m1, "cannot export board ", @uuid.format(board))
+            throw(
+                @string.concat(
+                    m1
+                    ": it has no db.ident; give the board a db.ident before exporting"
+                )
             )
-            throw(m2)
         end
         db.entity.entry(board_entry, board)
-        ui.board.export.morphs(morphs, [board])
-        list.sort(sorted, morphs)
-        list.map(morph_entries, sorted, [entry, m]:: db.entity.entry(entry, m) end)
-        list.append(all, [board_entry], morph_entries)
+        list.sort(sorted, @ui.board.export.morphs([board]))
+        list.append(
+            all
+            [board_entry]
+            @list.map(sorted, [entry, m]:: db.entity.entry(entry, m) end)
+        )
         string.join(out, all, "\n\n")
     end
 
@@ -231,6 +232,7 @@ ui.board.export.enqueue(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [pending, seen, pending0, kids, seen0]::
         try
             list.cons(kids, k, rest)
@@ -241,8 +243,7 @@ ui.board.export.enqueue(
                 ui.board.export.enqueue(pending, seen, pending0, rest, seen0)
             else
                 list.append(pending1, pending0, [k])
-                list.append(seen1, seen0, [k])
-                ui.board.export.enqueue(pending, seen, pending1, rest, seen1)
+                ui.board.export.enqueue(pending, seen, pending1, rest, @list.append(seen0, [k]))
             end
         else
             pending = pending0
@@ -282,12 +283,18 @@ ui.board.export.walk(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, pending, seen]::
         try
             list.cons(pending, parent, rest)
         then
-            list.collect(kids, [k]:: db.datom(k, ui.morph.parent(), parent) end)
-            ui.board.export.enqueue(pending2, seen2, rest, kids, seen)
+            ui.board.export.enqueue(
+                pending2
+                seen2
+                rest
+                @list.collect([k]:: db.datom(k, ui.morph.parent(), parent) end)
+                seen
+            )
             ui.board.export.walk(out, pending2, seen2)
         else
             out = seen
@@ -441,6 +448,7 @@ ui.button.cell(
         )
     end
 
+    // lint:allow splat-idiom
     test("the cell renders the content over the square chrome, tag and content apart")::
         ui.button.cell(
             sec
@@ -469,6 +477,7 @@ ui.button.cell(
         ui.text(_, "\"alpha\"") = text_el
     end
 
+    // lint:allow splat-idiom
     test("the disabled cell drops capture and press, keeps the tag")::
         ui.button.cell(
             off
@@ -1053,8 +1062,7 @@ ui.button.preset(
                 map.get(ok(ui.press(_, _)), props, ui.section.press())
                 map.get(ok(size(w, _)), props, ui.section.size())
                 test.eq(80.0, w)
-                list.member(label_el, kids)
-                ui.text(_, "go") = label_el
+                ui.text(_, "go") = @list.member(kids)
         ]
         list.length(4, checked)
         // disabled: absent events -- no capture prop, no press prop (the
@@ -1518,6 +1526,7 @@ ui.doc.links(
     ])
     db.schema(predicate.builtin())
 
+    // lint:allow splat-idiom
     test()::
         // normalized block list: one record per link, target preserved
         ui.doc.links(one, [text.para(["see ", text.link("doc.md § A", ["the doc"]), "."])], 200.0)
@@ -1537,8 +1546,7 @@ ui.doc.links(
             400.0
         )
         test.eq(2, @list.length(two))
-        list.collect(idxs, [i]:: list.member(r, two), ui.doc.link(_, i, _, _) = r end)
-        test.eq([0, 1], idxs)
+        test.eq([0, 1], @list.collect([i]:: list.member(r, two), ui.doc.link(_, i, _, _) = r end))
         // a wrapped link run splits into fragments sharing index and target
         ui.doc.links(
             wrapped
@@ -1567,8 +1575,7 @@ ui.doc.links(
         test.ok(w3 != w4)
         test.ok(h3 != h4)
         // bare strings sit at the normalization boundary: text.of lifts them
-        text.of(norm, "plain string")
-        ui.doc.links(none, norm, 200.0)
+        ui.doc.links(none, @text.of("plain string"), 200.0)
         test.eq([], none)
         catch(
             db.error.type_mismatch(exp1, _):: test.eq("document block list", exp1) end
@@ -1708,13 +1715,12 @@ ui.doc.view(
     db.schema(predicate.builtin())
 
     test()::
-        ui.doc.view(tree, [text.para(["hi there"])], 80.0)
-        ui.section(props, [sec]) = tree
+        ui.section(props, [sec]) = @ui.doc.view([text.para(["hi there"])], 80.0)
         map.get(ok(size(80.0, 12.0)), props, ui.section.size())
         ui.section(_, [frag]) = sec
         ui.text(_, "hi there") = frag
-        ui.doc.view(styled, [text.para(["hi there"])], 80.0, ui.button.label.style())
-        ui.section(props4, [sec4]) = styled
+        ui.section(props4, [sec4])
+        = @ui.doc.view([text.para(["hi there"])], 80.0, ui.button.label.style())
         map.get(ok(size(80.0, 16.0)), props4, ui.section.size())
         ui.section(_, [frag4]) = sec4
         ui.text(frag_props, "hi there") = frag4
@@ -1793,10 +1799,11 @@ ui.element.size(
     end
 
     test()::
-        ui.element.size(s1, ui.section({ui.section.size() => size(3.0, 4.0)}, []))
-        test.eq(size(3.0, 4.0), s1)
-        ui.element.size(s2, ui.rect({ui.rect.size() => size(5.0, 6.0)}))
-        test.eq(size(5.0, 6.0), s2)
+        test.eq(
+            size(3.0, 4.0)
+            @ui.element.size(ui.section({ui.section.size() => size(3.0, 4.0)}, []))
+        )
+        test.eq(size(5.0, 6.0), @ui.element.size(ui.rect({ui.rect.size() => size(5.0, 6.0)})))
         catch(
             db.error(e1)::
                 test.eq(db.error.type_mismatch("a size-carrying element", ui.text({}, "x")), e1)
@@ -2389,8 +2396,7 @@ ui.field.edit(
                 try
                     ev = ui.event.pointer.move(point(mx, _))
                 then
-                    ui.field.index.at(j, mx, style, s)
-                    out = [s, j, a]
+                    out = [s, @ui.field.index.at(mx, style, s), a]
                 else
                     out = [s, c, a]
                 end
@@ -2464,6 +2470,7 @@ ui.field.index.at(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, x, style, s]::
         string.graphemes(gs, s)
         string.length(n, s)
@@ -2472,8 +2479,7 @@ ui.field.index.at(
             [b]::
                 range.to(b, 1, n + 1)
                 ui.field.splice(pre, s, b - 1, n, "")
-                list.at(g, gs, b - 1)
-                @font.measure(pre, style) + @font.measure(g, style) / 2.0 <= x
+                @font.measure(pre, style) + @font.measure(@list.at(gs, b - 1), style) / 2.0 <= x
             end
         )
     end
@@ -2482,19 +2488,17 @@ ui.field.index.at(
         // the body face's measured midpoints: "hello world" at x 0 is the
         // start, past the h puts the caret at 1, past the text clamps to
         // the length
-        ui.field.index.at(i0, 0.0, ui.doc.style.body(), "hello world")
-        test.eq(i0, 0)
-        ui.field.index.at(
-            i1
-            @font.measure("h", ui.doc.style.body()) + 1.0
-            ui.doc.style.body()
-            "hello world"
+        test.eq(@ui.field.index.at(0.0, ui.doc.style.body(), "hello world"), 0)
+        test.eq(
+            @ui.field.index.at(
+                @font.measure("h", ui.doc.style.body()) + 1.0
+                ui.doc.style.body()
+                "hello world"
+            )
+            1
         )
-        test.eq(i1, 1)
-        ui.field.index.at(ipast, 9999.0, ui.doc.style.body(), "hello world")
-        test.eq(ipast, 11)
-        ui.field.index.at(iempty, 50.0, ui.doc.style.body(), "")
-        test.eq(iempty, 0)
+        test.eq(@ui.field.index.at(9999.0, ui.doc.style.body(), "hello world"), 11)
+        test.eq(@ui.field.index.at(50.0, ui.doc.style.body(), ""), 0)
     end
 )
 
@@ -2512,10 +2516,8 @@ ui.field.insert(
 
     [out, s, c, a, text]::
         ord.min(lo, a, c)
-        string.length(w, text)
-        caret = lo + w
-        ui.field.splice(spliced, s, lo, @ord.max(a, c), text)
-        out = [spliced, caret, caret]
+        caret = lo + @string.length(text)
+        out = [@ui.field.splice(s, lo, @ord.max(a, c), text), caret, caret]
     end
 
     test()::
@@ -2636,26 +2638,25 @@ ui.field.splice(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, s, i, j, insertion]::
         string.graphemes(gs, s)
         string.length(n, s)
         before = [g for range.to(k, 0, i), list.at(g, gs, k)]
         after = [g for range.to(k, j, n), list.at(g, gs, k)]
-        string.concat(left, @string.join(before, ""), insertion)
-        string.concat(out, left, @string.join(after, ""))
+        string.concat(
+            out
+            @string.concat(@string.join(before, ""), insertion)
+            @string.join(after, "")
+        )
     end
 
     test()::
-        ui.field.splice(out, "hello", 1, 3, "L")
-        test.eq("hLlo", out)
-        ui.field.splice(ins, "hello", 2, 2, ", world")
-        test.eq("he, worldllo", ins)
-        ui.field.splice(app, "hello", 5, 5, "!")
-        test.eq("hello!", app)
-        ui.field.splice(del, "hello", 1, 4, "")
-        test.eq("ho", del)
-        ui.field.splice(clip, "hello", 3, 99, "")
-        test.eq("hel", clip)
+        test.eq("hLlo", @ui.field.splice("hello", 1, 3, "L"))
+        test.eq("he, worldllo", @ui.field.splice("hello", 2, 2, ", world"))
+        test.eq("hello!", @ui.field.splice("hello", 5, 5, "!"))
+        test.eq("ho", @ui.field.splice("hello", 1, 4, ""))
+        test.eq("hel", @ui.field.splice("hello", 3, 99, ""))
     end
 )
 
@@ -2688,8 +2689,7 @@ ui.field.view(
         string.length(n2, s)
         ui.field.splice(cpre, s, c, n2, "")
         cx = 4.0 + @font.measure(cpre, text_style)
-        ui.field.splice(lpre, s, @ord.min(a, c), n2, "")
-        font.measure(lw, lpre, text_style)
+        font.measure(lw, @ui.field.splice(s, @ord.min(a, c), n2, ""), text_style)
         ui.field.splice(hpre, s, @ord.max(a, c), n2, "")
         sx = 4.0 + lw
         sw = @font.measure(hpre, text_style) - lw
@@ -2717,8 +2717,8 @@ ui.field.view(
         // the "h" advance), the selection over "el" hugging its measures,
         // the band centered on the caller's line height
         w1 = 240.0
-        ui.field.view(
-            tree
+        ui.section(props, children)
+        = @ui.field.view(
             "hello"
             1
             3
@@ -2728,7 +2728,6 @@ ui.field.view(
             ui.doc.style.body()
             ui.style.field.select()
         )
-        ui.section(props, children) = tree
         map.get(ok(ui.capture(kinds)), props, ui.section.capture())
         test.eq({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}, kinds)
         map.get(ok(ui.caret(cp, ch)), props, ui.section.caret())
@@ -2827,10 +2826,15 @@ ui.font(
     db.schema(ui.view())
     ui.view.of(ui.font())
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(family)])
-        list.collect(specs, [row]:: db.datom(ui.font(inst, family)), ui.font.spec(row, inst) end)
-        ui.font.specs(sections, specs, w, 4.0)
+        ui.font.specs(
+            sections
+            @list.collect([row]:: db.datom(ui.font(inst, family)), ui.font.spec(row, inst) end)
+            w
+            4.0
+        )
         list.append(
             kids
             [
@@ -2895,11 +2899,10 @@ ui.font(
         test.eq(14.0, sz1)
         // the readout measures the whole pangram unwrapped in the picked
         // style -- the shared specimen text, never a second literal
-        ui.font.sample(sample)
         test.eq(
             @string.concat(
                 "font.body.regular  --  native 12  blank 4  --  "
-                @string.render(@font.measure(sample, st1))
+                @string.render(@font.measure(@ui.font.sample(), st1))
             )
             line
         )
@@ -3197,11 +3200,11 @@ ui.font.instance(
     db.schema(ui.view())
     ui.view.of(ui.font.instance())
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(inst)])
         ui.font.instance.pitch(pitch, inst)
-        font.characters(cps, inst)
-        ui.font.instance.rows(rows, inst, cps, pitch, 4.0)
+        ui.font.instance.rows(rows, inst, @font.characters(inst), pitch, 4.0)
         list.append(
             kids
             [
@@ -3354,13 +3357,12 @@ ui.font.instance.row(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [kids, inst, cp]::
         font.glyph(ch, inst, cp)
         db.pull(ch, [ui.font.character.width(wd), ui.font.character.offset(off)])
-        string.concat(c1, @string.render(cp), " x ")
-        string.concat(c2, c1, @string.render(wd))
-        string.concat(c3, c2, " @ ")
-        string.concat(label, c3, @string.render(off))
+        string.concat(c2, @string.concat(@string.render(cp), " x "), @string.render(wd))
+        string.concat(label, @string.concat(c2, " @ "), @string.render(off))
         kids = [
             ui.image({ui.image.image() => ch, ui.image.position() => point(2.0, 1.0)})
             ui.text(
@@ -3381,6 +3383,7 @@ ui.font.instance.rows(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [rows, inst, cps, pitch, y]::
         try
             list.cons(cps, cp, rest)
@@ -3424,6 +3427,7 @@ ui.font.metrics(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [meta, inst]::
         db.pull(
             inst
@@ -3435,8 +3439,7 @@ ui.font.metrics(
             ]
         )
         native = a + d + g
-        string.concat(m1, "native ", @string.render(native))
-        string.concat(m2, m1, "  blank ")
+        string.concat(m2, @string.concat("native ", @string.render(native)), "  blank ")
         string.concat(meta, m2, @string.render(b))
     end
 )
@@ -3464,8 +3467,11 @@ ui.font.place(
         try
             ok(st) = sample_opt
         then
-            string.concat(j1, label, "  --  ")
-            string.concat(line, j1, @string.render(@font.measure(sample, st)))
+            string.concat(
+                line
+                @string.concat(label, "  --  ")
+                @string.render(@font.measure(sample, st))
+            )
             ui.doc.view(doc_el, [text.para([sample])], w, st)
             ui.element.size(sz, doc_el)
             size(_, doc_h) = sz
@@ -3549,11 +3555,11 @@ ui.font.spec(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [spec, inst]::
         db.datom(inst, db.ident(), name)
         ui.font.metrics(meta, inst)
-        string.concat(l1, name, "  --  ")
-        string.concat(label, l1, meta)
+        string.concat(label, @string.concat(name, "  --  "), meta)
         // the pick is single-solution by construction: collect the
         // referencing styles (db.datom streams entity order), the
         // native-zoom ones first -- list.first takes the head of whichever
@@ -3576,17 +3582,14 @@ ui.font.spec(
         // headline.regular's referencing styles are all native-zoom (the
         // heading style moved to the large cut) -- the button label stands
         // (first in entity order)
-        ui.font.spec(row, font.headline.regular())
-        row = [_, ok(ui.button.label.style())]
+        @ui.font.spec(font.headline.regular()) = [_, ok(ui.button.label.style())]
         // the large cut's referencing style is the heading style, at its
         // native 1x -- the row reads at its own size
-        ui.font.spec(row_l, font.headline.large())
-        row_l = [_, ok(ui.doc.style.heading())]
+        @ui.font.spec(font.headline.large()) = [_, ok(ui.doc.style.heading())]
         // body's referencing styles are all 1x -- the first in entity order
         // stands (the demo scene's body style; pinned structurally, same
         // face and size as the doc view's body style)
-        ui.font.spec(row_b, font.body.regular())
-        row_b = [_, ok(st_b)]
+        @ui.font.spec(font.body.regular()) = [_, ok(st_b)]
         test.ok(db.datom(ui.style.font_face(st_b, font.body.regular())))
         db.datom(ui.style.font_size(st_b, sz_b))
         test.eq(14.0, sz_b)
@@ -3603,13 +3606,13 @@ ui.font.specs(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [sections, specs, w, y]::
         try
             list.cons(specs, sp, rest)
         then
             ui.font.place(section, y_next, sp, w, y)
-            ui.font.specs(rest_sections, rest, w, y_next)
-            list.append(sections, [section], rest_sections)
+            list.append(sections, [section], @ui.font.specs(rest, w, y_next))
         else
             sections = []
         end
@@ -3704,8 +3707,7 @@ ui.image.frames(
     test()::
         uuid.now(b1)
         uuid.now(b2)
-        ui.image.frames(frames, [b1, b2], size(32.0, 16.0))
-        frames = [f1, f2]
+        @ui.image.frames([b1, b2], size(32.0, 16.0)) = [f1, f2]
         ui.section(p1, _) = f1
         map.get(ok(size(32.0, 16.0)), p1, ui.section.size())
         map.get(ok(point(0.0, 0.0)), p1, ui.section.position())
@@ -3719,8 +3721,7 @@ ui.image.frames(
         ui.image(ip2) = img2
         map.get(ok(ref2), ip2, ui.image.image())
         test.eq(b2, ref2)
-        ui.image.frames(none, [], size(8.0, 8.0))
-        test.eq([], none)
+        test.eq([], @ui.image.frames([], size(8.0, 8.0)))
     end
 )
 
@@ -3814,8 +3815,8 @@ ui.input.body(
         map.get(ok(w), params, ui.input.width())
         map.get(ok(pos), params, ui.input.position())
         state = [s, c, a]
-        ui.field.view(field, s, c, a, w, 20.0, 14.0, ui.input.body.text(), ui.style.field.select())
-        ui.section(walk_props, walk_kids) = field
+        ui.section(walk_props, walk_kids)
+        = @ui.field.view(s, c, a, w, 20.0, 14.0, ui.input.body.text(), ui.style.field.select())
         map.remove(fprops0, walk_props, ui.section.capture())
         // the focused key (ADR-0111): the option read distinguishes the
         // three cases -- absent keeps the walk's caret, ok() keeps,
@@ -3869,6 +3870,7 @@ ui.input.body(
         )
     end
 
+    // lint:allow splat-idiom
     test()::
         ui.input.body(
             inp
@@ -4046,18 +4048,8 @@ ui.input.headline(
         map.get(ok(w), params, ui.input.width())
         map.get(ok(pos), params, ui.input.position())
         state = [s, c, a]
-        ui.field.view(
-            field
-            s
-            c
-            a
-            w
-            22.0
-            16.0
-            ui.input.headline.text()
-            ui.style.field.select()
-        )
-        ui.section(walk_props, walk_kids) = field
+        ui.section(walk_props, walk_kids)
+        = @ui.field.view(s, c, a, w, 22.0, 16.0, ui.input.headline.text(), ui.style.field.select())
         map.remove(fprops0, walk_props, ui.section.capture())
         // the focused key (ADR-0111): the option read distinguishes the
         // three cases -- absent keeps the walk's caret, ok() keeps,
@@ -4111,6 +4103,7 @@ ui.input.headline(
         )
     end
 
+    // lint:allow splat-idiom
     test()::
         ui.input.headline(
             inp
@@ -4250,6 +4243,7 @@ ui.input.preset(
     ])
     db.schema(db.schema())
 
+    // lint:allow splat-idiom
     test()::
         members = [
             [component, clause]
@@ -4571,6 +4565,7 @@ ui.layout(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, params, children]::
         map.get(d_hit, params, ui.layout.direction())
         map.get(j_hit, params, ui.layout.justify())
@@ -4648,8 +4643,7 @@ ui.layout(
             [st, kid, st2]::
                 [cur, rest] = st
                 list.cons(rest, c, rest2)
-                ui.element.size(sz, c)
-                apply([main_len, sz], main_of)
+                apply([main_len, @ui.element.size(c)], main_of)
                 apply([at, cur], pos_of)
                 try
                     c = ui.section(cp, ckids)
@@ -4669,8 +4663,7 @@ ui.layout(
                 st2 = [cur + main_len + gap, rest2]
             end
         )
-        map.remove(p1, params, ui.layout.direction())
-        map.remove(p2, p1, ui.layout.justify())
+        map.remove(p2, @map.remove(params, ui.layout.direction()), ui.layout.justify())
         map.remove(p3, p2, ui.layout.gap())
         map.get(pos_hit, params, ui.section.position())
         try pos_hit = ok(origin0) then origin = origin0 else origin = point(0.0, 0.0) end
@@ -4686,6 +4679,7 @@ ui.layout(
         out = ui.section(out_props, placed)
     end
 
+    // lint:allow splat-idiom
     test()::
         // the plain vertical stack: pack extent, gap 0 -- the value shape
         ui.layout(
@@ -4825,17 +4819,13 @@ ui.layout(
         map.get(ok(capk_at), capp2, ui.rect.position())
         test.eq(point(0.0, 0.0), capk_at)
         // an honored output position: the section sits where the map says
-        ui.layout(
-            nest
-            {ui.section.position() => point(12.0, 8.0)}
-            [ui.section({ui.section.size() => size(40.0, 10.0)}, [])]
-        )
-        nest = ui.section(nestp, _)
+        @ui.layout({ui.section.position() => point(12.0, 8.0)}, [
+            ui.section({ui.section.size() => size(40.0, 10.0)}, [])
+        ]) = ui.section(nestp, _)
         map.get(ok(nest_at), nestp, ui.section.position())
         test.eq(point(12.0, 8.0), nest_at)
         // the empty stack packs to a zero box with no children
-        ui.layout(none, {}, [])
-        none = ui.section(nonep, [])
+        @ui.layout({}, []) = ui.section(nonep, [])
         map.get(ok(nonesz), nonep, ui.section.size())
         test.eq(size(0.0, 0.0), nonesz)
         // a sizeless child throws -- the authoring error made loud
@@ -5153,6 +5143,7 @@ ui.morph.close_batch(
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
@@ -5273,12 +5264,7 @@ ui.morph.create(
             [db.op.assert(), new, ui.morph.parent(), parent]
             [db.op.assert(), new, ui.morph.position(), point(px, py)]
         ]
-        param_moves = [
-            [db.op.assert(), new, attr, v]
-            for
-                list.member(item, params)
-                [attr, v] = item
-        ]
+        param_moves = [[db.op.assert(), new, attr, v] for [attr, v] = @list.member(params)]
         list.append(created, asserted, param_moves)
         try
             db.datom(ui.screen.board(parent, _))
@@ -5608,6 +5594,7 @@ ui.morph.presenting(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [screen, offset, entity, seen]::
         try
             db.datom(ui.screen.board(screen, entity))
@@ -5674,22 +5661,18 @@ ui.morph.presenting(
             ]
         )
         // the screen-parented morph: the screen at zero offset
-        ui.morph.presenting(pres, off1, m, [])
-        test.eq(pres, s)
+        test.eq(@ui.morph.presenting(off1, m, []), s)
         test.eq(off1, point(0.0, 0.0))
         // the screen itself: also zero
-        ui.morph.presenting(pres2, off2, s, [])
-        test.eq(pres2, s)
+        test.eq(@ui.morph.presenting(off2, s, []), s)
         test.eq(off2, point(0.0, 0.0))
         // the base board: -origin
-        ui.morph.presenting(pres3, off3, b, [])
-        test.eq(pres3, s)
+        test.eq(@ui.morph.presenting(off3, b, []), s)
         test.eq(off3, point(-10.0, -20.0))
         // the sub-board: through the embed chain -- container offset plus
         // frame position plus the border inset, the viewport absent so the
         // declared default rides
-        ui.morph.presenting(pres4, off4, sub, [])
-        test.eq(pres4, s)
+        test.eq(@ui.morph.presenting(off4, sub, []), s)
         test.eq(off4, point(31.0, 31.0))
         // the viewport rides the conversion: panning the embed moves the
         // sub-board's coordinates one level out
@@ -5740,8 +5723,7 @@ ui.morph.presenting(
             ]
         )
         lifts = [[sc, of] for ui.morph.presenting(sc, of, sub, [])]
-        list.length(nlifts, lifts)
-        test.eq(2, nlifts)
+        test.eq(2, @list.length(lifts))
         list.first([pf, poff], lifts)
         test.eq(s, pf)
         test.eq(poff, point(26.0, 24.0))
@@ -6018,13 +6000,12 @@ ui.picker(
     ui.view.param(ui.view.param(ui.picker.label()))
     ui.view.param(ui.view.param(ui.picker.mark()))
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.datom(ui.morph.size(morph, size(w, h)))
         db.datom(ui.morph.value(morph, subject))
-        ui.view.param.of(rows_q, morph, ui.picker.rows())
-        ui.picker.query(rq, rows_q, subject)
-        db.query.run(rows, rq)
-        ui.picker.row_sections(secs, rows, w, 4.0, morph, subject)
+        ui.picker.query(rq, @ui.view.param.of(morph, ui.picker.rows()), subject)
+        ui.picker.row_sections(secs, @db.query.run(rq), w, 4.0, morph, subject)
         list.append(
             kids
             [
@@ -6046,6 +6027,7 @@ ui.picker(
         )
     end
 
+    // lint:allow splat-idiom
     ui.view.handle(morph, event)::
         try
             event = ui.event.click(p)
@@ -6057,10 +6039,8 @@ ui.picker(
                 ok()
             else
                 db.datom(ui.morph.value(morph, subject))
-                ui.view.param.of(rows_q, morph, ui.picker.rows())
-                ui.picker.query(rq, rows_q, subject)
-                db.query.run(rows, rq)
-                db.query.row_at(chosen, rows, y - 4.0)
+                ui.picker.query(rq, @ui.view.param.of(morph, ui.picker.rows()), subject)
+                db.query.row_at(chosen, @db.query.run(rq), y - 4.0)
                 try
                     ui.view.param.of(spec, morph, ui.picker.select())
                 then
@@ -6075,18 +6055,18 @@ ui.picker(
         end
     end
 
+    // lint:allow splat-idiom
     test("renders rows with the db.label fallback and no mark by default")::
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         uuid.now(parent)
         uuid.now(a)
-        uuid.now(b2)
         db.transact(
             _
             [
                 [a, ui.morph.parent(), parent]
                 [a, db.label(), "alpha"]
-                [b2, ui.morph.parent(), parent]
+                [@uuid.now(), ui.morph.parent(), parent]
                 [m, ui.morph.view(), ui.picker()]
                 [m, ui.morph.value(), parent]
                 [m, ui.morph.position(), point(10.0, 10.0)]
@@ -6102,15 +6082,13 @@ ui.picker(
         test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
         list.length(3, kids)
         list.rest(rows, kids)
-        list.first(r1, rows)
-        ui.section(p1, k1) = r1
+        ui.section(p1, k1) = @list.first(rows)
         map.get(ok("alpha"), p1, ui.section.tag())
         k1 = [t1]
         ui.text(tp1, "alpha") = t1
         map.get(ok(point(10.0, 0.0)), tp1, ui.text.position())
         map.get(ok(ui.doc.style.body()), tp1, ui.text.style())
-        list.reverse(rev, rows)
-        list.first(r2, rev)
+        list.first(r2, @list.reverse(rows))
         ui.section(p2, k2) = r2
         map.get(ok("?"), p2, ui.section.tag())
         k2 = [t2]
@@ -6135,13 +6113,12 @@ ui.picker(
         uuid.now(m)
         uuid.now(parent)
         uuid.now(a)
-        uuid.now(b2)
         db.transact(
             _
             [
                 [a, ui.morph.parent(), parent]
                 [a, db.label(), "alpha"]
-                [b2, ui.morph.parent(), parent]
+                [@uuid.now(), ui.morph.parent(), parent]
                 [m, ui.morph.view(), ui.picker()]
                 [m, ui.morph.value(), parent]
                 [m, ui.morph.position(), point(10.0, 10.0)]
@@ -6217,6 +6194,7 @@ ui.picker.command(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, config, picker, chosen]::
         try
             box(config, head, mid)
@@ -6233,10 +6211,8 @@ ui.picker.command(
             throw(db.error.type_mismatch("a db.command() value", config))
         end
         box(clause, _, [params, _, _])
-        list.length(np, params)
-        total = np - 1
-        list.append(with_picker, [picker], mid)
-        list.append(base, with_picker, [chosen])
+        total = @list.length(params) - 1
+        list.append(base, @list.append([picker], mid), [chosen])
         list.length(nb, base)
         try
             nb <= total
@@ -6246,8 +6222,7 @@ ui.picker.command(
             throw(db.error.type_mismatch("the command's full item list", base))
         end
         need = total - nb
-        ui.picker.mints(minted, need)
-        list.append(items, base, minted)
+        list.append(items, base, @ui.picker.mints(need))
         box(out, head, items)
     end
 
@@ -6255,11 +6230,13 @@ ui.picker.command(
         uuid.now(picker)
         uuid.now(chosen)
         // exact shape: example.pick(morph, value) -- prepend picker, append chosen
-        ui.picker.command(cmd, example.pick(), picker, chosen)
-        test.eq(example.pick(picker, chosen), cmd)
+        test.eq(example.pick(picker, chosen), @ui.picker.command(example.pick(), picker, chosen))
         // one further slot: ui.screen.navigate(screen, board, map) -- one mint
-        ui.picker.command(cmd2, ui.screen.navigate(), picker, chosen)
-        box(cmd2, ui.screen.navigate(), [p2, c2, minted])
+        box(
+            @ui.picker.command(ui.screen.navigate(), picker, chosen)
+            ui.screen.navigate()
+            [p2, c2, minted]
+        )
         test.eq(picker, p2)
         test.eq(chosen, c2)
         test.fail(minted = picker)
@@ -6307,8 +6284,7 @@ ui.picker.fresh(
             then
                 ui.picker.fresh(out, rest, existing)
             else
-                ui.picker.fresh(rest_out, rest, existing)
-                list.append(out, [item], rest_out)
+                list.append(out, [item], @ui.picker.fresh(rest, existing))
             end
         end
     end
@@ -6316,10 +6292,8 @@ ui.picker.fresh(
     test()::
         b1 = [db.op.retract(), a, b, 1]
         b2 = [db.op.retract(), a, b, 2]
-        ui.picker.fresh(out, [b1, b2], [b1])
-        test.eq([b2], out)
-        ui.picker.fresh(empty, [], [b1])
-        test.eq([], empty)
+        test.eq([b2], @ui.picker.fresh([b1, b2], [b1]))
+        test.eq([], @ui.picker.fresh([], [b1]))
     end
 )
 
@@ -6398,6 +6372,7 @@ ui.picker.mints(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [ids, n]::
         try
             n = 0
@@ -6407,19 +6382,16 @@ ui.picker.mints(
             n > 0
             uuid.now(id)
             m = n - 1
-            ui.picker.mints(rest, m)
-            list.append(ids, [id], rest)
+            list.append(ids, [id], @ui.picker.mints(m))
         end
     end
 
     test()::
-        ui.picker.mints(none, 0)
-        test.eq([], none)
+        test.eq([], @ui.picker.mints(0))
         ui.picker.mints(one, 1)
         one = [a]
         test.fail(a = one)
-        ui.picker.mints(two, 2)
-        two = [x, y]
+        @ui.picker.mints(2) = [x, y]
         test.fail(x = y)
         test.fail(x = one)
     end
@@ -6448,20 +6420,14 @@ ui.picker.mount(
     db.schema(predicate())
 
     [batch, picker, screen, subject, w, rows, config]::
-        ui.picker.query(rq, rows, subject)
-        db.query.run(row_values, rq)
+        db.query.run(row_values, @ui.picker.query(rows, subject))
         h = 8.0 + 14.0 * @list.length(row_values)
         ns = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, ui.picker()))]
         list.length(np, ns)
         db.datom(ui.screen.origin(screen, point(ox, oy)))
         px = ox + 12.0 + 20.0 * np
         py = oy + 12.0 + 20.0 * np
-        config_moves = [
-            [db.op.assert(), picker, attr, val]
-            for
-                list.member(item, config)
-                [attr, val] = item
-        ]
+        config_moves = [[db.op.assert(), picker, attr, val] for [attr, val] = @list.member(config)]
         datoms = [
             [db.op.assert(), picker, ui.morph.value(), subject]
             [db.op.assert(), picker, ui.morph.view(), ui.picker()]
@@ -6494,6 +6460,7 @@ ui.picker.mount(
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(parent)
@@ -6510,8 +6477,11 @@ ui.picker.mount(
             ]
         )
         config = [[ui.picker.label(), example.pick_label()], [ui.picker.select(), example.pick()]]
-        ui.picker.mount(batch, m1, s, parent, 200.0, example.query(), config)
-        db.command.commit(_, example.pick(), batch)
+        db.command.commit(
+            _
+            example.pick()
+            @ui.picker.mount(m1, s, parent, 200.0, example.query(), config)
+        )
         test.ok(db.datom(ui.morph.value(m1, parent)))
         test.ok(db.datom(ui.morph.view(m1, ui.picker())))
         test.ok(db.datom(ui.morph.parent(m1, s)))
@@ -6523,8 +6493,11 @@ ui.picker.mount(
         test.ok(db.datom(ui.screen.selected(s, m1)))
         test.fail(db.datom(ui.screen.mode(s, _)))
         // a second mount cascades and coexists
-        ui.picker.mount(batch2, m2, s, parent, 200.0, example.query(), config)
-        db.command.commit(_, example.pick(), batch2)
+        db.command.commit(
+            _
+            example.pick()
+            @ui.picker.mount(m2, s, parent, 200.0, example.query(), config)
+        )
         test.ok(db.datom(ui.morph.parent(m2, s)))
         db.datom(ui.morph.position(m1, point(p1x, p1y)))
         db.datom(ui.morph.position(m2, point(p2x, p2y)))
@@ -6578,26 +6551,24 @@ ui.picker.query(
             try
                 np = ni + 2
             then
-                list.append(with_subject, [subject], items)
-                box(out, head, with_subject)
+                box(out, head, @list.append([subject], items))
             else
                 throw(db.error.type_mismatch("the query's full item list", q))
             end
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(parent)
         uuid.now(kid)
         subject = parent
         db.transact(_, [[kid, ui.morph.parent(), parent]])
         // subject-open: example.query() completes to example.query(parent)
-        ui.picker.query(rq, example.query(), subject)
-        db.query.run(rows, rq)
+        db.query.run(rows, @ui.picker.query(example.query(), subject))
         test.eq([kid], rows)
         // complete: example.query(parent) passes through unchanged
-        ui.picker.query(rq2, example.query(parent), subject)
-        test.eq(example.query(parent), rq2)
+        test.eq(example.query(parent), @ui.picker.query(example.query(parent), subject))
         catch(
             db.error(e1)::
                 test.eq(db.error.type_mismatch("a db.query() value", point(1.0, 2.0)), e1)
@@ -6638,6 +6609,7 @@ ui.picker.row_command(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, row, picker]::
         try
             box(row, head, row_items)
@@ -6654,9 +6626,8 @@ ui.picker.row_command(
             throw(db.error.type_mismatch("a db.command() value", row))
         end
         box(clause, _, [params, _, _])
-        list.length(np, params)
         // shape slots = params - batch; one shape slot is the screen subject
-        need = np - 2
+        need = @list.length(params) - 2
         list.length(nr, row_items)
         try
             nr <= need
@@ -6666,8 +6637,7 @@ ui.picker.row_command(
             throw(db.error.type_mismatch("the command's full item list", row))
         end
         k = need - nr
-        ui.picker.mints(minted, k)
-        list.append(items, row_items, minted)
+        list.append(items, row_items, @ui.picker.mints(k))
         box(partial, head, items)
         ui.view.complete(out, partial, db.command.batch(), picker)
     end
@@ -6686,14 +6656,16 @@ ui.picker.row_command(
             ]
         )
         // shape [screen, value]: one mint, screen completed
-        ui.picker.row_command(cmd, ui.screen.select(), picker)
-        box(cmd, ui.screen.select(), [scr, fresh])
+        box(@ui.picker.row_command(ui.screen.select(), picker), ui.screen.select(), [scr, fresh])
         test.eq(s, scr)
         test.fail(fresh = s)
         test.fail(fresh = picker)
         // shape [screen, board, map]: two mints (ADR-0112's counts ride)
-        ui.picker.row_command(cmd2, ui.screen.navigate(), picker)
-        box(cmd2, ui.screen.navigate(), [scr2, id1, id2])
+        box(
+            @ui.picker.row_command(ui.screen.navigate(), picker)
+            ui.screen.navigate()
+            [scr2, id1, id2]
+        )
         test.eq(s, scr2)
         test.fail(id1 = id2)
         test.fail(id1 = s)
@@ -6734,6 +6706,7 @@ ui.picker.row_label(
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(_scr, _b, 280.0, 140.0)
         uuid.now(m)
@@ -6749,13 +6722,10 @@ ui.picker.row_label(
             ]
         )
         // configured clause wins
-        ui.picker.row_label(s1, m2, row)
-        test.eq("labeled", s1)
+        test.eq("labeled", @ui.picker.row_label(m2, row))
         // absent: db.label fallback, then "?"
-        ui.picker.row_label(s2, m, row)
-        test.eq("labeled", s2)
-        uuid.now(bare)
-        ui.picker.row_label(s3, m, bare)
+        test.eq("labeled", @ui.picker.row_label(m, row))
+        ui.picker.row_label(s3, m, @uuid.now())
         test.eq("?", s3)
     end
 )
@@ -6784,14 +6754,14 @@ ui.picker.row_sections(
         try
             ui.view.param.of(mq, morph, ui.picker.mark())
         then
-            ui.picker.query(rq, mq, subject)
-            db.query.run(marked, rq)
+            db.query.run(marked, @ui.picker.query(mq, subject))
         else
             marked = []
         end
         ui.picker.row_walk(secs, rows, marked, w, y, morph)
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(_scr, _b, 280.0, 140.0)
         uuid.now(m)
@@ -6811,8 +6781,7 @@ ui.picker.row_sections(
         )
         ui.picker.row_sections(secs, [a, b2], 200.0, 4.0, m, parent)
         list.length(2, secs)
-        list.first(s1, secs)
-        ui.section(p1, k1) = s1
+        ui.section(p1, k1) = @list.first(secs)
         map.get(ok(point(0.0, 4.0)), p1, ui.section.position())
         map.get(ok(size(200.0, 14.0)), p1, ui.section.size())
         map.get(ok("alpha"), p1, ui.section.tag())
@@ -6826,8 +6795,7 @@ ui.picker.row_sections(
         // absent mark config: no swatch gutter
         uuid.now(m2)
         db.transact(_, [[m2, ui.morph.view(), ui.picker()]])
-        ui.picker.row_sections(unmarked, [a], 200.0, 4.0, m2, parent)
-        list.first(su, unmarked)
+        list.first(su, @ui.picker.row_sections([a], 200.0, 4.0, m2, parent))
         ui.section(_, ku) = su
         ku = [tu]
         ui.text(_, "alpha") = tu
@@ -6892,21 +6860,23 @@ ui.picker.row_walk(
                 }
                 kids1
             )
-            ui.picker.row_walk(rest_secs, rest, marked, w, y + 14.0, morph)
-            list.append(secs, [sec], rest_secs)
+            list.append(secs, [sec], @ui.picker.row_walk(rest, marked, w, y + 14.0, morph))
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(m)
         uuid.now(a)
-        uuid.now(b2)
         db.transact(
             _
-            [[m, ui.morph.view(), ui.picker()], [a, db.label(), "one"], [b2, db.label(), "two"]]
+            [
+                [m, ui.morph.view(), ui.picker()]
+                [a, db.label(), "one"]
+                [@uuid.now(), db.label(), "two"]
+            ]
         )
-        ui.picker.row_walk(secs, [a], [a], 100.0, 7.0, m)
-        list.first(s, secs)
+        list.first(s, @ui.picker.row_walk([a], [a], 100.0, 7.0, m))
         ui.section(p, kids) = s
         map.get(ok(point(0.0, 7.0)), p, ui.section.position())
         map.get(ok("one"), p, ui.section.tag())
@@ -6970,6 +6940,7 @@ ui.picker.run(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [picker, cmd]::
         try
             box(cmd, head, items)
@@ -7008,10 +6979,8 @@ ui.picker.run(
                 throw(db.error.type_mismatch("one batch", batches))
             end
         end
-        ui.morph.close_batch(close_batch, picker)
-        ui.picker.fresh(clean_close, close_batch, inner)
-        list.append(batch, clean_close, inner)
-        db.command.commit(_, cmd, batch)
+        ui.picker.fresh(clean_close, @ui.morph.close_batch(picker), inner)
+        db.command.commit(_, cmd, @list.append(clean_close, inner))
     end
 
     test()::
@@ -7386,8 +7355,7 @@ ui.route.at(
             list.cons(path, i0, rest)
         then
             ui.section(_, children) = tree
-            list.at(child, children, i0)
-            ui.route.at(out, child, rest)
+            ui.route.at(out, @list.at(children, i0), rest)
         else
             out = tree
         end
@@ -7424,14 +7392,11 @@ ui.route.frame(
     end
 
     test()::
-        ui.route.frame(f1, [0, 2, 1])
-        test.eq([0, 2], f1)
+        test.eq([0, 2], @ui.route.frame([0, 2, 1]))
         // a grabber directly under the plane is its own frame
-        ui.route.frame(f2, [0, 2])
-        test.eq([0, 2], f2)
+        test.eq([0, 2], @ui.route.frame([0, 2]))
         // chrome presses name the frame directly
-        ui.route.frame(f3, [1])
-        test.eq([1], f3)
+        test.eq([1], @ui.route.frame([1]))
         // the root grabs nothing
         test.fail(ui.route.frame(_, []))
     end
@@ -7474,11 +7439,14 @@ ui.route.hit(
     db.schema(predicate())
 
     [path, tree, point, kind]::
-        list.collect(
-            cands
-            [rp]:: ui.route.hit.walk(rp, tree, point(0.0, 0.0), [], point, kind) end
+        list.first(
+            path
+            @list.reverse(
+                @list.collect(
+                    [rp]:: ui.route.hit.walk(rp, tree, point(0.0, 0.0), [], point, kind) end
+                )
+            )
         )
-        list.first(path, @list.reverse(cands))
     end
 
     test()::
@@ -7515,29 +7483,22 @@ ui.route.hit(
         ])
         // topmost-first: the press inside the button is the button's, not
         // the capturing root's
-        ui.route.hit(p1, tree, point(10.0, 10.0), ui.event.pointer.down())
-        test.eq([0, 0], p1)
-        ui.route.hit(p2, tree, point(6.0, 6.0), ui.event.pointer.down())
-        test.eq([0, 0], p2)
+        test.eq([0, 0], @ui.route.hit(tree, point(10.0, 10.0), ui.event.pointer.down()))
+        test.eq([0, 0], @ui.route.hit(tree, point(6.0, 6.0), ui.event.pointer.down()))
         // the low corner is inside, the high edge is not (half-open bounds)
-        ui.route.hit(p3, tree, point(26.0, 10.0), ui.event.pointer.down())
-        test.eq([], p3)
+        test.eq([], @ui.route.hit(tree, point(26.0, 10.0), ui.event.pointer.down()))
         // the transparent middle: the press falls through to the root
-        ui.route.hit(p4, tree, point(50.0, 50.0), ui.event.pointer.down())
-        test.eq([], p4)
+        test.eq([], @ui.route.hit(tree, point(50.0, 50.0), ui.event.pointer.down()))
         // the wildcard overlay eats both the click and the wheel
-        ui.route.hit(p5, tree, point(80.0, 20.0), ui.event.click())
-        test.eq([1], p5)
-        ui.route.hit(p6, tree, point(80.0, 20.0), ui.event.scrolled())
-        test.eq([1], p6)
+        test.eq([1], @ui.route.hit(tree, point(80.0, 20.0), ui.event.click()))
+        test.eq([1], @ui.route.hit(tree, point(80.0, 20.0), ui.event.scrolled()))
         // nothing under (10, 10) captures scrolled -- dropped, the normal
         // outcome
         test.fail(ui.route.hit(_, tree, point(10.0, 10.0), ui.event.scrolled()))
         // the ancestor clip: the poking section extends past its parent's
         // right edge, so the outside part is nobody's
         test.fail(ui.route.hit(_, tree, point(50.0, 58.0), ui.event.click()))
-        ui.route.hit(p7, tree, point(36.0, 58.0), ui.event.click())
-        test.eq([0, 1], p7)
+        test.eq([0, 1], @ui.route.hit(tree, point(36.0, 58.0), ui.event.click()))
         // a zero-size section contains nothing, even at its own position
         test.fail(ui.route.hit(_, tree, point(30.0, 20.0), ui.event.click()))
     end
@@ -7567,16 +7528,12 @@ ui.route.hit(
                 ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
             }, [])
         ])
-        ui.route.hit(p1, board, point(100.0, 100.0), ui.event.pointer.down())
-        test.eq([0], p1)
-        ui.route.hit(p2, board, point(30.0, 30.0), ui.event.pointer.down())
-        test.eq([0, 0], p2)
-        ui.route.hit(p3, board, point(130.0, 20.0), ui.event.pointer.down())
-        test.eq([1], p3)
+        test.eq([0], @ui.route.hit(board, point(100.0, 100.0), ui.event.pointer.down()))
+        test.eq([0, 0], @ui.route.hit(board, point(30.0, 30.0), ui.event.pointer.down()))
+        test.eq([1], @ui.route.hit(board, point(130.0, 20.0), ui.event.pointer.down()))
         // the chrome captures no wheel: the scroll falls through to the
         // plane
-        ui.route.hit(p4, board, point(130.0, 20.0), ui.event.scrolled())
-        test.eq([0], p4)
+        test.eq([0], @ui.route.hit(board, point(130.0, 20.0), ui.event.scrolled()))
     end
 )
 
@@ -7630,11 +7587,11 @@ ui.route.hit.children(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [rpath, children, corigin, rprefix, point, kind, i, n]::
         i < n
         list.at(child, children, i)
-        list.append(cpath, rprefix, [i])
-        ui.route.hit.walk(rpath, child, corigin, cpath, point, kind)
+        ui.route.hit.walk(rpath, child, corigin, @list.append(rprefix, [i]), point, kind)
     end
 
     [rpath, children, corigin, rprefix, point, kind, i, n]::
@@ -7720,8 +7677,16 @@ ui.route.hit.walk(
         ui.section(props, children) = tree
         map.get(ok(point(x, y)), props, ui.section.position())
         corigin = point(ox + x, oy + y)
-        list.length(n, children)
-        ui.route.hit.children(rpath, children, corigin, rprefix, point, kind, 0, n)
+        ui.route.hit.children(
+            rpath
+            children
+            corigin
+            rprefix
+            point
+            kind
+            0
+            @list.length(children)
+        )
     end
 )
 
@@ -7768,14 +7733,14 @@ ui.route.key(
 
     test()::
         test.board(board_tree)
-        ui.route.key(d1, board_tree, ok([0, 0, 0]), "a", {})
-        test.eq([[[0, 0, 0], ui.event.key("a", {})]], d1)
+        test.eq(
+            [[[0, 0, 0], ui.event.key("a", {})]]
+            @ui.route.key(board_tree, ok([0, 0, 0]), "a", {})
+        )
         // the chrome captures no key
-        ui.route.key(d2, board_tree, ok([1]), "a", {})
-        test.eq([], d2)
+        test.eq([], @ui.route.key(board_tree, ok([1]), "a", {}))
         // no focus, no key
-        ui.route.key(d3, board_tree, fail(), "a", {})
-        test.eq([], d3)
+        test.eq([], @ui.route.key(board_tree, fail(), "a", {}))
     end
 )
 
@@ -7798,8 +7763,7 @@ ui.route.local(
     db.schema(predicate())
 
     [out, tree, path, point]::
-        ui.route.local.frame.origin(o, tree, path)
-        point(ox, oy) = o
+        point(ox, oy) = @ui.route.local.frame.origin(tree, path)
         point(px, py) = point
         out = point(px - ox, py - oy)
     end
@@ -7809,15 +7773,12 @@ ui.route.local(
         // the frame is its own frame: a grabber at [0, 0] (the morph frame
         // on the plane) translates by its own origin -- frame-local and
         // section-local agree there
-        ui.route.local(l1, board_tree, [0, 0], point(60.0, 50.0))
-        test.eq(point(40.0, 30.0), l1)
+        test.eq(point(40.0, 30.0), @ui.route.local(board_tree, [0, 0], point(60.0, 50.0)))
         // a section inside the frame: the payload frame-local -- the
         // field's own origin (8, 8 frame-local) stays out of the payload
-        ui.route.local(l2, board_tree, [0, 0, 0], point(30.0, 30.0))
-        test.eq(point(10.0, 10.0), l2)
+        test.eq(point(10.0, 10.0), @ui.route.local(board_tree, [0, 0, 0], point(30.0, 30.0)))
         // the chrome (a root child): its own frame, section-local again
-        ui.route.local(l3, board_tree, [1], point(190.0, 20.0))
-        test.eq(point(70.0, 10.0), l3)
+        test.eq(point(70.0, 10.0), @ui.route.local(board_tree, [1], point(190.0, 20.0)))
     end
 )
 
@@ -7841,6 +7802,7 @@ ui.route.local.frame.origin(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, tree, path]::
         try
             path = []
@@ -7869,19 +7831,14 @@ ui.route.local.frame.origin(
         test.board(board_tree)
         // the morph frame on the plane: the plane captures scrolled, so
         // the frame at [0, 0] is the boundary
-        ui.route.local.frame.origin(o1, board_tree, [0, 0])
-        test.eq(point(20.0, 20.0), o1)
+        test.eq(point(20.0, 20.0), @ui.route.local.frame.origin(board_tree, [0, 0]))
         // a deeper section climbs to the same frame
-        ui.route.local.frame.origin(o2, board_tree, [0, 0, 0])
-        test.eq(point(20.0, 20.0), o2)
+        test.eq(point(20.0, 20.0), @ui.route.local.frame.origin(board_tree, [0, 0, 0]))
         // root children are their own frames: the chrome and the plane
-        ui.route.local.frame.origin(o3, board_tree, [1])
-        test.eq(point(120.0, 10.0), o3)
-        ui.route.local.frame.origin(o4, board_tree, [0])
-        test.eq(point(0.0, 0.0), o4)
+        test.eq(point(120.0, 10.0), @ui.route.local.frame.origin(board_tree, [1]))
+        test.eq(point(0.0, 0.0), @ui.route.local.frame.origin(board_tree, [0]))
         // the root itself
-        ui.route.local.frame.origin(o5, board_tree, [])
-        test.eq(point(0.0, 0.0), o5)
+        test.eq(point(0.0, 0.0), @ui.route.local.frame.origin(board_tree, []))
     end
 )
 
@@ -7927,10 +7884,11 @@ ui.route.move(
     test()::
         test.board(board_tree)
         ui.route.press(_, g1, board_tree, point(60.0, 50.0))
-        ui.route.move(d1, board_tree, point(70.0, 54.0), g1)
-        test.eq([[[0, 0], ui.event.pointer.move(point(50.0, 34.0))]], d1)
-        ui.route.move(d2, board_tree, point(70.0, 54.0), fail())
-        test.eq([], d2)
+        test.eq(
+            [[[0, 0], ui.event.pointer.move(point(50.0, 34.0))]]
+            @ui.route.move(board_tree, point(70.0, 54.0), g1)
+        )
+        test.eq([], @ui.route.move(board_tree, point(70.0, 54.0), fail()))
     end
 )
 
@@ -7958,8 +7916,7 @@ ui.route.origin(
         then
             ui.section(props, children) = tree
             map.get(ok(point(x, y)), props, ui.section.position())
-            list.at(child, children, i0)
-            ui.route.origin.at(out, child, rest, x, y)
+            ui.route.origin.at(out, @list.at(children, i0), rest, x, y)
         else
             ui.section(props0, _) = tree
             map.get(ok(point(x0, y0)), props0, ui.section.position())
@@ -7990,8 +7947,7 @@ ui.route.origin.at(
         then
             ui.section(props, children) = tree
             map.get(ok(point(x, y)), props, ui.section.position())
-            list.at(child, children, i0)
-            ui.route.origin.at(out, child, rest, ax + x, ay + y)
+            ui.route.origin.at(out, @list.at(children, i0), rest, ax + x, ay + y)
         else
             ui.section(props1, _) = tree
             map.get(ok(point(x1, y1)), props1, ui.section.position())
@@ -8043,11 +7999,12 @@ ui.route.press(
 
     test()::
         test.board(board_tree)
-        ui.route.press(d1, g1, board_tree, point(60.0, 50.0))
-        test.eq([[[0, 0], ui.event.pointer.down(point(40.0, 30.0))]], d1)
+        test.eq(
+            [[[0, 0], ui.event.pointer.down(point(40.0, 30.0))]]
+            @ui.route.press(g1, board_tree, point(60.0, 50.0))
+        )
         test.eq(ok([0, 0]), g1)
-        ui.route.press(d2, g2, board_tree, point(210.0, 160.0))
-        test.eq([], d2)
+        test.eq([], @ui.route.press(g2, board_tree, point(210.0, 160.0)))
         test.eq(fail(), g2)
     end
 )
@@ -8086,6 +8043,7 @@ ui.route.release(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [deliveries, tree, point, grab, press_at]::
         try
             grab = ok(gpath)
@@ -8133,16 +8091,14 @@ ui.route.release(
                     try
                         ui.route.hit.captures(grabber, ui.event.click())
                     then
-                        ui.route.release.click(click0, tree, gpath, local, point)
-                        click = click0
+                        click = @ui.route.release.click(tree, gpath, local, point)
                     else
                         click = []
                     end
                 else
                     click = []
                 end
-                list.append(mc, moved, click)
-                list.append(deliveries, up, mc)
+                list.append(deliveries, up, @list.append(moved, click))
             else
                 deliveries = []
             end
@@ -8180,8 +8136,7 @@ ui.route.release(
         d2 = [[_, _up2], [_, click2]]
         test.eq(ui.event.click(point(10.0, 10.0)), click2)
         // the free arm: nothing on the tree captures pointer.up, dropped
-        ui.route.release(d3, board_tree, point(150.0, 100.0), fail(), point(0.0, 0.0))
-        test.eq([], d3)
+        test.eq([], @ui.route.release(board_tree, point(150.0, 100.0), fail(), point(0.0, 0.0)))
     end
 )
 
@@ -8214,8 +8169,7 @@ ui.route.release.click(
 
     [out, tree, gpath, local, point]::
         ui.route.at(subtree, tree, gpath)
-        ui.route.origin(gorigin, tree, gpath)
-        point(ox, oy) = gorigin
+        point(ox, oy) = @ui.route.origin(tree, gpath)
         point(px, py) = point
         // the release point in the subtree's own coordinates: the published
         // hit scan runs there, topmost-first, capture-gated -- the
@@ -8224,8 +8178,7 @@ ui.route.release.click(
             ui.route.hit(spath, subtree, point(px - ox, py - oy), ui.event.click())
         then
             list.append(rpath, gpath, spath)
-            ui.route.at(target, tree, rpath)
-            ui.section(tprops, _) = target
+            ui.section(tprops, _) = @ui.route.at(tree, rpath)
             try
                 map.get(ok(tag), tprops, ui.section.tag())
             then
@@ -8272,19 +8225,23 @@ ui.route.release.click(
         ])
         // the tagged button wins over the frame: the retargeted path, tag
         // riding, payload frame-local (the frame is at (0, 0))
-        ui.route.release.click(d1, tree, [0], point(20.0, 20.0), point(20.0, 20.0))
-        d1 = [[[0, 0], ui.event.click(point(20.0, 20.0), "home")]]
+        @ui.route.release.click(tree, [0], point(20.0, 20.0), point(20.0, 20.0)) = [
+            [[0, 0], ui.event.click(point(20.0, 20.0), "home")]
+        ]
         // the untagged button: the retarget finds it, one-slot click
-        ui.route.release.click(d2, tree, [0], point(20.0, 40.0), point(20.0, 40.0))
-        d2 = [[[0, 1], ui.event.click(point(20.0, 40.0))]]
+        @ui.route.release.click(tree, [0], point(20.0, 40.0), point(20.0, 40.0)) = [
+            [[0, 1], ui.event.click(point(20.0, 40.0))]
+        ]
         // the captureless tagged section (the disabled shape): the retarget
         // finds nothing -- the click lands on the grabber untagged, the
         // back-compat floor
-        ui.route.release.click(d3, tree, [0], point(20.0, 60.0), point(20.0, 60.0))
-        d3 = [[[0], ui.event.click(point(20.0, 60.0))]]
+        @ui.route.release.click(tree, [0], point(20.0, 60.0), point(20.0, 60.0)) = [
+            [[0], ui.event.click(point(20.0, 60.0))]
+        ]
         // the frame's own empty area: same floor
-        ui.route.release.click(d4, tree, [0], point(80.0, 80.0), point(80.0, 80.0))
-        d4 = [[[0], ui.event.click(point(80.0, 80.0))]]
+        @ui.route.release.click(tree, [0], point(80.0, 80.0), point(80.0, 80.0)) = [
+            [[0], ui.event.click(point(80.0, 80.0))]
+        ]
     end
 
     test()::
@@ -8306,8 +8263,9 @@ ui.route.release.click(
                 ui.section.tag() => "other"
             }, [])
         ])
-        ui.route.release.click(d5, tree, [0], point(120.0, 8.0), point(120.0, 8.0))
-        d5 = [[[0], ui.event.click(point(120.0, 8.0))]]
+        @ui.route.release.click(tree, [0], point(120.0, 8.0), point(120.0, 8.0)) = [
+            [[0], ui.event.click(point(120.0, 8.0))]
+        ]
     end
 )
 
@@ -8333,11 +8291,10 @@ ui.route.release.moved(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, tree, gpath, dx, dy]::
-        ui.route.at(grabber, tree, gpath)
-        ui.route.hit.captures(grabber, ui.event.moved())
-        ui.route.frame(fpath, gpath)
-        ui.route.at(frame, tree, fpath)
+        ui.route.hit.captures(@ui.route.at(tree, gpath), ui.event.moved())
+        ui.route.at(frame, tree, @ui.route.frame(gpath))
         ui.section(fprops, _) = frame
         map.get(ok(point(fx, fy)), fprops, ui.section.position())
         out = [[gpath, ui.event.moved(point(fx + dx, fy + dy))]]
@@ -8401,17 +8358,22 @@ ui.route.scroll(
         test.board(board_tree)
         // grabbed by the field (no scrolled capture): the commit drops
         ui.route.press(_, g1, board_tree, point(30.0, 30.0))
-        ui.route.scroll(d1, board_tree, point(30.0, 30.0), point(5.0, 5.0), g1, ok([0]))
-        test.eq([], d1)
+        test.eq([], @ui.route.scroll(board_tree, point(30.0, 30.0), point(5.0, 5.0), g1, ok([0])))
         // wheel over the plane: hit-tested
-        ui.route.scroll(d2, board_tree, point(100.0, 100.0), point(5.0, 5.0), fail(), ok([0]))
-        test.eq([[[0], ui.event.scrolled(point(5.0, 5.0))]], d2)
+        test.eq(
+            [[[0], ui.event.scrolled(point(5.0, 5.0))]]
+            @ui.route.scroll(board_tree, point(100.0, 100.0), point(5.0, 5.0), fail(), ok([0]))
+        )
         // the wheel falls through the chrome to the plane
-        ui.route.scroll(d3, board_tree, point(130.0, 20.0), point(5.0, 5.0), fail(), ok([0]))
-        test.eq([[[0], ui.event.scrolled(point(5.0, 5.0))]], d3)
+        test.eq(
+            [[[0], ui.event.scrolled(point(5.0, 5.0))]]
+            @ui.route.scroll(board_tree, point(130.0, 20.0), point(5.0, 5.0), fail(), ok([0]))
+        )
         // dead space past the plane's extent falls to the caller's plane
-        ui.route.scroll(d4, board_tree, point(190.0, 145.0), point(5.0, 5.0), fail(), ok([0]))
-        test.eq([[[0], ui.event.scrolled(point(5.0, 5.0))]], d4)
+        test.eq(
+            [[[0], ui.event.scrolled(point(5.0, 5.0))]]
+            @ui.route.scroll(board_tree, point(190.0, 145.0), point(5.0, 5.0), fail(), ok([0]))
+        )
     end
 )
 
@@ -8476,6 +8438,7 @@ ui.screen.advance(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, old, kind, board]::
         [H, p] = old
         try
@@ -8488,8 +8451,7 @@ ui.screen.advance(
             else
                 np1 = p + 1
                 front = [b for range.to(i, 0, np1), list.at(b, H, i)]
-                list.append(H2, front, [board])
-                out = [H2, np1]
+                out = [@list.append(front, [board]), np1]
             end
         else
             try
@@ -8527,10 +8489,8 @@ ui.screen.advance(
         ui.screen.advance(m9, m8, ui.screen.back(), base)
         test.eq(m9, [[base, a, b], 0])
         test.fail(ui.screen.advance(_m10, m9, ui.screen.back(), base))
-        ui.screen.advance(m11, m9, ui.screen.navigate(), a)
-        test.eq(m11, [[base, a], 1])
-        ui.screen.advance(m12, [[], 0], ui.screen.navigate(), a)
-        test.eq(m12, [[a], 0])
+        test.eq(@ui.screen.advance(m9, ui.screen.navigate(), a), [[base, a], 1])
+        test.eq(@ui.screen.advance([[], 0], ui.screen.navigate(), a), [[a], 0])
         test.fail(ui.screen.advance(_m13, [[], 0], ui.screen.back(), a))
     end
 )
@@ -8566,8 +8526,12 @@ ui.screen.back(
     db.shape([ui.screen(), ui.board(), map()])
 
     db.command.batch(batch, screen, board, params)::
-        map.put(kinded, params, ui.screen.history.kind(), ui.screen.back())
-        ui.screen.move(batch, screen, board, kinded)
+        ui.screen.move(
+            batch
+            screen
+            board
+            @map.put(params, ui.screen.history.kind(), ui.screen.back())
+        )
     end
 
     test()::
@@ -8633,8 +8597,12 @@ ui.screen.forward(
     db.shape([ui.screen(), ui.board(), map()])
 
     db.command.batch(batch, screen, board, params)::
-        map.put(kinded, params, ui.screen.history.kind(), ui.screen.forward())
-        ui.screen.move(batch, screen, board, kinded)
+        ui.screen.move(
+            batch
+            screen
+            board
+            @map.put(params, ui.screen.history.kind(), ui.screen.forward())
+        )
     end
 
     test()::
@@ -9154,8 +9122,7 @@ ui.screen.move(
                 hist_moves = []
             end
         end
-        list.append(mv, board_moves, origin_moves)
-        list.append(batch, mv, hist_moves)
+        list.append(batch, @list.append(board_moves, origin_moves), hist_moves)
     end
 
     test()::
@@ -9170,7 +9137,6 @@ ui.screen.move(
                 [screen, ui.screen.origin(), point(12.0, 34.0)]
             ]
         )
-        ui.screen.move(batch, screen, target, {})
         test.eq(
             [
                 [db.op.retract(), screen, ui.screen.board(), board]
@@ -9179,10 +9145,9 @@ ui.screen.move(
                 [db.op.assert(), screen, ui.screen.origin(), point(0.0, 0.0)]
                 [db.op.assert(), screen, ui.screen.history(), [[target], 0]]
             ]
-            batch
+            @ui.screen.move(screen, target, {})
         )
         db.command.execute(_, ui.screen.navigate(screen, target, {}))
-        ui.screen.move(same, screen, target, {ui.screen.origin() => point(5.0, 6.0)})
         test.eq(
             [
                 [db.op.retract(), screen, ui.screen.origin(), point(0.0, 0.0)]
@@ -9190,19 +9155,18 @@ ui.screen.move(
                 [db.op.retract(), screen, ui.screen.history(), [[target], 0]]
                 [db.op.assert(), screen, ui.screen.history(), [[target, target], 1]]
             ]
-            same
+            @ui.screen.move(screen, target, {ui.screen.origin() => point(5.0, 6.0)})
         )
         db.command.execute(
             _
             ui.screen.navigate(screen, target, {ui.screen.origin() => point(5.0, 6.0)})
         )
-        ui.screen.move(none, screen, target, {ui.screen.origin() => point(5.0, 6.0)})
         test.eq(
             [
                 [db.op.retract(), screen, ui.screen.history(), [[target, target], 1]]
                 [db.op.assert(), screen, ui.screen.history(), [[target, target, target], 2]]
             ]
-            none
+            @ui.screen.move(screen, target, {ui.screen.origin() => point(5.0, 6.0)})
         )
     end
 )
@@ -9303,6 +9267,7 @@ ui.screen.navigate(
         ui.screen.move(batch, screen, board, params)
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(screen)
         uuid.now(board)
@@ -9370,14 +9335,10 @@ ui.screen.of(
                 [inner, ui.morph.parent(), m]
             ]
         )
-        ui.screen.of(s1, screen)
-        test.eq(screen, s1)
-        ui.screen.of(s2, board)
-        test.eq(screen, s2)
-        ui.screen.of(s3, m)
-        test.eq(screen, s3)
-        ui.screen.of(s4, inner)
-        test.eq(screen, s4)
+        test.eq(screen, @ui.screen.of(screen))
+        test.eq(screen, @ui.screen.of(board))
+        test.eq(screen, @ui.screen.of(m))
+        test.eq(screen, @ui.screen.of(inner))
         test.fail(ui.screen.of(_, orphan))
     end
 )
@@ -9443,6 +9404,7 @@ ui.screen.presenting(
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(screen)
         uuid.now(also)
@@ -9456,12 +9418,10 @@ ui.screen.presenting(
                 [m, ui.morph.parent(), board]
             ]
         )
-        list.length(n, [s for ui.screen.presenting(s, m)])
-        test.eq(n, 2)
+        test.eq(@list.length([s for ui.screen.presenting(s, m)]), 2)
         // the singleton's walk: the datom-first presenting screen wins --
         // uuid.now mints v7s, so the first-minted screen sorts first
-        ui.screen.of(first, m)
-        test.eq(first, screen)
+        test.eq(@ui.screen.of(m), screen)
     end
 )
 
@@ -11171,8 +11131,7 @@ ui.text.style(
             db.datom(e, db.schema(), ui.text.style())
         then
             ui.font.sample(sample)
-            string.render(shown, val)
-            string.concat(head, shown, "  --  ")
+            string.concat(head, @string.render(val), "  --  ")
             // the strict measure walk: a style naming a face and a size wraps
             // through the doc view's body-style overload; one that does not
             // still paints (the renderer's defaults) but cannot be measured,
@@ -11181,8 +11140,7 @@ ui.text.style(
                 db.datom(e, ui.style.font_face(), _)
                 db.datom(e, ui.style.font_size(), _)
             then
-                font.measure(mw, sample, val)
-                string.concat(label, head, @string.render(mw))
+                string.concat(label, head, @string.render(@font.measure(sample, val)))
                 ui.doc.view(doc_el, [text.para([sample])], w - 8.0, val)
                 ui.element.size(sample_sz, doc_el)
                 sample_kids = [doc_el]
@@ -11260,8 +11218,7 @@ ui.text.style(
         test.eq(point(4.0, 1.0), lp_at)
         // the label carries the subject's name and the unwrapped measure
         ui.font.sample(sample)
-        string.render(nm, ui.doc.style.body())
-        string.concat(h, nm, "  --  ")
+        string.concat(h, @string.render(ui.doc.style.body()), "  --  ")
         test.eq(
             @string.concat(h, @string.render(@font.measure(sample, ui.doc.style.body())))
             label
@@ -11282,8 +11239,7 @@ ui.text.style(
         ui.section(_, bare_kids) = tree_bare
         bare_kids = [_, bare_label, bare_section]
         bare_label = ui.text(_, bare_text)
-        string.concat(bare_head, @string.render(baretext), "  --  renderer defaults")
-        test.eq(bare_head, bare_text)
+        test.eq(@string.concat(@string.render(baretext), "  --  renderer defaults"), bare_text)
         bare_section = ui.section(_, [bare_line])
         bare_line = ui.text(blp, sample)
         map.get(ok(bl_style), blp, ui.text.style())
@@ -11342,9 +11298,9 @@ ui.tree.tagged(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [sec, tree, tag]::
-        list.collect(hits, [hit]:: ui.tree.tagged.walk(hit, tree, tag) end)
-        list.reverse(ordered, hits)
+        list.reverse(ordered, @list.collect([hit]:: ui.tree.tagged.walk(hit, tree, tag) end))
         list.first(sec, ordered)
     end
 
@@ -11387,13 +11343,11 @@ ui.tree.tagged(
         ])
         // topmost-first: of the two "select" carriers the later sibling
         // (the last painted) binds -- the one a click would address
-        ui.tree.tagged(sel, tree, "select")
-        ui.section(sprops, _) = sel
+        ui.section(sprops, _) = @ui.tree.tagged(tree, "select")
         map.get(ok(point(50.0, 50.0)), sprops, ui.section.position())
         // the nested match binds through untagged ancestors and past the
         // leaf rect -- sections only, depth-first
-        ui.tree.tagged(deep, tree, "deep")
-        ui.section(dprops, _) = deep
+        ui.section(dprops, _) = @ui.tree.tagged(tree, "deep")
         map.get(ok(point(6.0, 6.0)), dprops, ui.section.position())
         // absence is failure -- the legible outcome
         test.fail(ui.tree.tagged(_, tree, "absent"))
@@ -11434,8 +11388,7 @@ ui.tree.tagged.walk(
 
     [sec, tree, tag]::
         ui.section(_, kids) = tree
-        list.member(child, kids)
-        ui.tree.tagged.walk(sec, child, tag)
+        ui.tree.tagged.walk(sec, @list.member(kids), tag)
     end
 )
 
@@ -11482,8 +11435,7 @@ ui.tree.tags(
             )
         ])
         // exactly-these: duplicates collapse, the leaf contributes nothing
-        ui.tree.tags(roster, tree)
-        test.eq({"grip", "select"}, roster)
+        test.eq({"grip", "select"}, @ui.tree.tags(tree))
         // the roster catches additions and removals, not re-layout
         test.fail(ui.tree.tags({"grip"}, tree))
         test.fail(ui.tree.tags({"grip", "select", "extra"}, tree))
@@ -11549,6 +11501,7 @@ ui.view.complete(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, value, attr, morph]::
         box(value, head, items)
         try
@@ -11571,8 +11524,7 @@ ui.view.complete(
             try
                 n_params = n_items + 2
             then
-                ui.screen.of(s, morph)
-                list.append(with_subject, [s], items)
+                list.append(with_subject, [@ui.screen.of(morph)], items)
                 box(out, head, with_subject)
             else
                 throw(db.error.type_mismatch("the value's full item list", value))
@@ -11585,10 +11537,14 @@ ui.view.complete(
         uuid.now(board)
         uuid.now(m)
         db.transact(_, [[screen, ui.screen.board(), board], [m, ui.morph.parent(), board]])
-        ui.view.complete(full, ui.screen.navigate(board, {}), db.command.batch(), m)
-        test.eq(ui.screen.navigate(screen, board, {}), full)
-        ui.view.complete(same, ui.screen.navigate(screen, board, {}), db.command.batch(), m)
-        test.eq(ui.screen.navigate(screen, board, {}), same)
+        test.eq(
+            ui.screen.navigate(screen, board, {})
+            @ui.view.complete(ui.screen.navigate(board, {}), db.command.batch(), m)
+        )
+        test.eq(
+            ui.screen.navigate(screen, board, {})
+            @ui.view.complete(ui.screen.navigate(screen, board, {}), db.command.batch(), m)
+        )
         catch(
             db.error(e)::
                 test.eq(
@@ -11974,11 +11930,9 @@ ui.view.param.of(
             ]
         )
         // present on the morph: the attr value wins over the default
-        ui.view.param.of(z, m, bitmap.scale())
-        test.eq(4, z)
+        test.eq(4, @ui.view.param.of(m, bitmap.scale()))
         // absent: the view's declared default
-        ui.view.param.of(n, m, db.query.limit())
-        test.eq(10, n)
+        test.eq(10, @ui.view.param.of(m, db.query.limit()))
         // no-default declaration and no declaration at all: ordinary failure
         test.fail(ui.view.param.of(_, m, db.query.filter()))
         test.fail(ui.view.param.of(_, m, db.ident()))
@@ -12116,7 +12070,6 @@ ui.view.song.marks(
     test()::
         uuid.now(snd)
         uuid.now(snd2)
-        ui.view.song.marks(marks, [song.event(snd, 0, 1.0), song.event(snd2, 50, 0.5)], 100, 98.0)
         test.eq(
             [
                 ui.rect({
@@ -12130,7 +12083,7 @@ ui.view.song.marks(
                     ui.rect.style() => {ui.style.fill_color() => color.tone()}
                 })
             ]
-            marks
+            @ui.view.song.marks([song.event(snd, 0, 1.0), song.event(snd2, 50, 0.5)], 100, 98.0)
         )
     end
 )

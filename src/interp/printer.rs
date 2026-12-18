@@ -417,15 +417,13 @@ fn render_value(v: &Value, idents: &Idents, display_top: bool) -> String {
 pub(crate) const MESSAGE_CLAUSES_SOURCE: &str = r#"
 db.error.type_mismatch(
     db.error.message(msg, db.error.type_mismatch(e, r))::
-        string.concat(a, "type mismatch: expected ", e)
-        string.concat(b, a, ", received ")
+        string.concat(b, @string.concat("type mismatch: expected ", e), ", received ")
         string.concat(msg, b, r)
     end
 )
 db.error.does_not_exist(
     db.error.message(msg, db.error.does_not_exist(n, a))::
-        string.concat(s1, n, "/")
-        string.concat(s2, s1, @string.display(a))
+        string.concat(s2, @string.concat(n, "/"), @string.display(a))
         string.concat(msg, s2, " does not exist")
     end
 )
@@ -441,8 +439,7 @@ db.error.parse(
 )
 db.error.constraint(
     db.error.message(msg, db.error.constraint(_, at, c))::
-        string.concat(s1, "constraint violation: ", @string.display(c))
-        string.concat(s2, s1, " on ")
+        string.concat(s2, @string.concat("constraint violation: ", @string.display(c)), " on ")
         string.concat(msg, s2, @string.display(at))
     end
 )

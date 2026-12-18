@@ -191,10 +191,10 @@ db.command(
     ui.view.param(ui.view.param(db.label()))
     ui.view.param(ui.view.param(db.command.button_style(), ui.button.large()))
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.datom(ui.morph.size(morph, size(w, _)))
         db.command.label_of(s, morph)
-        ui.view.param.of(component, morph, db.command.button_style())
         apply(
             [
                 tree
@@ -205,7 +205,7 @@ db.command(
                 }
                 s
             ]
-            component
+            @ui.view.param.of(morph, db.command.button_style())
         )
     end
 
@@ -220,6 +220,7 @@ db.command(
         end
     end
 
+    // lint:allow splat-idiom
     ui.view.inspector(sec, morph)::
         db.command.label_of(label, morph)
         try
@@ -270,12 +271,6 @@ db.command(
                 "style"
             )
         ])
-        db.command.style.rows(
-            rows
-            [p for db.datom(db.schema(p, ui.button.preset()))]
-            current
-            64.0
-        )
         // one card, the extension band's own size (136x128, ADR-0145's
         // EXT): the view owns its chrome, everything inside extension-local;
         // the card's background the pane's own ui.style.panel -- the editor
@@ -293,7 +288,11 @@ db.command(
                 field
                 caption2
             ]
-            rows
+            @db.command.style.rows(
+                [p for db.datom(db.schema(p, ui.button.preset()))]
+                current
+                64.0
+            )
         )
         sec = ui.section(
             {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(136.0, 128.0)}
@@ -340,10 +339,10 @@ db.command(
     end
 
     [morph, cmd]::
-        ui.view.complete(full, cmd, db.command.batch(), morph)
-        db.command.execute(_, full)
+        db.command.execute(_, @ui.view.complete(cmd, db.command.batch(), morph))
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(screen, board, 280.0, 140.0)
         uuid.now(target)
@@ -614,6 +613,7 @@ db.command.execute(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [tx, cmd]::
         box(cmd, head, items)
         try
@@ -649,6 +649,7 @@ db.command.execute(
         db.command.commit(tx, cmd, batch)
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(screen)
         uuid.now(board)
@@ -714,28 +715,23 @@ db.command.label_of(
 
     test()::
         uuid.now(m)
-        uuid.now(head)
         db.transact(
             _
             [
-                [head, db.ident(), "navigate"]
+                [@uuid.now(), db.ident(), "navigate"]
                 [m, ui.morph.value(), ui.screen.navigate({})]
                 [m, db.label(), "go"]
             ]
         )
-        db.command.label_of(s, m)
-        test.eq("go", s)
+        test.eq("go", @db.command.label_of(m))
         db.retract(_, [[m, db.label(), "go"]])
-        db.command.label_of(s2, m)
-        test.eq("ui.screen.navigate", s2)
+        test.eq("ui.screen.navigate", @db.command.label_of(m))
         // the head's own db.label wins over its ident name (the generic
         // db.label_of walk), then the attr rollback restores the fallback
         db.transact(_, [[ui.screen.navigate(), db.label(), "Navigate"]])
-        db.command.label_of(s3, m)
-        test.eq("Navigate", s3)
+        test.eq("Navigate", @db.command.label_of(m))
         db.retract(_, [[ui.screen.navigate(), db.label(), "Navigate"]])
-        db.command.label_of(s4, m)
-        test.eq("ui.screen.navigate", s4)
+        test.eq("ui.screen.navigate", @db.command.label_of(m))
         // a non-box value is out of the fallback's contract: ordinary
         // failure (the source view's degrade posture is the view's, not
         // the walk's)
@@ -809,11 +805,11 @@ db.command.style.rows(
                 }
                 kids1
             )
-            db.command.style.rows(rest_secs, rest, current, y + 16.0)
-            list.append(secs, [sec], rest_secs)
+            list.append(secs, [sec], @db.command.style.rows(rest, current, y + 16.0))
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         presets = [p for db.datom(db.schema(p, ui.button.preset()))]
         list.length(4, presets)
@@ -821,25 +817,21 @@ db.command.style.rows(
         list.length(4, secs)
         // the rows stream at 16-pixel pitch from y 64, each capturing the
         // press+click pair and stamping its ident name as the tag
-        list.first(first_sec, secs)
-        ui.section(props, _) = first_sec
+        ui.section(props, _) = @list.first(secs)
         map.get(ok(point(12.0, 64.0)), props, ui.section.position())
         map.get(ok(ui.capture(kinds)), props, ui.section.capture())
         test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
         map.get(ok(tag), props, ui.section.tag())
-        list.first(first, presets)
-        db.datom(first, db.ident(), first_name)
+        db.datom(@list.first(presets), db.ident(), first_name)
         test.eq(first_name, tag)
-        list.rest(rest_secs, secs)
-        list.first(mini_sec, rest_secs)
+        list.first(mini_sec, @list.rest(secs))
         ui.section(mini_props, _) = mini_sec
         map.get(ok(point(12.0, 80.0)), mini_props, ui.section.position())
         // exactly one row -- the current style's -- carries the highlight
         marked = [
             1
             for
-                list.member(sec, secs)
-                ui.section(_, kids) = sec
+                ui.section(_, kids) = @list.member(secs)
                 kids = [highlight, _]
                 ui.rect(hprops) = highlight
                 map.get(ok(ui.style.selected()), hprops, ui.rect.style())
@@ -892,10 +884,9 @@ db.command.submit(
 
     test()::
         uuid.now(m)
-        uuid.now(head)
         db.transact(
             _
-            [[head, db.ident(), "navigate"], [m, ui.morph.value(), ui.screen.navigate({})]]
+            [[@uuid.now(), db.ident(), "navigate"], [m, ui.morph.value(), ui.screen.navigate({})]]
         )
         // nothing staged: the veto
         test.fail(db.command.execute(_, db.command.submit(m, "x")))
@@ -913,8 +904,7 @@ db.command.submit(
         db.transact(_, [[m, db.command.edit_buffer(), ["nav", 3, 3]]])
         test.fail(db.datom(db.label(m, _)))
         test.ok(db.datom(db.command.edit_buffer(m, ["nav", 3, 3])))
-        db.command.label_of(s, m)
-        test.eq("ui.screen.navigate", s)
+        test.eq("ui.screen.navigate", @db.command.label_of(m))
     end
 )
 
@@ -1179,13 +1169,13 @@ db.doc.view(
     db.schema(ui.view())
     ui.view.of(value())
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
         try
             box(val, entity, _)
             docs = [d for db.datom(entity, db.doc(), d)]
-            list.first(raw, docs)
-            text.of(doc, raw)
+            text.of(doc, @list.first(docs))
         then
             db.label_of(label, entity)
             header = ui.text(
@@ -1203,8 +1193,7 @@ db.doc.view(
                     ui.section.tag() => tag
                 }, [])
                 for
-                    list.member(region, links)
-                    ui.doc.link(target, idx, pt, sz) = region
+                    ui.doc.link(target, idx, pt, sz) = @list.member(links)
                     box(target, _, [])
                     string.render(tag, idx)
             ]
@@ -1215,14 +1204,12 @@ db.doc.view(
                     ui.section.drag() => ui.drag(target, value())
                 }, [])
                 for
-                    list.member(region, links)
-                    ui.doc.link(target, idx, pt, sz) = region
+                    ui.doc.link(target, idx, pt, sz) = @list.member(links)
                     box(target, _, [])
                     _ignore = idx
             ]
             ui.section(rprops, rkids) = rendered
-            list.append(with_clicks, rkids, live_clicks)
-            list.append(doc_kids, with_clicks, live_drags)
+            list.append(doc_kids, @list.append(rkids, live_clicks), live_drags)
             map.put(shifted_props, rprops, ui.section.position(), point(0.0, 40.0))
             doc_tree = ui.section(shifted_props, doc_kids)
             wrapper = ui.section({
@@ -1252,6 +1239,7 @@ db.doc.view(
         end
     end
 
+    // lint:allow splat-idiom
     ui.view.handle(morph, event)::
         try
             event = ui.event.click(_, tag)
@@ -1262,16 +1250,14 @@ db.doc.view(
             )
             box(val, entity, _)
             docs = [d for db.datom(entity, db.doc(), d)]
-            list.first(raw, docs)
-            text.of(doc, raw)
+            text.of(doc, @list.first(docs))
             ui.doc.links(links, doc, w - 16.0)
             string.parse.value(parsed, tag)
             ok(idx) = parsed
             targets = [
                 t
                 for
-                    list.member(region, links)
-                    ui.doc.link(t, ridx, _, _) = region
+                    ui.doc.link(t, ridx, _, _) = @list.member(links)
                     ridx = idx
                     box(t, _, [])
             ]
@@ -1295,6 +1281,7 @@ db.doc.view(
         end
     end
 
+    // lint:allow splat-idiom
     test("render: subject resolution, entity-link overlays, empty-card degradation")::
         test.screen(_screen, board, 280.0, 140.0)
         uuid.now(m)
@@ -1353,16 +1340,14 @@ db.doc.view(
         ui.section(dpos, dkids) = doc_tree
         map.get(ok(point(0.0, 40.0)), dpos, ui.section.position())
         test.eq(3, @list.length(dkids))
-        list.at(overlay, dkids, 1)
-        ui.section(oprops, _) = overlay
+        ui.section(oprops, _) = @list.at(dkids, 1)
         map.get(
             ok(ui.capture({ui.event.pointer.down(), ui.event.click()}))
             oprops
             ui.section.capture()
         )
         map.get(ok("0"), oprops, ui.section.tag())
-        list.at(dragover, dkids, 2)
-        ui.section(dprops, _) = dragover
+        ui.section(dprops, _) = @list.at(dkids, 2)
         map.get(ok(ui.drag(target, value())), dprops, ui.section.drag())
         test.fail(map.get(ok(_), dprops, ui.section.capture()))
         // a bare-string db.doc renders through text.of, no overlay (no links)
@@ -1435,10 +1420,8 @@ db.doc.view(
         ui.section(_, wk5) = wrapper5
         wk5 = [_, doc5]
         ui.section(_, dk5) = doc5
-        list.first(block5, dk5)
-        ui.section(_, bkids5) = block5
-        list.first(frag5, bkids5)
-        ui.text(_, "a doc") = frag5
+        ui.section(_, bkids5) = @list.first(dk5)
+        ui.text(_, "a doc") = @list.first(bkids5)
         // completed box subject: its head entity's doc
         db.datom(ui.morph.value(holder, target_box))
         box(completed, target_box, [1])
@@ -1459,12 +1442,11 @@ db.doc.view(
         wk6 = [header6, doc6]
         ui.text(_, "Target Label") = header6
         ui.section(_, dk6) = doc6
-        list.first(block6, dk6)
-        ui.section(_, bkids6) = block6
-        list.first(frag6, bkids6)
-        ui.text(_, "target body") = frag6
+        ui.section(_, bkids6) = @list.first(dk6)
+        ui.text(_, "target body") = @list.first(bkids6)
     end
 
+    // lint:allow splat-idiom
     test("browse click: opens a screen-level morph, source untouched, inert and stale targets")::
         test.screen(screen, board, 280.0, 140.0)
         uuid.now(m)
@@ -1647,17 +1629,24 @@ db.entity(
     db.schema(ui.view())
     ui.view.of(value())
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
         try
             box(val, e, _)
         then
-            list.collect(rows, [row]:: db.datom(e, a, v), string.render(at, a), row = [at, v] end)
             // the identity row: the entity's id displayed as if it were the
             // db.id attr -- the uuid in source form through uuid.format
-            list.append(with_id, [["db.id", @uuid.format(e)]], rows)
-            db.entity.row_sections(sections, with_id, w)
-            ui.layout(stacked, {ui.section.size() => size(w, h)}, sections)
+            list.append(
+                with_id
+                [["db.id", @uuid.format(e)]]
+                @list.collect([row]:: db.datom(e, a, v), string.render(at, a), row = [at, v] end)
+            )
+            ui.layout(
+                stacked
+                {ui.section.size() => size(w, h)}
+                @db.entity.row_sections(with_id, w)
+            )
             wrapped = [stacked]
         else
             wrapped = []
@@ -1928,8 +1917,7 @@ db.entity.data_lines(
         test.eq(tp1_style, ui.doc.style.body())
         b2 = ui.section(_, [t2])
         t2 = ui.text(_, "  \"a\",")
-        db.entity.data_lines(none, [], 60.0, 96.0)
-        test.eq(none, [])
+        test.eq(@db.entity.data_lines([], 60.0, 96.0), [])
     end
 )
 
@@ -1970,6 +1958,7 @@ db.entity.editor(
     ui.view.param(ui.view.param(db.entity.editor.focus(), 0))
     ui.view.param(ui.view.param(db.entity.editor.error()))
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(subject)])
         db.entity.editor.rows.of(rows, morph)
@@ -2086,6 +2075,7 @@ db.entity.editor(
         )
     end
 
+    // lint:allow splat-idiom
     ui.view.handle(morph, event)::
         try
             event = ui.event.click(_, "add")
@@ -2167,8 +2157,7 @@ db.entity.editor.add(
     db.shape([ui.morph()])
 
     db.command.batch(batch, morph)::
-        db.entity.editor.rows.of(rows, morph)
-        list.append(rows2, rows, [["", 0, 0]])
+        list.append(rows2, @db.entity.editor.rows.of(morph), [["", 0, 0]])
         list.length(n, rows2)
         db.entity.editor.height(h, n, fail())
         focus2 = n - 1
@@ -2274,8 +2263,7 @@ db.entity.editor.drag(
             try
                 i0 < n
             then
-                list.at(row, rows0, i0)
-                [buf, _, anchor] = row
+                [buf, _, anchor] = @list.at(rows0, i0)
                 ui.field.index.at(ci, x - 4.0, ui.input.body.text(), buf)
                 out_rows = [
                     nrow
@@ -2473,12 +2461,9 @@ db.entity.editor.height(
     end
 
     test()::
-        db.entity.editor.height(h0, 4, fail())
-        test.eq(124.0, h0)
-        db.entity.editor.height(h1, 4, ok())
-        test.eq(142.0, h1)
-        db.entity.editor.height(h2, 0, fail())
-        test.eq(44.0, h2)
+        test.eq(124.0, @db.entity.editor.height(4, fail()))
+        test.eq(142.0, @db.entity.editor.height(4, ok()))
+        test.eq(44.0, @db.entity.editor.height(0, fail()))
     end
 )
 
@@ -2501,8 +2486,7 @@ db.entity.editor.key(
     db.schema(predicate())
 
     [[rows2, focus2], rows0, focus0, text, mods]::
-        list.at(row, rows0, focus0)
-        [buf, c, a] = row
+        [buf, c, a] = @list.at(rows0, focus0)
         ui.field.edit([nb, nc, na], buf, c, a, ui.event.key(text, mods), ui.input.body.text())
         out_rows = [
             nrow
@@ -2544,8 +2528,7 @@ db.entity.editor.named(
     db.schema(predicate())
 
     [attr, spec]::
-        list.member(item, spec)
-        box(item, attr, _)
+        box(@list.member(spec), attr, _)
     end
 
     test()::
@@ -2587,8 +2570,7 @@ db.entity.editor.press(
             try
                 i0 < n
             then
-                list.at(row, rows0, i0)
-                [buf, _, _] = row
+                [buf, _, _] = @list.at(rows0, i0)
                 ui.field.index.at(ci, x - 4.0, ui.input.body.text(), buf)
                 out_rows = [
                     nrow
@@ -2857,14 +2839,7 @@ db.entity.editor.rows.of(
         // occurrences through the spelled read on the parsed spec
         db.entity.editor.rows.of(derived, e)
         test.eq(3, @list.length(derived))
-        parsed = [
-            sp
-            for
-                list.member(row, derived)
-                [b, _, _] = row
-                string.parse.value(sr, b)
-                ok(sp) = sr
-        ]
+        parsed = [sp for [b, _, _] = @list.member(derived), string.parse.value(sr, b), ok(sp) = sr]
         test.eq(3, @list.length(parsed))
         test.ok(db.entity.editor.spelled("alpha", ui.morph.value(), parsed))
         test.ok(db.entity.editor.spelled(db.entity(), ui.morph.view(), parsed))
@@ -2889,8 +2864,7 @@ db.entity.editor.spelled(
     db.schema(predicate())
 
     [value, attr, spec]::
-        list.member(item, spec)
-        box(item, attr, vals)
+        box(@list.member(spec), attr, vals)
         list.member(value, vals)
     end
 
@@ -2936,6 +2910,7 @@ db.entity.editor.submit(
     db.schema(db.command())
     db.shape([ui.morph()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, morph)::
         db.datom(ui.morph.value(morph, subject))
         db.entity.editor.rows.of(rows, morph)
@@ -2944,17 +2919,14 @@ db.entity.editor.submit(
             [a, v]
             for
                 range.to(i, 0, @list.length(rows))
-                list.at(row, rows, i)
-                [buf, _, _] = row
+                [buf, _, _] = @list.at(rows, i)
                 try buf = "" then ok() else fail() end
-                list.at(pair, subject_pairs, i)
-                [a, v] = pair
+                [a, v] = @list.at(subject_pairs, i)
         ]
         oks = [
             v
             for
-                list.member(row, rows)
-                [buf, _, _] = row
+                [buf, _, _] = @list.member(rows)
                 try buf = "" then fail() else ok() end
                 string.parse.value(r, buf)
                 ok(v) = r
@@ -2962,8 +2934,7 @@ db.entity.editor.submit(
         bads = [
             e
             for
-                list.member(row, rows)
-                [buf, _, _] = row
+                [buf, _, _] = @list.member(rows)
                 try buf = "" then fail() else ok() end
                 string.parse.value(r, buf)
                 fail(e) = r
@@ -2986,18 +2957,11 @@ db.entity.editor.submit(
                 asserts = [
                     [db.op.assert(), subject, a, v]
                     for
-                        list.member(item, boxes)
-                        box(item, a, vals)
+                        box(@list.member(boxes), a, vals)
                         list.member(v, vals)
                         try db.datom(subject, a, v) then fail() else ok() end
                 ]
-                spelled = [
-                    1
-                    for
-                        list.member(item, boxes)
-                        box(item, _a, vals)
-                        list.member(_v, vals)
-                ]
+                spelled = [1 for box(@list.member(boxes), _a, vals), list.member(_v, vals)]
                 keeps = [
                     1
                     for
@@ -3010,11 +2974,9 @@ db.entity.editor.submit(
                 blank_moves = [
                     [db.op.retract(), subject, a, v]
                     for
-                        list.member(pair, blank_pairs)
-                        [a, v] = pair
+                        [a, v] = @list.member(blank_pairs)
                 ]
-                list.append(datom_moves, retracts, asserts)
-                list.append(datom_moves2, datom_moves, blank_moves)
+                list.append(datom_moves2, @list.append(retracts, asserts), blank_moves)
                 try
                     db.datom(db.entity.editor.rows(morph, old_rows))
                 then
@@ -3254,6 +3216,7 @@ db.entity.editor.submit(
         test.eq(204.0, h6)
     end
 
+    // lint:allow splat-idiom
     test("the blank-row deletion retracts the datom its position names")::
         db.entity.editor.fixture(subject, editor)
         db.command.execute(
@@ -3283,8 +3246,7 @@ db.entity.editor.submit(
         rows_full = [
             [buf, 0, 0]
             for
-                range.to(i, 0, @list.length(pairs))
-                list.at(pair, pairs, i)
+                list.at(pair, pairs, @range.to(0, @list.length(pairs)))
                 [a, v] = pair
                 box(b, a, [v])
                 string.render(buf, b)
@@ -3313,6 +3275,7 @@ db.entity.editor.submit(
         test.fail(db.datom(db.entity.editor.rows(editor, _)))
     end
 
+    // lint:allow splat-idiom
     test("the requiredness rejection commits nothing")::
         db.entity.editor.fixture(subject, editor)
         // retracting a required attr of a real schema member throws
@@ -3401,21 +3364,20 @@ db.entity.entry(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, e]::
         db.entity.entry.body(body, e)
         try
             db.datom(e, db.ident(), _)
         then
-            db.entity.entry.name(head, e, e)
-            string.concat(h1, head, "(\n")
-            string.concat(h2, h1, body)
-            string.concat(out, h2, "\n)")
+            string.concat(h1, @db.entity.entry.name(e, e), "(\n")
+            string.concat(out, @string.concat(h1, body), "\n)")
         else
-            string.concat(a1, "{\n", body)
-            string.concat(out, a1, "\n}")
+            string.concat(out, @string.concat("{\n", body), "\n}")
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         // named entry: db.id first, db.ident represented by the head,
         // attrs sorted by rendered line, repeated attrs repeated
@@ -3497,14 +3459,19 @@ db.entity.entry.body(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, e]::
-        uuid.format(idtext, e)
-        string.concat(id1, "db.id(\"", idtext)
+        string.concat(id1, "db.id(\"", @uuid.format(e))
         string.concat(idline, id1, "\")")
-        list.collect(items, [line]:: db.datom(e, a, v), db.entity.entry.item(line, e, a, v) end)
-        list.sort(sorted, items)
-        list.append(all, [idline], sorted)
-        list.map(indented, all, [row, line]:: string.concat(row, "    ", line) end)
+        list.sort(
+            sorted
+            @list.collect([line]:: db.datom(e, a, v), db.entity.entry.item(line, e, a, v) end)
+        )
+        list.map(
+            indented
+            @list.append([idline], sorted)
+            [row, line]:: string.concat(row, "    ", line) end
+        )
         string.join(out, indented, "\n")
     end
 )
@@ -3531,6 +3498,7 @@ db.entity.entry.item(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, e, a, v]::
         try
             a = db.ident()
@@ -3545,20 +3513,16 @@ db.entity.entry.item(
                 ph = [vtext]
                 ok(_) = parsed
             then
-                string.concat(t1, at, "(")
-                string.concat(t2, t1, vtext)
+                string.concat(t2, @string.concat(at, "("), vtext)
                 string.concat(out, t2, ")")
             else
                 uuid.format(eid, e)
                 string.render(arender, a)
-                string.concat(m1, "cannot export entity ", eid)
-                string.concat(m2, m1, " attribute ")
-                string.concat(m3, m2, arender)
-                string.concat(m4, m3, ": value ")
-                string.concat(m5, m4, vtext)
+                string.concat(m2, @string.concat("cannot export entity ", eid), " attribute ")
+                string.concat(m4, @string.concat(m2, arender), ": value ")
                 string.concat(
                     m6
-                    m5
+                    @string.concat(m4, vtext)
                     " is not loadable source text (unnamed reference or non-ground form)"
                 )
                 throw(m6)
@@ -3612,13 +3576,11 @@ db.entity.entry.name_fail(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [e, rendered]::
-        uuid.format(eid, e)
-        string.concat(m1, "cannot export entity ", eid)
-        string.concat(m2, m1, ": name ")
-        string.concat(m3, m2, rendered)
-        string.concat(m4, m3, " has no renderable source spelling")
-        throw(m4)
+        string.concat(m1, "cannot export entity ", @uuid.format(e))
+        string.concat(m3, @string.concat(m1, ": name "), rendered)
+        throw(@string.concat(m3, " has no renderable source spelling"))
     end
 )
 
@@ -3654,6 +3616,7 @@ db.entity.row_sections(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [secs, rows, w]::
         // pass 1 -- the ident column: the widest attr in canonical source
         // form, measured in the body face
@@ -3679,11 +3642,13 @@ db.entity.row_sections(
                 [rest] = st
                 list.cons(rest, r, rest2)
                 [a_text, v] = r
-                string.render.pretty(pretty, v, @ord.max(w - v_x - 4.0, 96.0), ui.doc.style.body())
-                string.split(v_lines, pretty, "\n")
+                string.split(
+                    v_lines
+                    @string.render.pretty(v, @ord.max(w - v_x - 4.0, 96.0), ui.doc.style.body())
+                    "\n"
+                )
                 list.length(n, v_lines)
-                db.entity.data_lines(bands, v_lines, v_x, w)
-                ui.layout(v_stack, {}, bands)
+                ui.layout(v_stack, {}, @db.entity.data_lines(v_lines, v_x, w))
                 a_run = ui.text(
                     {ui.text.position() => point(4.0, 2.0), ui.text.style() => ui.doc.style.body()}
                     a_text
@@ -3717,24 +3682,21 @@ db.entity.row_sections(
         t3 = ui.text(_, "db.schema()")
         // the remaining-width branch: 300 wide leaves the flat 99px call
         // form plenty of column -- one line, one band
-        db.entity.row_sections(flat, [["db.doc()", string.concat("a", "b")]], 300.0)
-        flat = [row_f]
+        @db.entity.row_sections([["db.doc()", string.concat("a", "b")]], 300.0) = [row_f]
         row_f = ui.section(pf, _)
         map.get(ok(sz_f), pf, ui.section.size())
         test.eq(size(300.0, 14.0), sz_f)
         // the floor branch: 96 wide leaves less than the floor, so the data
         // column is 96 and the 99px flat form misses it -- the row grows a
         // band per pretty line
-        db.entity.row_sections(broke, [["db.doc()", string.concat("a", "b")]], 96.0)
-        broke = [row_b]
+        @db.entity.row_sections([["db.doc()", string.concat("a", "b")]], 96.0) = [row_b]
         row_b = ui.section(pb, [_, stack_b])
         map.get(ok(sz_b), pb, ui.section.size())
         test.eq(size(96.0, 56.0), sz_b)
         stack_b = ui.section(_, [bb1, _, _, _])
         bb1 = ui.section(_, [tb1])
         tb1 = ui.text(_, "string.concat(")
-        db.entity.row_sections(none, [], 200.0)
-        test.eq([], none)
+        test.eq([], @db.entity.row_sections([], 200.0))
     end
 )
 
@@ -3850,9 +3812,9 @@ db.error.constraint(
     db.schema.extends(db.error())
     db.shape([value(), value(), value()])
 
+    // lint:allow splat-idiom
     db.error.message(msg, db.error.constraint(_, at, c))::
-        string.concat(s1, "constraint violation: ", @string.display(c))
-        string.concat(s2, s1, " on ")
+        string.concat(s2, @string.concat("constraint violation: ", @string.display(c)), " on ")
         string.concat(msg, s2, @string.display(at))
     end
 )
@@ -3876,9 +3838,9 @@ db.error.does_not_exist(
     db.schema.extends(db.error())
     db.shape([string(), int()])
 
+    // lint:allow splat-idiom
     db.error.message(msg, db.error.does_not_exist(n, a))::
-        string.concat(s1, n, "/")
-        string.concat(s2, s1, @string.display(a))
+        string.concat(s2, @string.concat(n, "/"), @string.display(a))
         string.concat(msg, s2, " does not exist")
     end
 )
@@ -4080,9 +4042,9 @@ db.error.type_mismatch(
         test.eq(got, "map")
     end
 
+    // lint:allow splat-idiom
     db.error.message(msg, db.error.type_mismatch(e, r))::
-        string.concat(a, "type mismatch: expected ", e)
-        string.concat(b, a, ", received ")
+        string.concat(b, @string.concat("type mismatch: expected ", e), ", received ")
         string.concat(msg, b, r)
     end
 )
@@ -4204,8 +4166,7 @@ db.ident_of(
     test()::
         uuid.now(labeled)
         db.transact(_, [[labeled, db.ident(), "doc.target"], [labeled, db.label(), "Display Name"]])
-        db.ident_of(name, labeled)
-        test.eq("doc.target", name)
+        test.eq("doc.target", @db.ident_of(labeled))
         uuid.now(bare)
         db.ident_of(fallback, bare)
         string.render(rendered, bare)
@@ -4352,14 +4313,12 @@ db.label_of(
         test.eq("Home Page", @db.label_of(both))
         test.eq("demo.ident.only", @db.label_of(ident_only))
         test.eq("Labeled", @db.label_of(label_only))
-        string.render(rb, bare)
-        test.eq(rb, @db.label_of(bare))
+        test.eq(@string.render(bare), @db.label_of(bare))
         // labels may collide: both entities resolve to the same display text
         test.eq("Shared", @db.label_of(collide_a))
         test.eq("Shared", @db.label_of(collide_b))
         // non-entity input is the rendered fallback, never a failure
-        string.render(rp, "plain")
-        test.eq(rp, @db.label_of("plain"))
+        test.eq(@string.render("plain"), @db.label_of("plain"))
     end
 )
 
@@ -4509,8 +4468,10 @@ db.pull(
         // the zero-slot member is the presence probe; the multi-valued
         // member is a generator -- one solution per datom, in index order
         db.pull(state, [ui.morph.value(_v), db.doc()])
-        list.collect(docs, [d]:: db.pull(state, [db.doc(d)]) end)
-        test.eq(["first value", "second value"], docs)
+        test.eq(
+            ["first value", "second value"]
+            @list.collect([d]:: db.pull(state, [db.doc(d)]) end)
+        )
         // the pattern list is an ordinary value: computed lists are admitted
         ps = [ui.morph.size(size(w, h))]
         db.pull(state, ps)
@@ -4552,14 +4513,7 @@ db.qualified_label(
                 then
                     s = l
                 else
-                    try
-                        l = ""
-                    then
-                        s = i
-                    else
-                        string.concat(t, " - ", i)
-                        string.concat(s, l, t)
-                    end
+                    try l = "" then s = i else string.concat(s, l, @string.concat(" - ", i)) end
                 end
             else
                 s = l
@@ -4603,10 +4557,8 @@ db.qualified_label(
         // colliding labels disambiguate by ident
         test.eq("Shared - demo.a", @db.qualified_label(collide_a))
         test.eq("Shared - demo.b", @db.qualified_label(collide_b))
-        string.render(rb, bare)
-        test.eq(rb, @db.qualified_label(bare))
-        string.render(rp, "plain")
-        test.eq(rp, @db.qualified_label("plain"))
+        test.eq(@string.render(bare), @db.qualified_label(bare))
+        test.eq(@string.render("plain"), @db.qualified_label("plain"))
     end
 )
 
@@ -4717,10 +4669,10 @@ db.query(
     ui.view.param(ui.view.param(db.query.limit()))
     ui.view.param(ui.view.param(db.query.select()))
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(q)])
-        ui.view.complete(rq, q, db.query.rows(), morph)
-        db.query.run(all_rows, rq)
+        db.query.run(all_rows, @ui.view.complete(q, db.query.rows(), morph))
         list.collect(filters, [f]:: db.datom(db.query.filter(morph, f)) end)
         list.filter(filtered, all_rows, [r]:: db.query.passes(r, filters) end)
         try
@@ -4737,7 +4689,6 @@ db.query(
         else
             picked = fail()
         end
-        db.query.row_sections(sections, limited, w, 0.0, morph, picked)
         list.append(
             kids
             [
@@ -4747,7 +4698,7 @@ db.query(
                     ui.rect.style() => ui.style.card()
                 })
             ]
-            sections
+            @db.query.row_sections(limited, w, 0.0, morph, picked)
         )
         tree = ui.section(
             {
@@ -4759,26 +4710,26 @@ db.query(
         )
     end
 
+    // lint:allow splat-idiom
     ui.view.handle(morph, event)::
         try
             event = ui.event.click(p)
         then
             try db.datom(db.query.select(morph, head)) then ok() else head = ui.screen.select() end
             db.datom(ui.morph.value(morph, q))
-            ui.view.complete(rq, q, db.query.rows(), morph)
-            db.query.run(all_rows, rq)
+            db.query.run(all_rows, @ui.view.complete(q, db.query.rows(), morph))
             list.collect(filters, [f]:: db.datom(db.query.filter(morph, f)) end)
             list.filter(rows, all_rows, [r]:: db.query.passes(r, filters) end)
             point(_, y) = p
             db.query.row_at(r, rows, y)
-            ui.screen.of(s, morph)
-            box(cmd, head, [s, r])
+            box(cmd, head, [@ui.screen.of(morph), r])
             db.command.execute(_, cmd)
         else
             ok()
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(screen, board, 280.0, 140.0)
         uuid.now(morph)
@@ -4939,21 +4890,19 @@ db.query.label_of(
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(m)
         uuid.now(row)
         db.transact(_, [[row, db.doc(), "the doc"]])
         // no label attr on m: the fallbacks -- the row's bare-string doc,
         // else the empty string (a structured doc renders empty too).
-        db.query.label_of(s2, m, row)
-        test.eq("the doc", s2)
-        uuid.now(row2)
-        db.query.label_of(s3, m, row2)
+        test.eq("the doc", @db.query.label_of(m, row))
+        db.query.label_of(s3, m, @uuid.now())
         test.eq("", s3)
         uuid.now(row3)
         db.transact(_, [[row3, db.doc(), [text.para(["rich"])]]])
-        db.query.label_of(s4, m, row3)
-        test.eq("", s4)
+        test.eq("", @db.query.label_of(m, row3))
     end
 )
 
@@ -5033,12 +4982,9 @@ db.query.row_at(
     end
 
     test()::
-        db.query.row_at(r, ["a", "b", "c"], 0.0)
-        test.eq("a", r)
-        db.query.row_at(r2, ["a", "b", "c"], 20.0)
-        test.eq("b", r2)
-        db.query.row_at(r3, ["a", "b", "c"], 40.0)
-        test.eq("c", r3)
+        test.eq("a", @db.query.row_at(["a", "b", "c"], 0.0))
+        test.eq("b", @db.query.row_at(["a", "b", "c"], 20.0))
+        test.eq("c", @db.query.row_at(["a", "b", "c"], 40.0))
         test.fail(db.query.row_at(_, ["a"], 42.0))
         test.fail(db.query.row_at(_, [], 0.0))
     end
@@ -5069,6 +5015,7 @@ db.query.row_sections(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [secs, rows, w, y, morph, picked]::
         try
             list.cons(rows, r, rest)
@@ -5127,11 +5074,9 @@ db.query.row_sections(
         second = ui.section(p2, _kids2)
         map.get(ok(pos2), p2, ui.section.position())
         test.eq(point(0.0, 14.0), pos2)
-        db.query.row_sections(none, [], 100.0, 0.0, m, fail())
-        test.eq([], none)
+        test.eq([], @db.query.row_sections([], 100.0, 0.0, m, fail()))
         // the selected row draws the highlight rect under its label
-        db.query.row_sections(hl, ["x", "y"], 100.0, 0.0, m, ok("y"))
-        hl = [h1, h2]
+        @db.query.row_sections(["x", "y"], 100.0, 0.0, m, ok("y")) = [h1, h2]
         h1 = ui.section(_, [t3])
         t3 = ui.text(_, "")
         h2 = ui.section(_, [rect, _t4])
@@ -5207,6 +5152,7 @@ db.query.run(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [rows, q]::
         box(q, head, items)
         try
@@ -5231,11 +5177,9 @@ db.query.run(
         uuid.now(p)
         uuid.now(kid)
         db.transact(_, [[kid, ui.morph.parent(), p], [kid, db.doc(), "the kid"]])
-        db.query.run(rows, example.query(p))
-        test.eq([kid], rows)
+        test.eq([kid], @db.query.run(example.query(p)))
         uuid.now(empty)
-        db.query.run(none, example.query(empty))
-        test.eq([], none)
+        test.eq([], @db.query.run(example.query(empty)))
         catch(
             db.error(e)::
                 test.eq(db.error.type_mismatch("a db.query() value", point(1.0, 2.0)), e)
@@ -5472,14 +5416,12 @@ db.tx.at(
     db.attr.type(int())
     db.schema(predicate.builtin())
 
+    // lint:allow splat-idiom
     test()::
-        db.tx.log(txs)
-        list.first(boot, txs)
-        db.tx.at(boot_at, boot)
-        test.eq(0, boot_at)
+        list.first(boot, @db.tx.log())
+        test.eq(0, @db.tx.at(boot))
         uuid.now(e)
-        uuid.now(a)
-        db.transact(tx, [[e, a, 1]])
+        db.transact(tx, [[e, @uuid.now(), 1]])
         db.tx.at(at, tx)
         test.ok(at > 0)
         uuid.now(ghost)
@@ -5536,17 +5478,16 @@ db.tx.compensation(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [batch, target]::
         db.tx.log(txs)
         try list.member(target, txs) then ok() else throw(db.error.not_found(target)) end
         try db.datom(db.tx.command(target, _)) then ok() else throw(db.error.not_found(target)) end
         db.tx.datoms(effects, target)
         key_list = [[e, a, v] for list.member([_, e, a, v], effects)]
-        db.tx.set_of(key_set, key_list)
-        map.keys(keys, key_set)
+        map.keys(keys, @db.tx.set_of(key_list))
         list.index(idx, target, txs)
-        list.reverse(rev_txs, txs)
-        list.first(_tip, rev_txs)
+        list.first(_tip, @list.reverse(txs))
         list.collect(
             diff
             [op]::
@@ -5577,17 +5518,16 @@ db.tx.compensation(
         batch = diff
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(e)
         uuid.now(a)
         uuid.now(b)
         db.transact(tx1, [[e, a, 1]])
         db.transact(_tx2, [[e, b, 2]])
-        db.tx.compensation(batch, tx1)
-        test.eq([[db.op.retract(), e, a, 1]], batch)
+        test.eq([[db.op.retract(), e, a, 1]], @db.tx.compensation(tx1))
         db.retract(_tx3, [[e, a, 1]])
-        db.tx.compensation(empty, tx1)
-        test.eq([], empty)
+        test.eq([], @db.tx.compensation(tx1))
     end
 )
 
@@ -5609,6 +5549,7 @@ db.tx.conflicts(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, state]::
         list.collect(
             one_raw
@@ -5639,11 +5580,11 @@ db.tx.conflicts(
                 c = db.error.constraint(e, a, db.schema.attr_required())
             end
         )
-        list.concat(all, [one_raw, unique_raw, req_raw])
-        db.tx.set_of(all_set, all)
+        db.tx.set_of(all_set, @list.concat([one_raw, unique_raw, req_raw]))
         map.keys(out, all_set)
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(e1)
         uuid.now(e2)
@@ -5672,8 +5613,7 @@ db.tx.conflicts(
         test.ok(list.member(db.error.constraint(e1, u, db.constraint.unique()), cs))
         test.ok(list.member(db.error.constraint(e1, r, db.schema.attr_required()), cs))
         // a clean state has no conflicts
-        db.tx.conflicts(none, [[e1, a, 1], [e1, u, "only"]])
-        test.eq([], none)
+        test.eq([], @db.tx.conflicts([[e1, a, 1], [e1, u, "only"]]))
     end
 )
 
@@ -5728,14 +5668,13 @@ db.tx.datoms(
     ])
     db.schema(predicate.builtin())
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(e)
         uuid.now(a)
-        db.transact(tx, [[e, a, 1]])
-        db.tx.datoms(ds, tx)
+        db.tx.datoms(ds, @db.transact([[e, a, 1]]))
         test.eq([[db.op.assert(), e, a, 1]], ds)
-        db.retract(tx2, [[e, a, 1]])
-        db.tx.datoms(ds2, tx2)
+        db.tx.datoms(ds2, @db.retract([[e, a, 1]]))
         test.eq([[db.op.retract(), e, a, 1]], ds2)
         uuid.now(ghost)
         test.fail(db.tx.datoms(_, ghost))
@@ -5762,22 +5701,20 @@ db.tx.history(
     db.shape([])
 
     db.query.rows(row)::
-        db.tx.log(txs)
-        list.member(row, txs)
+        list.member(row, @db.tx.log())
         db.datom(db.tx.command(row, _))
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(e)
         uuid.now(a)
-        db.tx.log(before)
-        list.first(boot, before)
+        list.first(boot, @db.tx.log())
         db.transact(tx, [[e, a, 1]])
         db.query.run(rows, db.tx.history())
         test.ok(list.member(tx, rows))
         test.fail(list.member(boot, rows))
-        list.reverse(rev, rows)
-        list.first(newest, rev)
+        list.first(newest, @list.reverse(rows))
         test.eq(tx, newest)
         // rows are in contractual log order
         list.index(_i1, tx, rows)
@@ -5798,21 +5735,20 @@ db.tx.history.label(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [s, tx]::
         db.datom(db.tx.command(tx, cmd))
         string.display(intent, cmd)
-        db.tx.datoms(effects, tx)
-        list.length(n, effects)
+        list.length(n, @db.tx.datoms(tx))
         string.render(count, n)
-        string.concat(a1, intent, " -- ")
-        string.concat(a2, a1, count)
+        string.concat(a2, @string.concat(intent, " -- "), count)
         string.concat(s, a2, " datoms")
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(e)
-        uuid.now(a)
-        db.transact(tx, [[e, a, 42]])
+        db.transact(tx, [[e, @uuid.now(), 42]])
         db.tx.history.label(s, tx)
         test.ok(string(s))
     end
@@ -5845,10 +5781,10 @@ db.tx.history.view(
     db.schema(ui.view())
     ui.view.of(db.tx.history())
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(q)])
-        db.query.run(rows0, q)
-        list.reverse(rows1, rows0)
+        list.reverse(rows1, @db.query.run(q))
         float.floor(cap, h / 14.0)
         list.collect(rows, [tx]:: range.to(i, 0, cap), list.at(tx, rows1, i) end)
         list.length(n, rows)
@@ -5856,8 +5792,7 @@ db.tx.history.view(
             secs
             [sec]::
                 range.to(i, 0, n)
-                list.at(tx, rows, i)
-                db.tx.history.label(s, tx)
+                db.tx.history.label(s, @list.at(rows, i))
                 y = 14.0 * i
                 sec = ui.section({
                     ui.section.position() => point(0.0, y)
@@ -5894,14 +5829,14 @@ db.tx.history.view(
         )
     end
 
+    // lint:allow splat-idiom
     ui.view.handle(morph, event)::
         try
             event = ui.event.click(pt)
         then
             point(_, y) = pt
             db.pull(morph, [ui.morph.size(size(_w, h)), ui.morph.value(q)])
-            db.query.run(rows0, q)
-            list.reverse(rows1, rows0)
+            list.reverse(rows1, @db.query.run(q))
             float.floor(cap, h / 14.0)
             list.collect(rows, [tx]:: range.to(i, 0, cap), list.at(tx, rows1, i) end)
             try
@@ -5916,6 +5851,7 @@ db.tx.history.view(
         end
     end
 
+    // lint:allow splat-idiom
     test("the history view renders newest-first and undoes on row click")::
         test.screen(_screen, board, 240.0, 160.0)
         uuid.now(m)
@@ -5940,14 +5876,11 @@ db.tx.history.view(
         map.get(ok(ui.capture(kinds)), props, ui.section.capture())
         test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
         // one card rect + one row per stamped transaction; newest first
-        db.query.run(rows, db.tx.history())
-        list.reverse(rows_new, rows)
+        list.reverse(rows_new, @db.query.run(db.tx.history()))
         list.length(nrows, rows_new)
-        list.length(nkids, kids)
-        test.eq(nrows + 1, nkids)
+        test.eq(nrows + 1, @list.length(kids))
         // clicking tx1's row undoes it, keeping the later tx2 write live
-        list.index(i1, tx1, rows_new)
-        y1 = 14.0 * i1 + 7.0
+        y1 = 14.0 * @list.index(tx1, rows_new) + 7.0
         test.deliver(m, ui.event.click(point(10.0, y1)))
         test.fail(db.datom(e, a, 1))
         test.ok(db.datom(e, b, 2))
@@ -5956,15 +5889,11 @@ db.tx.history.view(
         // a no-op undo click is silent: no transaction, state unchanged
         db.transact(tx3, [[e, a, 9]])
         db.retract(_tx4, [[e, a, 9]])
-        db.tx.log(before)
-        list.length(nbefore, before)
-        db.query.run(rows2, db.tx.history())
-        list.reverse(rows2_new, rows2)
-        list.index(i3, tx3, rows2_new)
-        y3 = 14.0 * i3 + 7.0
+        list.length(nbefore, @db.tx.log())
+        list.reverse(rows2_new, @db.query.run(db.tx.history()))
+        y3 = 14.0 * @list.index(tx3, rows2_new) + 7.0
         test.deliver(m, ui.event.click(point(10.0, y3)))
-        db.tx.log(after)
-        list.length(nafter, after)
+        list.length(nafter, @db.tx.log())
         test.eq(nbefore, nafter)
     end
 
@@ -5987,15 +5916,13 @@ db.tx.history.view(
                 [m, ui.morph.parent(), board]
             ]
         )
-        db.query.run(rows, db.tx.history())
-        list.length(total, rows)
+        list.length(total, @db.query.run(db.tx.history()))
         test.ok(total > 2)
         db.datom(ui.view.render(db.tx.history.view(), rclause))
         apply([tree, m], rclause)
         ui.section(_, kids) = tree
         // card + floor(28 / 14) = 2 newest rows
-        list.length(nkids, kids)
-        test.eq(3, nkids)
+        test.eq(3, @list.length(kids))
         // the second visible row is tx4; clicking it undoes tx4, not tx3
         test.deliver(m, ui.event.click(point(10.0, 21.0)))
         test.fail(db.datom(e, a, 4))
@@ -6021,12 +5948,9 @@ db.tx.history.view(
                 [m, ui.morph.parent(), board]
             ]
         )
-        db.tx.log(before)
-        list.length(nb, before)
-        db.query.run(rows, db.tx.history())
-        list.reverse(rows_new, rows)
-        list.index(i, tx1, rows_new)
-        y = 14.0 * i + 7.0
+        list.length(nb, @db.tx.log())
+        list.reverse(rows_new, @db.query.run(db.tx.history()))
+        y = 14.0 * @list.index(tx1, rows_new) + 7.0
         catch(
             db.error.constraint(e1, a1, c1)::
                 test.eq(e, e1)
@@ -6037,8 +5961,7 @@ db.tx.history.view(
         )
         test.fail(db.datom(e, a, 0))
         test.ok(db.datom(e, a, 1))
-        db.tx.log(after)
-        list.length(na, after)
+        list.length(na, @db.tx.log())
         test.eq(nb, na)
     end
 )
@@ -6054,14 +5977,14 @@ db.tx.log(
     ])
     db.schema(predicate.builtin())
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(e)
         uuid.now(a)
         db.transact(tx1, [[e, a, 1]])
         db.transact(tx2, [[e, a, 2]])
         db.tx.log(txs)
-        list.reverse(rev, txs)
-        list.first(last, rev)
+        list.first(last, @list.reverse(txs))
         test.eq(tx2, last)
         list.index(i1, tx1, txs)
         list.index(i2, tx2, txs)
@@ -6101,8 +6024,7 @@ db.tx.schema_required_attr(
         uuid.now(parent)
         uuid.now(attr)
         state = [[parent, db.schema.attr_required(), attr], [schema, db.schema.extends(), parent]]
-        db.tx.schema_required_attr(found, schema, state)
-        test.eq(attr, found)
+        test.eq(attr, @db.tx.schema_required_attr(schema, state))
     end
 )
 
@@ -6171,8 +6093,7 @@ db.tx.undo(
         test.ok(db.datom(e, b, 2))
         db.datom(db.tx.command(tx3, stamp))
         test.eq(db.tx.undo(tx1), stamp)
-        db.tx.datoms(effects, tx3)
-        test.eq([[db.op.retract(), e, a, 1]], effects)
+        test.eq([[db.op.retract(), e, a, 1]], @db.tx.datoms(tx3))
         db.command.execute(_tx4, db.tx.undo(tx3))
         test.ok(db.datom(e, a, 1))
         test.ok(db.datom(e, b, 2))
@@ -6195,8 +6116,7 @@ db.tx.undo(
         db.transact(tx7, [[e, a, 7]])
         test.fail(db.command.execute(_, db.tx.undo(tx7)))
         test.ok(db.datom(e, a, 7))
-        db.tx.log(txs)
-        list.first(boot, txs)
+        list.first(boot, @db.tx.log())
         catch(
             db.error(err1):: test.eq(db.error.not_found(boot), err1) end
             [db.command.execute(_, db.tx.undo(boot))]
@@ -6225,8 +6145,7 @@ db.tx.undo.resolve(
     db.shape([value(), list()])
 
     db.command.batch(batch, target, resolution)::
-        db.tx.compensation(diff, target)
-        list.append(batch, diff, resolution)
+        list.append(batch, @db.tx.compensation(target), resolution)
         list.cons(batch, _, _)
     end
 

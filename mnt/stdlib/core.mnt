@@ -554,10 +554,8 @@ bytes.at(
     db.schema(predicate.builtin())
 
     test()::
-        bytes.at(first, $6869, 0)
-        test.eq(first, 104)
-        bytes.at(second, $6869, 1)
-        test.eq(second, 105)
+        test.eq(@bytes.at($6869, 0), 104)
+        test.eq(@bytes.at($6869, 1), 105)
         test.fail(bytes.at(x, $6869, 2))
         test.fail(bytes.at(x, $6869, -1))
         test.fail(bytes.at(x, $, 0))
@@ -673,8 +671,7 @@ bytes.concat(
         test.ok(bytes.concat($6869, $68, $69))
         test.fail(bytes.concat($00, $68, $69))
         b1 = $68
-        bytes.concat(chained, b1, $69)
-        test.eq(chained, $6869)
+        test.eq(@bytes.concat(b1, $69), $6869)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "bytes"), test.eq(got1, "int") end
             [bytes.concat(_probe1, 1, $)]
@@ -837,12 +834,9 @@ bytes.slice(
     db.schema(predicate.builtin())
 
     test()::
-        bytes.slice(head, $6869, 0, 1)
-        test.eq(head, $68)
-        bytes.slice(tail, $6869, 1, 2)
-        test.eq(tail, $69)
-        bytes.slice(empty, $6869, 1, 1)
-        test.eq(empty, $)
+        test.eq(@bytes.slice($6869, 0, 1), $68)
+        test.eq(@bytes.slice($6869, 1, 2), $69)
+        test.eq(@bytes.slice($6869, 1, 1), $)
         test.fail(bytes.slice(x, $6869, 1, 3))
         test.fail(bytes.slice(x, $6869, 2, 1))
         test.fail(bytes.slice(x, $6869, -1, 2))
@@ -914,13 +908,14 @@ collect.stop(
     db.schema(predicate.builtin())
 
     test()::
-        collect_while(
-            result
-            final
-            0
-            [s0, x, s]:: x = s0, s = s0 + 1, try s >= 3 then collect.stop(s) else ok() end end
+        test.eq(
+            @collect_while(
+                final
+                0
+                [s0, x, s]:: x = s0, s = s0 + 1, try s >= 3 then collect.stop(s) else ok() end end
+            )
+            [0, 1]
         )
-        test.eq(result, [0, 1])
         test.eq(final, 3)
     end
 )
@@ -1015,19 +1010,19 @@ collect_while(
     db.schema(predicate.builtin())
 
     test()::
-        collect_while(result, final, 0, [s0, x, s]:: s0 < 3, x = s0, s = s0 + 1 end)
-        test.eq(result, [0, 1, 2])
+        test.eq(@collect_while(final, 0, [s0, x, s]:: s0 < 3, x = s0, s = s0 + 1 end), [0, 1, 2])
         test.eq(final, 3)
     end
 
     test()::
-        collect_while(
-            result
-            final
-            0
-            [c0, x, c]:: c = c0 + 1, x = c0, try c > 3 then collect.stop(c0) else ok() end end
+        test.eq(
+            @collect_while(
+                final
+                0
+                [c0, x, c]:: c = c0 + 1, x = c0, try c > 3 then collect.stop(c0) else ok() end end
+            )
+            [0, 1, 2]
         )
-        test.eq(result, [0, 1, 2])
         test.eq(final, 3)
     end
 )
@@ -1069,8 +1064,7 @@ env.unix(
 
     test()::
         env.unix(a)
-        env.unix(b)
-        test.eq(a, b)
+        test.eq(a, @env.unix())
         test.ok(int(a))
         test.fail(env.unix(-1))
     end
@@ -1096,8 +1090,7 @@ example.commands(
     end
 
     test()::
-        db.query.run(rows, example.commands())
-        test.eq([ui.screen.select()], rows)
+        test.eq([ui.screen.select()], @db.query.run(example.commands()))
     end
 )
 
@@ -1130,8 +1123,7 @@ example.double(
     end
 
     test()::
-        example.double(d, 21)
-        test.eq(42, d)
+        test.eq(42, @example.double(21))
     end
 )
 
@@ -1167,10 +1159,8 @@ example.flip(
     end
 
     test()::
-        example.flip(h, 0)
-        test.eq("heads", h)
-        example.flip(t, 1)
-        test.eq("tails", t)
+        test.eq("heads", @example.flip(0))
+        test.eq("tails", @example.flip(1))
         test.eq(["heads", "tails"], [w for example.flip(w, _f)])
         test.fail(example.flip(_, 2))
     end
@@ -1232,8 +1222,7 @@ example.pick_label(
     test()::
         uuid.now(row)
         db.transact(_, [[row, db.label(), "named"]])
-        example.pick_label(s, row)
-        test.eq("named", s)
+        test.eq("named", @example.pick_label(row))
     end
 )
 
@@ -1271,8 +1260,7 @@ example.query(
         uuid.now(kid1)
         uuid.now(kid2)
         db.transact(_, [[kid1, ui.morph.parent(), parent], [kid2, ui.morph.parent(), parent]])
-        db.query.run(rows, example.query(parent))
-        test.eq([kid1, kid2], rows)
+        test.eq([kid1, kid2], @db.query.run(example.query(parent)))
     end
 )
 
@@ -1837,8 +1825,7 @@ list.append(
         list.ensure(a)
         list.ensure(b)
         list.length(na, a)
-        list.length(nb, b)
-        total = na + nb
+        total = na + @list.length(b)
         list.collect(
             out
             [x]::
@@ -1849,10 +1836,8 @@ list.append(
     end
 
     test()::
-        list.append(ab, [1], [2, 3])
-        test.eq(ab, [1, 2, 3])
-        list.append(none, [], [])
-        test.eq(none, [])
+        test.eq(@list.append([1], [2, 3]), [1, 2, 3])
+        test.eq(@list.append([], []), [])
     end
 )
 
@@ -1910,8 +1895,7 @@ list.collect(
     db.schema(predicate.builtin())
 
     test()::
-        list.collect(nums, [x]:: range.to(x, 0, 3) end)
-        test.eq(nums, [0, 1, 2])
+        test.eq(@list.collect([x]:: range.to(x, 0, 3) end), [0, 1, 2])
     end
 )
 
@@ -1930,14 +1914,14 @@ list.concat(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, lists]::
         list.ensure(lists)
         list.collect(
             out
             [x]::
                 list.member(inner, lists)
-                list.length(n, inner)
-                range.to(j, 0, n)
+                range.to(j, 0, @list.length(inner))
                 list.at(x, inner, j)
             end
         )
@@ -1975,8 +1959,7 @@ list.cons(
     db.schema(predicate.builtin())
 
     test()::
-        list.cons(c, 1, [2, 3])
-        test.eq(c, [1, 2, 3])
+        test.eq(@list.cons(1, [2, 3]), [1, 2, 3])
         list.cons([1, 2, 3], h, t)
         test.eq(h, 1)
         test.eq(t, [2, 3])
@@ -2014,8 +1997,7 @@ list.count(
     db.schema(predicate.builtin())
 
     test()::
-        list.count(n, range.to(_x, 0, 3))
-        test.eq(n, 3)
+        test.eq(@list.count(range.to(_x, 0, 3)), 3)
         test.eq(@list.count(fail()), 0)
         test.eq(@list.count([p]:: range.to(p, 0, 2) end), 2)
     end
@@ -2072,6 +2054,7 @@ list.filter(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, l, p]::
         list.ensure(l)
         predicate.arity(arity, p)
@@ -2088,12 +2071,9 @@ list.filter(
     end
 
     test()::
-        list.filter(big, [1, 2, 3, 4], [x]:: x > 2 end)
-        test.eq(big, [3, 4])
-        list.filter(none, [1, 2], [x]:: x > 9 end)
-        test.eq(none, [])
-        list.filter(once, [1, 2], [x]:: range.to(_y, 0, x) end)
-        test.eq(once, [1, 2])
+        test.eq(@list.filter([1, 2, 3, 4], [x]:: x > 2 end), [3, 4])
+        test.eq(@list.filter([1, 2], [x]:: x > 9 end), [])
+        test.eq(@list.filter([1, 2], [x]:: range.to(_y, 0, x) end), [1, 2])
         test.fail(list.filter(_pairs, [1], [x, y]:: x = y end))
     end
 )
@@ -2140,15 +2120,17 @@ list.index(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, x, l]::
         list.ensure(l)
         ground.ensure(x)
         list.length(n, l)
-        list.collect(
-            matches
-            [i]:: range.to(i, 0, n), list.at(item, l, i), ord.cmp(ord.eq(), item, x) end
+        list.first(
+            out
+            @list.collect(
+                [i]:: range.to(i, 0, n), list.at(item, l, i), ord.cmp(ord.eq(), item, x) end
+            )
         )
-        list.first(out, matches)
     end
 
     test()::
@@ -2220,6 +2202,7 @@ list.map(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, l, f]::
         list.ensure(l)
         predicate.arity(arity, f)
@@ -2233,16 +2216,12 @@ list.map(
     end
 
     test()::
-        list.map(squares, [1, 2, 3], [y, x]:: y = x * x end)
-        test.eq(squares, [1, 4, 9])
-        list.map(both, [1, 2], [y, x]:: range.to(y, 0, x) end)
-        test.eq(both, [0, 0, 1])
-        list.map(kept, [1, 2, 3], [y, x]:: x > 1, y = x end)
-        test.eq(kept, [2, 3])
+        test.eq(@list.map([1, 2, 3], [y, x]:: y = x * x end), [1, 4, 9])
+        test.eq(@list.map([1, 2], [y, x]:: range.to(y, 0, x) end), [0, 0, 1])
+        test.eq(@list.map([1, 2, 3], [y, x]:: x > 1, y = x end), [2, 3])
         k = 10
         f = [y, x]:: y = x + k end
-        list.map(shifted, [1, 2], f)
-        test.eq(shifted, [11, 12])
+        test.eq(@list.map([1, 2], f), [11, 12])
         test.fail(list.map(_wrong, [1], [x]:: x = 1 end))
         catch(err1:: test.eq(err1, 7) end, [list.map(_out1, [7], [_y, x]:: throw(x) end)])
         catch(
@@ -2333,6 +2312,7 @@ list.reverse(
     db.doc([text.para(["The items in reverse order: ", text.code("list.reverse(out, l)"), "."])])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, l]::
         list.ensure(l)
         list.length(n, l)
@@ -2474,8 +2454,7 @@ map.collect(
     db.schema(predicate.builtin())
 
     test()::
-        map.collect(pairs, [k, v]:: range.to(k, 0, 3), v = k end)
-        test.eq(pairs, {0 => 0, 1 => 1, 2 => 2})
+        test.eq(@map.collect([k, v]:: range.to(k, 0, 3), v = k end), {0 => 0, 1 => 1, 2 => 2})
         src = {1 => 10, 2 => 20}
         test.eq({1 => 11, 2 => 21}, {k => v + 1 for map.item(k, v, src)})
     end
@@ -2586,8 +2565,7 @@ map.item(
         map.item(2, found, {1 => 10, 2 => 20})
         test.eq(found, 20)
         test.fail(map.item(2, _any_v, {1 => 10, 2}))
-        map.item(key, 20, {1 => 10, 2 => 20})
-        test.eq(key, 2)
+        test.eq(@map.item(20, {1 => 10, 2 => 20}), 2)
         test.eq([2], [x for map.item([1, x], _v, {[1, 2] => 10, [3, 4] => 20})])
         test.eq([10], [v for map.item([1, _x], v, {[1, 2] => 10, [3, 4] => 20})])
         catch(
@@ -2620,8 +2598,7 @@ map.items(
         list.collect(
             out
             [item]::
-                map.keys(ks, m)
-                list.member(k, ks)
+                list.member(k, @map.keys(m))
                 map.get(opt, m, k)
                 try opt = ok(v) then item = [k, v] else item = [k, fail()] end
             end
@@ -2629,8 +2606,7 @@ map.items(
     end
 
     test()::
-        map.items(items, {2, 1 => 10})
-        test.eq(items, [[1, 10], [2, fail()]])
+        test.eq(@map.items({2, 1 => 10}), [[1, 10], [2, fail()]])
     end
 )
 
@@ -2668,8 +2644,7 @@ map.length(
 
     [out, m]::
         map.ensure(m)
-        map.keys(ks, m)
-        list.length(out, ks)
+        list.length(out, @map.keys(m))
     end
 
     test()::
@@ -2748,13 +2723,10 @@ map.put(
 
     test()::
         m = {1 => 10}
-        map.put(added, m, 2, 20)
-        test.eq(added, {1 => 10, 2 => 20})
+        test.eq(@map.put(m, 2, 20), {1 => 10, 2 => 20})
         test.eq(m, {1 => 10})
-        map.put(replaced, {1 => 10}, 1, 99)
-        test.eq(replaced, {1 => 99})
-        map.put(gave_value, {1}, 1, 5)
-        test.eq(gave_value, {1 => 5})
+        test.eq(@map.put({1 => 10}, 1, 99), {1 => 99})
+        test.eq(@map.put({1}, 1, 5), {1 => 5})
         test.fail(map.put(_never, {}, _k, 1))
     end
 )
@@ -2773,12 +2745,9 @@ map.remove(
     db.schema(predicate.builtin())
 
     test()::
-        map.remove(without_pair, {1 => 10, 2 => 20}, 1)
-        test.eq(without_pair, {2 => 20})
-        map.remove(without_set, {1 => 10, 2}, 2)
-        test.eq(without_set, {1 => 10})
-        map.remove(absent_key, {1 => 10}, 9)
-        test.eq(absent_key, {1 => 10})
+        test.eq(@map.remove({1 => 10, 2 => 20}, 1), {2 => 20})
+        test.eq(@map.remove({1 => 10, 2}, 2), {1 => 10})
+        test.eq(@map.remove({1 => 10}, 9), {1 => 10})
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "ground"), test.eq(got1, "var") end
             [map.remove(_probe1, {1 => 10}, _unbound_key)]
@@ -2938,24 +2907,17 @@ ord.cmp(
     db.schema(predicate.builtin())
 
     test()::
-        ord.cmp(o1, 1, 2)
-        test.eq(o1, ord.lt())
-        ord.cmp(o2, 1, 1.5)
-        test.eq(o2, ord.lt())
-        ord.cmp(o3, 1.5, 2)
-        test.eq(o3, ord.gt())
-        ord.cmp(o4, 1, "a")
-        test.eq(o4, ord.lt())
-        ord.cmp(o5, nan, nan)
-        test.eq(o5, ord.eq())
-        ord.cmp(o6, nan, 1)
-        test.eq(o6, ord.gt())
+        test.eq(@ord.cmp(1, 2), ord.lt())
+        test.eq(@ord.cmp(1, 1.5), ord.lt())
+        test.eq(@ord.cmp(1.5, 2), ord.gt())
+        test.eq(@ord.cmp(1, "a"), ord.lt())
+        test.eq(@ord.cmp(nan, nan), ord.eq())
+        test.eq(@ord.cmp(nan, 1), ord.gt())
         test.ok(ord.cmp(ord.gt(), 2, 1))
         test.fail(ord.cmp(ord.lt(), 2, 1))
         test.fail(ord.cmp(_any_o, _unbound, 1))
         drawn = 0
-        ord.cmp(o7, drawn, 1)
-        test.eq(o7, ord.lt())
+        test.eq(@ord.cmp(drawn, 1), ord.lt())
     end
 )
 
@@ -2980,10 +2942,8 @@ ord.eq(
     db.schema.extends(ord.ordering())
 
     test()::
-        ord.cmp(o, "x", "x")
-        test.eq(o, ord.eq())
-        ord.cmp(o2, nan, nan)
-        test.eq(o2, ord.eq())
+        test.eq(@ord.cmp("x", "x"), ord.eq())
+        test.eq(@ord.cmp(nan, nan), ord.eq())
     end
 )
 
@@ -3012,8 +2972,7 @@ ord.ge(
     db.schema(predicate())
 
     [a, b]::
-        ord.cmp(o, a, b)
-        o != ord.lt()
+        @ord.cmp(a, b) != ord.lt()
     end
 
     test()::
@@ -3054,8 +3013,7 @@ ord.gt(
         test.ok(ord.gt("a", 1))
         test.fail(ord.gt(1, "a"))
         test.ok(ord.gt(nan, 1))
-        ord.cmp(o, 2, 1)
-        test.eq(o, ord.gt())
+        test.eq(@ord.cmp(2, 1), ord.gt())
     end
 )
 
@@ -3086,8 +3044,7 @@ ord.le(
     db.schema(predicate())
 
     [a, b]::
-        ord.cmp(o, a, b)
-        o != ord.gt()
+        @ord.cmp(a, b) != ord.gt()
     end
 
     test()::
@@ -3131,8 +3088,7 @@ ord.lt(
         test.fail(ord.lt(2, 1))
         test.ok(ord.lt(1, "a"))
         test.fail(ord.lt(1, _unbound))
-        ord.cmp(o, 1, 2)
-        test.eq(o, ord.lt())
+        test.eq(@ord.cmp(1, 2), ord.lt())
     end
 )
 
@@ -3359,10 +3315,10 @@ parser.alt(
     ])
     db.schema(predicate.builtin())
 
+    // lint:allow splat-idiom
     test()::
         parser.literal(pa, "a")
-        parser.literal(pb, "b")
-        parser.alt(alt, pa, pb)
+        parser.alt(alt, pa, @parser.literal("b"))
         parse.run(out, alt, "ax")
         test.eq(out, ok(["a", "x"]))
         parse.run(sw, alt, "bx")
@@ -3428,14 +3384,11 @@ parser.literal(
         test.eq(out, ok(["ab", "c"]))
         parse.run(no, p, "xb")
         test.eq(no, fail(db.error.parse(span(0, 1, 1), "ab")))
-        parser.literal(long, "abc")
-        parse.run(short, long, "ab")
+        parse.run(short, @parser.literal("abc"), "ab")
         test.eq(short, fail(db.error.parse(span(0, 1, 1), "abc")))
-        parser.literal(nul, "")
-        parse.run(empty, nul, "hi")
+        parse.run(empty, @parser.literal(""), "hi")
         test.eq(empty, ok(["", "hi"]))
-        parser.literal(hello, "héllo")
-        parse.run(uni, hello, "héllo!")
+        parse.run(uni, @parser.literal("héllo"), "héllo!")
         test.eq(uni, ok(["héllo", "!"]))
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end
@@ -3467,28 +3420,25 @@ parser.many(
     ])
     db.schema(predicate.builtin())
 
+    // lint:allow splat-idiom
     test()::
-        parser.literal(pm1, "a")
-        parser.many(mm, pm1)
+        parser.many(mm, @parser.literal("a"))
         parse.run(out, mm, "aab")
         test.eq(out, ok([["a", "a"], "b"]))
         parse.run(zero, mm, "b")
         test.eq(zero, ok([[], "b"]))
-        parser.literal(empty_lit, "")
-        parser.many(gm, empty_lit)
+        parser.many(gm, @parser.literal(""))
         parse.run(guard, gm, "x")
         test.eq(guard, fail(db.error.parse(span(0, 1, 1), "parser.many: no progress")))
         parser.literal(la, "a")
         parser.literal(lb, "b")
-        parser.literal(lc, "c")
-        parser.alt(al, lb, lc)
+        parser.alt(al, lb, @parser.literal("c"))
         parser.seq(sq, la, al)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "parser"), test.eq(got1, "int") end
             [parser.many(_probe1, 5)]
         )
-        parser.many(mpairs, sq)
-        parse.run(pairs, mpairs, "abac!")
+        parse.run(pairs, @parser.many(sq), "abac!")
         test.eq(pairs, ok([[["a", "b"], ["a", "c"]], "!"]))
     end
 )
@@ -3513,8 +3463,7 @@ parser.map(
     db.schema(predicate.builtin())
 
     test()::
-        parser.literal(pm, "a")
-        parser.map(mp, pm, [out2, x]:: string.concat(out2, x, "!") end)
+        parser.map(mp, @parser.literal("a"), [out2, x]:: string.concat(out2, x, "!") end)
         parse.run(out, mp, "ab")
         test.eq(out, ok(["a!", "b"]))
         parse.run(no, mp, "b")
@@ -3544,10 +3493,10 @@ parser.seq(
     ])
     db.schema(predicate.builtin())
 
+    // lint:allow splat-idiom
     test()::
         parser.literal(pa, "a")
-        parser.literal(pb, "b")
-        parser.seq(ps, pa, pb)
+        parser.seq(ps, pa, @parser.literal("b"))
         parse.run(out, ps, "abc")
         test.eq(out, ok([["a", "b"], "c"]))
         parse.run(bfail, ps, "ax")
@@ -3571,11 +3520,9 @@ parser.succeed(
     db.schema(predicate.builtin())
 
     test()::
-        parser.succeed(p, 42)
-        parse.run(out, p, "hi")
+        parse.run(out, @parser.succeed(42), "hi")
         test.eq(out, ok([42, "hi"]))
-        parser.succeed(q, "x")
-        parse.run(s, q, "")
+        parse.run(s, @parser.succeed("x"), "")
         test.eq(s, ok(["x", ""]))
     end
 )
@@ -3665,11 +3612,9 @@ predicate.arity(
     db.schema(predicate.builtin())
 
     test()::
-        predicate.arity(n1, [x, y]:: x = y end)
-        test.eq(n1, 2)
+        test.eq(@predicate.arity([x, y]:: x = y end), 2)
         f = [x]:: x = 1 end
-        predicate.arity(n2, f)
-        test.eq(n2, 1)
+        test.eq(@predicate.arity(f), 1)
         catch(
             db.error.type_mismatch(exp1, got1)::
                 test.eq(exp1, "predicate")
@@ -3963,8 +3908,7 @@ result(
         test.eq(r, ok(7))
         result(z, list.first([]))
         test.eq(z, fail())
-        result(t, +(1, "x"))
-        box(t, _, [err])
+        box(@result(+(1, "x")), _, [err])
         box(err, _, [expected_ty, received_ty])
         test.eq(expected_ty, "number")
         test.eq(received_ty, "string")
@@ -4069,6 +4013,7 @@ span.of(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, s, offset]::
         string.ensure(s)
         int.ensure(offset)
@@ -4083,8 +4028,7 @@ span.of(
             list.cons(lfs, _, _)
         then
             last_index = nlfs - 1
-            list.at(last, lfs, last_index)
-            col = offset - last
+            col = offset - @list.at(lfs, last_index)
         else
             col = offset + 1
         end
@@ -4092,18 +4036,12 @@ span.of(
     end
 
     test()::
-        span.of(sp, "a\nbc", 2)
-        test.eq(sp, span(2, 2, 1))
-        span.of(eof, "ab", 2)
-        test.eq(eof, span(2, 1, 3))
-        span.of(zero, "", 0)
-        test.eq(zero, span(0, 1, 1))
-        span.of(bytes_view, "héllo", 2)
-        test.eq(bytes_view, span(2, 1, 3))
-        span.of(tab, "a\tb", 2)
-        test.eq(tab, span(2, 1, 3))
-        span.of(crlf, "\u{d}\u{a}", 1)
-        test.eq(crlf, span(1, 1, 2))
+        test.eq(@span.of("a\nbc", 2), span(2, 2, 1))
+        test.eq(@span.of("ab", 2), span(2, 1, 3))
+        test.eq(@span.of("", 0), span(0, 1, 1))
+        test.eq(@span.of("héllo", 2), span(2, 1, 3))
+        test.eq(@span.of("a\tb", 2), span(2, 1, 3))
+        test.eq(@span.of("\u{d}\u{a}", 1), span(1, 1, 2))
         test.ok(span.of(_sp2, "ab", 0))
         test.fail(span.of(_sp3, "ab", 3))
         catch(
@@ -4255,17 +4193,12 @@ string.find(
     db.schema(predicate.builtin())
 
     test()::
-        string.find(i1, "a,b,c", ",")
-        test.eq(i1, 1)
-        string.find(i2, "a,b,c", ",", 2)
-        test.eq(i2, 3)
-        string.find(i3, "abc", "")
-        test.eq(i3, 0)
-        string.find(i4, "abc", "", 2)
-        test.eq(i4, 2)
+        test.eq(@string.find("a,b,c", ","), 1)
+        test.eq(@string.find("a,b,c", ",", 2), 3)
+        test.eq(@string.find("abc", ""), 0)
+        test.eq(@string.find("abc", "", 2), 2)
         test.fail(string.find(_i5, "abc", "z"))
-        string.find(i6, "héllo", "llo")
-        test.eq(i6, 3)
+        test.eq(@string.find("héllo", "llo"), 3)
         test.fail(string.find(_i7, "abc", "a", 1))
         test.fail(string.find(_i8, "héllo", "l", 2))
         test.fail(string.find(_i9, "abc", "a", 9))
@@ -4307,16 +4240,11 @@ string.graphemes(
     test()::
         string.graphemes(gs, "ab")
         test.eq(gs, ["a", "b"])
-        string.graphemes(empty, "")
-        test.eq(empty, [])
-        string.graphemes(cjk, "日本")
-        test.eq(cjk, ["日", "本"])
-        string.graphemes(family, "👨‍👩‍👧‍👦")
-        test.eq(family, ["👨‍👩‍👧‍👦"])
-        string.graphemes(combining, "e\u{301}x")
-        test.eq(combining, ["e\u{301}", "x"])
-        string.graphemes(crlf, "a\u{d}\u{a}b")
-        test.eq(crlf, ["a", "\u{d}\u{a}", "b"])
+        test.eq(@string.graphemes(""), [])
+        test.eq(@string.graphemes("日本"), ["日", "本"])
+        test.eq(@string.graphemes("👨‍👩‍👧‍👦"), ["👨‍👩‍👧‍👦"])
+        test.eq(@string.graphemes("e\u{301}x"), ["e\u{301}", "x"])
+        test.eq(@string.graphemes("a\u{d}\u{a}b"), ["a", "\u{d}\u{a}", "b"])
         string.graphemes(gs2, "日本")
         list.at(g1, gs2, 0)
         list.at(g2, gs2, 1)
@@ -4370,8 +4298,7 @@ string.join(
                 then
                     newacc = val
                 else
-                    string.concat(t1, acc, sep)
-                    string.concat(newacc, t1, val)
+                    string.concat(newacc, @string.concat(acc, sep), val)
                 end
                 k1 = k + 1
                 next = [tail, newacc, k1]
@@ -4422,26 +4349,18 @@ string.length(
     db.schema(predicate.builtin())
 
     test()::
-        string.length(n, "hello")
-        test.eq(n, 5)
-        string.length(zero, "")
-        test.eq(zero, 0)
-        string.length(cjk, "日本")
-        test.eq(cjk, 2)
-        string.length(flag, "🇺🇸")
-        test.eq(flag, 1)
-        string.length(family, "👨‍👩‍👧‍👦")
-        test.eq(family, 1)
-        string.length(combining, "e\u{301}")
-        test.eq(combining, 1)
-        string.length(crlf, "\u{d}\u{a}")
-        test.eq(crlf, 1)
+        test.eq(@string.length("hello"), 5)
+        test.eq(@string.length(""), 0)
+        test.eq(@string.length("日本"), 2)
+        test.eq(@string.length("🇺🇸"), 1)
+        test.eq(@string.length("👨‍👩‍👧‍👦"), 1)
+        test.eq(@string.length("e\u{301}"), 1)
+        test.eq(@string.length("\u{d}\u{a}"), 1)
         test.ok(string.length(5, "hello"))
         test.fail(string.length(2, "hello"))
         s1 = "x"
         s2 = s1
-        string.length(via, s2)
-        test.eq(via, 1)
+        test.eq(@string.length(s2), 1)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "string"), test.eq(got1, "int") end
             [string.length(_probe1, 1)]
@@ -4479,6 +4398,7 @@ string.pad_end(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, s, len, pad]::
         string.ensure(s)
         int.ensure(len)
@@ -4517,8 +4437,7 @@ string.pad_end(
                         end
                     end
                 )
-                string.join(fill, fill_list, "")
-                string.concat(out, s, fill)
+                string.concat(out, s, @string.join(fill_list, ""))
             else
                 fail()
             end
@@ -4568,6 +4487,7 @@ string.pad_start(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [out, s, len, pad]::
         string.ensure(s)
         int.ensure(len)
@@ -4606,8 +4526,7 @@ string.pad_start(
                         end
                     end
                 )
-                string.join(fill, fill_list, "")
-                string.concat(out, fill, s)
+                string.concat(out, @string.join(fill_list, ""), s)
             else
                 fail()
             end
@@ -4860,41 +4779,48 @@ string.render.pretty(
     db.schema(predicate.builtin())
 
     test()::
-        string.render.pretty(s, [1, 2], 232.0, ui.doc.style.body())
-        test.eq(s, "[1, 2]")
+        test.eq(@string.render.pretty([1, 2], 232.0, ui.doc.style.body()), "[1, 2]")
         // the break: flat is 98px in the body face, the width 90 -- one
         // item per line, two-space indents, trailing commas, the dangling
         // close
-        string.render.pretty(b, string.concat("a", "b"), 90.0, ui.doc.style.body())
-        test.eq(b, "string.concat(\n  \"a\",\n  \"b\",\n)")
+        test.eq(
+            @string.render.pretty(string.concat("a", "b"), 90.0, ui.doc.style.body())
+            "string.concat(\n  \"a\",\n  \"b\",\n)"
+        )
         // minimal per node: the outer list breaks, its item -- fitting its
         // reduced width (8 + 129 <= 150) -- stays flat
-        string.render.pretty(n, [string.concat("alpha", "beta"), 42], 150.0, ui.doc.style.body())
-        test.eq(n, "[\n  string.concat(\"alpha\", \"beta\"),\n  42,\n]")
+        test.eq(
+            @string.render.pretty([string.concat("alpha", "beta"), 42], 150.0, ui.doc.style.body())
+            "[\n  string.concat(\"alpha\", \"beta\"),\n  42,\n]"
+        )
         // the item that no longer fits its reduced width breaks in turn
         string.render.pretty(nb, [string.concat("alpha", "beta"), 42], 130.0, ui.doc.style.body())
         test.eq(nb, "[\n  string.concat(\n    \"alpha\",\n    \"beta\",\n  ),\n  42,\n]")
         // maps break one pair per line; each pair fits its own line
         // (8 + 148 <= 160) and stays flat
-        string.render.pretty(
-            mp
-            {1 => string.concat("alpha", "beta"), 2 => 20}
-            160.0
-            ui.doc.style.body()
+        test.eq(
+            @string.render.pretty(
+                {1 => string.concat("alpha", "beta"), 2 => 20}
+                160.0
+                ui.doc.style.body()
+            )
+            "{\n  1 => string.concat(\"alpha\", \"beta\"),\n  2 => 20,\n}"
         )
-        test.eq(mp, "{\n  1 => string.concat(\"alpha\", \"beta\"),\n  2 => 20,\n}")
         // tokens are atomic: a too-wide string overflows, never splits
-        string.render.pretty(
-            o
-            "a very long string literal that cannot fit"
-            40.0
-            ui.doc.style.body()
+        test.eq(
+            @string.render.pretty(
+                "a very long string literal that cannot fit"
+                40.0
+                ui.doc.style.body()
+            )
+            "\"a very long string literal that cannot fit\""
         )
-        test.eq(o, "\"a very long string literal that cannot fit\"")
         // determinism is a contract: the same value at the same width in
         // the same style renders identically every time
-        string.render.pretty(d1, [string.concat("alpha", "beta"), 42], 130.0, ui.doc.style.body())
-        test.eq(d1, nb)
+        test.eq(
+            @string.render.pretty([string.concat("alpha", "beta"), 42], 130.0, ui.doc.style.body())
+            nb
+        )
         // strictness: a non-float width, a negative width, a non-entity
         // style -- each throws the standard type mismatch
         catch(
@@ -4956,12 +4882,9 @@ string.slice(
     db.schema(predicate.builtin())
 
     test()::
-        string.slice(piece1, "héllo", 0, 1)
-        test.eq(piece1, "h")
-        string.slice(piece2, "héllo", 1, 3)
-        test.eq(piece2, "é")
-        string.slice(empty, "abc", 1, 1)
-        test.eq(empty, "")
+        test.eq(@string.slice("héllo", 0, 1), "h")
+        test.eq(@string.slice("héllo", 1, 3), "é")
+        test.eq(@string.slice("abc", 1, 1), "")
         test.fail(string.slice(_p3, "abc", 2, 1))
         test.fail(string.slice(_p4, "abc", -1, 2))
         test.fail(string.slice(_p5, "abc", 0, 9))
@@ -5006,10 +4929,8 @@ string.split(
         then
             string.graphemes(out, s)
         else
-            string.utf8.encode(sb, s)
-            bytes.length(slen, sb)
-            string.utf8.encode(pb, sep)
-            bytes.length(plen, pb)
+            bytes.length(slen, @string.utf8.encode(s))
+            bytes.length(plen, @string.utf8.encode(sep))
             collect_while(
                 out
                 _
@@ -5085,26 +5006,16 @@ string.trim(
     db.schema(predicate.builtin())
 
     test()::
-        string.trim(t, "  hi  ")
-        test.eq(t, "hi")
-        string.trim(inner, "  a  b  ")
-        test.eq(inner, "a  b")
-        string.trim(all, "     ")
-        test.eq(all, "")
-        string.trim(empty, "")
-        test.eq(empty, "")
-        string.trim(clean, "hi")
-        test.eq(clean, "hi")
-        string.trim(nbsp, "\u{a0}x\u{a0}")
-        test.eq(nbsp, "x")
-        string.trim(ideographic, "\u{3000}x\u{3000}")
-        test.eq(ideographic, "x")
-        string.trim(controls, "\t\nx\u{d}\n")
-        test.eq(controls, "x")
-        string.trim(nonmember, "\u{2011}x")
-        test.eq(nonmember, "\u{2011}x")
-        string.trim(marked, " \u{301}x")
-        test.eq(marked, " \u{301}x")
+        test.eq(@string.trim("  hi  "), "hi")
+        test.eq(@string.trim("  a  b  "), "a  b")
+        test.eq(@string.trim("     "), "")
+        test.eq(@string.trim(""), "")
+        test.eq(@string.trim("hi"), "hi")
+        test.eq(@string.trim("\u{a0}x\u{a0}"), "x")
+        test.eq(@string.trim("\u{3000}x\u{3000}"), "x")
+        test.eq(@string.trim("\t\nx\u{d}\n"), "x")
+        test.eq(@string.trim("\u{2011}x"), "\u{2011}x")
+        test.eq(@string.trim(" \u{301}x"), " \u{301}x")
         test.fail(string.trim(2, " hi "))
         catch(
             db.error.type_mismatch(expected, received)::
@@ -5353,6 +5264,7 @@ test.eq(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [expected, received]::
         try
             =(expected, received)
@@ -5361,8 +5273,7 @@ test.eq(
         else
             string.display(e, expected)
             string.display(r, received)
-            string.concat(m1, "test.eq: expected ", e)
-            string.concat(m2, m1, ", received ")
+            string.concat(m2, @string.concat("test.eq: expected ", e), ", received ")
             throw(report(@string.concat(m2, r), span(0, 0, 0)))
         end
     end
@@ -5390,15 +5301,14 @@ test.fail(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [predicate]::
         list.count(n, predicate)
         try
             n > 0
         then
-            string.concat(m1, "test.fail: ", @string.display(predicate))
-            string.concat(m2, m1, " had ")
-            string.concat(m3, m2, @string.display(n))
-            string.concat(m4, m3, " ")
+            string.concat(m2, @string.concat("test.fail: ", @string.display(predicate)), " had ")
+            string.concat(m4, @string.concat(m2, @string.display(n)), " ")
             try
                 n = 1
             then
@@ -5663,6 +5573,7 @@ test.view(
     db.schema(ui.view())
     ui.view.of(value())
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
         try
@@ -5670,17 +5581,12 @@ test.view(
         then
             list.collect(
                 results
-                [r]::
-                    db.datom(test(e, clause))
-                    test.run(outcome, clause)
-                    r = [clause, outcome]
-                end
+                [r]:: db.datom(test(e, clause)), r = [clause, @test.run(clause)] end
             )
             test.view.row_sections(rows, results, w)
         else
             rows = []
         end
-        ui.layout(stacked, {ui.section.size() => size(w, h)}, rows)
         list.append(
             kids
             [
@@ -5690,7 +5596,7 @@ test.view(
                     ui.rect.style() => ui.style.card()
                 })
             ]
-            [stacked]
+            [@ui.layout({ui.section.size() => size(w, h)}, rows)]
         )
         tree = ui.section(
             {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
@@ -5800,7 +5706,6 @@ test.view(
         dlabel = ui.text(_, "the described subject")
         // an entity with no test attrs renders the empty card
         uuid.now(m3)
-        uuid.now(empty)
         db.transact(
             _
             [
@@ -5808,7 +5713,7 @@ test.view(
                 [m3, ui.morph.position(), point(10.0, 200.0)]
                 [m3, ui.morph.size(), size(240.0, 64.0)]
                 [m3, ui.morph.parent(), board]
-                [m3, ui.morph.value(), empty]
+                [m3, ui.morph.value(), @uuid.now()]
             ]
         )
         apply([tree3, m3], rclause)
@@ -5975,8 +5880,7 @@ test.view.row_sections(
         test.eq(ui.style.fail(), gsp_style)
         gtx = ui.text(_, "the described fail")
         gdx = ui.text(_, "bang")
-        test.view.row_sections(none, [], 200.0)
-        test.eq([], none)
+        test.eq([], @test.view.row_sections([], 200.0))
     end
 )
 
@@ -6128,10 +6032,11 @@ text.of(
     end
 
     test()::
-        text.of(d, "hello")
-        test.eq(d, [text.para(["hello"])])
-        text.of(b, [text.heading(["Sections"]), text.para(["Body."])])
-        test.eq(b, [text.heading(["Sections"]), text.para(["Body."])])
+        test.eq(@text.of("hello"), [text.para(["hello"])])
+        test.eq(
+            @text.of([text.heading(["Sections"]), text.para(["Body."])])
+            [text.heading(["Sections"]), text.para(["Body."])]
+        )
         test.fail(text.of(_x, 42))
     end
 )
@@ -6515,6 +6420,7 @@ type.check.list(
         ])
     ])
 
+    // lint:allow splat-idiom
     [parts, v]::
         try
             parts = []
@@ -6544,6 +6450,7 @@ type.check.list_of(
         ])
     ])
 
+    // lint:allow splat-idiom
     [parts, v]::
         parts = [t]
         box(v)
@@ -6567,6 +6474,7 @@ type.check.map_of(
         ])
     ])
 
+    // lint:allow splat-idiom
     [parts, v]::
         parts = [kt, vt]
         map(v)
@@ -6623,8 +6531,7 @@ type.check.reaches.walk(
         then
             fail()
         else
-            map.put(seen1, seen, m, ok())
-            type.check.reaches.walk(m, t, seen1)
+            type.check.reaches.walk(m, t, @map.put(seen, m, ok()))
         end
     end
 
@@ -6635,8 +6542,7 @@ type.check.reaches.walk(
         then
             fail()
         else
-            map.put(seen1, seen, m, ok())
-            type.check.reaches.walk(m, t, seen1)
+            type.check.reaches.walk(m, t, @map.put(seen, m, ok()))
         end
     end
 )
@@ -6688,6 +6594,7 @@ type.check.union(
         ])
     ])
 
+    // lint:allow splat-idiom
     [parts, v]::
         hits = [1 for list.member(p, parts), type.check(p, v)]
         @list.length(hits) > 0
@@ -6763,8 +6670,7 @@ uuid.derive(
 
     test()::
         uuid.derive(x, "derive.me")
-        uuid.derive(y, "derive.me")
-        test.eq(x, y)
+        test.eq(x, @uuid.derive("derive.me"))
         box(x, _h, items)
         items = []
         catch(
@@ -6969,12 +6875,11 @@ value(
     db.schema(ui.view())
     ui.view.of(value())
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
-        string.render.pretty(pretty, val, w - 8.0, ui.doc.style.body())
-        string.split(lines, pretty, "\n")
-        value.lines(line_secs, lines, w)
-        ui.layout(stacked, {ui.section.size() => size(w, h)}, line_secs)
+        string.split(lines, @string.render.pretty(val, w - 8.0, ui.doc.style.body()), "\n")
+        ui.layout(stacked, {ui.section.size() => size(w, h)}, @value.lines(lines, w))
         list.append(
             kids
             [
@@ -7150,6 +7055,7 @@ value.editor(
     ui.view.param(ui.view.param(value.editor.anchor(), 0))
     ui.view.param(ui.view.param(value.editor.error()))
 
+    // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.datom(ui.morph.size(morph, size(w, h)))
         value.editor.text(s, morph)
@@ -7197,6 +7103,7 @@ value.editor(
         end
     end
 
+    // lint:allow splat-idiom
     ui.view.handle(morph, event)::
         try
             event = ui.event.key("enter", {})
@@ -7206,8 +7113,14 @@ value.editor(
             try event = ui.event.pointer.down(_) then ui.focus(morph) else ok() end
             value.editor.text(s, morph)
             ui.view.param.of(c, morph, value.editor.caret())
-            ui.view.param.of(a, morph, value.editor.anchor())
-            ui.field.edit([nb, nc, na], s, c, a, event, ui.input.headline.text())
+            ui.field.edit(
+                [nb, nc, na]
+                s
+                c
+                @ui.view.param.of(morph, value.editor.anchor())
+                event
+                ui.input.headline.text()
+            )
             db.command.execute(_, value.editor.edit(morph, nb, nc, na))
         end
     end
@@ -7267,8 +7180,7 @@ value.editor(
                 [ed2, ui.morph.size(), size(260.0, 22.0)]
             ]
         )
-        value.editor.text(shown, ed2)
-        test.eq("\"alpha\"", shown)
+        test.eq("\"alpha\"", @value.editor.text(ed2))
         db.command.execute(_, value.editor.edit(ed2, "\"beta\"", 6, 6))
         test.fail(db.datom(ui.morph.value(sel, "beta")))
         db.command.execute(_, value.editor.submit(ed2))
@@ -7399,8 +7311,7 @@ value.editor.edit(
         else
             anchor_moves = [[db.op.assert(), morph, value.editor.anchor(), anchor]]
         end
-        list.append(a, buffer_moves, caret_moves)
-        list.append(batch, a, anchor_moves)
+        list.append(batch, @list.append(buffer_moves, caret_moves), anchor_moves)
     end
 
     test()::
@@ -7460,9 +7371,9 @@ value.editor.submit(
     db.schema(db.command())
     db.shape([ui.morph()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, morph)::
-        value.editor.text(buffer, morph)
-        string.parse.value(r, buffer)
+        string.parse.value(r, @value.editor.text(morph))
         try
             ok(v) = r
         then
@@ -7523,8 +7434,7 @@ value.editor.submit(
                 error_moves = []
                 size_moves = []
             end
-            list.append(x, value_moves, buffer_moves)
-            list.append(y, x, error_moves)
+            list.append(y, @list.append(value_moves, buffer_moves), error_moves)
             list.append(batch, y, size_moves)
         else
             fail(err) = r
@@ -7645,11 +7555,9 @@ value.editor.text(
                 [e, ui.morph.view(), value.editor()]
             ]
         )
-        value.editor.text(derived, e)
-        test.eq("ui.screen.navigate(value(), {})", derived)
+        test.eq("ui.screen.navigate(value(), {})", @value.editor.text(e))
         db.transact(_, [[e, value.editor.buffer(), "[1, 2]"]])
-        value.editor.text(buffered, e)
-        test.eq("[1, 2]", buffered)
+        test.eq("[1, 2]", @value.editor.text(e))
         // the subject rule: the value slot carrying a morph reads the
         // target's value (the inspector's value cell mount, ADR-0149)
         uuid.now(t)
@@ -7662,8 +7570,7 @@ value.editor.text(
                 [s, ui.morph.view(), value.editor()]
             ]
         )
-        value.editor.text(subject, s)
-        test.eq("42", subject)
+        test.eq("42", @value.editor.text(s))
     end
 )
 
@@ -7719,8 +7626,7 @@ value.lines(
         test.eq(tp1_style, ui.doc.style.body())
         b2 = ui.section(_, [t2])
         t2 = ui.text(_, "  \"a\",")
-        value.lines(none, [], 96.0)
-        test.eq(none, [])
+        test.eq(@value.lines([], 96.0), [])
     end
 )
 
@@ -7750,19 +7656,12 @@ value.type_name(
     db.schema(predicate.builtin())
 
     test()::
-        value.type_name(t1, 1)
-        test.eq(t1, "int")
-        value.type_name(t2, 1.5)
-        test.eq(t2, "float")
-        value.type_name(t3, "x")
-        test.eq(t3, "string")
-        value.type_name(t4, $00)
-        test.eq(t4, "bytes")
-        value.type_name(t5, [1])
-        test.eq(t5, "box")
-        value.type_name(t6, {1 => 2})
-        test.eq(t6, "map")
-        value.type_name(t7, _unbound)
-        test.eq(t7, "var")
+        test.eq(@value.type_name(1), "int")
+        test.eq(@value.type_name(1.5), "float")
+        test.eq(@value.type_name("x"), "string")
+        test.eq(@value.type_name($00), "bytes")
+        test.eq(@value.type_name([1]), "box")
+        test.eq(@value.type_name({1 => 2}), "map")
+        test.eq(@value.type_name(_unbound), "var")
     end
 )
