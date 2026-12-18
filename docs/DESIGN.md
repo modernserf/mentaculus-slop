@@ -286,6 +286,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0232 — The clock view and the constructor — the seeded `demo.clock` morph, `demo.board.clock`, the seed-stamped goldens, and the ninth registry row](adr/0232-the-clock-view-and-the-constructor.md)
 - [0233 — The looping step phase — wrap mode on `ui.step`, the resting frame, and the bitmap-frames helper](adr/0233-the-looping-step-phase.md)
 - [0234 — The palette cycle phase — `ui.section.cycle`, paint-time slot rotation, and the theme2 specimens](adr/0234-the-palette-cycle-phase.md)
+- [0235 — The source formatter — structured trivia, forward comment attachment, and column-mode layout of `.mnt` sources](adr/0235-source-formatter.md)
 
 ## Backlog
 
@@ -352,6 +353,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#45a7b437cf9d — Promote the morph close command to standard vocabulary](backlog/45a7b437cf9d-morph-close-command.md)
 - [#a9db5b59d14c — The bitmap resize form and bitmap.blit content transforms](backlog/a9db5b59d14c-bitmap-resize-form.md)
 - [#3a91096fcdc6 — Palette authoring and swappable rgba8 palettes](backlog/3a91096fcdc6-palette-authoring.md)
+- [#e60d3e6e0c44 — The source formatter](backlog/e60d3e6e0c44-source-formatter.md)
 
 ### Dormant — reopen on trigger
 
