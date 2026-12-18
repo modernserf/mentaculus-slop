@@ -336,6 +336,12 @@ mod tests {
                     nonce: 7,
                     steps: 3,
                     duration_ms: 120,
+                    wrap: Some(0),
+                }),
+                cycle: Some(crate::render::scene::Cycle {
+                    period_ms: 200,
+                    origin: 0,
+                    run: 4,
                 }),
                 tag: None,
                 pressed: None,
@@ -362,6 +368,7 @@ mod tests {
                 slider: None,
                 playhead: None,
                 step: None,
+                cycle: None,
             }),
             Message::ReorderChildren {
                 parent: 1,
@@ -452,7 +459,29 @@ mod tests {
         let old = r#"{"UpsertSection":{"id":1,"position":{"x":0.0,"y":0.0},"size":{"w":8.0,"h":8.0},"capture":[],"children":[],"caret":null,"tag":null,"pressed":null,"drag":false,"slider":null,"playhead":null}}"#;
         let parsed = messages_from_json(&format!("[{old}]")).expect("old section parses");
         match &parsed[0] {
-            Message::UpsertSection(section) => assert_eq!(section.step, None),
+            Message::UpsertSection(section) => {
+                assert_eq!(section.step, None);
+                assert_eq!(section.cycle, None, "ADR-0234 default: uncycled");
+            }
+            other => panic!("expected an upsert, got {other:?}"),
+        }
+        // ADR-0233 wire compatibility: a step declaration recorded before
+        // wrap mode replays as clamp (serde default).
+        let old_step = r#"{"UpsertSection":{"id":1,"position":{"x":0.0,"y":0.0},"size":{"w":8.0,"h":8.0},"capture":[],"children":[],"caret":null,"tag":null,"pressed":null,"drag":false,"slider":null,"playhead":null,"step":{"nonce":7,"steps":2,"duration_ms":100}}}"#;
+        let parsed_step = messages_from_json(&format!("[{old_step}]")).expect("old step parses");
+        match &parsed_step[0] {
+            Message::UpsertSection(section) => {
+                assert_eq!(
+                    section.step,
+                    Some(crate::render::scene::Step {
+                        nonce: 7,
+                        steps: 2,
+                        duration_ms: 100,
+                        wrap: None,
+                    })
+                );
+                assert_eq!(section.cycle, None);
+            }
             other => panic!("expected an upsert, got {other:?}"),
         }
     }

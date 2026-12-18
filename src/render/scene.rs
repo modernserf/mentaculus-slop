@@ -474,6 +474,14 @@ pub struct Section {
     /// logs from before the prop replay as stepless.
     #[serde(default)]
     pub step: Option<Step>,
+    /// The palette cycle phase's declaration (ADR-0234): presence of the
+    /// `ui.section.cycle` prop — the period, palette-entry origin, and run
+    /// length that rotate a theme2 bitmap's slot-to-color mapping at paint
+    /// time. The phase itself is a browser paint parameter, so the scene
+    /// declares the rotation recipe and never the phase. `serde(default)` so
+    /// persisted logs from before the prop replay as uncycled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cycle: Option<Cycle>,
 }
 
 /// A section's playhead mapping (ADR-0183/0185): the frame the static bar
@@ -486,16 +494,36 @@ pub struct Playhead {
     pub frames: i64,
 }
 
-/// A section's step-phase declaration (ADR-0225): the nonce naming the
-/// animation instance, the number of frame children (`steps`), and the
-/// per-step duration in milliseconds. The browser latches its own clock per
-/// (section, nonce) at first paint, computes the active step, and paints only
-/// that child frame; the step is time, never part of the scene.
+/// A section's step-phase declaration (ADR-0225, ADR-0233): the nonce naming
+/// the animation instance, the number of frame children (`steps`), and the
+/// per-step duration in milliseconds. `wrap` is absent for the default clamp
+/// mode (settle on the final frame); `Some(rest)` is the wrap mode (loop
+/// forever, static posture frame `rest`). The browser latches its own clock
+/// per (section, nonce) at first paint, computes the active step, and paints
+/// only that child frame; the step is time, never part of the scene.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Step {
     pub nonce: i64,
     pub steps: i64,
     pub duration_ms: i64,
+    /// Absent = clamp mode (ADR-0225); `Some(rest)` = wrap mode (ADR-0233),
+    /// with `rest` naming the static resting frame (0 for bare
+    /// `ui.step.wrap()`). `serde(default)` so old step declarations replay
+    /// as clamp.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrap: Option<i64>,
+}
+
+/// A section's palette cycle declaration (ADR-0234): the phase period in
+/// milliseconds, the palette-entry origin, and the run length. At paint, the
+/// compositor advances `floor(elapsed / period_ms) mod run` and resolves a
+/// theme2 slot `k` to palette entry `(origin + k + phase) mod run`; the phase
+/// is time, never part of the scene.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Cycle {
+    pub period_ms: i64,
+    pub origin: i64,
+    pub run: i64,
 }
 
 impl Section {

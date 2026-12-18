@@ -151,11 +151,12 @@ const MAGIC = Buffer.from([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]);
   }
   console.log('reload replays identically:', msgs2.length, 'messages');
 
-  // The step phase over the wire and ABI (ADR-0225): a section's step prop
-  // round-trips through JSON, the compositor latches the browser clock and
-  // exposes the rAF gate, and reduced motion pins the final frame. The JSON
-  // deliberately omits the step field on the old section to pin the serde
-  // default for logs recorded before the prop.
+  // The step phase over the wire and ABI (ADR-0225, ADR-0233): a section's
+  // step prop round-trips through JSON, the compositor latches the browser
+  // clock and exposes the rAF gate, wrap mode loops without a last frame, and
+  // reduced motion pins the static posture. The JSON deliberately omits the
+  // step field (and the later cycle field) on the old section to pin the
+  // serde defaults for logs recorded before the props.
   const comp = bound.compositor();
   const sec = (extra) =>
     `{"UpsertSection":{"id":1,"position":{"x":0.0,"y":0.0},"size":{"w":8.0,"h":8.0},"capture":[],"children":[],"caret":null,"tag":null,"pressed":null,"drag":false,"slider":null,"playhead":null${extra}}}`;
@@ -169,7 +170,35 @@ const MAGIC = Buffer.from([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]);
   if (comp.stepping()) throw new Error('step phase did not clamp at the last frame');
   comp.stepPhase(1, 0, 1);
   if (comp.stepping()) throw new Error('reduced motion did not pin the final frame');
-  console.log('step phase: wire, clock latch, clamp, and reduced motion');
+
+  // Wrap mode (ADR-0233): the loop keeps the rAF gate alive past the old
+  // clamp point and reduced motion still stops it.
+  comp.apply(
+    JSON.stringify([
+      JSON.parse(sec(',"step":{"nonce":7,"steps":2,"duration_ms":100,"wrap":0}')),
+    ]),
+  );
+  comp.stepPhase(1, 0, 0);
+  if (!comp.stepping()) throw new Error('wrap step did not start at frame 0');
+  comp.stepPhase(1, 500, 0);
+  if (!comp.stepping()) throw new Error('wrap step stopped looping');
+  comp.stepPhase(1, 0, 1);
+  if (comp.stepping()) throw new Error('reduced motion did not stop the wrap loop');
+
+  // Palette cycle (ADR-0234): the wire carries ui.cycle's decoded fields, a
+  // multi-entry cycle keeps the rAF gate alive, and reduced motion stops it.
+  comp.apply(
+    JSON.stringify([
+      JSON.parse(sec(',"cycle":{"period_ms":100,"origin":0,"run":4}')),
+    ]),
+  );
+  comp.stepPhase(1, 0, 0);
+  if (!comp.stepping()) throw new Error('cycle phase did not start');
+  comp.stepPhase(1, 1000, 0);
+  if (!comp.stepping()) throw new Error('cycle phase stopped looping');
+  comp.stepPhase(1, 1000, 1);
+  if (comp.stepping()) throw new Error('reduced motion did not stop the cycle');
+  console.log('step/cycle phases: wire, clock latch, clamp/wrap, and reduced motion');
   console.log('smoke PASS');
 })().catch((e) => {
   console.error('smoke FAIL:', e.message);

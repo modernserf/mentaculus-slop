@@ -46,8 +46,8 @@ pub mod scene;
 
 pub use raster::{Framebuffer, Painter};
 pub use scene::{
-    Bitmap, BitmapEncoding, Color, DrawOp, Event, EventKind, FaceGlyph, FaceRes, Id, Message,
-    Pattern, Playhead, Point, Rect, Section, Size, Slider, Step, Style, Theme,
+    Bitmap, BitmapEncoding, Color, Cycle, DrawOp, Event, EventKind, FaceGlyph, FaceRes, Id,
+    Message, Pattern, Playhead, Point, Rect, Section, Size, Slider, Step, Style, Theme,
 };
 
 /// The select-mode resize ring's stroke width, in logical pixels (ADR-0074).
@@ -74,6 +74,10 @@ pub const SLIDER_THUMB_W: f64 = 8.0;
 /// never paints the thumb itself; it only ghosts the rendered section).
 pub const SLIDER_THUMB_H: f64 = 16.0;
 pub const SLIDER_THUMB_Y: f64 = 2.0;
+
+/// The number of theme slots a `theme2` bitmap's cells index (ADR-0226);
+/// the palette cycle clamps its run here (ADR-0234).
+pub const THEME_SLOTS: i64 = 4;
 
 use std::collections::{HashMap, HashSet};
 
@@ -266,6 +270,13 @@ pub struct Compositor {
     /// Per-section currently visible step index (ADR-0225), the paint walk's
     /// frame child selection and the browser's `stepping` gate.
     step_indices: HashMap<Id, i64>,
+    /// Per-section cycle latch (ADR-0234): the first-seen clock ms of a
+    /// cycle-stamped section. A cycle has no nonce/restart gesture — it
+    /// latches per section at first paint and prunes when the prop drops.
+    cycle_latches: HashMap<Id, f64>,
+    /// Per-section current palette cycle phase (ADR-0234), the paint walk's
+    /// theme2 slot rotation and the browser's `stepping` gate.
+    cycle_phases: HashMap<Id, i64>,
     /// The live pointer position (world coordinates, ADR-0139's subject
     /// walk): the press granted it, grabbed moves update it, and the
     /// pressed-subject walk reads it — the TrackControl posture, the hilite
@@ -1126,18 +1137,21 @@ impl Compositor {
         self.playhead_phase
     }
 
-    /// Sets the step phase's clock (ADR-0225) — the browser's current time in
-    /// milliseconds plus its reduced-motion preference, paint-time parameters
-    /// exactly like the playhead's phase. First sight of a section's new
-    /// nonce latches the clock; a changed visible step notes the section's
-    /// band dirty so the incremental blit follows the frame change (the
-    /// playhead's moved-bands discipline). `now = None` is the static final
-    /// frame (the golden/reference path); non-finite times read as `None`.
+    /// Sets the paint clock for the declared ephemeral step phases
+    /// (ADR-0225, ADR-0233) — the browser's current time in milliseconds plus
+    /// its reduced-motion preference, paint-time parameters exactly like the
+    /// playhead's phase. First sight of a section's new step nonce latches the
+    /// clock; a changed visible step notes the section's band dirty so the
+    /// incremental blit follows the frame change (the playhead's moved-bands
+    /// discipline). `now = None` is the static posture (the golden/reference
+    /// path: the final frame for clamp steps, the resting frame for wrap
+    /// steps); non-finite times read as `None`.
     #[cfg_attr(not(test), allow(dead_code))] // the JS compositor's per-frame call
     pub fn set_step_phase(&mut self, now: Option<f64>, reduced: bool) {
         self.step_clock = now.filter(|n| n.is_finite());
         self.step_reduced = reduced;
         self.refresh_steps();
+        self.refresh_cycles();
     }
 
     #[cfg(test)]
@@ -1146,31 +1160,61 @@ impl Compositor {
         self.step_indices.get(&id).copied()
     }
 
+    #[cfg(test)]
+    /// The active palette cycle phase for a section, for the tests.
+    pub fn cycle_phase(&self, id: Id) -> Option<i64> {
+        self.cycle_phases.get(&id).copied()
+    }
+
+    /// The static posture's step index for a declaration (ADR-0225,
+    /// ADR-0233): the final frame for clamp mode, the resting frame (default
+    /// 0, clamped to the frame list) for wrap mode.
+    fn static_step_index(step: &Step) -> i64 {
+        let last = step.steps.max(1) - 1;
+        match step.wrap {
+            Some(rest) => rest.clamp(0, last),
+            None => last,
+        }
+    }
+
     /// Whether any step-stamped section still has frames to play at the
-    /// current paint clock — the browser's rAF loop gate (ADR-0225). False
-    /// for the static path (no clock), reduced motion, and every section
-    /// clamped at its last frame.
+    /// current paint clock — the browser's rAF loop gate (ADR-0225,
+    /// ADR-0233). False for the static path (no clock), reduced motion, and
+    /// every clamp section at its last frame; a wrap step keeps the loop
+    /// alive while it has more than one frame.
     #[cfg_attr(not(test), allow(dead_code))] // the JS compositor's per-frame call
     pub fn step_stepping(&mut self) -> bool {
         if self.step_clock.is_none() || self.step_reduced {
             return false;
         }
         self.refresh_steps();
+        self.refresh_cycles();
         let ids: Vec<(Id, Step)> = self
             .sections
             .iter()
             .filter_map(|(id, s)| s.step.map(|step| (*id, step)))
             .collect();
-        ids.iter().any(|(id, step)| {
-            self.step_indices.get(id).copied().unwrap_or(step.steps - 1) < step.steps - 1
-        })
+        let step_active = ids.iter().any(|(id, step)| match step.wrap {
+            Some(_) => step.steps > 1,
+            None => {
+                let last = step.steps.max(1) - 1;
+                self.step_indices.get(id).copied().unwrap_or(last) < last
+            }
+        });
+        let cycle_active = self
+            .sections
+            .values()
+            .any(|s| s.cycle.is_some_and(|c| c.run.clamp(1, THEME_SLOTS) > 1));
+        step_active || cycle_active
     }
 
     /// Recomputes every step-stamped section's visible index from the paint
-    /// clock and its latch (ADR-0225), noting the section's band dirty when
-    /// the visible frame changed. Latches are per section id and nonce: a
-    /// first paint of a new nonce starts the clock, a re-render with the same
-    /// nonce keeps it, and a changed/removed step prop prunes the old entry.
+    /// clock and its latch (ADR-0225, ADR-0233), noting the section's band
+    /// dirty when the visible frame changed. Latches are per section id and
+    /// nonce: a first paint of a new nonce starts the clock, a re-render with
+    /// the same nonce keeps it, and a changed/removed step prop prunes the
+    /// old entry. Clamp steps settle on the final frame; wrap steps cycle
+    /// forever on the same latched clock.
     fn refresh_steps(&mut self) {
         let entries: Vec<(Id, Step)> = self
             .sections
@@ -1192,14 +1236,21 @@ impl Compositor {
                         }
                     };
                     if reduced {
-                        step.steps - 1
+                        Self::static_step_index(&step)
                     } else {
                         let dur = step.duration_ms.max(1) as f64;
                         let elapsed = (now - t0).max(0.0);
-                        (elapsed / dur).floor().clamp(0.0, (step.steps - 1) as f64) as i64
+                        let tick = (elapsed / dur).floor() as i64;
+                        match step.wrap {
+                            Some(_) => {
+                                let steps = step.steps.max(1);
+                                tick.rem_euclid(steps)
+                            }
+                            None => tick.clamp(0, step.steps.max(1) - 1),
+                        }
                     }
                 }
-                None => step.steps - 1,
+                None => Self::static_step_index(&step),
             };
             let old = self.step_indices.insert(id, new);
             if old != Some(new) {
@@ -1210,6 +1261,48 @@ impl Compositor {
         }
         self.step_latches.retain(|id, _| keep.contains(id));
         self.step_indices.retain(|id, _| keep.contains(id));
+    }
+
+    /// Recomputes every cycle-stamped section's palette phase from the paint
+    /// clock and its per-section latch (ADR-0234), noting the section's band
+    /// dirty when the phase changed. A cycle has no nonce: the first paint
+    /// latches the clock per section id, later paints keep it, and a
+    /// changed/removed cycle prop prunes the entry. Reduced motion and the
+    /// static path paint phase 0 (the origin mapping).
+    fn refresh_cycles(&mut self) {
+        let entries: Vec<(Id, Cycle)> = self
+            .sections
+            .iter()
+            .filter_map(|(id, s)| s.cycle.map(|cycle| (*id, cycle)))
+            .collect();
+        let now = self.step_clock;
+        let reduced = self.step_reduced;
+        let mut keep = HashSet::with_capacity(entries.len());
+        for (id, cycle) in entries {
+            keep.insert(id);
+            let new = match now {
+                Some(now) => {
+                    let t0 = *self.cycle_latches.entry(id).or_insert(now);
+                    if reduced {
+                        0
+                    } else {
+                        let dur = cycle.period_ms.max(1) as f64;
+                        let elapsed = (now - t0).max(0.0);
+                        let run = cycle.run.clamp(1, THEME_SLOTS);
+                        ((elapsed / dur).floor() as i64).rem_euclid(run)
+                    }
+                }
+                None => 0,
+            };
+            let old = self.cycle_phases.insert(id, new);
+            if old != Some(new) {
+                if let Some(band) = self.step_band(id) {
+                    self.note_dirty(band);
+                }
+            }
+        }
+        self.cycle_latches.retain(|id, _| keep.contains(id));
+        self.cycle_phases.retain(|id, _| keep.contains(id));
     }
 
     /// A step-stamped section's paint band (pan-aware, like the playhead's
@@ -1239,7 +1332,7 @@ impl Compositor {
             .step_indices
             .get(&section.id)
             .copied()
-            .unwrap_or(step.steps - 1);
+            .unwrap_or_else(|| Self::static_step_index(&step));
         let idx = idx.clamp(0, step.steps.saturating_sub(1).max(0));
         Some((idx as usize).min(section.children.len() - 1))
     }
@@ -1769,6 +1862,7 @@ impl Compositor {
     /// hit-test honors the same clip a paint would.
     fn flatten(&mut self) -> Vec<FlatSection> {
         self.refresh_steps();
+        self.refresh_cycles();
         let children: HashSet<Id> = self
             .sections
             .values()
@@ -1930,6 +2024,7 @@ impl Compositor {
     /// the dirty accumulator or the backing store.
     pub fn paint(&mut self, canvas: Size, scale: u32) -> Framebuffer {
         self.refresh_steps();
+        self.refresh_cycles();
         let mut fb = Framebuffer::new(
             (canvas.w * scale as f64).round() as u32,
             (canvas.h * scale as f64).round() as u32,
@@ -1955,6 +2050,7 @@ impl Compositor {
     /// nothing: no raster walk, no report, the caller skips the blit.
     pub fn paint_delta(&mut self, canvas: Size, scale: u32) -> PaintDelta {
         self.refresh_steps();
+        self.refresh_cycles();
         let fw = (canvas.w * scale as f64).round() as u32;
         let fh = (canvas.h * scale as f64).round() as u32;
         let rebuild = !self
@@ -2140,6 +2236,7 @@ impl Compositor {
                     ),
                     clip: painter_clip,
                     theme: self.theme,
+                    cycle: None,
                     warnings: &mut self.warnings,
                 };
                 // The assembly contract (ADR-0074): a ring section carries
@@ -2189,6 +2286,7 @@ impl Compositor {
                     ),
                     clip: intersect(clip, restrict),
                     theme: self.theme,
+                    cycle: None,
                     warnings: &mut self.warnings,
                 };
                 let w = section.size.w;
@@ -2292,6 +2390,13 @@ impl Compositor {
                 origin: pos,
                 clip,
                 theme: self.theme,
+                cycle: section.cycle.map(|c| {
+                    (
+                        c.origin,
+                        c.run,
+                        self.cycle_phases.get(&id).copied().unwrap_or(0),
+                    )
+                }),
                 warnings: &mut self.warnings,
             };
             for op in &ops {
@@ -2360,6 +2465,7 @@ impl Compositor {
                     origin: pos,
                     clip,
                     theme: self.theme,
+                    cycle: None,
                     warnings: &mut self.warnings,
                 };
                 painter.fill_rect(
@@ -2391,6 +2497,7 @@ impl Compositor {
                     origin: pos,
                     clip,
                     theme: self.theme,
+                    cycle: None,
                     warnings: &mut self.warnings,
                 };
                 painter.fill_rect(
@@ -2591,6 +2698,7 @@ fn fixture_log() -> Vec<Message> {
         caret: None,
         playhead: None,
         step: None,
+        cycle: None,
         tag: None,
         pressed: None,
         drag: false,
@@ -2605,6 +2713,7 @@ fn fixture_log() -> Vec<Message> {
         caret: None,
         playhead: None,
         step: None,
+        cycle: None,
         tag: None,
         pressed: None,
         drag: false,
@@ -2619,6 +2728,7 @@ fn fixture_log() -> Vec<Message> {
         caret: None,
         playhead: None,
         step: None,
+        cycle: None,
         tag: None,
         pressed: None,
         drag: false,
@@ -2771,6 +2881,7 @@ mod tests {
                 caret: None,
                 playhead: None,
                 step: None,
+                cycle: None,
                 tag: None,
                 pressed: None,
                 drag: false,
@@ -2794,6 +2905,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2836,6 +2948,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2873,6 +2986,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2892,6 +3006,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -2930,6 +3045,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3016,6 +3132,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3030,6 +3147,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: Some("r".into()),
             pressed: None,
             drag: false,
@@ -3044,6 +3162,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3117,6 +3236,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3136,6 +3256,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: true,
@@ -3188,6 +3309,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3284,6 +3406,7 @@ mod tests {
                 caret: None,
                 playhead: None,
                 step: None,
+                cycle: None,
                 tag: None,
                 pressed: None,
                 drag: false,
@@ -3441,6 +3564,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3479,6 +3603,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3576,6 +3701,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3590,6 +3716,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3604,6 +3731,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3641,6 +3769,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3660,6 +3789,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3692,6 +3822,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3713,6 +3844,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3740,6 +3872,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3754,6 +3887,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3798,6 +3932,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3837,6 +3972,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3884,6 +4020,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -3898,6 +4035,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed,
             drag: false,
@@ -4021,6 +4159,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4035,6 +4174,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: Some(PressedChrome {
                 card: 11,
@@ -4134,6 +4274,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4190,6 +4331,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4204,6 +4346,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4271,6 +4414,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4291,6 +4435,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4317,6 +4462,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4331,6 +4477,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4397,6 +4544,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4415,6 +4563,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: tag.map(str::to_string),
             pressed: None,
             drag: false,
@@ -4648,6 +4797,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4706,6 +4856,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4721,6 +4872,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4736,6 +4888,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4751,6 +4904,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4766,6 +4920,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4817,6 +4972,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -4908,6 +5064,7 @@ mod tests {
             slider: None,
             playhead: None,
             step: None,
+            cycle: None,
         };
         comp.apply(&Message::UpsertSection(frame.clone()));
         let chrome = Section {
@@ -4919,6 +5076,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -5014,6 +5172,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -5048,6 +5207,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -5077,6 +5237,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -5101,6 +5262,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -5140,6 +5302,7 @@ mod tests {
             slider: None,
             playhead: None,
             step: None,
+            cycle: None,
         }));
         comp.apply(&Message::SetFocus(Some(CARD)));
         check_delta(&mut comp, canvas, "focus + caret");
@@ -5169,6 +5332,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -5218,6 +5382,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -5252,6 +5417,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -5269,7 +5435,9 @@ mod tests {
                 nonce: 7,
                 steps: 2,
                 duration_ms: 100,
+                wrap: None,
             }),
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -5335,7 +5503,9 @@ mod tests {
                 nonce: 8,
                 steps: 2,
                 duration_ms: 100,
+                wrap: None,
             }),
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -5356,7 +5526,9 @@ mod tests {
                 nonce: 8,
                 steps: 2,
                 duration_ms: 100,
+                wrap: None,
             }),
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,
@@ -5373,6 +5545,362 @@ mod tests {
         assert!(!comp.step_stepping());
         let fb = comp.paint(canvas, 1);
         assert_eq!(fb.pixel(0, 0), Some([0, 0, 255, 255]));
+    }
+
+    #[test]
+    fn wrap_step_phase_loops_keeps_its_latch_and_rests_on_its_resting_frame() {
+        let canvas = Size::new(20.0, 20.0);
+        let (mut comp, _) = setup(20.0);
+        let frame = |id: Id| Section {
+            id,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec![],
+            children: vec![],
+            caret: None,
+            playhead: None,
+            step: None,
+            cycle: None,
+            tag: None,
+            pressed: None,
+            drag: false,
+            slider: None,
+        };
+        let wrap_step = |nonce: i64, rest: i64| Step {
+            nonce,
+            steps: 3,
+            duration_ms: 100,
+            wrap: Some(rest),
+        };
+        let card_step = |step: Step| Section {
+            id: CARD,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec![],
+            children: vec![BADGE, 5, 4],
+            caret: None,
+            playhead: None,
+            step: Some(step),
+            cycle: None,
+            tag: None,
+            pressed: None,
+            drag: false,
+            slider: None,
+        };
+        comp.apply(&Message::UpsertSection(card_step(wrap_step(9, 1))));
+        comp.apply(&solid_rect_style(
+            12,
+            Color::Rgba(Rgba::new(0, 255, 0, 1.0)),
+        ));
+        for (id, style) in [(BADGE, 10), (5, 11), (4, 12)] {
+            comp.apply(&Message::UpsertSection(frame(id)));
+            comp.apply(&Message::Draw {
+                section: id,
+                ops: vec![rect_op(style, 0.0, 0.0, 20.0, 20.0)],
+            });
+        }
+
+        // Static reference posture: the named resting frame (1, blue in the
+        // fixture palette), never the final frame; no clock loop.
+        let fb = comp.paint(canvas, 1);
+        assert_eq!(fb.pixel(0, 0), Some([0, 0, 255, 255]));
+        assert_eq!(comp.paint_order(), vec![SCREEN, CARD, 5]);
+        assert_eq!(comp.step_index(CARD), Some(1));
+        assert!(!comp.step_stepping());
+
+        // First paint latches at t=0: frame 0 (red), stepping stays true
+        // forever (the loop has no last frame).
+        comp.set_step_phase(Some(0.0), false);
+        assert_eq!(comp.step_index(CARD), Some(0));
+        assert!(comp.step_stepping());
+        let fb = comp.paint(canvas, 1);
+        assert_eq!(fb.pixel(0, 0), Some([255, 0, 0, 255]));
+        comp.paint_delta(canvas, 1);
+        assert!(comp.paint_delta(canvas, 1).rects.is_empty());
+        comp.set_step_phase(Some(100.0), false);
+        assert_eq!(comp.step_index(CARD), Some(1));
+        assert!(!comp.paint_delta(canvas, 1).rects.is_empty());
+        comp.set_step_phase(Some(200.0), false);
+        assert_eq!(comp.step_index(CARD), Some(2));
+        comp.set_step_phase(Some(300.0), false);
+        assert_eq!(comp.step_index(CARD), Some(0), "300ms wraps to frame 0");
+        assert!(comp.step_stepping(), "wrap mode never stops the rAF gate");
+        comp.set_step_phase(Some(1000.0), false);
+        assert_eq!(comp.step_index(CARD), Some(1), "10 ticks mod 3 = 1");
+
+        // Same nonce keeps its latch across an upsert; a new nonce relatches.
+        comp.apply(&Message::UpsertSection(card_step(wrap_step(9, 1))));
+        comp.set_step_phase(Some(1100.0), false);
+        assert_eq!(
+            comp.step_index(CARD),
+            Some(2),
+            "same nonce does not restart"
+        );
+        comp.apply(&Message::UpsertSection(card_step(wrap_step(10, 1))));
+        comp.set_step_phase(Some(1200.0), false);
+        assert_eq!(comp.step_index(CARD), Some(0), "new nonce latches at 1200");
+        comp.set_step_phase(Some(1300.0), false);
+        assert_eq!(comp.step_index(CARD), Some(1));
+
+        // Reduced motion and the static path both paint the resting frame
+        // (1, green), while a first paint under reduced motion still records
+        // the latch at the current clock (so toggling back does not replay
+        // from zero).
+        comp.apply(&Message::UpsertSection(card_step(wrap_step(11, 1))));
+        comp.set_step_phase(Some(5000.0), true);
+        assert_eq!(comp.step_index(CARD), Some(1));
+        assert!(!comp.step_stepping());
+        let fb = comp.paint(canvas, 1);
+        assert_eq!(fb.pixel(0, 0), Some([0, 0, 255, 255]));
+        comp.set_step_phase(Some(5000.0), false);
+        assert_eq!(comp.step_index(CARD), Some(0), "latch was recorded at 5000");
+        assert!(comp.step_stepping());
+        comp.set_step_phase(None, false);
+        assert_eq!(comp.step_index(CARD), Some(1));
+        assert!(!comp.step_stepping());
+    }
+
+    #[test]
+    fn palette_cycle_rotates_theme2_slots_latches_per_section_and_degrades_the_run() {
+        let canvas = Size::new(4.0, 4.0);
+        let (mut comp, _) = setup(4.0);
+        let theme2 = Bitmap {
+            width: 4,
+            height: 1,
+            encoding: BitmapEncoding::Theme2,
+            data: vec![0b00_01_10_11],
+        };
+        comp.apply(&Message::UploadBitmap(20, theme2));
+        let cyc = |period_ms, origin, run| Cycle {
+            period_ms,
+            origin,
+            run,
+        };
+        let section = |cycle: Option<Cycle>| Section {
+            id: CARD,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(4.0, 4.0),
+            capture: vec![],
+            children: vec![],
+            caret: None,
+            playhead: None,
+            step: None,
+            cycle,
+            tag: None,
+            pressed: None,
+            drag: false,
+            slider: None,
+        };
+        let draw = |comp: &mut Compositor| {
+            comp.apply(&Message::Draw {
+                section: CARD,
+                ops: vec![DrawOp::Image {
+                    position: Point::new(0.0, 0.0),
+                    image: 20,
+                    scale: 1,
+                }],
+            });
+        };
+        let classic = Theme::classic();
+        let rgba = |c: Rgba| Some([c.r, c.g, c.b, (c.a * 255.0).round() as u8]);
+        let bg = rgba(classic.background);
+        let ti = rgba(classic.tint);
+        let to = rgba(classic.tone);
+        let fg = rgba(classic.foreground);
+
+        // Static posture: origin 0, run 4 is the identity mapping.
+        comp.apply(&Message::UpsertSection(section(Some(cyc(100, 0, 4)))));
+        draw(&mut comp);
+        let fb = comp.paint(canvas, 1);
+        assert_eq!(
+            [
+                fb.pixel(0, 0),
+                fb.pixel(1, 0),
+                fb.pixel(2, 0),
+                fb.pixel(3, 0)
+            ],
+            [bg, ti, to, fg]
+        );
+        assert_eq!(comp.cycle_phase(CARD), Some(0));
+        assert!(!comp.step_stepping());
+
+        // First paint latches at t=0; the rAF gate stays on while a cycle
+        // has more than one palette entry.
+        comp.set_step_phase(Some(0.0), false);
+        assert_eq!(comp.cycle_phase(CARD), Some(0));
+        assert!(comp.step_stepping());
+        comp.paint_delta(canvas, 1);
+        assert!(comp.paint_delta(canvas, 1).rects.is_empty());
+        comp.set_step_phase(Some(100.0), false);
+        assert_eq!(comp.cycle_phase(CARD), Some(1));
+        assert!(!comp.paint_delta(canvas, 1).rects.is_empty());
+        let fb = comp.paint(canvas, 1);
+        assert_eq!(
+            [
+                fb.pixel(0, 0),
+                fb.pixel(1, 0),
+                fb.pixel(2, 0),
+                fb.pixel(3, 0)
+            ],
+            [ti, to, fg, bg],
+            "phase 1 rotates every slot by one"
+        );
+        comp.set_step_phase(Some(400.0), false);
+        assert_eq!(comp.cycle_phase(CARD), Some(0), "4 phases return to origin");
+
+        // Same section id keeps its latch across an upsert; a removed prop
+        // prunes the latch, and re-adding restarts it at the current clock.
+        comp.apply(&Message::UpsertSection(section(Some(cyc(100, 0, 4)))));
+        comp.set_step_phase(Some(500.0), false);
+        assert_eq!(
+            comp.cycle_phase(CARD),
+            Some(1),
+            "same section keeps its latch"
+        );
+        comp.apply(&Message::UpsertSection(section(None)));
+        comp.set_step_phase(Some(600.0), false);
+        assert_eq!(comp.cycle_phase(CARD), None, "removed cycle prunes");
+        assert!(!comp.step_stepping());
+        comp.apply(&Message::UpsertSection(section(Some(cyc(100, 0, 4)))));
+        comp.set_step_phase(Some(600.0), false);
+        assert_eq!(
+            comp.cycle_phase(CARD),
+            Some(0),
+            "re-added cycle latches at 600"
+        );
+        comp.set_step_phase(Some(700.0), false);
+        assert_eq!(comp.cycle_phase(CARD), Some(1));
+
+        // Out-of-contract run: clamped to the four theme2 slots; origin 1
+        // maps cell k to slot (1 + k + phase) mod 4.
+        comp.apply(&Message::UpsertSection(section(Some(cyc(100, 1, 8)))));
+        comp.set_step_phase(None, false);
+        let fb = comp.paint(canvas, 1);
+        assert_eq!(
+            [
+                fb.pixel(0, 0),
+                fb.pixel(1, 0),
+                fb.pixel(2, 0),
+                fb.pixel(3, 0)
+            ],
+            [ti, to, fg, bg],
+            "origin 1 run 8 clamps to run 4"
+        );
+
+        // Reduced motion paints phase 0 (the origin mapping) and stops the
+        // loop, but still records the latch at the current clock.
+        comp.apply(&Message::UpsertSection(section(Some(cyc(100, 1, 8)))));
+        comp.set_step_phase(Some(1000.0), true);
+        assert_eq!(comp.cycle_phase(CARD), Some(0));
+        assert!(!comp.step_stepping());
+        let fb = comp.paint(canvas, 1);
+        assert_eq!(
+            [
+                fb.pixel(0, 0),
+                fb.pixel(1, 0),
+                fb.pixel(2, 0),
+                fb.pixel(3, 0)
+            ],
+            [ti, to, fg, bg]
+        );
+        comp.set_step_phase(Some(1000.0), false);
+        assert_eq!(comp.cycle_phase(CARD), Some(0), "latch recorded at 1000");
+        comp.set_step_phase(Some(1100.0), false);
+        assert_eq!(comp.cycle_phase(CARD), Some(1));
+    }
+
+    #[test]
+    fn palette_cycle_composes_with_an_ancestor_wrap_step_phase() {
+        let canvas = Size::new(4.0, 4.0);
+        let (mut comp, _) = setup(4.0);
+        let theme2 = Bitmap {
+            width: 4,
+            height: 1,
+            encoding: BitmapEncoding::Theme2,
+            data: vec![0b00_01_10_11],
+        };
+        comp.apply(&Message::UploadBitmap(20, theme2));
+        let frame = |id: Id, cycle: Option<Cycle>| Section {
+            id,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(4.0, 4.0),
+            capture: vec![],
+            children: vec![],
+            caret: None,
+            playhead: None,
+            step: None,
+            cycle,
+            tag: None,
+            pressed: None,
+            drag: false,
+            slider: None,
+        };
+        comp.apply(&Message::UpsertSection(Section {
+            id: CARD,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(4.0, 4.0),
+            capture: vec![],
+            children: vec![BADGE, 5],
+            caret: None,
+            playhead: None,
+            step: Some(Step {
+                nonce: 3,
+                steps: 2,
+                duration_ms: 100,
+                wrap: Some(0),
+            }),
+            cycle: None,
+            tag: None,
+            pressed: None,
+            drag: false,
+            slider: None,
+        }));
+        comp.apply(&Message::UpsertSection(frame(BADGE, None)));
+        comp.apply(&Message::Draw {
+            section: BADGE,
+            ops: vec![rect_op(10, 0.0, 0.0, 4.0, 4.0)],
+        });
+        comp.apply(&Message::UpsertSection(frame(
+            5,
+            Some(Cycle {
+                period_ms: 100,
+                origin: 1,
+                run: 8,
+            }),
+        )));
+        comp.apply(&Message::Draw {
+            section: 5,
+            ops: vec![DrawOp::Image {
+                position: Point::new(0.0, 0.0),
+                image: 20,
+                scale: 1,
+            }],
+        });
+
+        // Static wrap posture: step frame 0 (the red rect), no cycle visible.
+        let fb = comp.paint(canvas, 1);
+        assert_eq!(fb.pixel(0, 0), Some([255, 0, 0, 255]));
+        comp.set_step_phase(Some(0.0), false);
+        assert_eq!(comp.step_index(CARD), Some(0));
+        let fb = comp.paint(canvas, 1);
+        assert_eq!(fb.pixel(0, 0), Some([255, 0, 0, 255]));
+        // At 100ms the step advances to frame 1 and the cycle is at phase 1:
+        // origin 1, run 8 clamped to 4, so cell 0 maps to slot 2 (tone).
+        comp.set_step_phase(Some(100.0), false);
+        assert_eq!(comp.step_index(CARD), Some(1));
+        assert_eq!(comp.cycle_phase(5), Some(1));
+        let fb = comp.paint(canvas, 1);
+        assert_eq!(fb.pixel(0, 0), Some([75, 75, 130, 255]));
+        assert_eq!(fb.pixel(1, 0), Some([0, 0, 0, 255]));
+        assert_eq!(fb.pixel(2, 0), Some([255, 255, 255, 255]));
+        assert_eq!(fb.pixel(3, 0), Some([255, 255, 0, 255]));
+        // At 200ms the wrapping step returns to frame 0 while the child's
+        // cycle phase keeps advancing independently.
+        comp.set_step_phase(Some(200.0), false);
+        assert_eq!(comp.step_index(CARD), Some(0));
+        assert_eq!(comp.cycle_phase(5), Some(2));
+        let fb = comp.paint(canvas, 1);
+        assert_eq!(fb.pixel(0, 0), Some([255, 0, 0, 255]));
     }
 }
 // -------------------------------------------------------------------

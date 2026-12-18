@@ -374,6 +374,10 @@ pub(crate) struct ShadowSection {
     /// declaration-only change is one upsert). The active step is
     /// browser-local and never rides this.
     pub(crate) step: Option<crate::render::scene::Step>,
+    /// The palette cycle phase's declaration (ADR-0234): presence of the
+    /// `ui.section.cycle` prop, decoded to its period, origin, and run —
+    /// protocol-final content; the phase itself is browser-local.
+    pub(crate) cycle: Option<crate::render::scene::Cycle>,
     /// Root-only (`ui.section.theme`): resolved slots; refreshed like any
     /// resource, riding `SetTheme`.
     pub(crate) theme: Option<ShadowRes>,
@@ -617,6 +621,12 @@ impl<'m> Resolver<'m> {
             Some(v) => Some(crate::emit::step_of(m, &v, "ui.section.step")?),
             None => None,
         };
+        // ADR-0234: the palette cycle's declaration rides the props as
+        // ui.section.cycle — a ui.cycle(period_ms, origin, run) value.
+        let cycle = match prop(m, &props, "ui.section.cycle")? {
+            Some(v) => Some(crate::emit::cycle_of(m, &v, "ui.section.cycle")?),
+            None => None,
+        };
         let children = list_of(&items[1], "ui.section children")?;
         let mut out = ShadowSection {
             id: 0,
@@ -630,6 +640,7 @@ impl<'m> Resolver<'m> {
             slider,
             playhead,
             step,
+            cycle,
             theme: None,
             children: Vec::with_capacity(children.len()),
         };
@@ -1470,6 +1481,7 @@ impl<'a> Walk<'a> {
                     || new.slider != p.slider
                     || new.playhead != p.playhead
                     || new.step != p.step
+                    || new.cycle != p.cycle
             }
             None => true,
         };
@@ -1499,6 +1511,7 @@ impl<'a> Walk<'a> {
                     .map(|(min, max)| crate::render::scene::Slider { min, max }),
                 playhead: new.playhead,
                 step: new.step,
+                cycle: new.cycle,
             }));
         } else if reorder {
             self.msgs.push(Message::ReorderChildren {

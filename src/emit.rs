@@ -363,20 +363,21 @@ pub(crate) fn playhead_of(
     Ok(crate::render::scene::Playhead { origin, frames })
 }
 
-/// The step-phase declaration (ADR-0225): `ui.section.step` carries a
-/// `ui.step(nonce, steps, duration_ms)` value — the animation nonce, the step
-/// (frame) count, and the per-step duration in milliseconds. The active step
-/// is a browser-local paint parameter, so the scene declares the clock scale
-/// and frame count, never the position.
+/// The step-phase declaration (ADR-0225, ADR-0233): `ui.section.step`
+/// carries a `ui.step(nonce, steps, duration_ms)` value (clamp) or the
+/// 4-slot form with a `ui.step.mode()` selector (`ui.step.clamp()` or
+/// `ui.step.wrap()` / `ui.step.wrap(rest)`). The active step is a
+/// browser-local paint parameter, so the scene declares the clock scale,
+/// frame count, and playback mode, never the position.
 pub(crate) fn step_of(
     m: &Machine,
     v: &Value,
     what: &str,
 ) -> Result<crate::render::scene::Step, String> {
     let (id, items) = box_parts(v)?;
-    if id != ident_of(m, "ui.step")? || items.len() != 3 {
+    if id != ident_of(m, "ui.step")? || !(items.len() == 3 || items.len() == 4) {
         return Err(format!(
-            "{what}: expected a ui.step(nonce, steps, duration_ms) value"
+            "{what}: expected a ui.step(nonce, steps, duration_ms[, mode]) value"
         ));
     }
     let nonce = int_of(&items[0], what)?;
@@ -388,10 +389,67 @@ pub(crate) fn step_of(
     if duration_ms < 1 {
         return Err(format!("{what}: duration_ms must be positive"));
     }
+    let wrap = if items.len() == 4 {
+        let (mode_id, mode_items) = box_parts(&items[3])?;
+        if mode_id == ident_of(m, "ui.step.clamp")? && mode_items.is_empty() {
+            None
+        } else if mode_id == ident_of(m, "ui.step.wrap")? {
+            match mode_items.as_slice() {
+                [] => Some(0),
+                [rest] => Some(int_of(rest, what)?),
+                _ => {
+                    return Err(format!(
+                        "{what}: ui.step.wrap takes zero or one resting-frame integer"
+                    ));
+                }
+            }
+        } else {
+            return Err(format!(
+                "{what}: expected ui.step.clamp() or ui.step.wrap([rest]) as the step mode"
+            ));
+        }
+    } else {
+        None
+    };
     Ok(crate::render::scene::Step {
         nonce,
         steps,
         duration_ms,
+        wrap,
+    })
+}
+
+/// The palette cycle declaration (ADR-0234): `ui.section.cycle` carries a
+/// `ui.cycle(period_ms, origin, run)` value. The phase is a browser-local
+/// paint parameter, so the scene declares the rotation recipe and never the
+/// phase; the compositor clamps the run to the four theme2 slots.
+pub(crate) fn cycle_of(
+    m: &Machine,
+    v: &Value,
+    what: &str,
+) -> Result<crate::render::scene::Cycle, String> {
+    let (id, items) = box_parts(v)?;
+    if id != ident_of(m, "ui.cycle")? || items.len() != 3 {
+        return Err(format!(
+            "{what}: expected a ui.cycle(period_ms, origin, run) value"
+        ));
+    }
+    let period_ms = int_of(&items[0], what)?;
+    let origin = int_of(&items[1], what)?;
+    let run = int_of(&items[2], what)?;
+    if period_ms < 1 {
+        return Err(format!("{what}: period_ms must be positive"));
+    }
+    if origin < 0 {
+        return Err(format!("{what}: origin must be non-negative"));
+    }
+    if run < 1 {
+        return Err(format!("{what}: run must be positive"));
+    }
+    Ok(crate::render::scene::Cycle {
+        period_ms,
+        origin,
+        run,
     })
 }
 
@@ -837,6 +895,7 @@ mod tests {
         assert_eq!(
             goldens.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(),
             vec![
+                "docs/screenshots/demo.board.gallery.animation.png",
                 "docs/screenshots/demo.board.gallery.bitmap.png",
                 "docs/screenshots/demo.board.gallery.button.png",
                 "docs/screenshots/demo.board.gallery.color.png",
@@ -874,6 +933,7 @@ mod tests {
         // boards (ADR-0065; the pretty board ADR-0077's, the font board
         // ADR-0078's)
         let names = [
+            ("demo.board.gallery.animation", Carrier::Board),
             ("demo.board.gallery.bitmap", Carrier::Board),
             ("demo.board.gallery.button", Carrier::Board),
             ("demo.board.gallery.color", Carrier::Board),

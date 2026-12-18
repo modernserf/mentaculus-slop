@@ -252,13 +252,14 @@
         // song-frame position for the declared ephemeral phase. on = 0
         // restores the scene's static origin.
         playhead: (on, phase) => x.ment_compositor_playhead(c, on, phase),
-        // The step phase's clock (ADR-0225): the browser's current time in
-        // milliseconds plus reduced-motion flag, latched per (section,
-        // nonce) at first paint. on = 0 restores the static final frame.
+        // The declared paint clock for the step and palette-cycle phases
+        // (ADR-0225, ADR-0233, ADR-0234): the browser's current time in
+        // milliseconds plus reduced-motion flag. Step latches per (section,
+        // nonce), cycle per section; on = 0 restores the static posture.
         stepPhase: (on, nowMs, reduced) =>
           x.ment_compositor_step_phase(c, on, nowMs, reduced ? 1 : 0),
-        // Whether any step-stamped section still has frames to play (the
-        // browser rAF loop's gate).
+        // Whether any step-stamped (clamp or wrap) or cycle-stamped section
+        // still needs frames (the browser rAF loop's gate).
         stepping: () => x.ment_compositor_stepping(c) !== 0,
         resizeFrame: (id) => x.ment_compositor_resize_frame(c, id),
         ringFrame: (id) => x.ment_compositor_ring_frame(c, id),

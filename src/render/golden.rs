@@ -95,6 +95,7 @@ mod tests {
             caret: None,
             playhead: None,
             step: None,
+            cycle: None,
             tag: None,
             pressed: None,
             drag: false,

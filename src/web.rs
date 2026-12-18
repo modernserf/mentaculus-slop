@@ -1407,13 +1407,15 @@ pub unsafe extern "C" fn ment_compositor_playhead(c: *mut WebCompositor, on: u32
     })
 }
 
-/// The step phase's clock (ADR-0225): the browser's current time in
-/// milliseconds and its reduced-motion preference, applied to every
-/// `ui.section.step`-stamped container before the next paint. `on = 0`
-/// clears the clock and pins the scene's static final frame (the golden and
-/// reference path); `reduced != 0` pins the final frame without latching.
-/// The step is browser-local time, never in the log; the paint path records
-/// the changed frame's section band dirty so the incremental blit follows.
+/// The declared paint clock for the step and palette-cycle phases (ADR-0225,
+/// ADR-0233, ADR-0234): the browser's current time in milliseconds and its
+/// reduced-motion preference, applied to every `ui.section.step`- and
+/// `ui.section.cycle`-stamped section before the next paint. `on = 0` clears
+/// the clock and pins the scene's static posture (the golden and reference
+/// path); `reduced != 0` pins the static posture without erasing a latch.
+/// The phases are browser-local time, never in the log; the paint path
+/// records each changed section's band dirty so the incremental blit
+/// follows.
 ///
 /// # Safety
 /// `c` must be a compositor pointer this module returned.
@@ -1430,9 +1432,10 @@ pub unsafe extern "C" fn ment_compositor_step_phase(
     })
 }
 
-/// Whether any step-stamped section still has frames to play at the current
-/// paint clock (ADR-0225) — the browser rAF loop's gate. 1 while stepping, 0
-/// at the last frame, under reduced motion, or on the static path.
+/// Whether any step-stamped (clamp or wrap) or cycle-stamped section still
+/// needs the paint clock (ADR-0225, ADR-0233, ADR-0234) — the browser rAF
+/// loop's gate. 1 while stepping/cycling, 0 at a clamp's last frame, under
+/// reduced motion, or on the static path.
 ///
 /// # Safety
 /// `c` must be a compositor pointer this module returned.

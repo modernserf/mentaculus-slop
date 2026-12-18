@@ -205,6 +205,10 @@ pub struct Painter<'a> {
     /// Clip in canvas-plane coordinates (the chain of section bounds).
     pub clip: PlaneRect,
     pub theme: Option<Theme>,
+    /// The palette cycle rotation for this section's own draw ops (ADR-0234):
+    /// `(origin, run, phase)`. `None` is the identity slot mapping; `run` is
+    /// clamped to `THEME_SLOTS` when a theme2 bitmap resolves its cells.
+    pub cycle: Option<(i64, i64, i64)>,
     pub warnings: &'a mut Vec<String>,
 }
 
@@ -574,7 +578,14 @@ impl<'a> Painter<'a> {
                             None => 0, // missing-byte reads draw the bg slot
                         };
                         let slots = theme_palette.expect("resolved above");
-                        slots[cell as usize]
+                        let slot = match self.cycle {
+                            Some((origin, run, phase)) => {
+                                let run = run.clamp(1, super::THEME_SLOTS) as usize;
+                                (origin + cell as i64 + phase).rem_euclid(run as i64) as usize
+                            }
+                            None => cell as usize,
+                        };
+                        slots[slot.min(slots.len() - 1)]
                     }
                     BitmapEncoding::Rgba8 => {
                         let o = (iy * bw + ix) * 4;
@@ -806,6 +817,7 @@ mod tests {
                 y1: f64::INFINITY,
             },
             theme: Some(Theme::classic()),
+            cycle: None,
             warnings,
         }
     }
@@ -1610,6 +1622,7 @@ mod tests {
                 caret: None,
                 playhead: None,
                 step: None,
+                cycle: None,
                 tag: None,
                 pressed: None,
                 drag: false,

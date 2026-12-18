@@ -18733,3 +18733,609 @@ demo.morph.new.match3(
         test.fail(db.datom(game, demo.match3.data(), _))
     end
 )
+
+
+// -- The animation gallery (ADR-0233): looping step-phase specimens and the
+// view-side bitmap-frames helper. ------------------------------------------
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.animation.frames(
+    db.id("5f729eef-f1e0-4157-9e0e-bc0b3595fa58")
+    db.doc([
+        text.para([
+            "The looping sprite specimen's stored frames: a ",
+            text.code("list.of(bitmap())"),
+            " extra-data attr (the ",
+            text.link(demo.match3.anim()),
+            " record precedent). The view hands it to the standard ",
+            text.link(ui.image.frames()),
+            " helper and stamps the section's ",
+            text.link(ui.section.step()),
+            " in wrap mode; the step phase never knows the frames are bitmaps."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(list.of(bitmap()))
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.animation.period(
+    db.id("1e08ebe4-964a-433b-bfb2-c959a5ac8494")
+    db.doc([
+        text.para([
+            "The animation specimen's per-step (or per-phase) duration in milliseconds, stored as extra data on the gallery morph so the exhibit's timing is a stored variant rather than a view constant. Required on ",
+            text.link(demo.animation.loop()),
+            " and ",
+            text.link(demo.animation.mixed()),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.animation.sprite.0(
+    db.id("6965badb-1d08-4ad5-9fc9-40be73e59ca5")
+    db.doc("The looping sprite's frame 0: the ball at the top of its bounce (32×32 mono1).")
+    db.schema(bitmap())
+    bitmap.size(bitmap.size(32, 32))
+    bitmap.encoding(bitmap.encoding.mono1())
+    bitmap.data($00_00_00_00_00_0F_F0_00_00_1F_F8_00_00_3F_FC_00_00_3F_FC_00_00_7F_FE_00_00_7F_FE_00_00_7F_FE_00_00_7F_FE_00_00_7F_FE_00_00_3F_FC_00_00_3F_FC_00_00_1F_F8_00_00_0F_F0_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00)
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.animation.sprite.1(
+    db.id("0351baf2-3b8e-4e7d-b869-67d50c24176a")
+    db.doc("The looping sprite's frame 1: the ball at the midpoint of its bounce (32×32 mono1).")
+    db.schema(bitmap())
+    bitmap.size(bitmap.size(32, 32))
+    bitmap.encoding(bitmap.encoding.mono1())
+    bitmap.data($00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_0F_F0_00_00_1F_F8_00_00_3F_FC_00_00_3F_FC_00_00_7F_FE_00_00_7F_FE_00_00_7F_FE_00_00_7F_FE_00_00_7F_FE_00_00_3F_FC_00_00_3F_FC_00_00_1F_F8_00_00_0F_F0_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00)
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.animation.sprite.2(
+    db.id("4657110b-aea2-49ef-8072-e83a3ff551d4")
+    db.doc("The looping sprite's frame 2: the ball at the bottom of its bounce (32×32 mono1).")
+    db.schema(bitmap())
+    bitmap.size(bitmap.size(32, 32))
+    bitmap.encoding(bitmap.encoding.mono1())
+    bitmap.data($00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_0F_F0_00_00_1F_F8_00_00_3F_FC_00_00_3F_FC_00_00_7F_FE_00_00_7F_FE_00_00_7F_FE_00_00_7F_FE_00_00_7F_FE_00_00_3F_FC_00_00_3F_FC_00_00_1F_F8_00_00_0F_F0_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00)
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.animation.sprite.3(
+    db.id("fdb71914-a9ea-4212-ab07-63e72331f38d")
+    db.doc("The looping sprite's frame 3: the ball rising back through the midpoint (32×32 mono1).")
+    db.schema(bitmap())
+    bitmap.size(bitmap.size(32, 32))
+    bitmap.encoding(bitmap.encoding.mono1())
+    bitmap.data($00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_0F_F0_00_00_1F_F8_00_00_3F_FC_00_00_3F_FC_00_00_7F_FE_00_00_7F_FE_00_00_7F_FE_00_00_7F_FE_00_00_7F_FE_00_00_3F_FC_00_00_3F_FC_00_00_1F_F8_00_00_0F_F0_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00)
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.animation.loop(
+    db.id("93be1765-6c2e-4a99-be6f-46f1776c94c7")
+    db.doc([
+        text.para([
+            "The looping sprite view: reads ",
+            text.link(demo.animation.frames()),
+            " and ",
+            text.link(demo.animation.period()),
+            " off the morph, turns the bitmap list into child sections with ",
+            text.link(ui.image.frames()),
+            ", and stamps ",
+            text.link(ui.section.step()),
+            " with ",
+            text.code("ui.step(1, n, period, ui.step.wrap())"),
+            " over a card backdrop. The frame sequence loops forever through the browser's paint clock; the static golden posture is the resting frame 0."
+        ])
+    ])
+    db.schema(ui.view())
+    ui.view.of(value())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [
+            ui.morph.size(size(w, h))
+            demo.animation.frames(frames)
+            demo.animation.period(period)
+        ])
+        list.length(n, frames)
+        n > 0
+        ui.image.frames(frame_secs, frames, size(w, h))
+        card = ui.rect(
+            {
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => demo.style.card()
+            }
+        )
+        list.append(kids, [card], frame_secs)
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.step() => ui.step(1, n, period, ui.step.wrap())
+            },
+            kids
+        )
+    end
+
+    test("the loop view emits wrap-stepped bitmap frame sections")::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.animation.loop()]
+            [m, ui.morph.size(), size(32.0, 32.0)]
+            [m, ui.morph.value(), "sprite"]
+            [m, demo.animation.frames(), [demo.animation.sprite.0(), demo.animation.sprite.1()]]
+            [m, demo.animation.period(), 160]
+        ])
+        db.datom(ui.view.render(demo.animation.loop(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(sv), props, ui.section.step())
+        test.eq(ui.step(1, 2, 160, ui.step.wrap()), sv)
+        list.length(nk, kids)
+        test.eq(3, nk)
+        list.at(fs0, kids, 1)
+        ui.section(_, [img0]) = fs0
+        ui.image(ip0) = img0
+        map.get(ok(ref0), ip0, ui.image.image())
+        test.eq(demo.animation.sprite.0(), ref0)
+    end
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.animation.mixed(
+    db.id("6f8f1c1d-a119-45ea-8a24-c7f1b621f7d9")
+    db.doc([
+        text.para([
+            "The mixed-content looping specimen: hand-built child frames mixing rects, text, and a nested palette-cycled theme2 bitmap over the same ",
+            text.link(ui.section.step()),
+            " wrap declaration, proving the phase is content-agnostic (the bitmap helper is only a convenience, not a gate) and composes with a cycle phase on a child section. Its three frames alternate a card with a text line and the cycled specimen, a tint fill with another line, and a tone fill; ",
+            text.link(demo.animation.period()),
+            " sets the per-step duration."
+        ])
+    ])
+    db.schema(ui.view())
+    ui.view.of(value())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [
+            ui.morph.size(size(w, h))
+            demo.animation.period(period)
+        ])
+        p0 = {
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }
+        f0 = ui.section(
+            p0,
+            [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => {
+                        ui.style.fill_color() => color.tone()
+                    }
+                })
+            ]
+        )
+        spin = ui.section(
+            {
+                ui.section.position() => point(w - 48.0, (h - 32.0) / 2.0)
+                ui.section.size() => size(32.0, 32.0)
+                ui.section.cycle() => ui.cycle(200, 0, 4)
+            },
+            [
+                ui.image({
+                    ui.image.position() => point(0.0, 0.0)
+                    ui.image.image() => demo.animation.bitmap.water()
+                })
+            ]
+        )
+        f1 = ui.section(
+            p0,
+            [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.text({
+                    ui.text.position() => point(8.0, 14.0)
+                    ui.text.style() => ui.doc.style.body()
+                }, "looping frames")
+                spin
+            ]
+        )
+        f2 = ui.section(
+            p0,
+            [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => {
+                        ui.style.fill_color() => color.tint()
+                    }
+                })
+                ui.text({
+                    ui.text.position() => point(8.0, 14.0)
+                    ui.text.style() => ui.doc.style.body()
+                }, "wrap around")
+            ]
+        )
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.step() => ui.step(1, 3, period, ui.step.wrap())
+            },
+            [f1, f2, f0]
+        )
+    end
+
+    test("the mixed view emits three frame sections with a wrap step")::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.animation.mixed()]
+            [m, ui.morph.size(), size(180.0, 48.0)]
+            [m, ui.morph.value(), "mixed"]
+            [m, demo.animation.period(), 200]
+        ])
+        db.datom(ui.view.render(demo.animation.mixed(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(sv), props, ui.section.step())
+        test.eq(ui.step(1, 3, 200, ui.step.wrap()), sv)
+        list.length(nk, kids)
+        test.eq(3, nk)
+    end
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.board.gallery.animation(
+    db.id("65301cc1-f3eb-4a4d-b13d-6ee3cb27f317")
+    db.schema(ui.board())
+    db.label("animation")
+    test.screenshot("docs/screenshots/demo.board.gallery.animation.png")
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.morph.gallery.animation.caption(
+    db.id("7f4e5933-8921-457b-aada-e24e420d95cb")
+    db.schema(ui.morph())
+    ui.morph.view(demo.doc())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(440.0, 224.0))
+    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.value([
+        text.heading(["animation"])
+        text.para([
+            "Two declared ephemeral phases paint time within a scene -- browser-computed, never read back, never stamped: the looping step phase (",
+            text.link(ui.section.step()),
+            " carrying ",
+            text.link(ui.step.wrap()),
+            " over stored frame child sections) and the palette cycle phase (",
+            text.link(ui.section.cycle()),
+            " carrying ",
+            text.link(ui.cycle()),
+            " to rotate a theme2 bitmap's slot-to-color mapping at draw time)."
+        ])
+        text.para([
+            "The looping sprite uses ",
+            text.link(ui.image.frames()),
+            " to turn a stored bitmap list into frame sections; the mixed specimen hand-builds rect and text frames, because the step phase selects among sections and never knows they are bitmaps."
+        ])
+        text.para([
+            "The three cycled specimens below are one stored 2bpp theme2 bitmap each -- flowing water, a pulsing indicator, and a spinning marker -- with different ",
+            text.code("period_ms/origin/run"),
+            " declarations (the marker's run exceeds the four theme slots to pin the compositor's clamp)."
+        ])
+    ])
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.morph.gallery.animation.loop.label(
+    db.id("2a80536b-3211-4826-97d8-47f53c8292b7")
+    db.schema(ui.morph())
+    ui.morph.view(demo.card())
+    ui.morph.position(point(24.0, 256.0))
+    ui.morph.size(size(96.0, 22.0))
+    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.value("looping sprite")
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.morph.gallery.animation.loop(
+    db.id("d255f0cc-8d80-4e87-8834-95a53d86c357")
+    db.schema(ui.morph())
+    ui.morph.view(demo.animation.loop())
+    ui.morph.position(point(24.0, 284.0))
+    ui.morph.size(size(32.0, 32.0))
+    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.value("sprite")
+    demo.animation.frames([
+        demo.animation.sprite.0()
+        demo.animation.sprite.1()
+        demo.animation.sprite.2()
+        demo.animation.sprite.3()
+    ])
+    demo.animation.period(160)
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.morph.gallery.animation.mixed.label(
+    db.id("67415ab4-b4e9-48fa-acda-f9fb80a47a61")
+    db.schema(ui.morph())
+    ui.morph.view(demo.card())
+    ui.morph.position(point(128.0, 256.0))
+    ui.morph.size(size(120.0, 22.0))
+    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.value("mixed content")
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.morph.gallery.animation.mixed(
+    db.id("0074dab6-00a2-4d83-b8dd-e7d339fd0153")
+    db.schema(ui.morph())
+    ui.morph.view(demo.animation.mixed())
+    ui.morph.position(point(128.0, 284.0))
+    ui.morph.size(size(180.0, 48.0))
+    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.value("mixed")
+    demo.animation.period(200)
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+{
+    db.id("8b2f8d84-7ac3-42f0-8cc9-80d6e8ea6c75")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(640.0, 208.0))
+    ui.morph.size(size(96.0, 24.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.animation(), {}))
+    db.label("animation")
+}
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.morph.home.link.animation(
+    db.id("16f5d309-fee2-4de0-bb40-dff56e29a26b")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(688.0, 112.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.gallery.animation(), {}))
+    db.label("animation")
+)
+
+
+// -- The palette cycle specimens (ADR-0234): three theme2 bitmaps whose
+// slot-to-color mapping rotates at paint time. ------------------------------
+
+// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
+demo.animation.origin(
+    db.id("1cc3fa6f-d027-44b2-9859-2b988dc1e8d5")
+    db.doc([
+        text.para([
+            "The palette cycle specimen's palette-entry origin, stored as extra data on the gallery morph and passed straight into ",
+            text.link(ui.cycle()),
+            " as its ",
+            text.code("origin"),
+            " slot. Required on ",
+            text.link(demo.animation.cycle()),
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
+demo.animation.run(
+    db.id("6dab3d7e-7d3e-4b60-9ea9-48980c7797d4")
+    db.doc([
+        text.para([
+            "The palette cycle specimen's run length, stored as extra data on the gallery morph and passed into ",
+            text.link(ui.cycle()),
+            " as its ",
+            text.code("run"),
+            " slot. Required on ",
+            text.link(demo.animation.cycle()),
+            "; a run beyond the four theme2 slots is clamped by the compositor."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
+demo.animation.bitmap.water(
+    db.id("33be07cb-e16a-4edb-8d4c-fe2fd4c7f135")
+    db.doc("The flowing-water specimen: a 32×32 theme2 bitmap of four staggered horizontal wave bands.")
+    db.schema(bitmap())
+    bitmap.size(bitmap.size(32, 32))
+    bitmap.encoding(bitmap.encoding.theme2())
+    bitmap.data($00_00_55_55_AA_AA_FF_FF_00_00_55_55_AA_AA_FF_FF_00_05_55_5A_AA_AF_FF_F0_00_05_55_5A_AA_AF_FF_F0_55_AA_AA_FF_FF_00_00_55_55_AA_AA_FF_FF_00_00_55_5A_AA_AF_FF_F0_00_05_55_5A_AA_AF_FF_F0_00_05_55_FF_FF_00_00_55_55_AA_AA_FF_FF_00_00_55_55_AA_AA_FF_F0_00_05_55_5A_AA_AF_FF_F0_00_05_55_5A_AA_AF_00_55_55_AA_AA_FF_FF_00_00_55_55_AA_AA_FF_FF_00_05_55_5A_AA_AF_FF_F0_00_05_55_5A_AA_AF_FF_F0_00_AA_AA_FF_FF_00_00_55_55_AA_AA_FF_FF_00_00_55_55_AA_AF_FF_F0_00_05_55_5A_AA_AF_FF_F0_00_05_55_5A_FF_00_00_55_55_AA_AA_FF_FF_00_00_55_55_AA_AA_FF_F0_00_05_55_5A_AA_AF_FF_F0_00_05_55_5A_AA_AF_FF_55_55_AA_AA_FF_FF_00_00_55_55_AA_AA_FF_FF_00_00_55_5A_AA_AF_FF_F0_00_05_55_5A_AA_AF_FF_F0_00_05_AA_FF_FF_00_00_55_55_AA_AA_FF_FF_00_00_55_55_AA_AF_FF_F0_00_05_55_5A_AA_AF_FF_F0_00_05_55_5A_AA)
+)
+
+// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
+demo.animation.bitmap.pulse(
+    db.id("0799f0cc-5df6-4bf2-a510-4841fa75d0e4")
+    db.doc("The pulsing-indicator specimen: a 32×32 theme2 bitmap of concentric rings stepping through the four slots.")
+    db.schema(bitmap())
+    bitmap.size(bitmap.size(32, 32))
+    bitmap.encoding(bitmap.encoding.theme2())
+    bitmap.data($FA_A9_55_55_55_55_6A_AF_EA_95_55_00_00_55_56_AB_AA_55_40_00_00_01_55_AA_A9_55_00_00_00_00_55_6A_A5_50_00_3F_FC_00_05_5A_95_40_0F_FF_FF_F0_01_56_95_00_3F_FF_FF_FC_00_56_55_00_FF_EA_AB_FF_00_55_54_03_FE_AA_AA_BF_C0_15_50_0F_FA_AA_AA_AF_F0_05_50_3F_EA_A5_5A_AB_FC_05_50_3F_AA_55_55_AA_FC_05_40_3F_A9_55_55_6A_FC_01_40_FE_A9_50_05_6A_BF_01_40_FE_A5_40_01_5A_BF_01_40_FE_A5_40_01_5A_BF_01_40_FE_A5_40_01_5A_BF_01_40_FE_A5_40_01_5A_BF_01_40_FE_A9_50_05_6A_BF_01_40_3F_A9_55_55_6A_FC_01_50_3F_AA_55_55_AA_FC_05_50_3F_EA_A5_5A_AB_FC_05_50_0F_FA_AA_AA_AF_F0_05_54_03_FE_AA_AA_BF_C0_15_55_00_FF_EA_AB_FF_00_55_95_00_3F_FF_FF_FC_00_56_95_40_0F_FF_FF_F0_01_56_A5_50_00_3F_FC_00_05_5A_A9_55_00_00_00_00_55_6A_AA_55_40_00_00_01_55_AA_EA_95_55_00_00_55_56_AB_FA_A9_55_55_55_55_6A_AF)
+)
+
+// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
+demo.animation.bitmap.spin(
+    db.id("41e0890d-066c-418d-9982-28ee452e249e")
+    db.doc("The spinning-marker specimen: a 32×32 theme2 bitmap whose four sector arms sweep the slots through the quarter-turn spectrum.")
+    db.schema(bitmap())
+    bitmap.size(bitmap.size(32, 32))
+    bitmap.encoding(bitmap.encoding.theme2())
+    bitmap.data($00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_FF_00_00_00_00_00_00_0B_FF_00_10_00_00_00_00_AB_FF_00_15_00_00_00_02_AA_FF_00_55_40_00_00_0A_AA_FF_00_55_60_00_00_16_AA_FF_00_55_A8_00_00_55_AA_BF_01_56_AA_00_00_55_6A_BF_01_5A_AA_00_01_55_5A_AF_05_6A_AA_80_00_15_56_AF_05_AA_AB_C0_00_00_55_AB_16_AA_FF_F0_00_00_05_6B_1A_AF_FF_F0_00_00_00_5B_2A_FF_FF_F0_00_00_00_02_BF_FF_FF_F0_0F_FF_FF_FE_80_00_00_00_0F_FF_FF_A8_E5_00_00_00_0F_FF_FA_A4_E9_50_00_00_0F_FF_AA_94_EA_55_00_00_03_EA_AA_50_FA_95_54_00_02_AA_A9_50_FA_A5_55_40_00_AA_A5_40_FE_A9_55_00_00_AA_95_40_FE_AA_55_00_00_2A_55_00_FF_AA_94_00_00_09_55_00_FF_AA_A0_00_00_01_55_00_FF_AA_80_00_00_00_54_00_FF_EA_00_00_00_00_04_00_FF_E0_00_00_00_00_00_00_FF_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00_00)
+)
+
+// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
+demo.animation.cycle(
+    db.id("3dd7f41a-5923-49d2-997d-53adf62e75be")
+    db.doc([
+        text.para([
+            "The palette cycle specimen view: over a ",
+            text.link(bitmap()),
+            " value (its own default view's subject), it reads ",
+            text.link(demo.animation.period()),
+            ", ",
+            text.link(demo.animation.origin()),
+            ", and ",
+            text.link(demo.animation.run()),
+            " off the morph and emits one card section carrying ",
+            text.link(ui.section.cycle()),
+            " with ",
+            text.code("ui.cycle(period, origin, run)"),
+            " and a single ",
+            text.code("ui.image"),
+            " of the bitmap centered in the frame. The pixels never change; only the theme2 slot-to-color mapping rotates."
+        ])
+    ])
+    db.schema(ui.view())
+    ui.view.of(bitmap())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [
+            ui.morph.size(size(w, h))
+            ui.morph.value(bmp)
+            demo.animation.period(period)
+            demo.animation.origin(origin)
+            demo.animation.run(run)
+        ])
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.cycle() => ui.cycle(period, origin, run)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.image({
+                    ui.image.position() => point((w - 32.0) / 2.0, (h - 32.0) / 2.0)
+                    ui.image.image() => bmp
+                })
+            ]
+        )
+    end
+
+    test("the cycle view emits the cycle prop and one centered image")::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.animation.cycle()]
+            [m, ui.morph.size(), size(64.0, 64.0)]
+            [m, ui.morph.value(), demo.animation.bitmap.water()]
+            [m, demo.animation.period(), 200]
+            [m, demo.animation.origin(), 0]
+            [m, demo.animation.run(), 4]
+        ])
+        db.datom(ui.view.render(demo.animation.cycle(), rclause))
+        apply([tree, m], rclause)
+        ui.section(props, kids) = tree
+        map.get(ok(cv), props, ui.section.cycle())
+        test.eq(ui.cycle(200, 0, 4), cv)
+        list.length(nk, kids)
+        test.eq(2, nk)
+        list.at(img_el, kids, 1)
+        ui.image(ip) = img_el
+        map.get(ok(ref), ip, ui.image.image())
+        test.eq(demo.animation.bitmap.water(), ref)
+        map.get(ok(pos), ip, ui.image.position())
+        test.eq(point(16.0, 16.0), pos)
+    end
+)
+
+// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
+demo.morph.gallery.animation.cycle.water.label(
+    db.id("33c69fd9-2fb1-4ab2-a42c-52c97a7fbe6b")
+    db.schema(ui.morph())
+    ui.morph.view(demo.card())
+    ui.morph.position(point(24.0, 364.0))
+    ui.morph.size(size(100.0, 22.0))
+    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.value("flowing water")
+)
+
+// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
+demo.morph.gallery.animation.cycle.water(
+    db.id("f3264325-f8e0-4f62-a174-5c3ed53a0b68")
+    db.schema(ui.morph())
+    ui.morph.view(demo.animation.cycle())
+    ui.morph.position(point(24.0, 392.0))
+    ui.morph.size(size(64.0, 64.0))
+    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.value(demo.animation.bitmap.water())
+    demo.animation.period(200)
+    demo.animation.origin(0)
+    demo.animation.run(4)
+)
+
+// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
+demo.morph.gallery.animation.cycle.pulse.label(
+    db.id("3ed3d5a0-732a-4255-8f19-3e86e378e39d")
+    db.schema(ui.morph())
+    ui.morph.view(demo.card())
+    ui.morph.position(point(140.0, 364.0))
+    ui.morph.size(size(130.0, 22.0))
+    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.value("pulsing indicator")
+)
+
+// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
+demo.morph.gallery.animation.cycle.pulse(
+    db.id("a861ea28-0398-42b4-97b9-2703259fc00e")
+    db.schema(ui.morph())
+    ui.morph.view(demo.animation.cycle())
+    ui.morph.position(point(140.0, 392.0))
+    ui.morph.size(size(64.0, 64.0))
+    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.value(demo.animation.bitmap.pulse())
+    demo.animation.period(250)
+    demo.animation.origin(1)
+    demo.animation.run(3)
+)
+
+// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
+demo.morph.gallery.animation.cycle.spin.label(
+    db.id("8284beb3-8782-431c-9371-d5c8f413dc70")
+    db.schema(ui.morph())
+    ui.morph.view(demo.card())
+    ui.morph.position(point(260.0, 364.0))
+    ui.morph.size(size(120.0, 22.0))
+    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.value("spinning marker")
+)
+
+// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
+demo.morph.gallery.animation.cycle.spin(
+    db.id("c0d786e4-4b9a-40cf-a8c6-b619f65ea3ae")
+    db.schema(ui.morph())
+    ui.morph.view(demo.animation.cycle())
+    ui.morph.position(point(260.0, 392.0))
+    ui.morph.size(size(64.0, 64.0))
+    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.value(demo.animation.bitmap.spin())
+    demo.animation.period(160)
+    demo.animation.origin(2)
+    demo.animation.run(8)
+)

@@ -184,6 +184,13 @@ pub fn load_vocabulary_sources(
         // ADR-0225's step-phase vocabulary: a log predating it re-lands so
         // the section prop and its frame selection resolve.
         && id(m, "ui.step").is_ok()
+        // ADR-0233's looping step phase: wrap mode and the bitmap-frames
+        // helper re-land so wrap declarations and gallery specimens resolve.
+        && id(m, "ui.step.wrap").is_ok()
+        && id(m, "ui.image.frames").is_ok()
+        // ADR-0234's palette cycle phase: the prop and value re-land so the
+        // cycled specimens resolve.
+        && id(m, "ui.cycle").is_ok()
         // ADR-0189's universal display label: a log predating db.label (and
         // still carrying the retired demo.board.label/db.command.label attrs)
         // re-lands so the display helpers resolve.
@@ -335,6 +342,11 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
     // demo definitions once so the match-3 view's frame sections arrive,
     // and the tagged-click helper re-lands the real-delivery handle fix.
     if id(m, "demo.match3.frame_section").is_err() || id(m, "demo.match3.click_point").is_err() {
+        return false;
+    }
+    // ADR-0233's looping animation gallery: a log seeded before it re-lands
+    // the demo definitions once so the exhibit page and specimens arrive.
+    if id(m, "demo.board.gallery.animation").is_err() || id(m, "demo.animation.cycle").is_err() {
         return false;
     }
     // ADR-0227/0228's bitmap-editor controls and palette: a log seeded

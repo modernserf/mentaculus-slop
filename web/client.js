@@ -1003,12 +1003,13 @@ function updatePlayhead() {
   }
 }
 
-/// The declared ephemeral step phase (ADR-0225): the browser's clock for
-/// `ui.section.step`-stamped containers. The compositor latches each
-/// section's clock at first paint of a new nonce; the browser passes its
-/// current time and reduced-motion preference before every paint, so a
-/// re-render never restarts playback and a second window replays from its
-/// own first paint until both settle on the last frame.
+/// The declared ephemeral step and palette-cycle phases (ADR-0225, ADR-0233,
+/// ADR-0234): the browser's paint clock for `ui.section.step`- and
+/// `ui.section.cycle`-stamped sections. The compositor latches a step per
+/// section at first paint of a new nonce (wrap loops; clamp settles) and a
+/// cycle per section with no nonce; the browser passes its current time and
+/// reduced-motion preference before every paint, so a re-render never
+/// restarts playback and a second window replays from its own first paint.
 let stepRaf = 0;
 const reducedMotionQuery =
   typeof window.matchMedia === 'function'
@@ -1021,12 +1022,12 @@ function updateStepPhase() {
   comp.stepPhase(1, performance.now(), reduced);
 }
 
-/// The step phase's per-frame repaint: the loop only ticks while some
-/// step-stamped section still has frames to play (the compositor's
-/// `stepping` gate is false at the last frame, under reduced motion, and on
-/// the reference/static path). `paint()` sets the clock before painting, so
-/// the changed frame's section band notes dirty and the incremental blit
-/// follows it.
+/// The phases' per-frame repaint: the loop only ticks while some
+/// step-stamped section still has frames to play (clamp stops at its last
+/// frame; wrap and multi-entry cycles keep it alive) — the compositor's
+/// `stepping` gate is false under reduced motion and on the static path.
+/// `paint()` sets the clock before painting, so the changed frame or slot
+/// rotation notes the section band dirty and the incremental blit follows.
 function scheduleStepFrame() {
   if (stepRaf) return;
   if (!comp || !comp.stepping()) return;

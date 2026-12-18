@@ -99,12 +99,18 @@ remain the staleness remedies.
   The playhead is the browser's: the scene declares
   `ui.section.playhead(ui.playhead(origin, frames))` and the client sets the
   phase through `ment_compositor_playhead` before each paint. The step phase
-  (ADR-0225) is the third declared ephemeral phase: `ui.section.step`
-  declares `ui.step(nonce, steps, duration_ms)` with frame child sections,
-  the compositor latches the browser clock per (section, nonce) through
-  `ment_compositor_step_phase`, selects the visible frame, and exposes
+  (ADR-0225, amended by ADR-0233) is the third declared ephemeral phase:
+  `ui.section.step` declares `ui.step(nonce, steps, duration_ms[, mode])`
+  (clamp or wrap) with frame child sections, the compositor latches the
+  browser clock per (section, nonce) through `ment_compositor_step_phase`,
+  selects the visible frame (clamping or wrapping), and exposes
   `ment_compositor_stepping` for the client's rAF loop; reduced motion and
-  the reference path paint the static final frame.
+  the reference path paint clamp's final frame or wrap's resting frame. The
+  palette cycle phase (ADR-0234) is the fourth: `ui.section.cycle` declares
+  `ui.cycle(period_ms, origin, run)` and rotates a `theme2` bitmap's
+  slot-to-color mapping on the same paint clock with a per-section latch
+  (phase 0 static under reduced motion and the reference path), the
+  compositor's `stepping` gate staying alive while a multi-entry cycle runs.
 - **Conformance by construction**: each window instantiates the same Rust
   rasterizer the goldens pin (`src/render/`), so browser painting matches
   `render-demo`'s bytes by construction.
@@ -113,7 +119,7 @@ remain the staleness remedies.
   config raises the wasm stack to 32 MB. Load-bearing; do not remove.
 - **Vocabulary evolution (dev-phase posture)**: the stdlib's freshness
   probe names the current vocabulary's newest requirement
-  (`ui.step` today), so a log recorded by an older core re-lands the
+  (`ui.cycle` today), so a log recorded by an older core re-lands the
   source on boot; `repair_screen` then defaults newly required
   screen attrs (a recorded frame — it runs once and replays
   deterministically). Repaired sessions keep their data but predate the
@@ -199,6 +205,7 @@ rows:
 - `migration.cjs`: fresh v2 boot stores per-unit records (magic first) · v1 shape seeded (one whole-blob record) · migrated replay matches the fresh boot canvas · post-migration shape: v2 records, the logs store gone · probe threw
 - `repl.cjs`: repl: click → type → enter → the transcript commits · repl entries commit as database state; window 2 converges · repl: enter-again walks the parked stream to fail() · repl fail() converges across windows · repl: a definition buffer defines through the command flow · repl: the defined predicate dispatches and prints · repl define + call converge across windows
 - `match3.cjs`: a gap click commits and the cascade plays through frames · playback settles on the changed final frame · a second window replays and converges on the settled frame
+- `animation.cjs`: the looping sprite plays and wraps without transactions · the cycle specimens rotate without transactions · reduced motion paints the animation static
 - `repaint.cjs`: boot paints · gallery present: deliver + paint · drag commits land · probe threw
 
 The SharedWorker's console messages do not surface in every headless harness

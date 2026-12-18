@@ -1275,6 +1275,37 @@ ui.caret(
     end
 )
 
+// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
+ui.cycle(
+    db.id("ceaafa12-5596-4621-ae93-4784787e9860")
+    db.doc([
+        text.para([
+            "The palette cycle phase's declaration value: ",
+            text.code("ui.cycle(period_ms, origin, run)"),
+            " -- the phase period in integer milliseconds, the palette-entry origin, and the run length. The ",
+            text.link(ui.section.cycle()),
+            " prop carries it. At paint the compositor advances a browser-local phase ",
+            text.code("floor(elapsed / period_ms) mod run"),
+            " and resolves a theme2 slot ",
+            text.code("k"),
+            " to palette entry ",
+            text.code("(origin + k + phase) mod run"),
+            " -- the pixels never change; the slot-to-color mapping rotates (",
+            text.link("adr/0075-bitmap-values.md", ["ADR-0075"]),
+            " decision 6's draw-time resolution made time-varying). The run clamps to the four theme2 slots, the static/reduced-motion posture is phase 0, and the declaration's shape anticipates the deferred indexed encoding (",
+            text.link("adr/0234-the-palette-cycle-phase.md", ["ADR-0234"]),
+            ") whose longer palette run rides the same value unchanged."
+        ])
+    ])
+    db.shape([int(), int(), int()])
+
+    test()::
+        test.ok(type.check(ui.cycle(), ui.cycle(200, 0, 4)))
+        test.fail(type.check(ui.cycle(), [200, 0, 4]))
+        test.fail(type.check(ui.cycle(), ui.cycle(200, 0)))
+    end
+)
+
 // Refs: adr/0079-view-local-layout.md (ADR-0079)
 ui.direction(
     db.id("01a246f4-98ac-7749-989e-c77038304159")
@@ -3460,6 +3491,71 @@ ui.image(
     ])
     db.schema(ui.primitive())
     db.shape([map()])
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+ui.image.frames(
+    db.id("c61f1df1-a6db-4e2d-9064-38066ee7987b")
+    db.doc([
+        text.para([
+            "The view-side bitmap-frames helper: ",
+            text.code("ui.image.frames(out, bitmaps, size)"),
+            " turns a list of stored ",
+            text.link(bitmap()),
+            " refs into one child section per frame, each sized ",
+            text.code("size"),
+            " with a single ",
+            text.code("ui.image"),
+            " at its origin. The output is the ",
+            text.link(ui.section.step()),
+            " prop's child list: the step phase selects among these sections without knowing they are bitmaps, so text, rect, and mixed-content frames are ordinary hand-built sections in the same list. Output-first per ",
+            text.link("adr/0006-argument-order.md", ["ADR-0006"]),
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, bitmaps, sz]::
+        out = [
+            ui.section(
+                {
+                    ui.section.position() => point(0.0, 0.0)
+                    ui.section.size() => sz
+                },
+                [
+                    ui.image(
+                        {
+                            ui.image.position() => point(0.0, 0.0)
+                            ui.image.image() => bmp
+                        }
+                    )
+                ]
+            )
+            for list.member(bmp, bitmaps)
+        ]
+    end
+
+    test()::
+        uuid.now(b1)
+        uuid.now(b2)
+        ui.image.frames(frames, [b1, b2], size(32.0, 16.0))
+        frames = [f1, f2]
+        ui.section(p1, _) = f1
+        map.get(ok(size(32.0, 16.0)), p1, ui.section.size())
+        map.get(ok(point(0.0, 0.0)), p1, ui.section.position())
+        ui.section(_, [img1]) = f1
+        ui.image(ip1) = img1
+        map.get(ok(ref1), ip1, ui.image.image())
+        map.get(ok(pos1), ip1, ui.image.position())
+        test.eq(b1, ref1)
+        test.eq(point(0.0, 0.0), pos1)
+        ui.section(_, [img2]) = f2
+        ui.image(ip2) = img2
+        map.get(ok(ref2), ip2, ui.image.image())
+        test.eq(b2, ref2)
+        ui.image.frames(none, [], size(8.0, 8.0))
+        test.eq([], none)
+    end
 )
 
 // Refs: adr/0075-bitmap-values.md (ADR-0075 decision 6)
@@ -9444,6 +9540,25 @@ ui.section.caret(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
+ui.section.cycle(
+    db.id("b8d543b4-3b98-4d44-a14f-4b7dd5be8a64")
+    db.doc([
+        text.para([
+            "The palette cycle phase's declaration on a ",
+            text.link(ui.section()),
+            ": a ",
+            text.link(ui.cycle()),
+            " value whose slot-to-color rotation applies to the section's own draw ops at paint time -- a theme2 bitmap's cells resolve through the rotated mapping while the stored pixels stay put. The phase is a browser paint parameter latched per section at first paint (no nonce: a decorative cycle has no restart gesture), and a changed phase notes the section's band dirty so the incremental blit follows the recolor. The static posture (a golden, the reference compositor, and ",
+            text.code("prefers-reduced-motion"),
+            ") is phase 0 -- the declared origin mapping. It is the fourth member of the declared ephemeral-phase tier and composes independently with a step phase on an ancestor section (a cycled sprite inside a looping sequence)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.cycle())
+    db.constraint(db.constraint.one())
+)
+
 // Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141)
 ui.section.drag(
     db.id("01a27214-0000-7000-8000-000000000002")
@@ -9578,9 +9693,13 @@ ui.section.step(
             text.link(ui.section()),
             ": a ",
             text.link(ui.step()),
-            " value. Presence marks the section whose child sections are animation frames in order: the compositor paints only the child at the active step (clamped at the last frame), the active step a browser paint parameter latched per (section, nonce) at first paint, and the change notes the section's band dirty so the incremental blit follows the frame. The static posture (a golden, the reference compositor, and ",
+            " value. Presence marks the section whose child sections are animation frames in order: the compositor paints only the child at the active step (clamped at the last frame for the default mode, wrapped around for ",
+            text.link(ui.step.wrap()),
+            "), the active step a browser paint parameter latched per (section, nonce) at first paint, and the change notes the section's band dirty so the incremental blit follows the frame. The static posture (a golden, the reference compositor, and ",
             text.code("prefers-reduced-motion"),
-            ") paints the final frame. It is the third member of the declared ephemeral-phase tier: time-valued, never read back, never routed on, and reset by the next render."
+            ") paints the final frame for clamp mode and the resting frame (frame 0 unless ",
+            text.code("ui.step.wrap(rest)"),
+            " names one) for wrap mode. It is the third member of the declared ephemeral-phase tier: time-valued, never read back, never routed on, and reset by the next render."
         ])
     ])
     db.schema(db.attr())
@@ -9954,6 +10073,7 @@ ui.slider.width(
 )
 
 // Refs: adr/0225-the-ephemeral-step-phase.md (ADR-0225)
+//   adr/0233-the-looping-step-phase.md (ADR-0233)
 ui.step(
     db.id("3261b841-56e4-4eef-90ef-42d3a8c9c236")
     db.doc([
@@ -9964,13 +10084,107 @@ ui.step(
             text.link(ui.section.step()),
             " prop carries it. The value is the scene's half of the declared ephemeral phase: it declares the frame count and duration and never the active step, because the step is the browser's own clock and can never be read back."
         ])
+        text.para([
+            "The 4-slot form adds a ",
+            text.link(ui.step.mode()),
+            " selector: ",
+            text.link(ui.step.clamp()),
+            " keeps the original settle-on-final playback (the 3-slot form's default), while ",
+            text.link(ui.step.wrap()),
+            " loops the frame list forever (",
+            text.code("ui.step.wrap()"),
+            " rests on frame 0; ",
+            text.code("ui.step.wrap(rest)"),
+            " names the static resting frame). The clamp mode's static posture is the last frame, the wrap mode's its resting frame."
+        ])
     ])
     db.shape([int(), int(), int()])
+    db.shape([int(), int(), int(), ui.step.mode()])
 
     test()::
         test.ok(type.check(ui.step(), ui.step(7, 4, 120)))
+        test.ok(type.check(ui.step(), ui.step(7, 4, 120, ui.step.clamp())))
+        test.ok(type.check(ui.step(), ui.step(7, 4, 120, ui.step.wrap())))
+        test.ok(type.check(ui.step(), ui.step(7, 4, 120, ui.step.wrap(2))))
         test.fail(type.check(ui.step(), [7, 4, 120]))
         test.fail(type.check(ui.step(), ui.step(7, 4)))
+        test.fail(type.check(ui.step(), ui.step(7, 4, 120, ui.direction.x())))
+    end
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+ui.step.clamp(
+    db.id("bf73dd2f-221d-4fec-84ac-c26befec5b35")
+    db.doc([
+        text.para([
+            "The clamp step mode: the original ADR-0225 settle-on-final playback. The active index is ",
+            text.code("floor(elapsed / duration_ms)"),
+            " clamped to the last frame, and the static posture (golden, reference compositor, reduced motion) is that final frame. The 3-slot ",
+            text.link(ui.step()),
+            " form means this mode; naming it explicitly is symmetry and clarity."
+        ])
+    ])
+    db.schema(ui.step.mode())
+    db.schema.extends(ui.step.mode())
+
+    test()::
+        test.ok(ui.step.clamp() = ui.step.clamp())
+        test.fail(ui.step.clamp() = ui.step.wrap())
+    end
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+ui.step.mode(
+    db.id("fa5ac2af-3110-4add-b3a3-17135e599361")
+    db.doc([
+        text.para([
+            "Enum-type schema over the step phase's playback modes: ",
+            text.link(ui.step.clamp()),
+            " (settle on the final frame) and ",
+            text.link(ui.step.wrap()),
+            " (loop the frames forever, with an optional named resting frame). The mode is data on ",
+            text.link(ui.step()),
+            " rather than a second section prop, so the phase keeps one latch and one section annotation."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema.extends(db.type())
+
+    test()::
+        test.ok(db.datom(db.schema(ui.step.clamp(), ui.step.mode())))
+        test.ok(db.datom(db.schema(ui.step.wrap(), ui.step.mode())))
+        test.ok(db.datom(db.schema.extends(ui.step.clamp(), ui.step.mode())))
+        test.ok(db.datom(db.schema.extends(ui.step.wrap(), ui.step.mode())))
+        test.ok(db.datom(db.schema(ui.step.mode(), db.schema())))
+        test.ok(db.datom(db.schema.extends(ui.step.mode(), db.type())))
+        test.fail(ui.step.clamp() = ui.step.wrap())
+    end
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+ui.step.wrap(
+    db.id("cc7f0541-ceb0-4ff7-9b93-f0866ca71613")
+    db.doc([
+        text.para([
+            "The wrap step mode: the frame list loops forever -- the active index is ",
+            text.code("floor(elapsed / duration_ms) mod steps"),
+            " on the same latched clock the clamp mode uses (the nonce still relatches, so a consumer that wants a restart changes its nonce). The static posture (golden, reference compositor, reduced motion) is the resting frame: frame 0 for ",
+            text.code("ui.step.wrap()"),
+            ", or the named integer frame for ",
+            text.code("ui.step.wrap(rest)"),
+            " (clamped by the compositor to the frame list). The loop makes the browser's rAF gate stay true while the clock runs."
+        ])
+    ])
+    db.schema(ui.step.mode())
+    db.schema.extends(ui.step.mode())
+    db.shape([int()])
+
+    test()::
+        ui.step.wrap(rest) = ui.step.wrap(2)
+        test.eq(2, rest)
+        test.ok(ui.step.wrap() = ui.step.wrap())
+        test.fail(ui.step.wrap(2) = ui.step.wrap(3))
+        test.fail(ui.step.wrap() = ui.step.wrap(0))
     end
 )
 
