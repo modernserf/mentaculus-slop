@@ -107,6 +107,51 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Some("format") => {
+            // `format [--check] <path>...`: rewrite `.mnt` files in place,
+            // or with `--check` report drifted files and exit nonzero.
+            let mut check = false;
+            let mut paths: Vec<String> = Vec::new();
+            for a in args.iter().skip(1) {
+                match a.as_str() {
+                    "--check" => check = true,
+                    other => paths.push(other.to_string()),
+                }
+            }
+            if paths.is_empty() {
+                eprintln!("mentaculus: format requires at least one file path");
+                std::process::exit(2);
+            }
+            let mut drifted = false;
+            for path in paths {
+                let src = match std::fs::read_to_string(&path) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("mentaculus: cannot read {path}: {e}");
+                        std::process::exit(1);
+                    }
+                };
+                let formatted = match formatter::format_source(&src) {
+                    Ok(f) => f,
+                    Err(e) => {
+                        eprintln!("mentaculus: {path}: {e}");
+                        std::process::exit(1);
+                    }
+                };
+                if formatted != src {
+                    drifted = true;
+                    if check {
+                        println!("{path}");
+                    } else if let Err(e) = std::fs::write(&path, formatted) {
+                        eprintln!("mentaculus: cannot write {path}: {e}");
+                        std::process::exit(1);
+                    }
+                }
+            }
+            if check && drifted {
+                std::process::exit(1);
+            }
+        }
         Some("mint") => {
             let Some(input) = args.get(1).map(String::as_str) else {
                 eprintln!("mentaculus: mint requires a file path");
@@ -122,7 +167,7 @@ fn main() {
         }
         Some(other) => {
             eprintln!(
-                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [--log PATH [--dev]] [render-glossary [input [output]] | render-demo [--bless | out.png] | board-demo [out.png [board-ident]] | mint <file>]; no args starts the REPL)"
+                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [--log PATH [--dev]] [format [--check] <file>... | render-glossary [input [output]] | render-demo [--bless | out.png] | board-demo [out.png [board-ident]] | mint <file>]; no args starts the REPL)"
             );
             std::process::exit(2);
         }

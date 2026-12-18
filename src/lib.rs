@@ -22,6 +22,7 @@ pub mod doc_tests;
 pub mod editor_grammar;
 pub mod emit; // the display-server seam: scene entities → protocol messages (wave 4, 7.2)
 pub mod faces; // faces as database content (ADR-0078): the boot seed + the engine-side face table
+pub mod formatter;
 pub mod glossary;
 pub mod glossary_html; // the `render-glossary` CLI subcommand
 pub mod idents;

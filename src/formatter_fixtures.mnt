@@ -1,0 +1,53 @@
+// Formatter synthetic fixture set (ADR-0235): comments in every attachment
+// position, blank-line caps, dangling closers, operator-chain breaks, overflow
+// classes, map pairs, db.doc runs, and entry heads.
+
+
+
+// Refs: adr/0235-source-formatter.md (ADR-0235)
+//   continuation comments stay verbatim
+entry.head(
+    db.id("00000000-0000-0000-0000-000000000001") // trailing comment on an attr
+
+
+
+    db.doc([
+        text.para([
+            "A db.doc run whose strings ride one per line after formatting, without boundary commas",
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+
+    test()::
+        // a body comment attached forward to the next statement
+        test.eq(alpha + beta + gamma + delta + epsilon + zeta + eta + theta + iota + kappa + lambda + mu + nu + xi + omicron + pi + rho + sigma + tau, 1)
+        test.eq("a string literal long enough to overflow the one-hundred-column limit while remaining atomic", 2)
+        test.eq($000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f, 3)
+        test.eq(`a-stropped-name-long-enough-to-overflow-the-one-hundred-column-limit-without-splitting-anywhere-at-all`, 4)
+        test.eq({key_one => value_one, key_two => value_two, key_three => value_three, key_four => value_four}, 5)
+        // before end comment attaches to the enclosing block
+    end
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [
+            ui.morph.value(s)
+            // dangling comment before the list closer
+        ])
+        test.eq(one,
+            two // trailing inside a call
+        )
+        call_with_three_arguments(first_argument_value, second_argument_value, third_argument_value)
+        list = [item_one, item_two, item_three, item_four, item_five, item_six, item_seven, item_eight]
+
+
+
+        // cap: three blank lines above collapse to one
+        neg = [first_long_element_name, second_long_element_name, third_long_element_name, fourth_long_element_name, fifth_long_element_name, -1]
+        // trailing comment at end of clause body
+    end
+)
+
+// an operator-head entry: the box head is the operator token itself
++(sum, a, b)
+// trailing EOF comment
