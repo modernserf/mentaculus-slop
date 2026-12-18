@@ -3,6 +3,8 @@
 - **Status**: Accepted
 - **Date**: 2026-12-18
 
+> **Amended by [ADR-0236](0236-source-formatter-implementation-clarifications.md):** hard-separator comma safety when a broken item starts with an infix operator, paragraph-broken entry clause attrs, single-operator hugs, and the single-delimited-argument delimiter hug.
+
 ## Context
 
 Every artifact in this repository is machine-formatted except the language itself: Rust has rustfmt (pinned via `rust-toolchain.toml` and `rustfmt.toml`), markdown has prettier, but `.mnt` files — the DB-notation sources that are also the exemplars of the notation ([`mnt/stdlib/`](../../mnt/stdlib/), `mnt/demo.mnt`) — maintain their house style by hand: 4-space entry indentation, the clause-paragraph rule, sorted entries, the `// Refs:` idiom, one string per line in `db.doc` runs. The corpus is ~51k lines across six files, and the only policing is indirect (the drift tests parse doc examples; reviewers eyeball the rest). Hand-maintained layout is exactly the review friction a formatter exists to remove.

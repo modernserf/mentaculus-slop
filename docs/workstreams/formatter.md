@@ -62,3 +62,5 @@ Commit: `formatter: corpus reformat and gate adoption`
 - `src/lexer.rs` (trivia), the new formatter module, the CLI surface, `src/test_fixtures.mnt` (if fixtures are added).
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 - No hard merge-order dependency on other open workstreams; the `mnt/` caveat above is the only ordering consideration.
+
+Status: merged into main on 2026-12-18.

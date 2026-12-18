@@ -65,30 +65,30 @@ fixture.box(
             {
                 ui.section.position() => point(0.0, 0.0)
                 ui.section.size() => size(w, h)
-                ui.section.capture() => ui.capture(
-                    {ui.event.pointer.down(), ui.event.click()}
-                )
-            },
+                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+            }
             [
                 ui.rect({
                     ui.rect.position() => point(0.0, 0.0)
                     ui.rect.size() => size(w, h)
                     ui.rect.style() => ui.style.card()
                 })
-                ui.text({
-                    ui.text.position() => point(6.0, 10.0)
-                    ui.text.style() => ui.doc.style.body()
-                }, s)
+                ui.text(
+                    {ui.text.position() => point(6.0, 10.0), ui.text.style() => ui.doc.style.body()}
+                    s
+                )
             ]
         )
     end
 
     ui.view.handle(morph, event)::
-        try event = ui.event.click(_)
+        try
+            event = ui.event.click(_)
         then
             ui.screen.of(s, morph)
             db.command.execute(_, ui.screen.select(s, morph))
-        else ok()
+        else
+            ok()
         end
     end
 )
@@ -117,16 +117,17 @@ fixture.editor.state(
     db.schema(predicate())
 
     [batch, state, attr, value]::
-        try db.datom(state, attr, value)
-        then batch = []
+        try
+            db.datom(state, attr, value)
+        then
+            batch = []
         else
-            try db.datom(state, attr, old)
+            try
+                db.datom(state, attr, old)
             then
-                batch = [
-                    [db.op.retract(), state, attr, old]
-                    [db.op.assert(), state, attr, value]
-                ]
-            else batch = [[db.op.assert(), state, attr, value]]
+                batch = [[db.op.retract(), state, attr, old], [db.op.assert(), state, attr, value]]
+            else
+                batch = [[db.op.assert(), state, attr, value]]
             end
         end
     end
@@ -156,12 +157,15 @@ fixture.editor.down(
 
     [state, point(px, _)]::
         ui.focus(state)
-        db.pull(state, [
-            ui.morph.value(s)
-            fixture.editor.caret(c)
-            fixture.editor.anchor(a)
-        ])
-        ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.down(point(px, 0.0)), ui.doc.style.body())
+        db.pull(state, [ui.morph.value(s), fixture.editor.caret(c), fixture.editor.anchor(a)])
+        ui.field.edit(
+            [nb, nc, na]
+            s
+            c
+            a
+            ui.event.pointer.down(point(px, 0.0))
+            ui.doc.style.body()
+        )
         db.command.execute(_, fixture.editor.write(state, nb, nc, na))
     end
 )
@@ -172,12 +176,15 @@ fixture.editor.drag(
     db.schema(predicate())
 
     [state, point(px, _)]::
-        db.pull(state, [
-            ui.morph.value(s)
-            fixture.editor.caret(c)
-            fixture.editor.anchor(a)
-        ])
-        ui.field.edit([nb, nc, na], s, c, a, ui.event.pointer.move(point(px, 0.0)), ui.doc.style.body())
+        db.pull(state, [ui.morph.value(s), fixture.editor.caret(c), fixture.editor.anchor(a)])
+        ui.field.edit(
+            [nb, nc, na]
+            s
+            c
+            a
+            ui.event.pointer.move(point(px, 0.0))
+            ui.doc.style.body()
+        )
         db.command.execute(_, fixture.editor.write(state, nb, nc, na))
     end
 )
@@ -189,11 +196,7 @@ fixture.editor.key(
     db.schema(predicate())
 
     [state, text, mods]::
-        db.pull(state, [
-            ui.morph.value(s)
-            fixture.editor.caret(c)
-            fixture.editor.anchor(a)
-        ])
+        db.pull(state, [ui.morph.value(s), fixture.editor.caret(c), fixture.editor.anchor(a)])
         ui.field.edit([nb, nc, na], s, c, a, ui.event.key(text, mods), ui.doc.style.body())
         db.command.execute(_, fixture.editor.write(state, nb, nc, na))
     end
@@ -207,15 +210,22 @@ fixture.editor.deliver(
     db.schema(predicate())
 
     [state, ev]::
-        try ev = ui.event.pointer.down(pt)
-        then fixture.editor.down(state, pt)
+        try
+            ev = ui.event.pointer.down(pt)
+        then
+            fixture.editor.down(state, pt)
         else
-            try ev = ui.event.pointer.move(pt)
-            then fixture.editor.drag(state, pt)
+            try
+                ev = ui.event.pointer.move(pt)
+            then
+                fixture.editor.drag(state, pt)
             else
-                try ev = ui.event.key(text, mods)
-                then fixture.editor.key(state, text, mods)
-                else ok()
+                try
+                    ev = ui.event.key(text, mods)
+                then
+                    fixture.editor.key(state, text, mods)
+                else
+                    ok()
                 end
             end
         end
@@ -228,12 +238,15 @@ fixture.editor(
     ui.view.of(value())
 
     ui.view.render(tree, morph)::
-        db.pull(morph, [
-            ui.morph.value(s)
-            ui.morph.size(size(w, h))
-            fixture.editor.caret(c)
-            fixture.editor.anchor(a)
-        ])
+        db.pull(
+            morph
+            [
+                ui.morph.value(s)
+                ui.morph.size(size(w, h))
+                fixture.editor.caret(c)
+                fixture.editor.anchor(a)
+            ]
+        )
         ui.field.view(field0, s, c, a, w, h, 14.0, ui.doc.style.body(), ui.style.field.select())
         ui.section(props, kids) = field0
         map.put(tagged, props, ui.section.tag(), "field")
@@ -260,10 +273,7 @@ fixture.chrome(
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h))])
         tree = ui.section(
-            {
-                ui.section.position() => point(0.0, 0.0)
-                ui.section.size() => size(w, h)
-            },
+            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
             [
                 ui.rect({
                     ui.rect.position() => point(0.0, 0.0)
@@ -278,17 +288,20 @@ fixture.chrome(
                         ui.section.capture() => ui.capture(
                             {ui.event.pointer.down(), ui.event.click()}
                         )
-                    },
+                    }
                     [
                         ui.rect({
                             ui.rect.position() => point(0.0, 0.0)
                             ui.rect.size() => size(48.0, 20.0)
                             ui.rect.style() => ui.style.card()
                         })
-                        ui.text({
-                            ui.text.position() => point(4.0, 3.0)
-                            ui.text.style() => ui.doc.style.body()
-                        }, "select")
+                        ui.text(
+                            {
+                                ui.text.position() => point(4.0, 3.0)
+                                ui.text.style() => ui.doc.style.body()
+                            }
+                            "select"
+                        )
                     ]
                 )
                 ui.section(
@@ -299,17 +312,20 @@ fixture.chrome(
                         ui.section.capture() => ui.capture(
                             {ui.event.pointer.down(), ui.event.click()}
                         )
-                    },
+                    }
                     [
                         ui.rect({
                             ui.rect.position() => point(0.0, 0.0)
                             ui.rect.size() => size(48.0, 20.0)
                             ui.rect.style() => ui.style.card()
                         })
-                        ui.text({
-                            ui.text.position() => point(4.0, 3.0)
-                            ui.text.style() => ui.doc.style.body()
-                        }, "browse")
+                        ui.text(
+                            {
+                                ui.text.position() => point(4.0, 3.0)
+                                ui.text.style() => ui.doc.style.body()
+                            }
+                            "browse"
+                        )
                     ]
                 )
             ]
@@ -317,16 +333,19 @@ fixture.chrome(
     end
 
     ui.view.handle(morph, event)::
-        try event = ui.event.click(_, "select")
+        try
+            event = ui.event.click(_, "select")
         then
             ui.screen.of(s, morph)
             db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
         else
-            try event = ui.event.click(_, "browse")
+            try
+                event = ui.event.click(_, "browse")
             then
                 ui.screen.of(s, morph)
                 db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.browse()))
-            else ok()
+            else
+                ok()
             end
         end
     end
@@ -349,68 +368,66 @@ fixture.surface(
 
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(mode)])
-        try mode = "nested"
+        try
+            mode = "nested"
         then
             inner = ui.section(
-                {
-                    ui.section.position() => point(10.0, 20.0)
-                    ui.section.size() => size(24.0, 32.0)
-                },
-                [ui.rect({
-                    ui.rect.position() => point(2.0, 3.0)
-                    ui.rect.size() => size(20.0, 30.0)
-                    ui.rect.style() => ui.style.panel()
-                    ui.rect.surface() => ok()
-                })]
+                {ui.section.position() => point(10.0, 20.0), ui.section.size() => size(24.0, 32.0)}
+                [
+                    ui.rect({
+                        ui.rect.position() => point(2.0, 3.0)
+                        ui.rect.size() => size(20.0, 30.0)
+                        ui.rect.style() => ui.style.panel()
+                        ui.rect.surface() => ok()
+                    })
+                ]
             )
             tree = ui.section(
-                {
-                    ui.section.position() => point(0.0, 0.0)
-                    ui.section.size() => size(w, h)
-                },
+                {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
                 [inner]
             )
         else
-            try mode = "rounded"
+            try
+                mode = "rounded"
             then
                 tree = ui.section(
-                    {
-                        ui.section.position() => point(0.0, 0.0)
-                        ui.section.size() => size(w, h)
-                    },
-                    [ui.rect({
-                        ui.rect.position() => point(0.0, 0.0)
-                        ui.rect.size() => size(w, h)
-                        ui.rect.style() => fixture.style.round()
-                        ui.rect.surface() => ok()
-                    })]
-                )
-            else
-                try mode = "inline_round"
-                then
-                    tree = ui.section(
-                        {
-                            ui.section.position() => point(0.0, 0.0)
-                            ui.section.size() => size(w, h)
-                        },
-                        [ui.rect({
+                    {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
+                    [
+                        ui.rect({
                             ui.rect.position() => point(0.0, 0.0)
                             ui.rect.size() => size(w, h)
-                            ui.rect.style() => {
-                                ui.style.fill_color() => color.background()
-                                ui.style.corner_radius() => [6.0, 6.0]
-                            }
+                            ui.rect.style() => fixture.style.round()
                             ui.rect.surface() => ok()
-                        })]
+                        })
+                    ]
+                )
+            else
+                try
+                    mode = "inline_round"
+                then
+                    tree = ui.section(
+                        {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
+                        [
+                            ui.rect({
+                                ui.rect.position() => point(0.0, 0.0)
+                                ui.rect.size() => size(w, h)
+                                ui.rect.style() => {
+                                    ui.style.fill_color() => color.background()
+                                    ui.style.corner_radius() => [6.0, 6.0]
+                                }
+                                ui.rect.surface() => ok()
+                            })
+                        ]
                     )
                 else
-                    try mode = "multi"
+                    try
+                        mode = "multi"
                     then
                         tree = ui.section(
                             {
                                 ui.section.position() => point(0.0, 0.0)
                                 ui.section.size() => size(w, h)
-                            },
+                            }
                             [
                                 ui.rect({
                                     ui.rect.position() => point(0.0, 0.0)
@@ -427,19 +444,22 @@ fixture.surface(
                             ]
                         )
                     else
-                        try mode = "malformed"
+                        try
+                            mode = "malformed"
                         then
                             tree = ui.section(
                                 {
                                     ui.section.position() => point(0.0, 0.0)
                                     ui.section.size() => size(w, h)
-                                },
-                                [ui.rect({
-                                    ui.rect.position() => point(0.0, 0.0)
-                                    ui.rect.size() => size(w, h)
-                                    ui.rect.style() => ui.style.panel()
-                                    ui.rect.surface() => "yes"
-                                })]
+                                }
+                                [
+                                    ui.rect({
+                                        ui.rect.position() => point(0.0, 0.0)
+                                        ui.rect.size() => size(w, h)
+                                        ui.rect.style() => ui.style.panel()
+                                        ui.rect.surface() => "yes"
+                                    })
+                                ]
                             )
                         else
                             // "inset": the marked surface inset in the frame
@@ -447,13 +467,15 @@ fixture.surface(
                                 {
                                     ui.section.position() => point(0.0, 0.0)
                                     ui.section.size() => size(w, h)
-                                },
-                                [ui.rect({
-                                    ui.rect.position() => point(4.0, 6.0)
-                                    ui.rect.size() => size(w - 8.0, h - 12.0)
-                                    ui.rect.style() => ui.style.panel()
-                                    ui.rect.surface() => ok()
-                                })]
+                                }
+                                [
+                                    ui.rect({
+                                        ui.rect.position() => point(4.0, 6.0)
+                                        ui.rect.size() => size(w - 8.0, h - 12.0)
+                                        ui.rect.style() => ui.style.panel()
+                                        ui.rect.surface() => ok()
+                                    })
+                                ]
                             )
                         end
                     end
@@ -544,15 +566,12 @@ fixture.clock(
         string.display(s, t)
         db.pull(morph, [ui.morph.size(size(w, h))])
         tree = ui.section(
-            {
-                ui.section.position() => point(0.0, 0.0)
-                ui.section.size() => size(w, h)
-            },
+            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
             [
-                ui.text({
-                    ui.text.position() => point(2.0, 2.0)
-                    ui.text.style() => ui.doc.style.body()
-                }, s)
+                ui.text(
+                    {ui.text.position() => point(2.0, 2.0), ui.text.style() => ui.doc.style.body()}
+                    s
+                )
             ]
         )
     end
@@ -569,15 +588,12 @@ fixture.clock.bare(
         string.display(s, t)
         db.pull(morph, [ui.morph.size(size(w, h))])
         tree = ui.section(
-            {
-                ui.section.position() => point(0.0, 0.0)
-                ui.section.size() => size(w, h)
-            },
+            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
             [
-                ui.text({
-                    ui.text.position() => point(2.0, 2.0)
-                    ui.text.style() => ui.doc.style.body()
-                }, s)
+                ui.text(
+                    {ui.text.position() => point(2.0, 2.0), ui.text.style() => ui.doc.style.body()}
+                    s
+                )
             ]
         )
     end
