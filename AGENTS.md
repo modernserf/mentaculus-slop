@@ -37,6 +37,7 @@ Parallel lines of work run in jj workspaces at `<repo>-ws/NAME` — a sibling of
 - `cargo test`
 - `npx prettier --check "**/*.md"` — verify markdown formatting (`--write` to fix)
 - `cargo run --quiet -- format --check mnt/stdlib/*.mnt mnt/demo.mnt src/test_fixtures.mnt src/formatter_fixtures.mnt` — verify `.mnt` source formatting; drop `--check` to rewrite in place
+- `cargo run --quiet -- lint --deny all` — lint the `.mnt` corpus (stdlib + demo); rule warnings are promotable with `--deny <rule>|all`, `--list` enumerates the registry
 
 (The crate depends on `im` (persistent collections) and `uuid`. `cargo test` runs the Mentaculus concrete-syntax front end — lexer, recursive-descent parser, and the glossary DB-notation validator in `src/` — including doc-example drift tests, plus unit tests for the value model (`src/value.rs`) and the in-memory database slice (`src/db.rs`). This section grows as code lands.)
 

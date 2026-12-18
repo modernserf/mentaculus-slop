@@ -353,6 +353,7 @@
     end
 )
 
+// Refs: adr/0025-db-resident-clauses.md (ADR-0025)
 apply(
     db.doc([
         text.para([
@@ -421,6 +422,8 @@ boolean(
     end
 )
 
+// Refs: adr/0027-bytes-literal.md (ADR-0027)
+//   adr/0028-bytes-operations.md (ADR-0028)
 box(
     db.doc([
         text.para([
@@ -1336,6 +1339,7 @@ example.veto(
     end
 )
 
+// Refs: stdlib.md
 expect.eq(
     db.id("01a1f02b-1fe5-7088-a294-e2b135923945")
     db.doc([
@@ -1817,6 +1821,7 @@ list(
     end
 )
 
+// Refs: stdlib.md
 list.append(
     db.id("2dc58962-d5ec-4ddc-9b41-9f39e4986f1e")
     db.doc([
@@ -1851,6 +1856,8 @@ list.append(
     end
 )
 
+// Refs: adr/0013-splat-desugaring.md (ADR-0013)
+//   adr/0014-comprehension-desugaring.md (ADR-0014)
 list.at(
     db.doc([
         text.para([
@@ -1908,6 +1915,8 @@ list.collect(
     end
 )
 
+// Refs: adr/0006-argument-order.md (ADR-0006)
+//   adr/0114-list-cons.md (ADR-0114)
 list.concat(
     db.id("f3e9aba2-d311-4c46-b236-7fdd8c1f3e09")
     db.doc([
@@ -2049,6 +2058,7 @@ list.ensure(
     end
 )
 
+// Refs: stdlib.md
 list.filter(
     db.id("838a12c4-8b68-40ef-8ea4-fe28066bd0c1")
     db.doc([
@@ -2088,6 +2098,7 @@ list.filter(
     end
 )
 
+// Refs: stdlib.md
 list.first(
     db.id("0b074546-da20-459d-912d-8618e6c985ba")
     db.doc([
@@ -2117,6 +2128,7 @@ list.first(
     end
 )
 
+// Refs: adr/0006-argument-order.md (ADR-0006)
 list.index(
     db.id("303f87bd-2702-4f76-b554-1348ba5a5265")
     db.doc([
@@ -2240,6 +2252,7 @@ list.map(
     end
 )
 
+// Refs: stdlib.md
 list.member(
     db.doc([
         text.para([
@@ -2270,6 +2283,7 @@ list.member(
     end
 )
 
+// Refs: stdlib.md
 list.of(
     db.id("01a1f02b-1fe5-7088-a294-e27e87a90888")
     db.doc([
@@ -2282,6 +2296,7 @@ list.of(
     db.schema(db.type())
 )
 
+// Refs: stdlib.md
 list.rest(
     db.id("74845fb3-7ee7-48ec-a2d5-cbbbc7dffc07")
     db.doc([
@@ -2311,6 +2326,8 @@ list.rest(
     end
 )
 
+// Refs: adr/0024-operator-entities.md (ADR-0024)
+//   adr/0037-ordering-vocabulary.md (ADR-0037)
 list.reverse(
     db.id("49251b62-0dc1-4bc0-9c68-da019d6127f3")
     db.doc([text.para(["The items in reverse order: ", text.code("list.reverse(out, l)"), "."])])
@@ -2499,6 +2516,7 @@ map.ensure(
     end
 )
 
+// Refs: stdlib.md
 map.get(
     db.id("785e0e8f-c52b-46f8-9f22-1fe88d72b9e1")
     db.doc([
@@ -2545,6 +2563,7 @@ map.get(
     end
 )
 
+// Refs: stdlib.md
 map.item(
     db.doc([
         text.para([
@@ -2578,6 +2597,7 @@ map.item(
     end
 )
 
+// Refs: stdlib.md
 map.items(
     db.id("988e284d-76d9-459a-9fa0-3d2dedf09bb9")
     db.doc([
@@ -2614,6 +2634,7 @@ map.items(
     end
 )
 
+// Refs: stdlib.md
 map.keys(
     db.doc([
         text.para([
@@ -2665,6 +2686,7 @@ map.length(
     end
 )
 
+// Refs: stdlib.md
 map.member(
     db.id("328991ea-5c62-46ef-90e2-ae800bcc432e")
     db.doc([
@@ -2700,6 +2722,7 @@ map.member(
     end
 )
 
+// Refs: adr/0004-map-keys.md (ADR-0004)
 map.of(
     db.id("01a1f02b-1fe5-7088-a294-e27fff1b8122")
     db.doc([
@@ -2736,6 +2759,7 @@ map.put(
     end
 )
 
+// Refs: stdlib.md
 map.remove(
     db.doc([
         text.para([
@@ -2762,6 +2786,7 @@ map.remove(
     end
 )
 
+// Refs: stdlib.md
 map.values(
     db.id("b7c7de97-a58c-4aed-943e-ecc5f23af551")
     db.doc([
@@ -3615,6 +3640,7 @@ point.translate(
     db.schema(predicate())
 )
 
+// Refs: adr/0197-derived-vocab-enablers.md (ADR-0197)
 predicate(
     db.doc([
         text.para([
@@ -3891,6 +3917,7 @@ report(
     db.shape([string(), span()])
 )
 
+// Refs: adr/0131-geometry-shape-cleanup.md (ADR-0131)
 result(
     db.id("01a1f02b-1fe5-7088-a294-e2b51ef17b98")
     db.doc([
@@ -6012,6 +6039,7 @@ text.code(
     db.shape([string()])
 )
 
+// Refs: stdlib.md
 text.em(
     db.id("01a1f02b-1fe5-7088-a294-e2d70af3c43f")
     db.doc([
@@ -6023,6 +6051,8 @@ text.em(
     db.shape([list.of(union(string(), text.inline()))])
 )
 
+// Refs: adr/0036-per-arity-shapes.md (ADR-0036)
+//   adr/0035-structured-text.md (ADR-0035)
 text.heading(
     db.id("01a1f02b-1fe5-7088-a294-e2d5c4941d49")
     db.doc([
@@ -6058,6 +6088,7 @@ text.inline(
     db.schema.extends(db.type())
 )
 
+// Refs: adr/0036-per-arity-shapes.md (ADR-0036)
 text.items(
     db.id("01a1f02b-1fe5-7088-a294-e2d69265dccc")
     db.doc([
@@ -6127,6 +6158,7 @@ text.of(
     end
 )
 
+// Refs: stdlib.md
 text.para(
     db.id("01a1f02b-1fe5-7088-a294-e2d49043527f")
     db.doc([
@@ -6144,6 +6176,8 @@ text.para(
     db.shape([list.of(union(string(), text.inline()))])
 )
 
+// Refs: adr/0034-receiver-heads.md (ADR-0034)
+//   adr/0011-effects-and-cancellation.md (ADR-0011)
 text.strong(
     db.id("01a1f02b-1fe5-7088-a294-e2d8ddfdf6fd")
     db.doc([
@@ -6379,6 +6413,7 @@ type.check(
     end
 )
 
+// Refs: stdlib.md
 type.check.expr(
     db.id("01a24c23-38fc-7700-b7c6-1692199ce34f")
     db.doc([
@@ -6466,6 +6501,7 @@ type.check.expr(
     end
 )
 
+// Refs: stdlib.md
 type.check.items(
     db.id("01a24c23-38fc-706b-88f2-1d6082b33d80")
     db.doc([
@@ -6488,6 +6524,7 @@ type.check.items(
     end
 )
 
+// Refs: stdlib.md
 type.check.list(
     db.id("01a24c23-38fc-7ee7-a895-cb4a43296469")
     db.doc([
@@ -6518,6 +6555,7 @@ type.check.list(
     end
 )
 
+// Refs: stdlib.md
 type.check.list_of(
     db.id("01a24c23-38fc-74fc-8ca3-dc8f2949c686")
     db.doc([
@@ -6540,6 +6578,7 @@ type.check.list_of(
     end
 )
 
+// Refs: stdlib.md
 type.check.map_of(
     db.id("01a24c23-38fc-7f7b-ac74-042cf5819d12")
     db.doc([
@@ -6561,6 +6600,7 @@ type.check.map_of(
     end
 )
 
+// Refs: stdlib.md
 type.check.reaches(
     db.id("01a24c23-38fc-7232-8033-934d429820e9")
     db.doc([
@@ -6583,6 +6623,7 @@ type.check.reaches(
     end
 )
 
+// Refs: stdlib.md
 type.check.reaches.walk(
     db.id("01a24c25-063e-7d30-ad93-f926468f0b42")
     db.doc([
@@ -6622,6 +6663,7 @@ type.check.reaches.walk(
     end
 )
 
+// Refs: stdlib.md
 type.check.schema(
     db.id("01a24c23-38fc-79ba-b4bf-5ccd82b9ea23")
     db.doc([
@@ -6657,6 +6699,7 @@ type.check.schema(
     end
 )
 
+// Refs: stdlib.md
 type.check.union(
     db.id("01a24c23-38fc-7a39-b6fd-4aaad82f8eda")
     db.doc([
@@ -6673,6 +6716,9 @@ type.check.union(
     end
 )
 
+// Refs: adr/0034-receiver-heads.md (ADR-0034)
+//   adr/0044-effect-handler-machinery.md (ADR-0044)
+//   adr/0011-effects-and-cancellation.md (ADR-0011)
 union(
     db.id("01a1f02b-1fe5-7088-a294-e27d5c95ce63")
     db.doc([
@@ -7256,6 +7302,7 @@ value.editor(
     end
 )
 
+// Refs: adr/0082-basic-editors.md (ADR-0082)
 value.editor.anchor(
     db.id("01a247df-a3d7-72fe-83dd-59a76458f5d9")
     db.doc([
@@ -7275,6 +7322,7 @@ value.editor.anchor(
 // value attr, which carries no constraint), so there is no reject command:
 // the shape stays minimal.
 
+// Refs: adr/0053-text-editing-gesture.md (ADR-0053)
 value.editor.buffer(
     db.id("01a247df-a3d7-72fe-83dd-59a5c75258cf")
     db.doc([
@@ -7394,6 +7442,7 @@ value.editor.edit(
     end
 )
 
+// Refs: adr/0082-basic-editors.md (ADR-0082)
 value.editor.error(
     db.id("01a247df-a3d7-72fe-83dd-59a8f4921998")
     db.doc([

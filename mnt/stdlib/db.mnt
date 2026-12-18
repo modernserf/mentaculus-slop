@@ -1,6 +1,7 @@
 // Mentaculus standard library — the database vocabulary (db.* family).
 // Entries are sorted by ident; load with the sibling stdlib files (ADR-0230).
 
+// Refs: database.md
 db.attr(
     db.id("01a1f02b-1fe5-7088-a294-e275b7bc6b82")
     db.doc([
@@ -14,6 +15,7 @@ db.attr(
     db.schema.attr(db.constraint())
 )
 
+// Refs: adr/0008-branching-transaction-log.md (ADR-0008)
 db.attr.type(
     db.doc([
         text.para([
@@ -51,6 +53,7 @@ db.branch(
     db.schema(db.schema())
 )
 
+// Refs: database.md
 db.bytecode.code(
     db.id("01a1f02b-1fe5-7088-a294-e27b2ce0fb26")
     db.doc([text.para(["Attr on a bytecode-cache entity holding the compiled bytecode bytes."])])
@@ -59,6 +62,7 @@ db.bytecode.code(
     db.attr.type(bytes())
 )
 
+// Refs: database.md
 db.bytecode.compiler(
     db.id("01a1f02b-1fe5-7088-a294-e27a4d0b9983")
     db.doc([
@@ -957,6 +961,8 @@ db.constraint.one(
     db.schema(db.constraint())
 )
 
+// Refs: adr/0135-the-constructor-registry-and-the-new-flow.md (ADR-0135)
+//   adr/0059-typed-commands.md (ADR-0059)
 db.constraint.unique(
     db.doc([
         text.para([
@@ -2268,6 +2274,7 @@ db.entity.editor.add(
     end
 )
 
+// Refs: adr/0009-explicit-retraction.md (ADR-0009)
 db.entity.editor.drag(
     db.id("01a24882-9b92-77be-90bb-31242d27a404")
     db.doc([
@@ -2384,6 +2391,8 @@ db.entity.editor.edit(
     end
 )
 
+// Refs: adr/0064-test-runner-rollback.md (ADR-0064)
+//   adr/0118-test-factoring.md (ADR-0118)
 db.entity.editor.error(
     db.id("01a24882-9b92-77be-90bb-31183a0e6d8b")
     db.doc([
@@ -2470,6 +2479,7 @@ db.entity.editor.focus(
     db.constraint(db.constraint.one())
 )
 
+// Refs: database.md
 db.entity.editor.height(
     db.id("01a24882-9b92-77be-90bb-311a63683d62")
     db.doc([
@@ -2498,6 +2508,7 @@ db.entity.editor.height(
     end
 )
 
+// Refs: database.md
 db.entity.editor.key(
     db.id("01a24882-9b92-77be-90bb-312332c32241")
     db.doc([
@@ -2542,6 +2553,7 @@ db.entity.editor.key(
     end
 )
 
+// Refs: adr/0103-input-presets.md (ADR-0103)
 db.entity.editor.named(
     db.id("01a24882-9b92-77be-90bb-311b594c9947")
     db.doc([
@@ -2888,6 +2900,7 @@ db.entity.editor.rows.of(
     end
 )
 
+// Refs: adr/0082-basic-editors.md (ADR-0082)
 db.entity.editor.spelled(
     db.id("01a24882-9b92-77be-90bb-311ccce2c2a4")
     db.doc([
@@ -4169,6 +4182,7 @@ db.error.wrapped(
     end
 )
 
+// Refs: adr/0189-db-label-vocabulary.md (ADR-0189)
 db.ident(
     db.doc([
         text.para([
@@ -4234,6 +4248,7 @@ db.index(
     db.attr.type(value())
 )
 
+// Refs: database.md
 db.index.aevt(
     db.id("01a1f02b-1fe5-7088-a294-e2777b57e7cb")
     db.doc([
@@ -4244,6 +4259,7 @@ db.index.aevt(
     db.schema(db.index())
 )
 
+// Refs: database.md
 db.index.avet(
     db.doc([
         text.para([
@@ -4257,6 +4273,7 @@ db.index.avet(
     db.schema(db.index())
 )
 
+// Refs: database.md
 db.index.eavt(
     db.id("01a1f02b-1fe5-7088-a294-e2769b9ea662")
     db.doc([
@@ -4267,6 +4284,7 @@ db.index.eavt(
     db.schema(db.index())
 )
 
+// Refs: adr/0189-db-label-vocabulary.md (ADR-0189)
 db.index.vaet(
     db.id("01a1f02b-1fe5-7088-a294-e278c07212e9")
     db.doc([text.para(["value→entity: reverse lookup, exists only for ref values."])])
@@ -4377,6 +4395,7 @@ db.op(
     db.schema(db.schema())
 )
 
+// Refs: adr/0009-explicit-retraction.md (ADR-0009)
 db.op.assert(
     db.id("01a1f02b-1fe5-7088-a294-e2e1e6f1e79f")
     db.doc([
@@ -4888,6 +4907,7 @@ db.query.filter(
     db.attr.type(predicate())
 )
 
+// Refs: adr/0060-stored-queries.md (ADR-0060)
 db.query.label(
     db.id("01a23309-f93a-76ee-898c-3c6dac355b54")
     db.doc([
@@ -4957,6 +4977,7 @@ db.query.label_of(
     end
 )
 
+// Refs: database.md
 db.query.limit(
     db.id("01a23309-f93a-76ee-898c-3c6ca7166a98")
     db.doc([
@@ -4975,6 +4996,8 @@ db.query.limit(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
+//   adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 db.query.passes(
     db.id("01a23309-f93a-76ee-898c-3c6fef6417db")
     db.doc([
@@ -5284,6 +5307,7 @@ db.retract(
     db.schema(predicate.builtin())
 )
 
+// Refs: database.md
 db.schema(
     db.doc([text.para(["A set of related attrs that may belong to an entity."])])
     db.schema(db.schema())
@@ -5294,6 +5318,7 @@ db.schema(
     db.attr.type(db.schema())
 )
 
+// Refs: database.md
 db.schema.attr(
     db.id("01a1f02b-1fe5-7088-a294-e2748d4360b6")
     db.doc(
@@ -5303,6 +5328,7 @@ db.schema.attr(
     db.attr.type(db.attr())
 )
 
+// Refs: database.md
 db.schema.attr_required(
     db.doc([
         text.para(
@@ -5313,6 +5339,8 @@ db.schema.attr_required(
     db.attr.type(db.attr())
 )
 
+// Refs: adr/0036-per-arity-shapes.md (ADR-0036)
+//   adr/0048-code-in-db-landing.md (ADR-0048)
 db.schema.extends(
     db.doc([
         text.para([
@@ -5412,6 +5440,7 @@ db.transact(
     end
 )
 
+// Refs: adr/0205-undo-semantics.md (ADR-0205)
 db.transaction(
     db.id("01a1f02b-1fe5-7088-a294-e283ddd0524d")
     db.doc([

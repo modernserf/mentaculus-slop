@@ -31,6 +31,7 @@ pub mod ids; // id minting: UUIDv7 with a per-target randomness source (ADR-0007
 pub mod index; // the file-resident source index: heads + occurrences over the front end (ADR-0099)
 pub mod interp;
 pub mod lexer;
+pub mod lint; // the static `.mnt` lint (ADR-0238)
 pub mod parser;
 pub mod perf; // the repaint-perf workstream's env-gated phase timers (MENT_PERF_PHASES)
 pub mod reconcile; // the view runtime's diff half: the reconciler (wave 4 item 7.3)

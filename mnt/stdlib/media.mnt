@@ -323,6 +323,7 @@ bitmap.blit(
     end
 )
 
+// Refs: stdlib.md
 bitmap.blit.bic(
     db.doc([
         text.para([
@@ -384,6 +385,7 @@ bitmap.blit.bic(
     end
 )
 
+// Refs: stdlib.md
 bitmap.blit.or(
     db.doc([
         text.para([
@@ -445,6 +447,7 @@ bitmap.blit.or(
     end
 )
 
+// Refs: stdlib.md
 bitmap.blit.xor(
     db.doc([
         text.para([
@@ -506,6 +509,7 @@ bitmap.blit.xor(
     end
 )
 
+// Refs: adr/0075-bitmap-values.md (ADR-0075)
 bitmap.data(
     db.id("01a24299-9318-7176-a05d-848a2d7939b1")
     db.doc([
@@ -578,6 +582,7 @@ bitmap.encoding.mono1(
     db.schema(bitmap.encoding())
 )
 
+// Refs: adr/0226-theme2-encoding.md (ADR-0226)
 bitmap.encoding.rgba8(
     db.id("01a24298-ac53-7531-b0d0-1c68785d1c8e")
     db.doc([
@@ -979,6 +984,7 @@ bitmap.line(
     end
 )
 
+// Refs: adr/0075-bitmap-values.md (ADR-0075)
 bitmap.line.walk(
     db.id("01a260e1-dbb5-779b-bd5f-a33cf05ee5a5")
     db.doc([
@@ -1208,6 +1214,8 @@ bitmap.set(
     end
 )
 
+// Refs: adr/0131-geometry-shape-cleanup.md (ADR-0131)
+//   adr/0002-color-and-patterns.md (ADR-0002)
 bitmap.size(
     db.id("01a24298-ac53-7531-b0d0-1c65b5e69b3b")
     db.doc([
@@ -1424,6 +1432,7 @@ color(
     end
 )
 
+// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
 color.background(
     db.id("01a1f02b-1fe5-7088-a294-e299c06e08f9")
     db.doc([
@@ -2555,6 +2564,7 @@ color.editor.values(
     end
 )
 
+// Refs: stdlib.md
 color.foreground(
     db.id("01a1f02b-1fe5-7088-a294-e29c20cf8df7")
     db.doc([
@@ -2568,6 +2578,9 @@ color.foreground(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0168-the-theme-view-interaction.md (ADR-0168)
+//   adr/0002-color-and-patterns.md (ADR-0002)
+//   adr/0167-the-theme-view-render.md (ADR-0167)
 color.rgba(
     db.id("01a1f02b-1fe5-7088-a294-e2962a402f4a")
     db.doc([
@@ -3051,6 +3064,7 @@ color.theme.slots(
     end
 )
 
+// Refs: stdlib.md
 color.tint(
     db.id("01a1f02b-1fe5-7088-a294-e29ad2caff82")
     db.doc([
@@ -3064,6 +3078,7 @@ color.tint(
     db.constraint(db.constraint.one())
 )
 
+// Refs: stdlib.md
 color.tone(
     db.id("01a1f02b-1fe5-7088-a294-e29b76c39722")
     db.doc([
@@ -3077,6 +3092,8 @@ color.tone(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0078-faces-as-database-content.md (ADR-0078)
+//   adr/0069-body-headline-face-pairing.md (ADR-0069)
 color.transparent(
     db.id("01a1f02b-1fe5-7088-a294-e2975918b61a")
     db.doc([
@@ -3103,6 +3120,7 @@ font.body(
     db.schema(ui.font())
 )
 
+// Refs: adr/0078-faces-as-database-content.md (ADR-0078)
 font.body.regular(
     db.id("01a2440a-be3a-7006-bb65-00b6e9e9fa08")
     db.doc([
@@ -3141,8 +3159,10 @@ font.characters(
 
     test()::
         font.characters(cps, font.body.regular())
-        test.ok(@list.length(cps) > 90)
-        test.ok(@list.at(cps, 0) < 97)
+        list.length(n, cps)
+        test.ok(n > 90)
+        list.at(first, cps, 0)
+        test.ok(first < 97)
         font.glyph(g, font.body.regular(), 97)
         test.ok(db.datom(ui.font.character.codepoint(g, 97)))
         uuid.now(empty_inst)
@@ -3213,6 +3233,7 @@ font.headline(
     db.schema(ui.font())
 )
 
+// Refs: stdlib.md
 font.headline.large(
     db.id("01a263e2-4e26-724f-a957-29dcc4485bf2")
     db.doc([
@@ -3236,6 +3257,7 @@ font.headline.large(
     ui.font.instance.blank_advance(8)
 )
 
+// Refs: adr/0078-faces-as-database-content.md (ADR-0078)
 font.headline.regular(
     db.id("01a2440a-be3a-7006-bb65-00b428125e60")
     db.doc([
@@ -3280,7 +3302,8 @@ font.measure(
         test.ok(w1 > 0.0)
         test.eq(w1, @font.measure("sphinx of black quartz", ui.doc.style.body()))
         test.eq(@font.measure("", ui.doc.style.body()), 0.0)
-        test.ok(@font.measure("sphinx of black quartz, judge my vow", ui.doc.style.body()) > w1)
+        font.measure(w2, "sphinx of black quartz, judge my vow", ui.doc.style.body())
+        test.ok(w2 > w1)
         catch(
             db.error.type_mismatch(exp1, got1):: test.eq(got1, "int") end
             [font.measure(w3, "x", 7)]
@@ -3503,6 +3526,8 @@ pattern(
     end
 )
 
+// Refs: adr/0216-the-pattern-view.md (ADR-0216)
+//   adr/0128-bitmap-primitives.md (ADR-0128)
 pattern.data(
     db.id("01a1f02b-1fe5-7088-a294-e29f0c062d8e")
     db.doc([text.para(["The byte representation of the pattern."])])
@@ -3606,6 +3631,8 @@ pattern.get(
     end
 )
 
+// Refs: adr/0216-the-pattern-view.md (ADR-0216)
+//   adr/0059-typed-commands.md (ADR-0059)
 pattern.scale(
     db.id("af7233d7-e4c0-4a3e-ab2e-88024c8dfab8")
     db.doc([
@@ -3664,6 +3691,8 @@ pattern.set(
     end
 )
 
+// Refs: adr/0075-bitmap-values.md (ADR-0075)
+//   adr/0131-geometry-shape-cleanup.md (ADR-0131)
 pattern.size(
     db.id("01a1f02b-1fe5-7088-a294-e29e51e49e60")
     db.doc([
@@ -3682,6 +3711,9 @@ pattern.size(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0184-the-song-value.md (ADR-0184)
+//   adr/0155-the-slideshow-record.md (ADR-0155)
+//   adr/0183-the-playback-spine.md (ADR-0183)
 pattern.view.tiles(
     db.id("4c8d1a66-a05e-430d-a082-006a97d379a5")
     db.doc([

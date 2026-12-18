@@ -21,6 +21,7 @@ repl.entry(
     db.schema.attr_required(repl.entry.value())
 )
 
+// Refs: browser.md
 repl.entry.error(
     db.id("01a2373d-3687-71bd-a5be-97dad096b146")
     db.doc([
@@ -35,6 +36,7 @@ repl.entry.error(
     db.schema(repl.entry.kind())
 )
 
+// Refs: adr/0060-stored-queries.md (ADR-0060)
 repl.entry.input(
     db.id("01a2373d-3687-71bd-a5be-97d8d3d85282")
     db.doc([
@@ -80,6 +82,7 @@ repl.entry.kind(
     db.constraint(db.constraint.one())
 )
 
+// Refs: browser.md
 repl.entry.output(
     db.id("01a2373d-3687-71bd-a5be-97d9d5fe034b")
     db.doc([
@@ -98,6 +101,7 @@ repl.entry.output(
     db.schema(repl.entry.kind())
 )
 
+// Refs: browser.md
 repl.entry.seq(
     db.id("01a2373d-3687-71bd-a5be-97d6942bd785")
     db.doc([
@@ -112,6 +116,7 @@ repl.entry.seq(
     db.constraint(db.constraint.one())
 )
 
+// Refs: browser.md
 repl.entry.session(
     db.id("01a2373d-3687-71bd-a5be-97d5961dca56")
     db.doc([
@@ -124,6 +129,11 @@ repl.entry.session(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0009-explicit-retraction.md (ADR-0009)
+//   adr/0062-repl-session.md (ADR-0062)
+//   adr/0103-input-presets.md (ADR-0103)
+//   adr/0107-harness-face-retirement.md (ADR-0107)
+//   adr/0063-string-parse.md (ADR-0063)
 repl.entry.value(
     db.id("01a2373d-3687-71bd-a5be-97db2ee6c2bc")
     db.doc([
@@ -371,6 +381,7 @@ repl.session(
     end
 )
 
+// Refs: browser.md
 repl.session.anchor(
     db.id("01a2373d-3687-71bd-a5be-97d1b5445e88")
     db.doc([
@@ -383,6 +394,7 @@ repl.session.anchor(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0053-text-editing-gesture.md (ADR-0053)
 repl.session.backspace(
     db.id("01a2373d-3687-71bd-a5be-97e790c62972")
     db.doc([
@@ -581,6 +593,7 @@ repl.session.define.prefix.moves(
     end
 )
 
+// Refs: browser.md
 repl.session.delete(
     db.id("01a2373d-3687-71bd-a5be-97e8d828338b")
     db.doc([
@@ -618,6 +631,8 @@ repl.session.delete(
     end
 )
 
+// Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
+//   adr/0054-view-runtime-morph-presentation.md (ADR-0054)
 repl.session.deliver(
     db.id("01a2373d-3687-71bd-a5be-97ee0f40aff3")
     db.doc([
@@ -934,6 +949,7 @@ repl.session.enter(
     end
 )
 
+// Refs: adr/0062-repl-session.md (ADR-0062)
 repl.session.entry.lines(
     db.id("01a2373d-3687-71bd-a5be-97f9e3675ff2")
     db.doc([
@@ -1045,6 +1061,8 @@ repl.session.env(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0020-schema-attr-required.md (ADR-0020)
+//   adr/0049-command-approval-flow.md (ADR-0049)
 repl.session.error.line(
     db.id("01a2373d-3687-71bd-a5be-97fa36d0d6e8")
     db.doc([
@@ -1163,6 +1181,7 @@ repl.session.input(
     db.constraint(db.constraint.one())
 )
 
+// Refs: browser.md
 repl.session.insert(
     db.id("01a2373d-3687-71bd-a5be-97e6c1d9bbec")
     db.doc([
@@ -1195,6 +1214,7 @@ repl.session.insert(
     end
 )
 
+// Refs: adr/0048-code-in-db-landing.md (ADR-0048)
 repl.session.insertable(
     db.id("01a2373d-3687-71bd-a5be-97e400ce9192")
     db.doc([
@@ -1290,6 +1310,7 @@ repl.session.key(
     end
 )
 
+// Refs: adr/0053-text-editing-gesture.md (ADR-0053)
 repl.session.lines(
     db.id("01a2373d-3687-71bd-a5be-97fbb9c8bba3")
     db.doc([
@@ -1365,6 +1386,7 @@ repl.session.mods.plain(
     end
 )
 
+// Refs: adr/0062-repl-session.md (ADR-0062)
 repl.session.move(
     db.id("01a2373d-3687-71bd-a5be-97e9f17f5e38")
     db.doc([
@@ -1439,6 +1461,7 @@ repl.session.next(
     end
 )
 
+// Refs: browser.md
 repl.session.seq(
     db.id("01a2373d-3687-71bd-a5be-97d3a8a37027")
     db.doc([
@@ -1457,6 +1480,9 @@ repl.session.seq(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0062-repl-session.md (ADR-0062)
+//   adr/0063-string-parse.md (ADR-0063)
+//   adr/0059-typed-commands.md (ADR-0059)
 repl.session.splice(
     db.id("01a2373d-3687-71bd-a5be-97e1f095aa13")
     db.doc([

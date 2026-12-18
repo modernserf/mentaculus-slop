@@ -624,6 +624,7 @@ ui.button.label.style(
     ui.style.text_color(color.foreground())
 )
 
+// Refs: adr/0139-pressed-chrome.md (ADR-0139)
 ui.button.label.style.pressed(
     db.id("01a27135-a67e-7000-8000-000000000006")
     db.doc([
@@ -641,6 +642,7 @@ ui.button.label.style.pressed(
     ui.style.text_color(color.background())
 )
 
+// Refs: adr/0102-button-presets.md (ADR-0102)
 ui.button.label.style.toggled(
     db.id("01a25409-bca7-71e5-b7cd-c55de586aa76")
     db.doc([
@@ -775,6 +777,8 @@ ui.button.large.style.disabled(
     ui.style.stroke_pattern(ui.pattern.dither50())
 )
 
+// Refs: adr/0139-pressed-chrome.md (ADR-0139)
+//   adr/0102-button-presets.md (ADR-0102)
 ui.button.large.style.pressed(
     db.id("01a27135-a67e-7000-8000-000000000003")
     db.doc([
@@ -908,6 +912,7 @@ ui.button.mini.style.disabled(
     ui.style.stroke_pattern(ui.pattern.dither50())
 )
 
+// Refs: adr/0139-pressed-chrome.md (ADR-0139)
 ui.button.mini.style.pressed(
     db.id("01a27135-a67e-7000-8000-000000000004")
     db.doc([
@@ -926,6 +931,7 @@ ui.button.mini.style.pressed(
     ui.style.fill_color(color.foreground())
 )
 
+// Refs: browser.md
 ui.button.mini.style.togglable(
     db.id("01a2541f-ce17-70fe-a70a-3c8043bb330a")
     db.doc([
@@ -948,6 +954,8 @@ ui.button.mini.style.togglable(
     ui.style.fill_color(color.background())
 )
 
+// Refs: adr/0102-button-presets.md (ADR-0102)
+//   adr/0054-view-runtime-morph-presentation.md (ADR-0054)
 ui.button.mini.style.toggled(
     db.id("01a25408-80ed-7146-8fb4-a83abb30caac")
     db.doc([
@@ -1209,6 +1217,7 @@ ui.button.toggle(
     end
 )
 
+// Refs: browser.md
 ui.button.toggle.is_toggled(
     db.id("01a2543d-ca49-7334-b23f-0b75a2ad145b")
     db.doc([
@@ -1236,6 +1245,7 @@ ui.button.toggle.is_toggled(
     end
 )
 
+// Refs: adr/0139-pressed-chrome.md (ADR-0139)
 ui.button.toggle.style.pressed(
     db.id("01a27135-a67e-7000-8000-000000000005")
     db.doc([
@@ -1547,7 +1557,8 @@ ui.doc.links(
             [text.para([text.link("long-target-doc", ["wrap this link across lines"])])]
             40.0
         )
-        test.ok(@list.length(wrapped) > 1)
+        list.length(nwrapped, wrapped)
+        test.ok(nwrapped > 1)
         list.collect(widxs, [i]:: list.member(wr, wrapped), ui.doc.link(_, i, _, _) = wr end)
         list.collect(wtgts, [t]:: list.member(wr, wrapped), ui.doc.link(t, _, _, _) = wr end)
         test.eq(@list.length(wrapped), @list.length([i for list.member(i, widxs), i = 0]))
@@ -1556,7 +1567,9 @@ ui.doc.links(
             @list.length([z for list.member(t, wtgts), t = "long-target-doc"])
         )
         list.collect(ys, [y]:: list.member(wr, wrapped), ui.doc.link(_, _, point(_, y), _) = wr end)
-        test.ok(@list.length([y for list.member(y, ys), y = @list.first(ys)]) < @list.length(ys))
+        list.length(nys, [y for list.member(y, ys), y = @list.first(ys)])
+        list.length(ltys, ys)
+        test.ok(nys < ltys)
         // body-style overload: the parameter's metrics drive the geometry
         doc = [text.para([text.link("t", ["measure me"]), " tail"])]
         ui.doc.links(l3, doc, 200.0)
@@ -1576,6 +1589,7 @@ ui.doc.links(
     end
 )
 
+// Refs: browser.md
 ui.doc.style.body(
     db.id("01a1f02b-1fe5-7088-a294-e2f89f25bf28")
     db.doc([
@@ -1591,6 +1605,7 @@ ui.doc.style.body(
     ui.style.text_color(color.foreground())
 )
 
+// Refs: browser.md
 ui.doc.style.code(
     db.id("01a1f02b-1fe5-7088-a294-e2fabef1aad6")
     db.doc([
@@ -1604,6 +1619,7 @@ ui.doc.style.code(
     ui.style.text_color(color.tone())
 )
 
+// Refs: browser.md
 ui.doc.style.heading(
     db.id("01a1f02b-1fe5-7088-a294-e2f93bc05277")
     db.doc([
@@ -1619,6 +1635,7 @@ ui.doc.style.heading(
     ui.style.text_color(color.foreground())
 )
 
+// Refs: browser.md
 ui.doc.style.link(
     db.id("01a1f02b-1fe5-7088-a294-e2fbbcd34e15")
     db.doc([
@@ -1634,6 +1651,7 @@ ui.doc.style.link(
     ui.style.text_color(color.tone())
 )
 
+// Refs: browser.md
 ui.doc.style.marker(
     db.id("01a1f02b-1fe5-7088-a294-e2fd18fda157")
     db.doc([
@@ -1646,6 +1664,11 @@ ui.doc.style.marker(
     ui.style.stroke_width(1.0)
 )
 
+// Refs: adr/0201-doc-links-and-browse-interaction.md (ADR-0201)
+//   adr/0010-ui-protocol.md (ADR-0010)
+//   adr/0091-doc-view-body-style.md (ADR-0091)
+//   adr/0056-proportional-bitmap-faces.md (ADR-0056)
+//   adr/0065-gallery-boards.md (ADR-0065)
 ui.doc.style.underline(
     db.id("01a1f02b-1fe5-7088-a294-e2fc07e54d82")
     db.doc([
@@ -1969,6 +1992,7 @@ ui.event.mod(
     end
 )
 
+// Refs: browser.md
 ui.event.mod.alt(
     db.id("01a1f5ca-5298-7423-9ae4-882d864e068c")
     db.doc([
@@ -1984,6 +2008,7 @@ ui.event.mod.alt(
     db.schema.extends(ui.event.mod())
 )
 
+// Refs: browser.md
 ui.event.mod.control(
     db.id("01a1f5ca-5298-7423-9ae4-882e47e1588a")
     db.doc([
@@ -1999,6 +2024,7 @@ ui.event.mod.control(
     db.schema.extends(ui.event.mod())
 )
 
+// Refs: browser.md
 ui.event.mod.meta(
     db.id("01a1f5ca-5298-7423-9ae4-882f7a30e180")
     db.doc([
@@ -2014,6 +2040,8 @@ ui.event.mod.meta(
     db.schema.extends(ui.event.mod())
 )
 
+// Refs: adr/0010-ui-protocol.md (ADR-0010)
+//   adr/0061-pure-local-move-gesture.md (ADR-0061)
 ui.event.mod.shift(
     db.id("01a1f5ca-5298-7423-9ae4-8830fe9ba53a")
     db.doc([
@@ -2214,6 +2242,7 @@ ui.event.torn(
     db.shape([point()])
 )
 
+// Refs: browser.md
 ui.field.backspace(
     db.id("01a2487f-be16-7597-b6f0-cdea9db85890")
     db.doc([
@@ -2259,6 +2288,8 @@ ui.field.backspace(
     end
 )
 
+// Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
+//   adr/0048-code-in-db-landing.md (ADR-0048)
 ui.field.delete(
     db.id("01a2487f-be16-7597-b6f0-cdebb6799698")
     db.doc([
@@ -2479,6 +2510,7 @@ ui.field.index.at(
     end
 )
 
+// Refs: browser.md
 ui.field.insert(
     db.id("01a2487f-be16-7597-b6f0-cde963f4be14")
     db.doc([
@@ -2510,6 +2542,7 @@ ui.field.insert(
     end
 )
 
+// Refs: adr/0053-text-editing-gesture.md (ADR-0053)
 ui.field.insertable(
     db.id("01a2487f-be16-7597-b6f0-cde8c079d3db")
     db.doc([
@@ -2563,6 +2596,7 @@ ui.field.mods.plain(
     end
 )
 
+// Refs: adr/0082-basic-editors.md (ADR-0082)
 ui.field.move(
     db.id("01a2487f-be16-7597-b6f0-cdecf440e36a")
     db.doc([
@@ -3098,6 +3132,10 @@ ui.font.character.width(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0056-proportional-bitmap-faces.md (ADR-0056)
+//   adr/0093-view-punning.md (ADR-0093)
+//   adr/0078-faces-as-database-content.md (ADR-0078)
+//   adr/0075-bitmap-values.md (ADR-0075)
 ui.font.default(
     db.id("01a2440a-be3a-7006-bb65-00baaa39db3d")
     db.doc([
@@ -3272,6 +3310,7 @@ ui.font.instance.cap_height(
     db.constraint(db.constraint.one())
 )
 
+// Refs: browser.md
 ui.font.instance.descent(
     db.id("01a2440a-be3a-7006-bb65-00bda50f2b97")
     db.doc([
@@ -3286,6 +3325,7 @@ ui.font.instance.descent(
     db.constraint(db.constraint.one())
 )
 
+// Refs: browser.md
 ui.font.instance.line_gap(
     db.id("01a2440a-be3a-7006-bb65-00be5f85a086")
     db.doc([
@@ -3300,6 +3340,7 @@ ui.font.instance.line_gap(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0075-bitmap-values.md (ADR-0075)
 ui.font.instance.pitch(
     db.id("01a2464f-048c-7257-b9f1-dee840a05d8e")
     db.doc([
@@ -3345,6 +3386,7 @@ ui.font.instance.row(
     end
 )
 
+// Refs: browser.md
 ui.font.instance.rows(
     db.id("01a2464f-048c-7257-b9f1-deea2d503088")
     db.doc([
@@ -3374,6 +3416,7 @@ ui.font.instance.rows(
     end
 )
 
+// Refs: browser.md
 ui.font.instance.x_height(
     db.id("01a2440a-be3a-7006-bb65-00c0fe44cef5")
     db.doc([
@@ -3386,6 +3429,7 @@ ui.font.instance.x_height(
     db.constraint(db.constraint.one())
 )
 
+// Refs: browser.md
 ui.font.metrics(
     db.id("01a2464f-048c-7257-b9f1-deed79359edd")
     db.doc([
@@ -3412,6 +3456,8 @@ ui.font.metrics(
     end
 )
 
+// Refs: adr/0078-faces-as-database-content.md (ADR-0078)
+//   adr/0165-the-shared-specimen-text.md (ADR-0165)
 ui.font.place(
     db.id("01a2464f-048c-7257-b9f1-deeec8db9a02")
     db.doc([
@@ -3501,10 +3547,12 @@ ui.font.sample(
             "sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890"
         ))
         test.fail(ui.font.sample("not the pangram"))
-        test.ok(@string.length(s) > 70)
+        string.length(nchars, s)
+        test.ok(nchars > 70)
     end
 )
 
+// Refs: browser.md
 ui.font.spec(
     db.id("01a2464f-048c-7257-b9f1-deec34fc6b6c")
     db.doc([
@@ -3561,6 +3609,7 @@ ui.font.spec(
     end
 )
 
+// Refs: adr/0056-proportional-bitmap-faces.md (ADR-0056)
 ui.font.specs(
     db.id("01a2464f-048c-7257-b9f1-deef782b57b9")
     db.doc([
@@ -3621,6 +3670,7 @@ ui.font.zoom1(
     end
 )
 
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
 ui.image(
     db.id("01a1f02b-1fe5-7088-a294-e293e6d1d38c")
     db.doc([
@@ -3713,6 +3763,7 @@ ui.image.image(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0075-bitmap-values.md (ADR-0075)
 ui.image.position(
     db.id("01a1f02b-1fe5-7088-a294-e2eae599b0c9")
     db.doc([
@@ -3748,6 +3799,10 @@ ui.image.scale(
     db.attr.type(int())
 )
 
+// Refs: adr/0111-delivered-event-coordinate-space.md (ADR-0111)
+//   adr/0159-the-tag-locator-vocabulary.md (ADR-0159)
+//   adr/0090-quantized-corner-rounding.md (ADR-0090)
+//   adr/0103-input-presets.md (ADR-0103)
 ui.input.body(
     db.id("01a256ae-9618-72b9-a418-ca07301f42f3")
     db.doc([
@@ -4888,6 +4943,7 @@ ui.layout.justify(
     db.constraint(db.constraint.one())
 )
 
+// Refs: browser.md
 ui.line(
     db.id("01a1f02b-1fe5-7088-a294-e29159405b41")
     db.doc([
@@ -4904,6 +4960,7 @@ ui.line(
     db.shape([map(), point(), point()])
 )
 
+// Refs: browser.md
 ui.line.from(
     db.id("01a1f02b-1fe5-7088-a294-e2e4d6af5206")
     db.doc([
@@ -4922,6 +4979,7 @@ ui.line.from(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0163-inline-styles.md (ADR-0163)
 ui.line.style(
     db.id("01a1f02b-1fe5-7088-a294-e2a2003fe72b")
     db.doc([
@@ -5045,6 +5103,7 @@ ui.line.style(
     end
 )
 
+// Refs: adr/0054-view-runtime-morph-presentation.md (ADR-0054)
 ui.line.to(
     db.id("01a1f02b-1fe5-7088-a294-e2e5c3d9c27e")
     db.doc([
@@ -5473,6 +5532,8 @@ ui.morph.parent(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0054-view-runtime-morph-presentation.md (ADR-0054)
+//   adr/0061-pure-local-move-gesture.md (ADR-0061)
 ui.morph.place(
     db.id("01a2400a-0000-7000-8000-0000000000b1")
     db.doc([
@@ -7067,6 +7128,7 @@ ui.playhead(
     end
 )
 
+// Refs: adr/0139-pressed-chrome.md (ADR-0139)
 ui.press(
     db.id("01a27135-a67e-7000-8000-000000000001")
     db.doc([
@@ -7096,6 +7158,7 @@ ui.press(
     end
 )
 
+// Refs: browser.md
 ui.primitive(
     db.id("01a1f02b-1fe5-7088-a294-e28c8126df8f")
     db.doc([
@@ -7106,6 +7169,7 @@ ui.primitive(
     db.schema(db.schema())
 )
 
+// Refs: adr/0190-surface-derived-chrome-shadows.md (ADR-0190)
 ui.rect(
     db.id("01a1f02b-1fe5-7088-a294-e292e79b093d")
     db.doc([
@@ -7124,6 +7188,7 @@ ui.rect(
     db.shape([map()])
 )
 
+// Refs: browser.md
 ui.rect.position(
     db.id("01a1f02b-1fe5-7088-a294-e2e78d876232")
     db.doc([
@@ -7140,6 +7205,7 @@ ui.rect.position(
     db.constraint(db.constraint.one())
 )
 
+// Refs: browser.md
 ui.rect.size(
     db.id("01a1f02b-1fe5-7088-a294-e2e89e3380ce")
     db.doc([
@@ -7156,6 +7222,8 @@ ui.rect.size(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0163-inline-styles.md (ADR-0163)
+//   adr/0190-surface-derived-chrome-shadows.md (ADR-0190)
 ui.rect.style(
     db.id("01a1f02b-1fe5-7088-a294-e2a34f0dddc5")
     db.doc([
@@ -7319,6 +7387,7 @@ ui.rect.surface(
     end
 )
 
+// Refs: adr/0061-pure-local-move-gesture.md (ADR-0061)
 ui.route.at(
     db.id("01a23c30-d48b-7542-afd7-1a79433e278f")
     db.doc([
@@ -7598,6 +7667,7 @@ ui.route.hit.captures(
     end
 )
 
+// Refs: browser.md
 ui.route.hit.children(
     db.id("01a23c19-ada2-7567-b041-e04fb7154623")
     db.doc([
@@ -7630,6 +7700,7 @@ ui.route.hit.children(
     end
 )
 
+// Refs: browser.md
 ui.route.hit.inside(
     db.id("01a23c19-ada2-7567-b041-e04e2f53f453")
     db.doc([
@@ -7668,6 +7739,7 @@ ui.route.hit.inside(
     end
 )
 
+// Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
 ui.route.hit.walk(
     db.id("01a23c19-ada2-7567-b041-e04d0b680159")
     db.doc([
@@ -7919,6 +7991,7 @@ ui.route.move(
     end
 )
 
+// Refs: browser.md
 ui.route.origin(
     db.id("01a23c30-d48b-7542-afd7-1a7a29dc965a")
     db.doc([
@@ -7952,6 +8025,9 @@ ui.route.origin(
     end
 )
 
+// Refs: adr/0067-routing-publication.md (ADR-0067)
+//   adr/0059-typed-commands.md (ADR-0059)
+//   adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 ui.route.origin.at(
     db.id("01a23c32-d64a-72ab-a030-f9cb0483f145")
     db.doc([
@@ -8312,6 +8388,7 @@ ui.route.release.click(
     end
 )
 
+// Refs: adr/0055-board-plane-viewport-pan.md (ADR-0055)
 ui.route.release.moved(
     db.id("01a23c30-d48b-7542-afd7-1a76fe620441")
     db.doc([
@@ -8442,6 +8519,8 @@ ui.screen(
     db.schema.attr_required(ui.screen.origin())
 )
 
+// Refs: adr/0068-screen-history-navigation.md (ADR-0068)
+//   adr/0059-typed-commands.md (ADR-0059)
 ui.screen.advance(
     db.id("01a242f6-7c2a-7150-a412-a41fb7cf4053")
     db.doc([
@@ -8717,6 +8796,7 @@ ui.screen.history(
     db.attr.type([list.of(ui.board()), int()])
 )
 
+// Refs: adr/0076-screen-layer-visibility.md (ADR-0076)
 ui.screen.history.kind(
     db.id("01a242f6-7c29-70a6-9a3d-6b8bfa2abae1")
     db.doc([
@@ -9399,6 +9479,8 @@ ui.screen.origin(
 // presentation the parent-chain climb reaches, datom order (entity ascending)
 // -- the first-found consumer contract (list.first) picks the presenting
 // screen, not the stored alternates.
+// Refs: adr/0059-typed-commands.md (ADR-0059)
+//   adr/0060-stored-queries.md (ADR-0060)
 ui.screen.presenting(
     db.id("01a26d2b-0000-7000-8000-0000000000a1")
     db.doc([
@@ -9818,6 +9900,7 @@ ui.screen.spring(
     end
 )
 
+// Refs: browser.md
 ui.screen.spring.hold(
     db.id("01a2400a-0000-7000-8000-0000000000a6")
     db.doc([
@@ -9870,6 +9953,8 @@ ui.screen.spring.hold(
     end
 )
 
+// Refs: adr/0100-screen-theme.md (ADR-0100)
+//   adr/0002-color-and-patterns.md (ADR-0002)
 ui.screen.spring.release(
     db.id("01a2400a-0000-7000-8000-0000000000a7")
     db.doc([
@@ -10153,6 +10238,9 @@ ui.section.position(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0139-pressed-chrome.md (ADR-0139)
+//   adr/0127-click-commit-retargeting.md (ADR-0127)
+//   adr/0010-ui-protocol.md (ADR-0010)
 ui.section.press(
     db.id("01a27135-a67e-7000-8000-000000000002")
     db.doc([
@@ -10758,6 +10846,7 @@ ui.style.card(
     ui.style.fill_color(color.background())
 )
 
+// Refs: browser.md
 ui.style.corner_radius(
     db.id("01a1f02b-1fe5-7088-a294-e2a9d59168bf")
     db.doc([
@@ -10770,6 +10859,10 @@ ui.style.corner_radius(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0082-basic-editors.md (ADR-0082)
+//   adr/0056-proportional-bitmap-faces.md (ADR-0056)
+//   adr/0053-text-editing-gesture.md (ADR-0053)
+//   adr/0002-color-and-patterns.md (ADR-0002)
 ui.style.fail(
     db.id("01a23f09-a8c7-747e-8b2b-1c32a30c7a46")
     db.doc([
@@ -10818,6 +10911,7 @@ ui.style.field.select(
     ui.style.fill_color(color.tint())
 )
 
+// Refs: browser.md
 ui.style.fill_color(
     db.id("01a1f02b-1fe5-7088-a294-e2a8233553c5")
     db.doc([text.para(["Fill color for ui.rect.style."])])
@@ -10826,6 +10920,8 @@ ui.style.fill_color(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0078-faces-as-database-content.md (ADR-0078)
+//   adr/0056-proportional-bitmap-faces.md (ADR-0056)
 ui.style.fill_pattern(
     db.id("01a1f02b-1fe5-7088-a294-e2a71978616e")
     db.doc([
@@ -10860,6 +10956,7 @@ ui.style.font_face(
     db.constraint(db.constraint.one())
 )
 
+// Refs: browser.md
 ui.style.font_size(
     db.id("01a1f02b-1fe5-7088-a294-e2ab33e873c9")
     db.doc([text.para(["Font size for ui.text.style, in logical pixels."])])
@@ -11005,6 +11102,7 @@ ui.style.shadow(
     ui.style.fill_pattern(ui.pattern.dither50())
 )
 
+// Refs: browser.md
 ui.style.stroke_color(
     db.id("01a1f02b-1fe5-7088-a294-e2a44a603326")
     db.doc([text.para(["Stroke color for line and rect styling."])])
@@ -11013,6 +11111,7 @@ ui.style.stroke_color(
     db.constraint(db.constraint.one())
 )
 
+// Refs: browser.md
 ui.style.stroke_pattern(
     db.id("01a1f02b-1fe5-7088-a294-e2a64d6b4cf4")
     db.doc([
@@ -11027,6 +11126,7 @@ ui.style.stroke_pattern(
     db.constraint(db.constraint.one())
 )
 
+// Refs: browser.md
 ui.style.stroke_width(
     db.id("01a1f02b-1fe5-7088-a294-e2a53a9ebab2")
     db.doc([text.para(["Stroke width for line and rect styling, in logical pixels."])])
@@ -11035,6 +11135,7 @@ ui.style.stroke_width(
     db.constraint(db.constraint.one())
 )
 
+// Refs: browser.md
 ui.style.text_color(
     db.id("01a1f02b-1fe5-7088-a294-e2ad5e1b4a97")
     db.doc([text.para(["Text fill color for ui.text.style."])])
@@ -11043,6 +11144,7 @@ ui.style.text_color(
     db.constraint(db.constraint.one())
 )
 
+// Refs: browser.md
 ui.text(
     db.id("01a1f02b-1fe5-7088-a294-e290afcce23e")
     db.doc([
@@ -11059,6 +11161,7 @@ ui.text(
     db.shape([map(), string()])
 )
 
+// Refs: adr/0010-ui-protocol.md (ADR-0010)
 ui.text.position(
     db.id("01a1f02b-1fe5-7088-a294-e2e1605dce9c")
     db.doc([
@@ -11095,6 +11198,8 @@ ui.text.string(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0163-inline-styles.md (ADR-0163)
+//   adr/0159-the-tag-locator-vocabulary.md (ADR-0159)
 ui.text.style(
     db.id("01a1f02b-1fe5-7088-a294-e2a1f718e476")
     db.doc([
@@ -11503,6 +11608,7 @@ ui.tree.tags(
     end
 )
 
+// Refs: adr/0054-view-runtime-morph-presentation.md (ADR-0054)
 ui.unfocus(
     db.doc([
         text.para([

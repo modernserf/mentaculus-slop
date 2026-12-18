@@ -152,6 +152,88 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Some("lint") => {
+            // `lint [--deny <rule>|all] [--list] [files…]`: warnings by
+            // default, denied (promoted to errors, nonzero exit) on request;
+            // no files means the stdlib corpus plus demo.
+            let mut deny = lint::DenySet::default();
+            let mut list = false;
+            let mut files: Vec<String> = Vec::new();
+            let mut i = 1usize;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--list" => list = true,
+                    "--deny" => {
+                        let Some(spec) = args.get(i + 1).cloned() else {
+                            eprintln!("mentaculus: --deny requires a rule name or 'all'");
+                            std::process::exit(2);
+                        };
+                        i += 1;
+                        for name in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                            if name == "all" {
+                                deny.all = true;
+                            } else if lint::is_rule(name) {
+                                deny.rules.insert(name.to_string());
+                            } else {
+                                eprintln!("mentaculus: unknown lint rule {name:?}");
+                                std::process::exit(2);
+                            }
+                        }
+                    }
+                    other if other.starts_with("--deny=") => {
+                        let spec = &other["--deny=".len()..];
+                        for name in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                            if name == "all" {
+                                deny.all = true;
+                            } else if lint::is_rule(name) {
+                                deny.rules.insert(name.to_string());
+                            } else {
+                                eprintln!("mentaculus: unknown lint rule {name:?}");
+                                std::process::exit(2);
+                            }
+                        }
+                    }
+                    other => files.push(other.to_string()),
+                }
+                i += 1;
+            }
+            if list {
+                for rule in lint::rules() {
+                    println!("{} — {}", rule.name, rule.description);
+                }
+            } else {
+                let inputs: Vec<(String, std::path::PathBuf)> = if files.is_empty() {
+                    lint::default_corpus_files()
+                } else {
+                    files
+                        .into_iter()
+                        .map(|f| (f.clone(), std::path::PathBuf::from(f)))
+                        .collect()
+                };
+                let mut failed = false;
+                for (display, path) in inputs {
+                    let src = match std::fs::read_to_string(&path) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            eprintln!("mentaculus: cannot read {display}: {e}");
+                            std::process::exit(1);
+                        }
+                    };
+                    for mut d in lint::lint_file(&path, &src) {
+                        if d.severity == diag::Severity::Warning && deny.denies(&d.rule) {
+                            d.severity = diag::Severity::Error;
+                        }
+                        if d.severity == diag::Severity::Error {
+                            failed = true;
+                        }
+                        println!("{}", diag::render(&d, &display, &src));
+                    }
+                }
+                if failed {
+                    std::process::exit(1);
+                }
+            }
+        }
         Some("mint") => {
             let Some(input) = args.get(1).map(String::as_str) else {
                 eprintln!("mentaculus: mint requires a file path");
@@ -167,7 +249,7 @@ fn main() {
         }
         Some(other) => {
             eprintln!(
-                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [--log PATH [--dev]] [format [--check] <file>... | render-glossary [input [output]] | render-demo [--bless | out.png] | board-demo [out.png [board-ident]] | mint <file>]; no args starts the REPL)"
+                "mentaculus: unknown subcommand {other:?} (usage: mentaculus [--log PATH [--dev]] [format [--check] <file>... | render-glossary [input [output]] | render-demo [--bless | out.png] | board-demo [out.png [board-ident]] | lint [--deny <rule>|all] [--list] [files...] | mint <file>]; no args starts the REPL)"
             );
             std::process::exit(2);
         }
