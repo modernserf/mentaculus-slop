@@ -290,6 +290,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0236 — Source formatter implementation clarifications — hard-separator safety, delimiter hugs, and paragraph-broken clause attrs](adr/0236-source-formatter-implementation-clarifications.md)
 - [0238 — The diagnostics model and the static lint — spanned diagnostics, named rules, and comment-directive suppression](adr/0238-diagnostics-and-lint.md)
 - [0241 — K&R hugging for all-composite call arguments — the shared-line comma regime](adr/0241-kr-hugging.md)
+- [0243 — The splat lint rules — `splat-slot` and `splat-idiom`](adr/0243-splat-lint-rules.md)
 
 ## Backlog
 
@@ -359,6 +360,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#a9db5b59d14c — The bitmap resize form and bitmap.blit content transforms](backlog/a9db5b59d14c-bitmap-resize-form.md)
 - [#3a91096fcdc6 — Palette authoring and swappable rgba8 palettes](backlog/3a91096fcdc6-palette-authoring.md)
 - [#aa9813ff1ecf — K&R hugging for all-composite call arguments](backlog/aa9813ff1ecf-kr-hugging.md)
+- [#b1aec23e5e85 — The splat-slot and splat-idiom lint rules](backlog/b1aec23e5e85-splat-lint-rules.md)
 
 ### Dormant — reopen on trigger
 
