@@ -7,6 +7,7 @@
 //! shape conformance) is deliberately deferred to a follow-up pass.
 
 use crate::ast::Ast;
+use crate::diag::Diagnostic;
 use crate::lexer::Span;
 use crate::parser::{ParseError, parse_top};
 use std::collections::{HashMap, HashSet};
@@ -179,102 +180,121 @@ fn item_head(item: &Ast) -> Option<String> {
 /// type names must themselves be defined entries — same strictness as the
 /// old string-level lint. Relaxing this (e.g. exempting KNOWN_ITEMS) is a
 /// follow-up decision.
-fn collect_box_heads(ast: &Ast, out: &mut Vec<String>) {
-    match ast {
+fn collect_box_heads(ast: &crate::ast::Spanned<Ast>, out: &mut Vec<(String, Span)>) {
+    let span = ast.span;
+    match &ast.node {
         Ast::Box { head, items } => {
-            out.push(head.clone());
+            out.push((head.clone(), span));
             for i in items {
-                collect_box_heads(&i.node, out);
+                collect_box_heads(i, out);
             }
         }
         Ast::List(items) => {
             for i in items {
-                collect_box_heads(&i.node, out);
+                collect_box_heads(i, out);
             }
         }
         Ast::Map(items) => {
             for i in items {
                 match &i.node {
-                    crate::ast::MapItem::Bare(e) => collect_box_heads(&e.node, out),
+                    crate::ast::MapItem::Bare(e) => collect_box_heads(e, out),
                     // ADR-0005: pair keys and values are both expression
                     // positions, so both sides' box heads count as references.
                     crate::ast::MapItem::Pair { key, value } => {
-                        collect_box_heads(&key.node, out);
-                        collect_box_heads(&value.node, out);
+                        collect_box_heads(key, out);
+                        collect_box_heads(value, out);
                     }
                 }
             }
         }
         Ast::ListClause(_, body) => {
             for i in body {
-                collect_box_heads(&i.node, out);
+                collect_box_heads(i, out);
             }
         }
         Ast::BoxClause(_, params, body) => {
             for i in params.iter().chain(body.iter()) {
-                collect_box_heads(&i.node, out);
+                collect_box_heads(i, out);
             }
         }
         Ast::BinaryOp { op, lhs, rhs } => {
-            out.push(op.clone());
-            collect_box_heads(&lhs.node, out);
-            collect_box_heads(&rhs.node, out);
+            out.push((op.clone(), span));
+            collect_box_heads(lhs, out);
+            collect_box_heads(rhs, out);
         }
         // Prefix ops (`@`, unary `-`) are operator-entity references too
         // (ADR-0024).
         Ast::PrefixOp { op, operand } => {
-            out.push(op.clone());
-            collect_box_heads(&operand.node, out);
+            out.push((op.clone(), span));
+            collect_box_heads(operand, out);
         }
         Ast::ListComp { predicates, .. }
         | Ast::SetComp { predicates, .. }
         | Ast::MapComp { predicates, .. } => {
             for g in predicates {
-                collect_box_heads(&g.node, out);
+                collect_box_heads(g, out);
             }
         }
         _ => {}
     }
 }
 
-fn box_heads_in(items: &[crate::ast::Spanned<Ast>]) -> Vec<String> {
+fn box_heads_in(items: &[crate::ast::Spanned<Ast>]) -> Vec<(String, Span)> {
     let mut out = Vec::new();
     for i in items {
-        collect_box_heads(&i.node, &mut out);
+        collect_box_heads(i, &mut out);
     }
     out
+}
+
+fn box_head_names_in(items: &[crate::ast::Spanned<Ast>]) -> Vec<String> {
+    box_heads_in(items)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
 }
 
 /// Validate one inline-content list (ADR-0035): items are string runs or
 /// inline markup boxes with well-formed slots (the entity mention is
 /// `text.link`'s label-less form, ADR-0036 — head resolution is the ident
 /// check's job).
-fn validate_inline_list(items: &[crate::ast::Spanned<Ast>], ctx: &str, errors: &mut Vec<String>) {
+fn validate_inline_list(
+    items: &[crate::ast::Spanned<Ast>],
+    ctx: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
     for item in items {
         match &item.node {
             Ast::Str(_) => {}
             Ast::Box { head, items: args } => match head.as_str() {
                 "text.em" | "text.strong" => {
                     if args.len() != 1 {
-                        errors.push(format!(
-                            "{ctx}: {}() takes exactly one inline-content list",
-                            head
+                        diagnostics.push(Diagnostic::error(
+                            item.span,
+                            "doc-form",
+                            format!("{ctx}: {}() takes exactly one inline-content list", head),
                         ));
                         continue;
                     }
                     match &args[0].node {
                         Ast::List(inner) => {
-                            validate_inline_list(inner, &format!("{ctx}: {head}()"), errors)
+                            validate_inline_list(inner, &format!("{ctx}: {head}()"), diagnostics)
                         }
-                        _ => errors.push(format!(
-                            "{ctx}: {head}() slot must be an inline-content list"
+                        _ => diagnostics.push(Diagnostic::error(
+                            args[0].span,
+                            "doc-form",
+                            format!("{ctx}: {head}() slot must be an inline-content list"),
                         )),
                     }
                 }
                 "text.code" => {
                     if args.len() != 1 || !matches!(&args[0].node, Ast::Str(_)) {
-                        errors.push(format!(
-                            "{ctx}: text.code() takes exactly one string (no markup inside code)"
+                        diagnostics.push(Diagnostic::error(
+                            item.span,
+                            "doc-form",
+                            format!(
+                                "{ctx}: text.code() takes exactly one string (no markup inside code)"
+                            ),
                         ));
                     }
                 }
@@ -285,8 +305,12 @@ fn validate_inline_list(items: &[crate::ast::Spanned<Ast>], ctx: &str, errors: &
                     // head resolution is the ident check's job.
                     1 => {
                         if !matches!(&args[0].node, Ast::Box { items, .. } if items.is_empty()) {
-                            errors.push(format!(
-                                "{ctx}: text.link() with one slot must target a 0-item box (the labeled form takes a label list)"
+                            diagnostics.push(Diagnostic::error(
+                                args[0].span,
+                                "doc-form",
+                                format!(
+                                    "{ctx}: text.link() with one slot must target a 0-item box (the labeled form takes a label list)"
+                                ),
                             ));
                         }
                     }
@@ -294,23 +318,33 @@ fn validate_inline_list(items: &[crate::ast::Spanned<Ast>], ctx: &str, errors: &
                         Ast::List(inner) => validate_inline_list(
                             inner,
                             &format!("{ctx}: text.link() label"),
-                            errors,
+                            diagnostics,
                         ),
-                        _ => errors.push(format!(
-                            "{ctx}: text.link() label slot must be an inline-content list"
+                        _ => diagnostics.push(Diagnostic::error(
+                            args[1].span,
+                            "doc-form",
+                            format!("{ctx}: text.link() label slot must be an inline-content list"),
                         )),
                     },
-                    _ => errors.push(format!(
-                        "{ctx}: text.link() takes a target, or a target and a label list"
+                    _ => diagnostics.push(Diagnostic::error(
+                        item.span,
+                        "doc-form",
+                        format!("{ctx}: text.link() takes a target, or a target and a label list"),
                     )),
                 },
-                h => errors.push(format!(
-                    "{ctx}: unknown inline head {h}() (expected {})",
-                    TEXT_INLINES.join("/")
+                h => diagnostics.push(Diagnostic::error(
+                    item.span,
+                    "doc-form",
+                    format!(
+                        "{ctx}: unknown inline head {h}() (expected {})",
+                        TEXT_INLINES.join("/")
+                    ),
                 )),
             },
-            _ => errors.push(format!(
-                "{ctx}: inline items must be strings or inline markup boxes"
+            _ => diagnostics.push(Diagnostic::error(
+                item.span,
+                "doc-form",
+                format!("{ctx}: inline items must be strings or inline markup boxes"),
             )),
         }
     }
@@ -318,29 +352,39 @@ fn validate_inline_list(items: &[crate::ast::Spanned<Ast>], ctx: &str, errors: &
 
 /// Validate one block list (ADR-0035): every block is a known block-case box
 /// whose slots are well-formed inline content.
-fn validate_block_list(blocks: &[crate::ast::Spanned<Ast>], ctx: &str, errors: &mut Vec<String>) {
+fn validate_block_list(
+    blocks: &[crate::ast::Spanned<Ast>],
+    ctx: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
     for block in blocks {
         match &block.node {
             Ast::Box { head, items: args } if head == "text.para" || head == "text.heading" => {
                 if args.len() != 1 {
-                    errors.push(format!(
-                        "{ctx}: {head}() takes exactly one inline-content list"
+                    diagnostics.push(Diagnostic::error(
+                        block.span,
+                        "doc-form",
+                        format!("{ctx}: {head}() takes exactly one inline-content list"),
                     ));
                     continue;
                 }
                 match &args[0].node {
                     Ast::List(inlines) => {
-                        validate_inline_list(inlines, &format!("{ctx}: {head}()"), errors)
+                        validate_inline_list(inlines, &format!("{ctx}: {head}()"), diagnostics)
                     }
-                    _ => errors.push(format!(
-                        "{ctx}: {head}() slot must be an inline-content list"
+                    _ => diagnostics.push(Diagnostic::error(
+                        args[0].span,
+                        "doc-form",
+                        format!("{ctx}: {head}() slot must be an inline-content list"),
                     )),
                 }
             }
             Ast::Box { head, items: args } if head == "text.items" => {
                 if args.len() != 1 {
-                    errors.push(format!(
-                        "{ctx}: text.items() takes exactly one list of items"
+                    diagnostics.push(Diagnostic::error(
+                        block.span,
+                        "doc-form",
+                        format!("{ctx}: text.items() takes exactly one list of items"),
                     ));
                     continue;
                 }
@@ -351,22 +395,38 @@ fn validate_block_list(blocks: &[crate::ast::Spanned<Ast>], ctx: &str, errors: &
                                 Ast::List(inlines) => validate_inline_list(
                                     inlines,
                                     &format!("{ctx}: text.items() item"),
-                                    errors,
+                                    diagnostics,
                                 ),
-                                _ => errors.push(format!(
-                                    "{ctx}: text.items() items must be inline-content lists"
+                                _ => diagnostics.push(Diagnostic::error(
+                                    s.span,
+                                    "doc-form",
+                                    format!(
+                                        "{ctx}: text.items() items must be inline-content lists"
+                                    ),
                                 )),
                             }
                         }
                     }
-                    _ => errors.push(format!("{ctx}: text.items() slot must be a list of items")),
+                    _ => diagnostics.push(Diagnostic::error(
+                        args[0].span,
+                        "doc-form",
+                        format!("{ctx}: text.items() slot must be a list of items"),
+                    )),
                 }
             }
-            Ast::Box { head, .. } => errors.push(format!(
-                "{ctx}: unknown block head {head}() (expected {})",
-                TEXT_BLOCKS.join("/")
+            Ast::Box { head, .. } => diagnostics.push(Diagnostic::error(
+                block.span,
+                "doc-form",
+                format!(
+                    "{ctx}: unknown block head {head}() (expected {})",
+                    TEXT_BLOCKS.join("/")
+                ),
             )),
-            _ => errors.push(format!("{ctx}: blocks must be boxes")),
+            _ => diagnostics.push(Diagnostic::error(
+                block.span,
+                "doc-form",
+                format!("{ctx}: blocks must be boxes"),
+            )),
         }
     }
 }
@@ -378,6 +438,13 @@ fn validate_block_list(blocks: &[crate::ast::Spanned<Ast>], ctx: &str, errors: &
 /// well-formed structured-text block lists (ADR-0035); `ui.view.param`
 /// declarations are well-shaped boxes naming `db.attr()` members (ADR-0080).
 pub fn validate(entries: &[Entry]) -> Result<(), String> {
+    errors_result(validate_diagnostics(entries))
+}
+
+/// Validate entries and return spanned diagnostics rather than a joined
+/// string — the ADR-0238 currency the CLI, LSP, and deeper-validation track
+/// consume.
+pub fn validate_diagnostics(entries: &[Entry]) -> Vec<Diagnostic> {
     validate_impl(entries, entries.len())
 }
 
@@ -386,6 +453,11 @@ pub fn validate(entries: &[Entry]) -> Result<(), String> {
 /// only where it has something to say — vocabulary still must define its
 /// entries; data can just be data.
 pub fn validate_data(entries: &[Entry]) -> Result<(), String> {
+    errors_result(validate_data_diagnostics(entries))
+}
+
+/// Data-only validation diagnostics (the `db.doc` presence exemption).
+pub fn validate_data_diagnostics(entries: &[Entry]) -> Vec<Diagnostic> {
     validate_impl(entries, 0)
 }
 
@@ -394,13 +466,33 @@ pub fn validate_data(entries: &[Entry]) -> Result<(), String> {
 /// rides the vocabulary), while the `db.doc` presence rule applies to the
 /// glossary entries only ([`validate_data`]'s exemption, scoped by file).
 pub fn validate_glossary_and_data(glossary: &[Entry], data: &[Entry]) -> Result<(), String> {
+    errors_result(validate_glossary_and_data_diagnostics(glossary, data))
+}
+
+/// Glossary-plus-data validation diagnostics.
+pub fn validate_glossary_and_data_diagnostics(
+    glossary: &[Entry],
+    data: &[Entry],
+) -> Vec<Diagnostic> {
     let mut all = glossary.to_vec();
     all.extend_from_slice(data);
     validate_impl(&all, glossary.len())
 }
 
-fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), String> {
-    let mut errors: Vec<String> = Vec::new();
+fn errors_result(diagnostics: Vec<Diagnostic>) -> Result<(), String> {
+    if diagnostics.is_empty() {
+        Ok(())
+    } else {
+        Err(diagnostics
+            .into_iter()
+            .map(|d| d.message)
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
+}
+
+fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Vec<Diagnostic> {
+    let mut errors: Vec<Diagnostic> = Vec::new();
     // Named heads only: an anonymous entry has no name to resolve item
     // heads against (and none of its items' heads can be empty either).
     let heads: Vec<&str> = entries.iter().filter_map(|e| e.head.as_deref()).collect();
@@ -416,7 +508,11 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
                 .iter()
                 .any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.doc"))
         {
-            errors.push(format!("entry {name} is missing db.doc"));
+            errors.push(Diagnostic::error(
+                entry.span,
+                "missing-doc",
+                format!("entry {name} is missing db.doc"),
+            ));
         }
         // 1b. db.doc values (ADR-0035): a string, or a well-formed block list.
         for item in &entry.items {
@@ -425,9 +521,13 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
                     continue;
                 }
                 if items.len() != 1 {
-                    errors.push(format!(
-                        "entry {name} has a db.doc item with {} values (expected exactly one)",
-                        items.len()
+                    errors.push(Diagnostic::error(
+                        item.span,
+                        "doc-form",
+                        format!(
+                            "entry {name} has a db.doc item with {} values (expected exactly one)",
+                            items.len()
+                        ),
                     ));
                     continue;
                 }
@@ -438,8 +538,12 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
                         &format!("entry {name}'s structured db.doc"),
                         &mut errors,
                     ),
-                    _ => errors.push(format!(
-                        "entry {name}'s db.doc must be a string or a block list (ADR-0035)"
+                    _ => errors.push(Diagnostic::error(
+                        items[0].span,
+                        "doc-form",
+                        format!(
+                            "entry {name}'s db.doc must be a string or a block list (ADR-0035)"
+                        ),
                     )),
                 }
             }
@@ -457,17 +561,25 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
                     continue;
                 }
                 if items.len() != 1 {
-                    errors.push(format!(
-                        "entry {name} has a db.shape item with {} values (expected exactly one type list)",
-                        items.len()
+                    errors.push(Diagnostic::error(
+                        item.span,
+                        "shape-arity",
+                        format!(
+                            "entry {name} has a db.shape item with {} values (expected exactly one type list)",
+                            items.len()
+                        ),
                     ));
                     continue;
                 }
                 if let Ast::List(inner) = &items[0].node {
                     let arity = inner.len();
                     if shape_arities.contains(&arity) {
-                        errors.push(format!(
-                            "entry {name} declares two db.shape datoms of arity {arity} (at most one shape per arity, ADR-0036)"
+                        errors.push(Diagnostic::error(
+                            item.span,
+                            "shape-arity",
+                            format!(
+                                "entry {name} declares two db.shape datoms of arity {arity} (at most one shape per arity, ADR-0036)"
+                            ),
                         ));
                     } else {
                         shape_arities.push(arity);
@@ -482,9 +594,15 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
         for item in &entry.items {
             match item_head(&item.node) {
                 Some(h) if KNOWN_ITEMS.contains(&h.as_str()) || heads.contains(&h.as_str()) => {}
-                Some(h) => errors.push(format!("entry {name} uses unknown item head {h}()")),
-                None => errors.push(format!(
-                    "entry {name} has an item that is not a box or clause"
+                Some(h) => errors.push(Diagnostic::error(
+                    item.span,
+                    "unknown-item-head",
+                    format!("entry {name} uses unknown item head {h}()"),
+                )),
+                None => errors.push(Diagnostic::error(
+                    item.span,
+                    "item-shape",
+                    format!("entry {name} has an item that is not a box or clause"),
                 )),
             }
         }
@@ -501,14 +619,20 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
                 continue;
             }
             if seen_db_id {
-                errors.push(format!(
-                    "entry {name} carries two db.id items (at most one)"
+                errors.push(Diagnostic::error(
+                    item.span,
+                    "db-id-form",
+                    format!("entry {name} carries two db.id items (at most one)"),
                 ));
             }
             seen_db_id = true;
             if args.len() != 1 || !matches!(&args[0].node, Ast::Str(_)) {
-                errors.push(format!(
-                    "entry {name}'s db.id takes exactly one string (the uuid in canonical form)"
+                errors.push(Diagnostic::error(
+                    item.span,
+                    "db-id-form",
+                    format!(
+                        "entry {name}'s db.id takes exactly one string (the uuid in canonical form)"
+                    ),
                 ));
             }
         }
@@ -522,9 +646,13 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
             if matches!(&item.node, Ast::Box { head, .. } if head == "db.id") {
                 continue;
             }
-            for ident in box_heads_in(std::slice::from_ref(item)) {
+            for (ident, span) in box_heads_in(std::slice::from_ref(item)) {
                 if !heads.contains(&ident.as_str()) {
-                    errors.push(format!("entry {name} references undefined ident {ident}()"));
+                    errors.push(Diagnostic::error(
+                        span,
+                        "undefined-ident",
+                        format!("entry {name} references undefined ident {ident}()"),
+                    ));
                 }
             }
         }
@@ -539,7 +667,7 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
         let key = entry.head.as_deref().unwrap_or("");
         for item in &entry.items {
             if let Ast::Box { head, items } = &item.node {
-                let refs = box_heads_in(items);
+                let refs = box_head_names_in(items);
                 match head.as_str() {
                     "db.schema" => direct_schemas.entry(key).or_default().extend(refs),
                     "db.schema.extends" => extends_edges.entry(key).or_default().extend(refs),
@@ -568,8 +696,10 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
         let entry = match entries.iter().find(|e| e.head.as_deref() == Some(*name)) {
             Some(e) => e,
             None => {
-                errors.push(format!(
-                    "type-capable entity {name}() has no glossary entry"
+                errors.push(Diagnostic::error(
+                    Span { start: 0, end: 0 },
+                    "type-membership",
+                    format!("type-capable entity {name}() has no glossary entry"),
                 ));
                 continue;
             }
@@ -579,8 +709,12 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
             .get(entry.head.as_deref().unwrap_or(""))
             .unwrap_or(&empty);
         if !schemas.iter().any(|s| reaches(s, "db.type")) {
-            errors.push(format!(
-                "type-capable entity {name}() is not a member of db.type() (directly or via db.schema.extends)"
+            errors.push(Diagnostic::error(
+                entry.span,
+                "type-membership",
+                format!(
+                    "type-capable entity {name}() is not a member of db.type() (directly or via db.schema.extends)"
+                ),
             ));
         }
     }
@@ -592,7 +726,11 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
         let entry = match entries.iter().find(|e| e.head.as_deref() == Some(*name)) {
             Some(e) => e,
             None => {
-                errors.push(format!("expected entry {name}() in glossary"));
+                errors.push(Diagnostic::error(
+                    Span { start: 0, end: 0 },
+                    "shape-required",
+                    format!("expected entry {name}() in glossary"),
+                ));
                 continue;
             }
         };
@@ -601,7 +739,11 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
             .iter()
             .any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.shape"))
         {
-            errors.push(format!("entry {name}() lacks a db.shape(...) item"));
+            errors.push(Diagnostic::error(
+                entry.span,
+                "shape-required",
+                format!("entry {name}() lacks a db.shape(...) item"),
+            ));
         }
     }
 
@@ -623,8 +765,12 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
                 continue;
             }
             let [only] = items.as_slice() else {
-                errors.push(format!(
-                    "entry {name}'s ui.view.param item must carry exactly one value (the declaration box)"
+                errors.push(Diagnostic::error(
+                    item.span,
+                    "view-param",
+                    format!(
+                        "entry {name}'s ui.view.param item must carry exactly one value (the declaration box)"
+                    ),
                 ));
                 continue;
             };
@@ -633,16 +779,24 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
                 items: decl_args,
             } = &only.node
             else {
-                errors.push(format!(
-                    "entry {name}'s ui.view.param value must be a ui.view.param(attr) / ui.view.param(attr, default) box"
+                errors.push(Diagnostic::error(
+                    only.span,
+                    "view-param",
+                    format!(
+                        "entry {name}'s ui.view.param value must be a ui.view.param(attr) / ui.view.param(attr, default) box"
+                    ),
                 ));
                 continue;
             };
             if decl_head != "ui.view.param" || decl_args.is_empty() || decl_args.len() > 2 {
-                errors.push(format!(
-                    "entry {name}'s ui.view.param value must be a ui.view.param(attr) / ui.view.param(attr, default) box (got {}() with {} items)",
-                    decl_head,
-                    decl_args.len()
+                errors.push(Diagnostic::error(
+                    only.span,
+                    "view-param",
+                    format!(
+                        "entry {name}'s ui.view.param value must be a ui.view.param(attr) / ui.view.param(attr, default) box (got {}() with {} items)",
+                        decl_head,
+                        decl_args.len()
+                    ),
                 ));
                 continue;
             }
@@ -651,32 +805,40 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Result<(), Str
                 items: attr_args,
             } = &decl_args[0].node
             else {
-                errors.push(format!(
-                    "entry {name}'s ui.view.param attr slot must be a 0-item box naming the param attr"
+                errors.push(Diagnostic::error(
+                    decl_args[0].span,
+                    "view-param",
+                    format!(
+                        "entry {name}'s ui.view.param attr slot must be a 0-item box naming the param attr"
+                    ),
                 ));
                 continue;
             };
             if !attr_args.is_empty() {
-                errors.push(format!(
-                    "entry {name}'s ui.view.param names {attr_head}() with arguments (the attr slot is a 0-item box)"
+                errors.push(Diagnostic::error(
+                    decl_args[0].span,
+                    "view-param",
+                    format!(
+                        "entry {name}'s ui.view.param names {attr_head}() with arguments (the attr slot is a 0-item box)"
+                    ),
                 ));
                 continue;
             }
             let empty: Vec<String> = Vec::new();
             let schemas = direct_schemas.get(attr_head.as_str()).unwrap_or(&empty);
             if !schemas.iter().any(|s| reaches(s, "db.attr")) {
-                errors.push(format!(
-                    "entry {name}'s ui.view.param names {attr_head}(), which is not a member of db.attr() (directly or via db.schema.extends)"
+                errors.push(Diagnostic::error(
+                    decl_args[0].span,
+                    "view-param",
+                    format!(
+                        "entry {name}'s ui.view.param names {attr_head}(), which is not a member of db.attr() (directly or via db.schema.extends)"
+                    ),
                 ));
             }
         }
     }
 
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors.join("\n"))
-    }
+    errors
 }
 
 /// Split a markdown document into the bodies of its ``` code fences.
@@ -777,11 +939,16 @@ pub const FIXTURE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/test_fi
 /// Full pipeline: parse every standard-library source directly (pure
 /// DB-notation — no markdown fences) and validate the union.
 pub fn lint_glossary() -> Result<(), String> {
+    errors_result(lint_glossary_diagnostics()?)
+}
+
+/// [`lint_glossary`] returning spanned diagnostics (ADR-0238).
+pub fn lint_glossary_diagnostics() -> Result<Vec<Diagnostic>, String> {
     let entries = stdlib_entries()?;
     if entries.is_empty() {
         return Err("no entries parsed from stdlib".into());
     }
-    validate(&entries)
+    Ok(validate_diagnostics(&entries))
 }
 
 /// Full pipeline for the demo data file: parse `mnt/demo.mnt` and validate
@@ -790,13 +957,18 @@ pub fn lint_glossary() -> Result<(), String> {
 /// resolve against both; the db.doc presence rule stays scoped to the stdlib
 /// ([`validate_data`]'s exemption, scoped by file).
 pub fn lint_demo() -> Result<(), String> {
+    errors_result(lint_demo_diagnostics()?)
+}
+
+/// [`lint_demo`] returning spanned diagnostics (ADR-0238).
+pub fn lint_demo_diagnostics() -> Result<Vec<Diagnostic>, String> {
     let base = stdlib_entries()?;
     let doc = read_demo_text()?;
     let data = parse_entries_at("mnt/demo.mnt", &doc)?;
     if data.is_empty() {
         return Err("no entries parsed from the demo data file".into());
     }
-    validate_glossary_and_data(&base, &data)
+    Ok(validate_glossary_and_data_diagnostics(&base, &data))
 }
 
 /// Validate DB-notation example fences embedded in a markdown doc: parse
@@ -806,13 +978,27 @@ pub fn lint_demo() -> Result<(), String> {
 /// markdown docs — the glossary data file itself is plain DB notation and
 /// goes through `lint_glossary`.
 pub fn lint_doc_entries(doc: &str) -> Result<(), String> {
+    errors_result(lint_doc_entries_diagnostics(doc)?)
+}
+
+/// [`lint_doc_entries`] returning spanned diagnostics (spans are into the
+/// fence snippets, not the enclosing document).
+pub fn lint_doc_entries_diagnostics(doc: &str) -> Result<Vec<Diagnostic>, String> {
     let entries = stdlib_entries()?;
-    lint_doc_entries_with(&entries, doc)
+    lint_doc_entries_with_diagnostics(&entries, doc)
 }
 
 /// Like `lint_doc_entries`, but against an explicit base entry set
 /// (hermetic for tests and future callers).
 pub fn lint_doc_entries_with(base: &[Entry], doc: &str) -> Result<(), String> {
+    errors_result(lint_doc_entries_with_diagnostics(base, doc)?)
+}
+
+/// [`lint_doc_entries_with`] returning spanned diagnostics.
+pub fn lint_doc_entries_with_diagnostics(
+    base: &[Entry],
+    doc: &str,
+) -> Result<Vec<Diagnostic>, String> {
     let fences = code_fences(doc)?;
     let mut entries: Vec<Entry> = base.to_vec();
     for fence in &fences {
@@ -826,7 +1012,7 @@ pub fn lint_doc_entries_with(base: &[Entry], doc: &str) -> Result<(), String> {
     if entries.len() == base.len() {
         return Err("no entries parsed from doc".into());
     }
-    validate(&entries)
+    Ok(validate_diagnostics(&entries))
 }
 
 #[cfg(test)]

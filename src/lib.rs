@@ -16,6 +16,7 @@ pub mod ast;
 #[cfg_attr(not(test), allow(dead_code))] // consumed by the wasm-gated shell + host tests
 pub mod audio; // the play seam's native half: queued plays + the screen's mix → the host batch (ADR-0174)
 pub mod db;
+pub mod diag; // the spanned-diagnostic model (ADR-0238)
 #[cfg(test)]
 pub mod doc_tests;
 #[cfg(test)]
