@@ -1083,10 +1083,10 @@ demo.create.constructors(
 
     test()::
         demo.create.constructors(cands)
-        // the eight demo constructors, id order: value, entity, bitmap form,
-        // color, theme duplicate, repl session, match3, pattern form
-        // (ADR-0138, ADR-0213, ADR-0214, ADR-0221, ADR-0224, ADR-0218)
-        test.eq([demo.morph.new.value(), demo.morph.new.entity(), demo.morph.new.bitmap.open(), demo.morph.new.color(), demo.morph.new.color.theme(), demo.morph.new.repl.session(), demo.morph.new.match3(), demo.morph.new.pattern.open()], cands)
+        // the nine demo constructors, id order: value, entity, bitmap form,
+        // color, theme duplicate, repl session, match3, pattern form, clock
+        // (ADR-0138, ADR-0213, ADR-0214, ADR-0221, ADR-0224, ADR-0218, ADR-0232)
+        test.eq([demo.morph.new.value(), demo.morph.new.entity(), demo.morph.new.bitmap.open(), demo.morph.new.color(), demo.morph.new.color.theme(), demo.morph.new.repl.session(), demo.morph.new.match3(), demo.morph.new.pattern.open(), demo.morph.new.clock()], cands)
         db.query.run(rows, demo.create.constructors())
         test.eq(cands, rows)
     end
@@ -1136,6 +1136,8 @@ demo.create.row_label(
         test.eq("repl.session", l6)
         demo.create.row_label(l7, demo.morph.new.match3())
         test.eq("demo.match3", l7)
+        demo.create.row_label(l8, demo.morph.new.clock())
+        test.eq("demo.clock", l8)
     end
 )
 
@@ -1194,14 +1196,14 @@ demo.morph.new.open(
         // the handoff: the menu's rows must receive clicks
         test.fail(db.datom(ui.screen.mode(s, _)))
         // the size fits the registry: the card's 8-pixel pad over one
-        // 14-pixel band per constructor; the eight-row menu is 200 x 120
-        // (ADR-0224's geometry check, re-verified at eight rows once the
-        // match3 constructor landed -- a number, not a redesign)
+        // 14-pixel band per constructor; the nine-row menu is 200 x 134
+        // (ADR-0232's geometry check, re-verified at nine rows once the
+        // clock constructor landed -- a number, not a redesign)
         db.datom(ui.morph.size(m, size(w, h)))
         demo.create.constructors(cands)
-        test.eq(8, @list.length(cands))
+        test.eq(9, @list.length(cands))
         h = 8.0 + 14.0 * @list.length(cands)
-        test.eq(120.0, h)
+        test.eq(134.0, h)
         test.eq(200.0, w)
         // a second mount cascades and coexists -- the button is just a
         // button, not a toggle
@@ -1454,6 +1456,28 @@ demo.morph.new.open(
         db.datom(e2, repl.entry.session(), s2)
         test.ok(db.datom(repl.entry.value(e1, "1")))
         test.ok(db.datom(repl.entry.value(e2, "2")))
+    end
+
+    test("the ninth row creates a clock morph and one undo removes it")::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(m)
+        db.command.execute(_, demo.morph.new.open(s, m))
+        // the clock constructor sorts ninth in id order: its band is the
+        // ninth row, y 116..130 (4-pixel pad, 14-pixel rows; ADR-0232)
+        test.deliver(m, ui.event.click(point(100.0, 123.0)))
+        test.fail(db.datom(ui.morph.view(m, _)))
+        db.datom(ui.screen.selected(s, n))
+        test.fail(n = m)
+        test.ok(db.datom(ui.morph.view(n, demo.clock())))
+        test.ok(db.datom(ui.morph.value(n, demo.clock())))
+        test.ok(db.datom(ui.morph.size(n, size(96.0, 22.0))))
+        test.ok(db.datom(ui.morph.parent(n, s)))
+        test.fail(db.datom(ui.screen.mode(s, _)))
+        db.datom(pick_tx, db.tx.command(), demo.morph.new.clock(s, n))
+        db.command.execute(_, db.tx.undo(pick_tx))
+        test.fail(db.datom(n, ui.morph.view(), _))
+        test.ok(db.datom(ui.morph.view(m, ui.picker())))
+        test.ok(db.datom(ui.screen.selected(s, m)))
     end
 
 )
@@ -7347,6 +7371,14 @@ demo.board.graphics(
     db.label("graphics")
 )
 
+// Refs: adr/0232-the-clock-view-and-the-constructor.md (ADR-0232)
+demo.board.clock(
+    db.id("c3c07861-5f02-4808-9a42-0083c8241852")
+    db.schema(ui.board())
+    db.label("clock")
+    test.screenshot("docs/screenshots/demo.board.clock.png")
+)
+
 demo.morph.home.doc(
     db.id("01a22e1e-620a-71c2-9aed-134edce4a657")
     db.schema(ui.morph())
@@ -7586,6 +7618,157 @@ demo.morph.text.card(
     ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.text())
     ui.morph.value("a morph")
+)
+
+// Refs: adr/0232-the-clock-view-and-the-constructor.md (ADR-0232)
+//   adr/0231-the-display-loop-wake-and-the-ambient-read.md (ADR-0231)
+demo.clock.format(
+    db.id("93a3b71d-5a5a-40e6-a21e-399b36f3bf93")
+    db.doc([
+        text.para([
+            "The clock's integer-arithmetic formatting recipe: ",
+            text.code("demo.clock.format(out, t)"),
+            " binds out to the UTC wall-clock digits ",
+            text.code("HH:MM:SS"),
+            " for a raw Unix second t -- day-seconds by ",
+            text.link(int.mod()),
+            ", hours, minutes, and seconds by ",
+            text.link(int.div()),
+            " and ",
+            text.link(int.mod()),
+            ", each field left-padded to two digits with ",
+            text.link(string.pad_start()),
+            ". Pure, no civil formatting or zones: the demo's stopgap arithmetic over ",
+            text.link(env.unix()),
+            "'s raw seconds (",
+            text.link("backlog/697d0e12f381-time-model.md", ["#697d0e12f381"]),
+            " owns the time model)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, t]::
+        int.mod(s, t, 86400)
+        int.div(h, s, 3600)
+        int.div(mm, s, 60)
+        int.mod(m, mm, 60)
+        int.mod(sec, s, 60)
+        string.display(hs, h)
+        string.pad_start(hh, hs, 2, "0")
+        string.display(ms, m)
+        string.pad_start(mm2, ms, 2, "0")
+        string.display(ss, sec)
+        string.pad_start(ss2, ss, 2, "0")
+        string.concat(c1, hh, ":")
+        string.concat(c2, c1, mm2)
+        string.concat(c3, c2, ":")
+        string.concat(out, c3, ss2)
+    end
+
+    test("the format recipe binds exact UTC digits")::
+        demo.clock.format(z, 0)
+        test.eq("00:00:00", z)
+        demo.clock.format(a, 1700000000)
+        test.eq("22:13:20", a)
+        demo.clock.format(b, 86399)
+        test.eq("23:59:59", b)
+        demo.clock.format(c, 3661)
+        test.eq("01:01:01", c)
+    end
+)
+
+// Refs: adr/0232-the-clock-view-and-the-constructor.md (ADR-0232)
+//   adr/0231-the-display-loop-wake-and-the-ambient-read.md (ADR-0231)
+demo.clock(
+    db.id("2e7c4d72-4748-4739-b7fc-8986e3fd4a1e")
+    db.doc([
+        text.para([
+            "The demo clock view: ",
+            text.code("demo.clock()"),
+            " renders the pass-seeded ",
+            text.link(env.unix()),
+            " second through ",
+            text.link(demo.clock.format()),
+            " as ",
+            text.code("HH:MM:SS"),
+            " digits on a card, the view's 1000 ms ",
+            text.link(ui.view.tick()),
+            " subscription making passes frequent. Every invocation in one render pass reads the same seed, so two clock morphs on one screen cannot disagree; transaction renders seed too, so the clock is current at every pass, not only on wakes. The morph value is the constant box ",
+            text.code("demo.clock()"),
+            " -- a type tag, not stored time; no clock state exists in the database. The face is ",
+            text.link(demo.style.card()),
+            " with ",
+            text.link(demo.style.body()),
+            " digits at inset ",
+            text.code("point(4.0, 4.0)"),
+            ", and the size convention is ",
+            text.code("size(96.0, 22.0)"),
+            ". Wakes are render triggers only: the view stamps nothing, and no handler exists."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema(ui.view())
+    ui.view.of(demo.clock())
+    ui.view.tick(1000)
+
+    ui.view.render(tree, morph)::
+        env.unix(t)
+        demo.clock.format(s, t)
+        db.datom(ui.morph.size(morph, size(w, h)))
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            },
+            [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => demo.style.card()
+                })
+                ui.text({
+                    ui.text.position() => point(4.0, 4.0)
+                    ui.text.style() => demo.style.body()
+                }, s)
+            ]
+        )
+    end
+
+    test("the clock renders the seeded second as card digits and declares the tick")::
+        uuid.now(m)
+        db.transact(_, [
+            [m, ui.morph.view(), demo.clock()]
+            [m, ui.morph.value(), demo.clock()]
+            [m, ui.morph.size(), size(96.0, 22.0)]
+        ])
+        db.datom(ui.view.render(demo.clock(), clause))
+        apply([tree, m], clause)
+        ui.section(props, kids) = tree
+        map.get(ok(size(96.0, 22.0)), props, ui.section.size())
+        kids = [bg, txt]
+        ui.rect(rprops) = bg
+        map.get(ok(demo.style.card()), rprops, ui.rect.style())
+        ui.text(tprops, clock) = txt
+        map.get(ok(demo.style.body()), tprops, ui.text.style())
+        map.get(ok(point(4.0, 4.0)), tprops, ui.text.position())
+        env.unix(t)
+        demo.clock.format(expected, t)
+        test.eq(expected, clock)
+        test.ok(db.datom(demo.clock(), ui.view.tick(), 1000))
+        test.ok(ui.view.fits(demo.clock(), demo.clock()))
+    end
+)
+
+// Refs: adr/0232-the-clock-view-and-the-constructor.md (ADR-0232)
+demo.morph.clock(
+    db.id("a329dbc2-629f-4f30-afdc-a6d2860cc143")
+    db.schema(ui.morph())
+    test.screenshot("docs/screenshots/demo.morph.clock.png")
+    ui.morph.view(demo.clock())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(96.0, 22.0))
+    ui.morph.parent(demo.board.clock())
+    ui.morph.value(demo.clock())
 )
 
 // Refs: adr/0060-stored-queries.md (ADR-0060)
@@ -18629,7 +18812,19 @@ demo.morph.home.link.games(
     db.label("games")
 )
 
-// Refs: adr/0224-the-match3-view.md (ADR-0224)
+// Refs: adr/0232-the-clock-view-and-the-constructor.md (ADR-0232)
+demo.morph.home.link.clock(
+    db.id("31ff916b-8d56-4254-89c7-a9392ab578e3")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(688.0, 156.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.clock(), {}))
+    db.label("clock")
+)
+
+// Refs: adr-0224-the-match3-view.md (ADR-0224)
 demo.morph.new.match3(
     db.id("803f27fe-ec28-4cd8-a299-ba1ce2b45b4f")
     db.doc([
@@ -19339,3 +19534,79 @@ demo.morph.gallery.animation.cycle.spin(
     demo.animation.origin(2)
     demo.animation.run(8)
 )
+
+// Refs: adr-0232-the-clock-view-and-the-constructor.md (ADR-0232)
+//   adr/0213-the-color-constructor-and-the-create-and-mount-skeleton.md (ADR-0213)
+demo.morph.new.clock(
+    db.id("f90dbf05-08bd-447b-98a5-7a7dd9a4fc18")
+    db.doc([
+        text.para([
+            "Create a clock morph: ",
+            text.code("demo.morph.new.clock(screen, new)"),
+            " -- the degenerate no-form constructor: one command mounts the punned ",
+            text.link(demo.clock()),
+            " view on the screen over the constant box ",
+            text.code("demo.clock()"),
+            " in its ",
+            text.code("size(96.0, 22.0)"),
+            " frame, selected with ",
+            text.link(ui.screen.mode()),
+            " retracted. The writes ride the shared ",
+            text.link(demo.create.mount()),
+            " skeleton around the standard ",
+            text.link(ui.morph.create()),
+            " writer; the clock family counts its own siblings in the cascade, and the fresh id is minted at the gesture by the menu's rows-are-commands walk while the batch clause stays pure."
+        ])
+        text.para([
+            "The registration: a ",
+            text.link(db.create()),
+            " member whose ",
+            text.link(db.create.type()),
+            " names the product ",
+            text.code("demo.clock()"),
+            " and whose row label is its type head through ",
+            text.link(demo.create.row_label()),
+            "; no label attr is minted. The registry lists nine constructors, the clock row ninth; the nine-row menu is ",
+            text.code("8 + 14 * 9 = 134"),
+            " pixels at width 200 (ADR-0232)."
+        ])
+    ])
+    db.schema(db.command())
+    db.schema(db.create())
+    db.create.type(demo.clock())
+    db.shape([ui.screen(), ui.morph()])
+
+    db.command.batch(batch, screen, new)::
+        params = [[ui.morph.size(), size(96.0, 22.0)]]
+        demo.create.mount(batch, new, demo.clock(), demo.clock(), screen, params, [demo.clock()])
+    end
+
+    test("the constructor mounts the clock view, cascades, and undoes in one step")::
+        test.ok(db.datom(db.schema(demo.morph.new.clock(), db.create())))
+        test.ok(db.datom(db.create.type(demo.morph.new.clock(), demo.clock())))
+        test.screen(s, b, 280.0, 140.0)
+        db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
+        uuid.now(n)
+        db.command.execute(tx, demo.morph.new.clock(s, n))
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(demo.morph.new.clock(s, n), stamp)
+        test.ok(db.datom(ui.morph.value(n, demo.clock())))
+        test.ok(db.datom(ui.morph.view(n, demo.clock())))
+        test.ok(db.datom(ui.morph.parent(n, s)))
+        test.ok(db.datom(ui.morph.size(n, size(96.0, 22.0))))
+        test.ok(db.datom(ui.screen.selected(s, n)))
+        test.fail(db.datom(ui.screen.mode(s, _)))
+        // the cascade: a second clock mounts 20 logical pixels down-right
+        uuid.now(n2)
+        db.command.execute(_, demo.morph.new.clock(s, n2))
+        db.datom(ui.morph.position(n2, point(p2x, p2y)))
+        db.datom(ui.morph.position(n, point(p1x, p1y)))
+        test.eq(p2x, p1x + 20.0)
+        test.eq(p2y, p1y + 20.0)
+        // one undo removes the mounted clock
+        db.command.execute(_, db.tx.undo(tx))
+        test.fail(db.datom(n, ui.morph.view(), _))
+        test.fail(db.datom(n, ui.morph.value(), _))
+    end
+)
+

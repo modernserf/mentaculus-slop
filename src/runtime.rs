@@ -364,6 +364,17 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
     if id(m, "demo.board.gallery.animation").is_err() || id(m, "demo.animation.cycle").is_err() {
         return false;
     }
+    // ADR-0232's clock: a log seeded before it re-lands the demo
+    // definitions once so the punned clock view, its format recipe, the
+    // clock board and morph, and the registry constructor arrive.
+    if id(m, "demo.clock").is_err()
+        || id(m, "demo.clock.format").is_err()
+        || id(m, "demo.board.clock").is_err()
+        || id(m, "demo.morph.clock").is_err()
+        || id(m, "demo.morph.new.clock").is_err()
+    {
+        return false;
+    }
     // ADR-0227/0228's bitmap-editor controls and palette: a log seeded
     // before them re-lands the demo definitions once so the declared params,
     // the inspector section, and the palette grid arrive.
@@ -3036,7 +3047,14 @@ fn ring_section(m: &Machine, ids: &Ids, morph: uuid::Uuid, tone: bool) -> Result
 pub(crate) fn render_isolated(m: &mut Machine, morph: uuid::Uuid) -> Result<Value, String> {
     let ids = Ids::resolve(m)?;
     let size = one_attr(m, morph, ids.morph_size, "ui.morph.size")?;
-    let tree = view_tree(m, &ids, morph)?;
+    // The reference pin (ADR-0231): an isolated render is a reference path
+    // (the morph-carrier golden and its tests), so its pass is seeded at
+    // REFERENCE_UNIX like the driver's golden renders — a clock-bearing
+    // morph's golden is deterministic and seed-stamped, never host-time.
+    m.set_env_pass(Some(REFERENCE_UNIX));
+    let tree = view_tree(m, &ids, morph);
+    m.set_env_pass(None);
+    let tree = tree?;
     let mut props = PropBuilder::new();
     props.set(ids.sec_position, geometry(ids.point, 0.0, 0.0));
     props.set(ids.sec_size, size);
@@ -3355,7 +3373,7 @@ fn subtree_captures(
 /// The home board's launch buttons, in the boards' definition order in
 /// demo.mnt (the labels are the boards' `db.label`s): the showcase
 /// boards first, the gallery boards after.
-const HOME_LINKS: [&str; 21] = [
+const HOME_LINKS: [&str; 22] = [
     "demo.morph.home.link.text",
     "demo.morph.home.link.graphics",
     "demo.morph.home.link.buttons",
@@ -3377,6 +3395,7 @@ const HOME_LINKS: [&str; 21] = [
     "demo.morph.home.link.themes",
     "demo.morph.home.link.sound",
     "demo.morph.home.link.games",
+    "demo.morph.home.link.clock",
 ];
 
 /// a session whose demo data predates the file has its own entities under
@@ -7627,6 +7646,83 @@ mod driver_tests {
     }
 
     #[test]
+    fn clock_is_current_at_every_transaction_render_and_closing_it_disarms() {
+        // ADR-0232 (with ADR-0231): a transaction render seeds the pass too,
+        // so the clock is current after any commit; closing the subscribed
+        // morph (retracting its parent) removes the only subscription, and
+        // the next render disarms the timer.
+        let mut d = driver();
+        let clock = add_morph(
+            &mut d,
+            "fixture.board",
+            "fixture.clock",
+            "clock",
+            20.0,
+            20.0,
+            96.0,
+            40.0,
+        );
+        let msgs = d.render_at(1000).expect("first render");
+        let mut comp = Compositor::new();
+        comp.apply_log(&msgs);
+        let root = d.root_id().expect("root");
+        assert!(all_texts(&comp, root).contains(&"1000".to_string()));
+        assert_eq!(d.tick_ms(), Some(1000));
+
+        // An unrelated transaction (move the morph), then a transaction
+        // render at a fresh seed: the clock tracks that seed.
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let old = d
+            .machine
+            .checkout
+            .attr_values(clock, ids.morph_position)
+            .into_iter()
+            .next()
+            .expect("position");
+        d.machine
+            .transact(
+                vec![
+                    (crate::db::Op::Retract, clock, ids.morph_position, old),
+                    (
+                        crate::db::Op::Assert,
+                        clock,
+                        ids.morph_position,
+                        geometry(ids.point, 30.0, 30.0),
+                    ),
+                ],
+                Value::string("move the clock".into()),
+            )
+            .expect("move commits");
+        let msgs = d.render_at(1001).expect("transaction render");
+        comp.apply_log(&msgs);
+        assert!(
+            all_texts(&comp, root).contains(&"1001".to_string()),
+            "a transaction render seeds the clock too"
+        );
+
+        // Close the clock morph: no presented view subscribes afterward,
+        // so the next render disarms and a wake is a no-op.
+        let parent = d
+            .machine
+            .checkout
+            .attr_values(clock, ids.morph_parent)
+            .into_iter()
+            .next()
+            .expect("parent");
+        d.machine
+            .transact(
+                vec![(crate::db::Op::Retract, clock, ids.morph_parent, parent)],
+                Value::string("close the clock".into()),
+            )
+            .expect("close commits");
+        let msgs = d.render_at(1002).expect("render after close");
+        comp.apply_log(&msgs);
+        assert_eq!(d.tick_ms(), None, "closing the clock disarms the timer");
+        let after = d.wake(1003).expect("wake");
+        assert!(after.is_empty(), "a closed clock's board does not wake");
+    }
+
+    #[test]
     fn one_seed_per_pass_and_env_unix_binds_the_pin() {
         // ADR-0231: two clocks in one render pass read the same second —
         // the driver's single seed, not per-view host-clock reads.
@@ -7943,6 +8039,27 @@ mod demo_boot_tests {
         comp.apply_log(&msgs);
     }
 
+    fn texts_in(comp: &Compositor, id: render::Id, out: &mut Vec<String>) {
+        if let Some(ops) = comp.section_ops(id) {
+            for op in ops {
+                if let render::DrawOp::Text { text, .. } = op {
+                    out.push(text.clone());
+                }
+            }
+        }
+        if let Some(sec) = comp.section(id) {
+            for child in &sec.children {
+                texts_in(comp, *child, out);
+            }
+        }
+    }
+
+    fn scene_texts(comp: &Compositor, root: render::Id) -> Vec<String> {
+        let mut out = Vec::new();
+        texts_in(comp, root, &mut out);
+        out
+    }
+
     fn set_editor_bitmap(
         d: &mut Driver,
         editor: uuid::Uuid,
@@ -8148,6 +8265,74 @@ mod demo_boot_tests {
             Some(editor),
             "the pick returns the selection to the editor"
         );
+    }
+
+    #[test]
+    fn demo_clock_board_wakes_stampless_and_closing_disarms() {
+        // ADR-0232's delivery-path probe: the home board has no subscription
+        // (the timer idles); presenting the clock board arms the 1 s tick and
+        // renders the reference seed's digits; a wake advances the clock with
+        // no transaction or datom added; closing the clock morph disarms it.
+        let mut d = driver();
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let clock_board = id(&d.machine, "demo.board.clock").expect("clock board");
+        let clock = id(&d.machine, "demo.morph.clock").expect("clock morph");
+        let home = d.render_at(REFERENCE_UNIX).expect("home render");
+        let mut comp = Compositor::new();
+        comp.apply_log(&home);
+        assert_eq!(d.tick_ms(), None, "the home board subscribes nothing");
+
+        present_board(&mut d, &ids, screen, clock_board, "demo clock driver test")
+            .expect("present the clock board");
+        let msgs = d.render_at(REFERENCE_UNIX).expect("clock board render");
+        comp.apply_log(&msgs);
+        let root = d.root_id().expect("root");
+        assert_eq!(d.tick_ms(), Some(1000), "the clock board arms the timer");
+        assert!(
+            scene_texts(&comp, root).contains(&"22:13:20".to_string()),
+            "the clock renders the reference seed: {:?}",
+            scene_texts(&comp, root)
+        );
+
+        let tx_before: Vec<_> = d
+            .machine
+            .checkout
+            .datoms(None, None, None)
+            .map(|d| d.tx)
+            .collect();
+        let datoms_before = d.machine.checkout.datoms(None, None, None).count();
+        let deltas = d.wake(REFERENCE_UNIX + 1).expect("wake");
+        assert!(!deltas.is_empty(), "a changed second emits deltas");
+        comp.apply_log(&deltas);
+        assert!(
+            scene_texts(&comp, root).contains(&"22:13:21".to_string()),
+            "the wake repaints the next second"
+        );
+        let tx_after: Vec<_> = d
+            .machine
+            .checkout
+            .datoms(None, None, None)
+            .map(|d| d.tx)
+            .collect();
+        assert_eq!(tx_before, tx_after, "a wake stamps no transaction");
+        assert_eq!(
+            d.machine.checkout.datoms(None, None, None).count(),
+            datoms_before,
+            "a wake writes no datom (undo/history untouched)"
+        );
+
+        // Close the clock morph through the ordinary command channel.
+        let close = Value::box_(
+            id(&d.machine, "demo.morph.close").expect("close command"),
+            vec![Value::box_(clock, Vec::new())],
+        );
+        machinery_execute(&mut d.machine, close).expect("the close commits");
+        let msgs = d.render_at(REFERENCE_UNIX + 2).expect("post-close render");
+        comp.apply_log(&msgs);
+        assert_eq!(d.tick_ms(), None, "closing the clock disarms the timer");
+        let after = d.wake(REFERENCE_UNIX + 3).expect("wake");
+        assert!(after.is_empty(), "a closed clock's board does not wake");
     }
 
     #[test]

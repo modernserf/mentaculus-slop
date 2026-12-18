@@ -283,6 +283,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0229 — The palette mount and one-stamp pick — demo.palette.open, the mode handoff, and the ui.view.param.set pick through ui.picker.run](adr/0229-the-palette-mount-and-pick.md)
 - [0230 — The standard library under `mnt/` — the split layout, the multi-source batch loader, and the web ABI v2 bundle](adr/0230-stdlib-relocation-and-multi-source-load.md)
 - [0231 — The display-loop wake and the ambient read — non-transaction render triggers and the seeded render environment](adr/0231-the-display-loop-wake-and-the-ambient-read.md)
+- [0232 — The clock view and the constructor — the seeded `demo.clock` morph, `demo.board.clock`, the seed-stamped goldens, and the ninth registry row](adr/0232-the-clock-view-and-the-constructor.md)
 - [0233 — The looping step phase — wrap mode on `ui.step`, the resting frame, and the bitmap-frames helper](adr/0233-the-looping-step-phase.md)
 - [0234 — The palette cycle phase — `ui.section.cycle`, paint-time slot rotation, and the theme2 specimens](adr/0234-the-palette-cycle-phase.md)
 
@@ -375,3 +376,4 @@ The backlog is the single home for work not yet done — both undecided question
 - [#e6748924f773 — Scheduler clone costs beyond the shared task view](backlog/e6748924f773-scheduler-clone-costs.md)
 - [#3ca875db9c8b — Session roster and picker: reopen a session](backlog/3ca875db9c8b-session-roster-picker.md)
 - [#f82f7013b200 — Promote demo.editor.bitmap to a standard bitmap.editor view](backlog/f82f7013b200-bitmap-editor-promotion.md)
+- [#096560bef2f4 — Per-frame wake granularity](backlog/096560bef2f4-per-frame-wake-granularity.md)

@@ -163,6 +163,50 @@ const MAGIC = Buffer.from([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]);
   }
   console.log('reload replays identically:', msgs2.length, 'messages');
 
+  // The clock (ADR-0232): presenting the clock board arms the 1 s timer,
+  // the first seed paints the clock face, and a wake advances it with no
+  // transaction; the same second is quiet. The board link's frame section
+  // is located from the boot log's section tree by its stored geometry
+  // (the link sits in the off-screen third home column).
+  const clockLink = msgs
+    .map((m) => m.UpsertSection)
+    .find(
+      (s) =>
+        s &&
+        s.position.x === 688 &&
+        s.position.y === 156 &&
+        s.size.w === 148 &&
+        s.size.h === 30,
+    );
+  if (!clockLink) throw new Error('the clock home link section is missing from the boot log');
+  const nav = JSON.parse(
+    session.deliverBatch(
+      JSON.stringify([
+        { section: Number(clockLink.id), kind: { Click: { at: { x: 10.0, y: 10.0 }, tag: null } } },
+      ]),
+    ),
+  );
+  if (!nav.msgs || !nav.msgs.length) throw new Error('the clock link navigation emitted nothing');
+  if (session.tickMs() !== 1000) {
+    throw new Error(`the clock board did not arm tickMs 1000: ${session.tickMs()}`);
+  }
+  if (!JSON.parse(session.rects()).some((r) => r.ident === 'demo.morph.clock')) {
+    throw new Error('the clock morph is missing after navigating to its board');
+  }
+  const firstWake = JSON.parse(session.wake(1700000000));
+  if (!firstWake.msgs || !firstWake.msgs.length) {
+    throw new Error('the first clock wake emitted no deltas');
+  }
+  const sameSecond = JSON.parse(session.wake(1700000000));
+  if (sameSecond.msgs && sameSecond.msgs.length) {
+    throw new Error('a same-second wake emitted deltas');
+  }
+  const nextSecond = JSON.parse(session.wake(1700000001));
+  if (!nextSecond.msgs || !nextSecond.msgs.length) {
+    throw new Error('the next clock second emitted no deltas');
+  }
+  console.log('clock: board navigation arms tickMs 1000; wakes advance and same-second is quiet');
+
   // The step phase over the wire and ABI (ADR-0225, ADR-0233): a section's
   // step prop round-trips through JSON, the compositor latches the browser
   // clock and exposes the rAF gate, wrap mode loops without a last frame, and

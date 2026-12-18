@@ -61,4 +61,4 @@ The naive clock needs two separable pieces, and each is independently useful:
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 - No known merge-order dependency on other open workstreams.
 
-Status: slice 1 landed (ADR-0231, the wake + seeded environment, machinery, driver tests, web timer wiring, and doc sync) — awaiting human review before slice 2 begins.
+Status: merged into main on 2026-12-17.

@@ -895,6 +895,7 @@ mod tests {
         assert_eq!(
             goldens.iter().map(|g| g.path.as_str()).collect::<Vec<_>>(),
             vec![
+                "docs/screenshots/demo.board.clock.png",
                 "docs/screenshots/demo.board.gallery.animation.png",
                 "docs/screenshots/demo.board.gallery.bitmap.png",
                 "docs/screenshots/demo.board.gallery.button.png",
@@ -918,6 +919,7 @@ mod tests {
                 "docs/screenshots/demo.board.gallery.views.png",
                 "docs/screenshots/demo.board.games.png",
                 "docs/screenshots/demo.board.slideshow.png",
+                "docs/screenshots/demo.morph.clock.png",
                 "docs/screenshots/demo.morph.games.match3.png",
                 "docs/screenshots/demo.morph.graphics.gallery.png",
                 "docs/screenshots/demo.morph.graphics.pattern.editor.png",
@@ -933,6 +935,7 @@ mod tests {
         // boards (ADR-0065; the pretty board ADR-0077's, the font board
         // ADR-0078's)
         let names = [
+            ("demo.board.clock", Carrier::Board),
             ("demo.board.gallery.animation", Carrier::Board),
             ("demo.board.gallery.bitmap", Carrier::Board),
             ("demo.board.gallery.button", Carrier::Board),
@@ -956,6 +959,7 @@ mod tests {
             ("demo.board.gallery.views", Carrier::Board),
             ("demo.board.games", Carrier::Board),
             ("demo.board.slideshow", Carrier::Board),
+            ("demo.morph.clock", Carrier::Morph),
             ("demo.morph.games.match3", Carrier::Morph),
             ("demo.morph.graphics.gallery", Carrier::Morph),
             ("demo.morph.graphics.pattern.editor", Carrier::Morph),
