@@ -248,6 +248,11 @@ pub const HEAD_NAMES: &[&str] = &[
     "random",
     "random.in_range",
     "uuid.now",
+    // ADR-0231: the inward boundary-sourced ambient read (`env.unix(out)`) —
+    // a reserved head read directly, not a send-through builtin: no provide
+    // extent, no cancellation interaction. Feeds the lowering collision check
+    // and seeds the printer like its siblings.
+    "env.unix",
     // The sound play effect (ADR-0174): a send-through builtin on the log
     // mechanic — the native root handler enqueues the play for the worker's
     // out-of-band audio seam, and a user provide shadows it. Reserved so no
@@ -1077,6 +1082,22 @@ pub fn uuid_now1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
         crate::idents::id("uuid.now"),
         vec![v],
     ))
+}
+
+/// `env.unix/1` — the inward boundary-sourced ambient read (ADR-0231):
+/// `env.unix(out)` unifies out against the pass's seeded Unix second (raw
+/// integer seconds since the epoch, UTC). Unlike its outward siblings
+/// (`ui.focus`, `uuid.now`) this is NOT a `use` send: no provide extent is
+/// consulted and cancellation is not observed — the builtin reads the
+/// invocation context's ambient seed directly. Always binds and never fails
+/// while the env is readable (a bound out that disagrees is ordinary
+/// unification failure); inside a handler delivery the ambient env is
+/// unavailable in v1, so the read fails.
+pub fn env_unix1(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let Some(seed) = m.ambient_unix() else {
+        return Flow::Fail;
+    };
+    unify_out(m, &args[0], Value::int(seed))
 }
 
 /// `ui.focus(morph)` / `ui.unfocus()` — the display-state sends (ADR-0054

@@ -365,6 +365,46 @@ let catchupJson = '[]';
 let rootId = 0;
 let bootError = null;
 const ports = new Set();
+// The wake timer (ADR-0231): armed only while a presented view subscribes
+// (`ui.view.tick`), with the assembled interval the session reports after
+// each render. The timer lives here, never inside the machine, and the
+// goldens/reference driver never tick.
+let tickTimer = null;
+let tickArmMs = 0;
+
+function disarmTick() {
+  if (tickTimer !== null) {
+    clearTimeout(tickTimer);
+    tickTimer = null;
+  }
+  tickArmMs = 0;
+}
+
+function syncTickTimer() {
+  if (!session || booting || resetting || closing) {
+    disarmTick();
+    return;
+  }
+  const want = session.tickMs() | 0;
+  if (want === tickArmMs && (want === 0 || tickTimer !== null)) return;
+  disarmTick();
+  if (want <= 0) return;
+  tickArmMs = want;
+  tickTimer = setTimeout(() => {
+    tickTimer = null;
+    tickArmMs = 0;
+    if (!session || booting || resetting || closing) return;
+    try {
+      const batch = markSync('wake', undefined, () =>
+        session.wake(Math.floor(Date.now() / 1000)),
+      );
+      broadcast(batch);
+    } catch (e) {
+      console.error('[mentaculus] wake failed:', e);
+      syncTickTimer();
+    }
+  }, want);
+}
 
 /// A zero-delay turn: lets a queued status post reach the windows (and lets
 /// their text update paint) before a synchronous WASM call blocks this realm.
@@ -496,6 +536,7 @@ async function fetchBootSources() {
 
 async function resetSession() {
   if (resetting || closing || booting) return;
+  disarmTick();
   resetting = true;
   try {
     reportPhase('resetting', 'resetting session');
@@ -524,9 +565,11 @@ async function resetSession() {
     }
     clearPhase();
     resetting = false;
+    syncTickTimer();
   } catch (e) {
     resetting = false;
     clearPhase();
+    disarmTick();
     console.error('[mentaculus] reset failed:', e);
     const message = String(e && e.message ? e.message : e);
     for (const port of ports) port.postMessage({ type: 'error', message });
@@ -594,6 +637,7 @@ async function boot() {
   if (closing) return;
   reportPhase('ready', 'ready');
   clearPhase();
+  syncTickTimer();
   ready();
 }
 
@@ -638,6 +682,7 @@ function broadcast(json) {
   // into window.__perf.wmarks (separate performance realms).
   const marks = wmarks.splice(0);
   for (const port of ports) port.postMessage({ type: 'deltas', json, rects, sections, embeds, marks });
+  syncTickTimer();
 }
 
 onconnect = (e) => {
@@ -750,6 +795,7 @@ function handleInner(port, m) {
     if (closing || resetting) return; // one close at a time; let a reset land first
     console.log('[mentaculus] restart requested — closing for a fresh spawn');
     closing = true;
+    disarmTick();
     clearPhase();
     for (const port of ports) port.postMessage({ type: 'status', phase: 'restarting', label: 'restarting worker' });
     for (const port of ports) port.postMessage({ type: 'restarting', stamp: coreStamp });

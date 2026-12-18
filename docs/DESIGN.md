@@ -282,6 +282,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0228 — The palette entity and the swatch-grid view — an ordered rgba8 list plus stored query, declared rows/target params, and the shared cell geometry](adr/0228-the-palette-entity-and-grid.md)
 - [0229 — The palette mount and one-stamp pick — demo.palette.open, the mode handoff, and the ui.view.param.set pick through ui.picker.run](adr/0229-the-palette-mount-and-pick.md)
 - [0230 — The standard library under `mnt/` — the split layout, the multi-source batch loader, and the web ABI v2 bundle](adr/0230-stdlib-relocation-and-multi-source-load.md)
+- [0231 — The display-loop wake and the ambient read — non-transaction render triggers and the seeded render environment](adr/0231-the-display-loop-wake-and-the-ambient-read.md)
 - [0233 — The looping step phase — wrap mode on `ui.step`, the resting frame, and the bitmap-frames helper](adr/0233-the-looping-step-phase.md)
 - [0234 — The palette cycle phase — `ui.section.cycle`, paint-time slot rotation, and the theme2 specimens](adr/0234-the-palette-cycle-phase.md)
 

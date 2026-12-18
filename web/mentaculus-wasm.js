@@ -155,6 +155,16 @@
           const n = x.ment_render(sptr);
           return this.takeStagedStr(n);
         },
+        // The wake trigger (ADR-0231): one non-transaction render pass at the
+        // given Unix second; returns the delta batch JSON. The Worker's timer
+        // calls this while a presented view subscribes.
+        wake: (unixSecs) => {
+          const n = x.ment_wake(sptr, unixSecs);
+          return this.takeStagedStr(n);
+        },
+        // The assembled wake interval in ms (0 = no subscription; the Worker
+        // disarms its timer).
+        tickMs: () => x.ment_tick_ms(sptr),
         deliverBatch: (eventsJson) => {
           const [p, l] = this.writeStr(eventsJson);
           const n = x.ment_deliver_batch(sptr, p, l);

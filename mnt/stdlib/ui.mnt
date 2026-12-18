@@ -11624,3 +11624,27 @@ ui.view.song.marks(
         )
     end
 )
+
+// Refs: adr/0231-the-display-loop-wake-and-the-ambient-read.md (ADR-0231)
+ui.view.tick(
+    db.id("01a28700-75b5-718a-8cd5-11625ce82662")
+    db.doc([
+        text.para([
+            "A view's wake subscription: one integer-millisecond datom on a ",
+            text.code("ui.view()"),
+            " entity declaring that the view wants the display driver to re-invoke the plane on a timer. Data, like ",
+            text.link(ui.view.param()),
+            " -- no dependency tracking: the view declares \"wake me,\" not what it reads. The driver reads the presented views' declarations at assembly, coalescing every subscription into one timer (the fastest subscribed rate wins, clamped to a floor of 250 milliseconds so the wake tier cannot blur into the browser-local ephemeral phases). A wake is a render trigger only: it re-invokes the plane at a seed and stamps nothing -- no event delivery, no command, no transaction. The browser shell arms the timer only while a presented view subscribes and disarms it at the next render when none does."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+
+    test()::
+        uuid.now(v)
+        db.transact(_, [[v, ui.view.tick(), 1000]])
+        test.ok(db.datom(v, ui.view.tick(), 1000))
+        test.fail(db.datom(v, ui.view.tick(), 500))
+    end
+)

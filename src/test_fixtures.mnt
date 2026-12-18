@@ -527,3 +527,58 @@ fixture.morph.chrome(
     ui.morph.parent(ui.screen.root())
     ui.morph.value("chrome")
 )
+
+// The clock views (ADR-0231): a render that reads the pass-seeded ambient
+// second through env.unix and paints it as text. `fixture.clock` declares a
+// 1000 ms wake subscription; `fixture.clock.bare` is the same render with no
+// subscription (the idle-rule control).
+fixture.clock(
+    db.id("01a28701-6c9f-7160-b4ba-f33f11ec8b45")
+    db.doc("the subscribed clock view: renders env.unix as text")
+    db.schema(ui.view())
+    ui.view.of(value())
+    ui.view.tick(1000)
+
+    ui.view.render(tree, morph)::
+        env.unix(t)
+        string.display(s, t)
+        db.pull(morph, [ui.morph.size(size(w, h))])
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            },
+            [
+                ui.text({
+                    ui.text.position() => point(2.0, 2.0)
+                    ui.text.style() => ui.doc.style.body()
+                }, s)
+            ]
+        )
+    end
+)
+
+fixture.clock.bare(
+    db.id("01a28701-6c9f-7160-b4ba-f3401bafb76f")
+    db.doc("the unsubscribed clock view: renders env.unix as text, no tick")
+    db.schema(ui.view())
+    ui.view.of(value())
+
+    ui.view.render(tree, morph)::
+        env.unix(t)
+        string.display(s, t)
+        db.pull(morph, [ui.morph.size(size(w, h))])
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            },
+            [
+                ui.text({
+                    ui.text.position() => point(2.0, 2.0)
+                    ui.text.style() => ui.doc.style.body()
+                }, s)
+            ]
+        )
+    end
+)

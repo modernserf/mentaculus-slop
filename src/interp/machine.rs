@@ -463,6 +463,20 @@ pub struct Machine {
     /// no-rollback rule) and never exposed to programs (ADR-0018 decision
     /// 1 — no generator value, seeding/splitting are handler concerns).
     rng: Rng,
+    /// The render pass's ambient seed (ADR-0231): `Some(seconds)` while the
+    /// display driver is inside a render pass, so every `env.unix` read in
+    /// the pass binds the same second. Outside a pass (`None`) a query
+    /// snapshots the host clock once at entry instead — the per-ask default
+    /// for REPL entries and test attrs.
+    env_pass: Option<i64>,
+    /// The running query's ambient `env.unix` seed: `Some(seconds)` when the
+    /// environment is readable, `None` when the invocation context suppresses
+    /// it (handler deliveries in v1 — ADR-0231). Reset per query entry.
+    env_unix: Option<i64>,
+    /// Whether the current entry context suppresses ambient env reads — the
+    /// driver's handler-delivery boundary sets it so handler clauses cannot
+    /// read the env in v1 (ADR-0231).
+    env_blocked: bool,
     /// The display-state sends (ADR-0054 decision 6): `ui.focus(m)` /
     /// `ui.unfocus()` land here through `send`'s native fallthrough — the
     /// `log` mechanic — and the display driver drains the queue after each
@@ -792,6 +806,9 @@ impl Machine {
             audio_transport_sent: None,
             audio_mix_sent: None,
             rng: Rng::from_entropy(),
+            env_pass: None,
+            env_unix: None,
+            env_blocked: false,
             #[cfg(test)]
             registered: std::collections::HashMap::new(),
         };
@@ -1065,6 +1082,28 @@ impl Machine {
         self.emitted.drain(..).collect()
     }
 
+    /// The ambient render-pass seed (ADR-0231): the driver installs the
+    /// pass's host-clock second once at pass start and clears it after;
+    /// `env.unix` reads it through each invocation's query entry.
+    pub(crate) fn set_env_pass(&mut self, seed: Option<i64>) {
+        self.env_pass = seed;
+    }
+
+    /// The running query's ambient `env.unix` seed (ADR-0231), if the
+    /// invocation context allows the read.
+    pub(crate) fn ambient_unix(&self) -> Option<i64> {
+        self.env_unix
+    }
+
+    /// Suppress (or restore) ambient env reads for the next query entries —
+    /// the handler-delivery boundary's context switch (ADR-0231: handler
+    /// clauses cannot read the env in v1). Returns the previous flag.
+    pub(crate) fn set_env_blocked(&mut self, blocked: bool) -> bool {
+        let prev = self.env_blocked;
+        self.env_blocked = blocked;
+        prev
+    }
+
     /// Begin enumerating solutions of `predicate`, reporting `named` variables
     /// (display order) per solution. Resets the per-entry state: subst,
     /// pending predicates, choicepoints, `log` output, named variables — top-level
@@ -1151,6 +1190,16 @@ impl Machine {
         self.view = std::sync::Arc::new(self.checkout.clone());
         self.task_sink = sink;
         self.cancel = false;
+        // The ambient env seed (ADR-0231): constant for the whole entry —
+        // the render pass's seeded second inside a pass, the host clock's
+        // second at entry outside one, unavailable inside a handler delivery.
+        self.env_unix = if self.env_blocked {
+            None
+        } else if let Some(seed) = self.env_pass {
+            Some(seed)
+        } else {
+            Some((crate::ids::now_ms() / 1000) as i64)
+        };
         // The seeds (ADR-0062 decision 3): unified before the root task is
         // captured, so every branch of the query starts from them.
         for (id, value) in seeds {
@@ -2089,6 +2138,10 @@ impl Machine {
             ("random", 1) => builtins::random1(self, args, cont),
             ("random.in_range", 2) => builtins::random_in_range2(self, args, cont),
             ("uuid.now", 1) => builtins::uuid_now1(self, args, cont),
+            // ADR-0231: the inward boundary-sourced env read — a reserved
+            // head read directly (not a use send; no provide extent, no
+            // cancellation interaction).
+            ("env.unix", 1) => builtins::env_unix1(self, args, cont),
             // The display-state sends (ADR-0054 decision 6) dispatch on the
             // log mechanic too: the builtin sends through the channel, the
             // base handler above records the target, and a user provide on
@@ -3192,6 +3245,18 @@ impl Machine {
         let saved_servicing = std::mem::take(&mut self.servicing);
         let saved_receivers = self.receivers.clone();
         let saved_cancel = self.cancel;
+        let saved_env_unix = self.env_unix;
+        // A top-level enumeration (the glossary test runner's direct
+        // for_each_solution, ADR-0231) snapshots the ambient second the same
+        // way begin_query does; a nested collect inside a live query keeps
+        // its outer pass's seed, and a blocked handler context stays
+        // unavailable.
+        if self.env_unix.is_none() && !self.env_blocked {
+            self.env_unix = Some(
+                self.env_pass
+                    .unwrap_or((crate::ids::now_ms() / 1000) as i64),
+            );
+        }
         let saved_witness_seen = std::mem::take(&mut self.witness_seen);
         let saved_guard_decided = std::mem::take(&mut self.guard_decided);
         let saved_next_witness = self.next_witness;
@@ -3234,6 +3299,7 @@ impl Machine {
         self.servicing = saved_servicing;
         self.receivers = saved_receivers;
         self.cancel = saved_cancel;
+        self.env_unix = saved_env_unix;
         self.witness_seen = saved_witness_seen;
         self.guard_decided = saved_guard_decided;
         self.next_witness = saved_next_witness;
@@ -3547,6 +3613,7 @@ impl<'m> Solutions<'m> {
             view: std::mem::take(&mut m.view),
             task_sink: std::mem::take(&mut m.task_sink),
             cancel: std::mem::take(&mut m.cancel),
+            env_unix: m.env_unix.take(),
             sink: self.sink,
         }
     }
@@ -3582,6 +3649,9 @@ pub struct ParkedQuery {
     view: std::sync::Arc<Checkout>,
     task_sink: u64,
     cancel: bool,
+    /// The stream's ambient env seed (ADR-0231): preserved across park and
+    /// resume so `env.unix` stays constant within the query's pass.
+    env_unix: Option<i64>,
     /// The stream's root sink (fixed at ask time — see [`Solutions`]).
     sink: u64,
 }
@@ -3617,6 +3687,7 @@ impl Machine {
         self.view = parked.view;
         self.task_sink = parked.task_sink;
         self.cancel = parked.cancel;
+        self.env_unix = parked.env_unix;
         Solutions {
             machine: self,
             done: false,
@@ -8275,6 +8346,37 @@ span.b(
             };
             assert!(items.is_empty(), "{name} is a 0-item box");
         }
+    }
+
+    /// ADR-0231: `env.unix` is constant within a query, pinned by the
+    /// render pass's seed when one is installed, and unavailable to handler
+    /// deliveries (the blocked context fails the read).
+    #[test]
+    fn env_unix_is_constant_within_a_query_and_pass_pinned() {
+        let (results, _emitted) = run_with_log("env.unix(a) env.unix(b) a = b");
+        assert_eq!(solution_count(&results), 1, "two reads in one query agree");
+        let b = results[0].as_ref().unwrap();
+        assert!(int_binding(b, "a") > 0, "unix seconds are a positive int");
+
+        let items = parse_top("env.unix(t)").expect("parse failed");
+        let mut m = Machine::new();
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut m.idents).expect("lower failed");
+        m.set_env_pass(Some(1_700_000_000));
+        let sols: Vec<_> = m
+            .ask(predicate, named)
+            .map(|s| s.map(|sol| sol.bindings))
+            .collect();
+        assert_eq!(int_binding(sols[0].as_ref().unwrap(), "t"), 1_700_000_000);
+        m.set_env_pass(None);
+
+        let items = parse_top("env.unix(t)").expect("parse failed");
+        let (predicate, named) =
+            crate::interp::lower::lower(&items, &mut m.idents).expect("lower failed");
+        m.set_env_blocked(true);
+        let sols: Vec<_> = m.ask(predicate, named).collect();
+        assert!(sols.is_empty(), "handler contexts cannot read the env");
+        m.set_env_blocked(false);
     }
 
     /// ADR-0018 decision 4's mechanism: a provided handler shadows the

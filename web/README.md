@@ -111,6 +111,16 @@ remain the staleness remedies.
   slot-to-color mapping on the same paint clock with a per-section latch
   (phase 0 static under reduced motion and the reference path), the
   compositor's `stepping` gate staying alive while a multi-entry cycle runs.
+- **Wakes and the seeded environment** (ADR-0231): the display loop's
+  second trigger is an explicit wake entry, never a hidden timer in the
+  machine. The worker keeps one `setTimeout`, armed only while a presented
+  view declares `ui.view.tick(ms)` (the session's `tickMs()` export reports
+  the clamped fastest interval after every render); the callback calls
+  `session.wake(Math.floor(Date.now() / 1000))` and broadcasts the resulting
+  deltas, and boot/reset/restart disarm it. Each render pass carries one
+  seeded Unix second into every view invocation, read in-language through
+  the reserved-head `env.unix(out)`; the reference driver pins the seed and
+  never ticks.
 - **Conformance by construction**: each window instantiates the same Rust
   rasterizer the goldens pin (`src/render/`), so browser painting matches
   `render-demo`'s bytes by construction.
@@ -119,7 +129,8 @@ remain the staleness remedies.
   config raises the wasm stack to 32 MB. Load-bearing; do not remove.
 - **Vocabulary evolution (dev-phase posture)**: the stdlib's freshness
   probe names the current vocabulary's newest requirement
-  (`ui.cycle` today), so a log recorded by an older core re-lands the
+  (`ui.cycle`, `ui.view.tick`, and `env.unix` today), so a log recorded by
+  an older core re-lands the
   source on boot; `repair_screen` then defaults newly required
   screen attrs (a recorded frame — it runs once and replays
   deterministically). Repaired sessions keep their data but predate the

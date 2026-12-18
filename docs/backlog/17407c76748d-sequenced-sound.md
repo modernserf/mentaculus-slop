@@ -16,4 +16,6 @@ The cue-form `song` and its transport (stage 2) are landed: integer frames at `s
 - **Stage 5 — Tuned sample playback.** Loop points on the sound (an instrument sustains), a pitch/note slot (the float family needs `pow`/`exp`, which it lacks), `ui.event.key_up`, and a polyphonic clickable/typeable keyboard.
 - **Stage 6 — Note and control sequences.** Note spans and control lanes over time, a piano-roll editor on the landed move/resize gestures, a groovebox playing a looped pattern, then multi-pattern **arrangement**.
 
+A display-loop **wake** is a render trigger, not this item's language timer: wakes re-invoke views for display content and stamp nothing (ADR-0231), while stage 1's `wait`/alarm work is code that acts on time and remains here.
+
 The spine every stage inherits: musical time is integer frame counts at a declared rate (never stored floats); the scheduler is a pure plan function of (song, window, epoch); voices are machine-minted ids; the browser holds declared ephemeral phases (the playhead and the step phase, like the caret's blink) whose phase is time and never authoritative; the log stays proportional to intent, with no ticks; and the nouns — sound, event, pattern, track, instrument, song — are pinned once.

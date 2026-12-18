@@ -33,14 +33,25 @@
 //! is contained per morph: the frame drops from that emission and the error
 //! reports through the log channel; the rest of the plane renders.
 //!
-//! **Render once per quiescent batch** — drain the event backlog (one
-//! `provide` extent per event), then re-invoke every view on the plane and
-//! reconcile: whole-plane re-invocation with reconciler diffing, no
-//! dependency tracking (the ADR-0040 stance). The driver's returned messages
-//! are the reconciler's deltas plus the drained `ui.focus`/`ui.unfocus`
-//! display sends, translated into `SetFocus` on the owning frame (a morph
-//! with no rendered frame is a no-op, the ADR-0052 deleted-section
-//! precedent).
+//! **Render once per quiescent batch, and on a wake** (ADR-0231) — drain
+//! the event backlog (one `provide` extent per event), then re-invoke every
+//! view on the plane and reconcile: whole-plane re-invocation with
+//! reconciler diffing, no dependency tracking (the ADR-0040 stance). A
+//! **wake** is the second trigger: an explicit driver entry (`wake`) the
+//! browser timer calls while a presented view subscribes through
+//! `ui.view.tick(ms)` (floored at [`TICK_FLOOR`], coalesced to the fastest
+//! rate); it re-invokes the plane at a fresh seed and stamps nothing — no
+//! events, commands, or transactions. The driver's returned messages are
+//! the reconciler's deltas plus the drained `ui.focus`/`ui.unfocus` display
+//! sends, translated into `SetFocus` on the owning frame (a morph with no
+//! rendered frame is a no-op, the ADR-0052 deleted-section precedent).
+//!
+//! **One seed per render pass** — the pass reads the host clock once at
+//! start (a wake takes its second as the entry argument) and threads that
+//! seed into every invocation context; `env.unix(out)` (a reserved-head
+//! read, not a `use` send) binds the pass's raw Unix second. Render stays
+//! pure: it reads the checkout and the seeded environment, performs
+//! nothing.
 //!
 //! **Deliver** — a routed event arrives addressed to a section id the
 //! runtime itself assigned (ADR-0052 decision 5's envelope rule). The driver
@@ -184,6 +195,10 @@ pub fn load_vocabulary_sources(
         // ADR-0225's step-phase vocabulary: a log predating it re-lands so
         // the section prop and its frame selection resolve.
         && id(m, "ui.step").is_ok()
+        // ADR-0231's wake and ambient-read vocabulary: a log predating them
+        // re-lands so the subscription attr and its reserved builtin resolve.
+        && id(m, "ui.view.tick").is_ok()
+        && id(m, "env.unix").is_ok()
         // ADR-0233's looping step phase: wrap mode and the bitmap-frames
         // helper re-land so wrap declarations and gallery specimens resolve.
         && id(m, "ui.step.wrap").is_ok()
@@ -565,7 +580,23 @@ pub struct Driver {
     /// drained by `drain_repl_logs` at the web batch boundary (the native CLI
     /// REPL has its own stdout path and never uses this field).
     repl_logs: Vec<String>,
+    /// The assembled wake interval (ADR-0231): the fastest `ui.view.tick(ms)`
+    /// among the views presented by the last render pass, clamped to
+    /// [`TICK_FLOOR`]. `None` = no presented view subscribes; the browser
+    /// shell disarms its timer. Recomputed from the assembly every pass.
+    tick_ms: Option<u64>,
 }
+
+/// The wake floor (ADR-0231): `ui.view.tick(ms)` declarations below this
+/// many milliseconds clamp to it, so the machine-side wake tier (second-
+/// grained, scene content) cannot blur into the browser-local ephemeral
+/// phase tier (sub-second, paint-only).
+pub const TICK_FLOOR: u64 = 250;
+
+/// The reference driver's pinned ambient Unix second (ADR-0231): the
+/// screenshot/goldens path renders at this fixed seed (never ticking), so a
+/// clock-bearing view's golden is deterministic and seed-stamped.
+pub(crate) const REFERENCE_UNIX: i64 = 1_700_000_000;
 
 /// One entry of an envelope child table: the owning morph (`None` for
 /// machinery sections — the planes, the chrome shadows), whether the child
@@ -717,7 +748,14 @@ impl Driver {
             repl_running: None,
             repl_high_water,
             repl_logs: Vec::new(),
+            tick_ms: None,
         }
+    }
+
+    /// The assembled wake interval (ADR-0231): `None` when no presented view
+    /// subscribes, else the clamped fastest subscription in milliseconds.
+    pub fn tick_ms(&self) -> Option<u64> {
+        self.tick_ms
     }
 
     /// Take the REPL evaluation `log` lines accumulated since the last
@@ -799,8 +837,37 @@ impl Driver {
 
     /// One batch: assemble the plane, invoke the views, reconcile, translate
     /// the display sends. Returns the batch's delta messages (empty when
-    /// nothing changed).
+    /// nothing changed). Reads the host clock once and seeds the pass with
+    /// it (ADR-0231).
     pub fn render(&mut self) -> Result<Vec<Message>, String> {
+        self.render_at((crate::ids::now_ms() / 1000) as i64)
+    }
+
+    /// One render pass at an explicit ambient Unix second (ADR-0231): the
+    /// pin seam for the harness and tests, and the wake entry's pass. Every
+    /// view invocation in the pass reads the same seeded second through
+    /// `env.unix`; no transaction is stamped by the pass itself.
+    pub fn render_at(&mut self, unix: i64) -> Result<Vec<Message>, String> {
+        self.machine.set_env_pass(Some(unix));
+        let out = self.render_pass();
+        self.machine.set_env_pass(None);
+        out
+    }
+
+    /// One wake: the non-transaction render trigger (ADR-0231). A wake is a
+    /// render pass with no batch behind it, stamped at the caller's Unix
+    /// second; it never delivers events, executes commands, or commits. An
+    /// unsubscribed board (no presented view carries `ui.view.tick`) does not
+    /// re-render at all — the idle rule's driver half.
+    pub fn wake(&mut self, unix: i64) -> Result<Vec<Message>, String> {
+        if self.tick_ms.is_none() {
+            return Ok(Vec::new());
+        }
+        self.render_at(unix)
+    }
+
+    /// The render pass body (assembles, invokes, reconciles).
+    fn render_pass(&mut self) -> Result<Vec<Message>, String> {
         let render_t0 = crate::perf::phases_enabled().then(std::time::Instant::now);
         let m = &mut self.machine;
         let ids = Ids::resolve(m)?;
@@ -888,6 +955,7 @@ impl Driver {
         let mut board_morphs: Vec<uuid::Uuid> = Vec::new();
         let mut screen_morphs: Vec<uuid::Uuid> = Vec::new();
         let mut containment: Vec<String> = Vec::new();
+        let mut tick_ms: Option<u64> = None;
         for e in m.checkout.entities_with(ids.morph_parent) {
             let parent = m
                 .checkout
@@ -999,6 +1067,7 @@ impl Driver {
                     tears: &mut tear_paths,
                     frames: &mut frame_rects,
                     containment: &mut containment,
+                    tick_ms: &mut tick_ms,
                 };
                 for morph in &board_morphs {
                     assemble_morph_frame(
@@ -1037,6 +1106,7 @@ impl Driver {
                 tears: &mut tear_paths,
                 frames: &mut frame_rects,
                 containment: &mut containment,
+                tick_ms: &mut tick_ms,
             };
             for morph in &screen_morphs {
                 assemble_morph_frame(
@@ -1051,6 +1121,7 @@ impl Driver {
             }
         }
         self.root_children = root_children;
+        self.tick_ms = tick_ms;
         for line in containment {
             m.emit(format!("{line}\n"));
         }
@@ -1473,6 +1544,10 @@ impl Driver {
                 args: vec![term(m, &event)?],
             }],
         };
+        // Handler deliveries cannot read the render environment in v1
+        // (ADR-0231): suppress the ambient env for the handler's query entry,
+        // restoring it after the delivery unwinds.
+        let prev_blocked = m.set_env_blocked(true);
         let mut sols = m.ask(goal, Vec::new());
         let outcome = match sols.next() {
             None => Delivery::Delivered(0), // the handler failed: a no-op
@@ -1487,6 +1562,8 @@ impl Driver {
                 Delivery::Delivered(count)
             }
         };
+        drop(sols);
+        m.set_env_blocked(prev_blocked);
         if let Delivery::Delivered(n) = &outcome {
             if *n > 1 {
                 m.emit(format!(
@@ -1898,6 +1975,7 @@ pub(crate) struct Ids {
     ui_board: uuid::Uuid,
     board_viewport: uuid::Uuid,
     view_param_of: uuid::Uuid,
+    view_tick: uuid::Uuid,
     event_pointer_down: uuid::Uuid,
     event_resized: uuid::Uuid,
     event_scrolled: uuid::Uuid,
@@ -1955,6 +2033,7 @@ impl Ids {
             ui_board: id(m, "ui.board")?,
             board_viewport: id(m, "ui.board.viewport")?,
             view_param_of: id(m, "ui.view.param.of")?,
+            view_tick: id(m, "ui.view.tick")?,
             event_pointer_down: id(m, "ui.event.pointer.down")?,
             event_resized: id(m, "ui.event.resized")?,
             event_scrolled: id(m, "ui.event.scrolled")?,
@@ -2178,6 +2257,9 @@ struct AssemblyCtx<'a> {
     /// are the structural spawn's targets).
     frames: &'a mut Vec<FrameRect>,
     containment: &'a mut Vec<String>,
+    /// The pass's assembled wake interval (ADR-0231), coalesced across every
+    /// invoked presented view: the fastest clamped `ui.view.tick(ms)`.
+    tick_ms: &'a mut Option<u64>,
 }
 
 /// The morphs parented on a board, frame order (the assembly's sort). The
@@ -2197,6 +2279,33 @@ fn morphs_on(m: &Machine, ids: &Ids, board: uuid::Uuid) -> Result<Vec<uuid::Uuid
     }
     out.sort_unstable();
     Ok(out)
+}
+
+/// Record a presented view's wake subscription (ADR-0231): a `ui.view.tick`
+/// int datom on the view entity, clamped to [`TICK_FLOOR`], coalesced by
+/// minimum across every invoked view in the pass. Absent or malformed values
+/// subscribe nothing.
+fn record_tick(m: &Machine, ids: &Ids, morph: uuid::Uuid, tick_ms: &mut Option<u64>) {
+    let Some(view) = m
+        .checkout
+        .attr_values(morph, ids.morph_view)
+        .into_iter()
+        .next()
+    else {
+        return;
+    };
+    let view = ref_of(&view);
+    if let Some(v) = m
+        .checkout
+        .attr_values(view, ids.view_tick)
+        .into_iter()
+        .next()
+    {
+        if let ValueData::Int(ms) = &*v.0 {
+            let rate = (*ms).max(TICK_FLOOR as i64) as u64;
+            *tick_ms = Some(tick_ms.map_or(rate, |cur| cur.min(rate)));
+        }
+    }
 }
 
 /// The embed detection (ADR-0104 decision 2): the one thing the machinery
@@ -2520,6 +2629,9 @@ fn assemble_morph_frame(
             return Ok(());
         }
     };
+    // The view's declared wake subscription (ADR-0231): recorded for every
+    // presented view whose invocation succeeded, coalesced across the pass.
+    record_tick(m, ids, morph, ctx.tick_ms);
     // The tear-off stamps (ADR-0141), select mode's read of the tree: the
     // capture opt-in and the release payloads, recorded in one walk. The
     // relative paths absolutize below, once the tree child's position in
@@ -3935,7 +4047,7 @@ pub fn board_demo(path: &str, board: Option<&str>) -> Result<(), String> {
         present_board(&mut driver, &ids, screen, target, "board-demo navigate")
             .map_err(|e| format!("navigate to {name}: {e}"))?;
     }
-    let msgs = driver.render()?;
+    let msgs = driver.render_at(REFERENCE_UNIX)?;
     for line in driver.machine.drain_emitted() {
         eprint!("{line}");
     }
@@ -4074,7 +4186,7 @@ pub(crate) fn render_board(
             .transact(batch, Value::string("screenshot viewport fit".into()))
             .map_err(|e| format!("{:?}", builtins::write_tx_error(e)))?;
     }
-    let msgs = driver.render()?;
+    let msgs = driver.render_at(REFERENCE_UNIX)?;
     let plane = driver
         .board_plane_id()
         .ok_or("the driver emitted no board plane")?;
@@ -4101,7 +4213,7 @@ pub(crate) fn render_screen(
     if screen != root_entity {
         driver.set_screen(screen);
     }
-    let msgs = driver.render()?;
+    let msgs = driver.render_at(REFERENCE_UNIX)?;
     let root = driver
         .root_id()
         .ok_or("the driver emitted no root section")?;
@@ -4250,6 +4362,30 @@ mod driver_tests {
             )
             .expect("the test morph commits");
         morph
+    }
+
+    /// Collects every text op's string in the tree under `id` (draw-op
+    /// order, depth-first) — the clock tests' content probe.
+    fn texts_in(comp: &Compositor, id: render::Id, out: &mut Vec<String>) {
+        if let Some(ops) = comp.section_ops(id) {
+            for op in ops {
+                if let render::DrawOp::Text { text, .. } = op {
+                    out.push(text.clone());
+                }
+            }
+        }
+        if let Some(sec) = comp.section(id) {
+            for child in &sec.children {
+                texts_in(comp, *child, out);
+            }
+        }
+    }
+
+    /// Every protocol text string in the compositor's live tree.
+    fn all_texts(comp: &Compositor, root: render::Id) -> Vec<String> {
+        let mut out = Vec::new();
+        texts_in(comp, root, &mut out);
+        out
     }
 
     /// The shadow sibling immediately before a screen morph's frame in the
@@ -7429,6 +7565,187 @@ mod driver_tests {
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
         comp.section(d.frame_of[&embed]).expect("frame").children[0]
+    }
+    #[test]
+    fn wake_rerenders_subscribed_views_without_a_transaction() {
+        // ADR-0231: a subscribed view re-renders on a wake at the new seed,
+        // no transaction is stamped, and the clock's content tracks the seed.
+        let mut d = driver();
+        add_morph(
+            &mut d,
+            "fixture.board",
+            "fixture.clock",
+            "clock",
+            20.0,
+            20.0,
+            96.0,
+            40.0,
+        );
+        let msgs = d.render_at(1000).expect("first render");
+        let mut comp = Compositor::new();
+        comp.apply_log(&msgs);
+        let root = d.root_id().expect("root");
+        assert!(
+            all_texts(&comp, root).contains(&"1000".to_string()),
+            "the clock paints the pinned seed: {:?}",
+            all_texts(&comp, root)
+        );
+        assert_eq!(
+            d.tick_ms(),
+            Some(1000),
+            "the tick subscription is assembled"
+        );
+
+        let tx_before: Vec<_> = d
+            .machine
+            .checkout
+            .datoms(None, None, None)
+            .map(|d| d.tx)
+            .collect();
+        let datoms_before = d.machine.checkout.datoms(None, None, None).count();
+        let deltas = d.wake(1001).expect("wake render");
+        assert!(!deltas.is_empty(), "a changed second emits deltas");
+        comp.apply_log(&deltas);
+        assert!(
+            all_texts(&comp, root).contains(&"1001".to_string()),
+            "the wake repaints the new second"
+        );
+        let tx_after: Vec<_> = d
+            .machine
+            .checkout
+            .datoms(None, None, None)
+            .map(|d| d.tx)
+            .collect();
+        assert_eq!(tx_before, tx_after, "a wake stamps no transaction");
+        assert_eq!(
+            d.machine.checkout.datoms(None, None, None).count(),
+            datoms_before,
+            "a wake writes no datom (undo/history untouched)"
+        );
+        let quiet = d.wake(1001).expect("same-second wake");
+        assert!(quiet.is_empty(), "an unchanged wake emits no deltas");
+    }
+
+    #[test]
+    fn one_seed_per_pass_and_env_unix_binds_the_pin() {
+        // ADR-0231: two clocks in one render pass read the same second —
+        // the driver's single seed, not per-view host-clock reads.
+        let mut d = driver();
+        add_morph(
+            &mut d,
+            "fixture.board",
+            "fixture.clock",
+            "a",
+            20.0,
+            20.0,
+            96.0,
+            40.0,
+        );
+        add_morph(
+            &mut d,
+            "fixture.board",
+            "fixture.clock",
+            "b",
+            140.0,
+            20.0,
+            96.0,
+            40.0,
+        );
+        let msgs = d.render_at(1234).expect("render");
+        let mut comp = Compositor::new();
+        comp.apply_log(&msgs);
+        let root = d.root_id().expect("root");
+        let clocks = all_texts(&comp, root)
+            .into_iter()
+            .filter(|t| t == "1234")
+            .count();
+        assert_eq!(clocks, 2, "both clocks show the one seeded second");
+        assert_eq!(d.tick_ms(), Some(1000));
+    }
+
+    #[test]
+    fn unsubscribed_board_never_re_renders_and_tick_clamps_and_disarms() {
+        // ADR-0231: the idle rule — no presented subscription means wake is
+        // a no-op (an env-reading view does not repaint); the floor clamps
+        // tiny ticks to 250 ms; dropping the subscription disarms.
+        let mut d = driver();
+        add_morph(
+            &mut d,
+            "fixture.board",
+            "fixture.clock.bare",
+            "bare",
+            20.0,
+            20.0,
+            96.0,
+            40.0,
+        );
+        let msgs = d.render_at(500).expect("render");
+        let mut comp = Compositor::new();
+        comp.apply_log(&msgs);
+        let root = d.root_id().expect("root");
+        assert!(all_texts(&comp, root).contains(&"500".to_string()));
+        assert_eq!(d.tick_ms(), None, "no view subscribes");
+        let idle = d.wake(600).expect("wake");
+        assert!(idle.is_empty(), "an unsubscribed board does not re-render");
+        assert!(
+            all_texts(&comp, root).contains(&"500".to_string()),
+            "the bare clock's text is untouched by the wake"
+        );
+
+        // a subscribed view: the floor clamps 10 ms to 250 ms.
+        add_morph(
+            &mut d,
+            "fixture.board",
+            "fixture.clock",
+            "c",
+            140.0,
+            20.0,
+            96.0,
+            40.0,
+        );
+        let (view, tick_attr) = (
+            id(&d.machine, "fixture.clock").expect("view"),
+            id(&d.machine, "ui.view.tick").expect("tick attr"),
+        );
+        let old = d
+            .machine
+            .checkout
+            .attr_values(view, tick_attr)
+            .into_iter()
+            .next()
+            .expect("declared tick");
+        d.machine
+            .transact(
+                vec![
+                    (crate::db::Op::Retract, view, tick_attr, old),
+                    (crate::db::Op::Assert, view, tick_attr, Value::int(10)),
+                ],
+                Value::string("lower the tick below the floor".into()),
+            )
+            .expect("tick update commits");
+        let msgs = d.render_at(700).expect("render");
+        comp.apply_log(&msgs);
+        assert_eq!(d.tick_ms(), Some(TICK_FLOOR), "the floor clamps to 250 ms");
+
+        // drop the subscription: the next render disarms, and a wake no-ops.
+        let now = d
+            .machine
+            .checkout
+            .attr_values(view, tick_attr)
+            .into_iter()
+            .next()
+            .expect("tick");
+        d.machine
+            .transact(
+                vec![(crate::db::Op::Retract, view, tick_attr, now)],
+                Value::string("drop the subscription".into()),
+            )
+            .expect("tick retract commits");
+        let msgs = d.render_at(800).expect("render");
+        comp.apply_log(&msgs);
+        assert_eq!(d.tick_ms(), None, "closing the subscription disarms");
+        let after = d.wake(900).expect("wake");
+        assert!(after.is_empty(), "disarmed wake is a no-op");
     }
 }
 

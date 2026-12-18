@@ -1384,12 +1384,13 @@ fn glossary_entry_count() {
     let entries = crate::validator::parse_entries(&data)
         .unwrap_or_else(|e| panic!("mnt/stdlib failed to parse: {e:?}"));
     // ADR-0225 added ui.step and ui.section.step (the step phase); ADR-0226
-    // added bitmap.encoding.theme2; ADR-0233 added ui.step.mode's cases and
-    // ui.image.frames; ADR-0234 added ui.cycle and ui.section.cycle. Update
-    // this pin deliberately with any vocabulary growth.
+    // added bitmap.encoding.theme2; ADR-0231 added ui.view.tick and env.unix;
+    // ADR-0233 added ui.step.mode's cases and ui.image.frames; ADR-0234
+    // added ui.cycle and ui.section.cycle. Update this pin deliberately with
+    // any vocabulary growth.
     assert_eq!(
         entries.len(),
-        766,
+        768,
         "glossary entry count changed; update this test deliberately"
     );
 }

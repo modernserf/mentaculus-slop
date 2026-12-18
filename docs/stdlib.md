@@ -13,6 +13,7 @@ Skeleton — one subsection per family, each to be filled in with its types, sch
 - `instant` — a point on the timeline; must interoperate with UUIDv7 transaction ids (ADR-0007), which already give log-order ≈ time-order.
 - `duration` — exists the moment timeouts do (ADR-0011).
 - Civil/calendar date-time for human-facing display; likely a single environment clock and zone (backlog item [#697d0e12f381](backlog/697d0e12f381-time-model.md)).
+- `env.unix(out)` — the render environment's raw Unix second (integer seconds since the epoch, UTC) as a reserved-head read in `mnt/stdlib/core.mnt` ([ADR-0231](adr/0231-the-display-loop-wake-and-the-ambient-read.md)): the display driver reads its clock once per render pass and every view invocation in that pass sees the same second; it is a stopgap, not the time model, and introduces no `instant` value, civil formatting, or zones.
 
 ### Random
 

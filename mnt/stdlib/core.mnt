@@ -954,6 +954,37 @@ diagnostic(
     db.shape([string(), span()])
 )
 
+// Refs: adr/0231-the-display-loop-wake-and-the-ambient-read.md (ADR-0231)
+//   adr/0011-effects-and-cancellation.md (ADR-0011)
+env.unix(
+    db.doc([
+        text.para([
+            "The ambient render environment read: ",
+            text.code("env.unix(out)"),
+            " unifies out against the render pass's seeded Unix second -- a raw integer count of seconds since 1970-01-01T00:00:00Z, UTC. The driver reads its clock once at pass start and threads that seed into every view invocation of the pass, so every clock on one screen shows the same second; a transaction render seeds too, so a clock is current at every pass.",
+            "."
+        ])
+        text.para([
+            "A reserved-head read, not a ",
+            text.code("use"),
+            " send -- the inward boundary-sourced sibling of ",
+            text.link(ui.focus()),
+            "'s outward family: no provide extent is consulted, cancellation does not interact, and a user clause cannot shadow the head. Within a readable invocation context it always binds and never fails (an out slot bound to a different integer is ordinary unification failure); the value is constant within a pass. Handler clauses cannot read the environment in v1 (the read fails there); stamped timestamps join when the time model lands. This is a stopgap, not the time model: no civil formatting, zones, or instant value (",
+            text.link("backlog/697d0e12f381-time-model.md", ["#697d0e12f381"]),
+            ")."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    test()::
+        env.unix(a)
+        env.unix(b)
+        test.eq(a, b)
+        test.ok(int(a))
+        test.fail(env.unix(-1))
+    end
+)
+
 // Refs: adr/0210-the-standard-picker-view.md (ADR-0210)
 example.commands(
     db.id("0465bb71-45e0-405c-9154-ae5875f324fb")

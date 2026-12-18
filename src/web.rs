@@ -546,6 +546,49 @@ pub unsafe extern "C" fn ment_render(s: *mut Session) -> u32 {
     }
 }
 
+/// One wake batch (ADR-0231): the non-transaction render trigger. `unix_secs`
+/// is the caller's Unix second (the browser timer's `Date.now()/1000` or a
+/// test's pinned seed); the driver re-renders only while a presented view
+/// subscribes, stamping nothing. Returns the delta batch JSON like
+/// [`ment_render`].
+///
+/// # Safety
+/// `s` must be a session pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_wake(s: *mut Session, unix_secs: f64) -> u32 {
+    let session = unsafe { &mut *s };
+    let unix = if unix_secs.is_finite() {
+        unix_secs.trunc() as i64
+    } else {
+        (crate::ids::now_ms() / 1000) as i64
+    };
+    match session.driver.wake(unix) {
+        Ok(msgs) => {
+            sync_shadow(session, &msgs);
+            batch_json(&mut session.driver, msgs)
+        }
+        Err(e) => {
+            session
+                .driver
+                .machine
+                .emit(format!("view runtime: wake render failed: {e}\n"));
+            batch_json(&mut session.driver, Vec::new())
+        }
+    }
+}
+
+/// The assembled wake interval in milliseconds (ADR-0231): 0 when no
+/// presented view subscribes, else the clamped fastest `ui.view.tick(ms)`.
+/// The worker reads it after each batch to arm or disarm its timer.
+///
+/// # Safety
+/// `s` must be a session pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_tick_ms(s: *mut Session) -> u32 {
+    let session = unsafe { &mut *s };
+    session.driver.tick_ms().unwrap_or(0).min(u32::MAX as u64) as u32
+}
+
 /// Deliver a batch of routed events (JSON array of wire events), then
 /// render once — the driver's quiescence contract (ADR-0054 decision 4)
 /// collapsed into one call. A handler throw aborts the drain (remaining

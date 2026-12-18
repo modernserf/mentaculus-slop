@@ -153,3 +153,7 @@ The driver is the error boundary, per morph:
 - The ADR-0051 shell, now unblocked: WASM core, SharedWorker host, window client (canvas applier + input encoding per ADR-0052).
 - Doc sync landed with this record: DESIGN.md's ADR index, browser.md's invariant amendment and open-question resolution, WORKPLAN's T7 row.
 - Still deferred, unchanged: gesture machinery for the pure-local commits (`moved`/`resized`/`scrolled`/`selected` — until it lands, morph geometry changes only via commands), board chrome/pan, the type↔view registry, in-language measurement (8.7), hover, `ui.event.text` machinery.
+
+## Amendment (2026-12-17, ADR-0231)
+
+[ADR-0231](0231-the-display-loop-wake-and-the-ambient-read.md) grows the decision-4 trigger set from {quiescent batch} to **{quiescent batch, wake}**: a wake is an explicit driver entry (never a hidden timer) that re-invokes the presented plane and stamps nothing, subscribed by declared data (`ui.view.tick(ms)`, floored at 250 ms). Render invocations now read the checkout **and the seeded environment**, still performing nothing: each render pass carries one seeded Unix second (read once at pass start, or passed by the wake entry) and `env.unix(out)` binds it — a reserved-head read, not a `use` send, so no provide extent is established around renders and cancellation does not interact; handler deliveries cannot read the env in v1. Whole-plane wake granularity stands with reconciler diffing; per-frame granularity is the recorded reopen.

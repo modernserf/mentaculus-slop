@@ -143,6 +143,18 @@ const MAGIC = Buffer.from([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]);
   }
   console.log('spring select: opened and closed through the stamped commands, idempotent at rest');
 
+  // The wake trigger (ADR-0231): the fresh demo has no subscribed view, so
+  // the assembled tick interval is 0 and a direct wake is a no-op (no
+  // deltas, no transaction) — the timer stays idle when idle.
+  if (session.tickMs() !== 0) {
+    throw new Error(`unexpected tick interval on the fresh demo: ${session.tickMs()}`);
+  }
+  const wakeIdle = JSON.parse(session.wake(1700000000));
+  if (wakeIdle.msgs && wakeIdle.msgs.length) {
+    throw new Error('an unsubscribed board re-rendered on wake');
+  }
+  console.log('wake: idle on an unsubscribed board (tickMs 0, wake emits nothing)');
+
   // The session must be restartable from the substrate's bytes.
   const session2 = bound.session(log, sources, false);
   const msgs2 = JSON.parse(session2.messages());
