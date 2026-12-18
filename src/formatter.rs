@@ -729,11 +729,20 @@ impl<'a> Formatter<'a> {
                 let open = lo + 1;
                 let close = hi - 1;
                 debug_assert_eq!(self.matching[open], Some(close));
-                let hug = self.box_hugs_child(items, indent);
+                let sole_hug = self.box_hugs_child(items, indent);
+                let multi_hug = !sole_hug && self.box_hugs_all_composites(items, open, close);
                 self.write_token(lo, indent);
                 self.write_token(open, indent);
-                if hug {
+                if sole_hug {
                     self.format_node(&items[0], indent, false);
+                    self.write_token(close, indent);
+                } else if multi_hug {
+                    for (i, item) in items.iter().enumerate() {
+                        if i > 0 {
+                            self.printer.write_text(", ", indent);
+                        }
+                        self.format_node(item, indent, false);
+                    }
                     self.write_token(close, indent);
                 } else {
                     self.format_broken_items(items, open + 1, close, indent);
@@ -925,11 +934,45 @@ impl<'a> Formatter<'a> {
         }
     }
 
-    /// The hug (ADR-0235 decision 5): a broken call whose sole argument is a
-    /// delimited composite that itself must break keeps the child's opener
-    /// on the call's line and closes both delimiters together — `db.doc([`
-    /// ... `])`, the corpus's own shape. A child that would render flat on
-    /// its own line is laid out normally instead.
+    /// The all-composite hug (ADR-0241): a breaking call whose arguments are
+    /// all delimited composites hugs every boundary. Each child's opener
+    /// follows the preceding delimiter on the same line, each child's closer
+    /// shares the line with the following comma or the call's closer, and
+    /// each child lays itself out by its own rules (flat-first). An atom, a
+    /// clause/try literal, or an attached comment disables the hug.
+    fn box_hugs_all_composites(&self, items: &[Spanned<Ast>], open: usize, close: usize) -> bool {
+        if items.len() < 2 {
+            return false;
+        }
+        if !items
+            .iter()
+            .all(|item| matches!(&item.node, Ast::Box { .. } | Ast::List(_) | Ast::Map(_)))
+        {
+            return false;
+        }
+        // A comment attached to any argument (or to the call's delimiters)
+        // disables the hug so its attachment line stays clear.
+        if self.trailing[open].is_some() || !self.leading[close].is_empty() {
+            return false;
+        }
+        for item in items {
+            let (lo, hi) = self.range(item.span);
+            if lo >= hi {
+                return false;
+            }
+            if !self.leading[lo].is_empty() || self.trailing[hi - 1].is_some() {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The sole-argument hug (ADR-0235 decision 5, ADR-0236 decision 4): a
+    /// broken call whose sole argument is a delimited composite that itself
+    /// must break keeps the child's opener on the call's line and closes both
+    /// delimiters together — `db.doc([` ... `])`, the corpus's own shape. A
+    /// child that would render flat on its own line is laid out normally
+    /// instead.
     fn box_hugs_child(&mut self, items: &[Spanned<Ast>], indent: usize) -> bool {
         if items.len() != 1 {
             return false;
@@ -1502,6 +1545,30 @@ mod tests {
         );
         // The hug: db.doc([ ... ]) keeps both openers/closers together.
         assert!(out.contains("    db.doc([\n        text.para([\n"));
+        // ADR-0241: a breaking all-composite call hugs every boundary and
+        // carries the shared-line comma: mixed flat/broken children.
+        assert!(out.contains("        layout = ui.section({\n"));
+        assert!(out.contains("        }, [cancel_sec, create_sec])\n"));
+        assert!(out.contains("        }, [one_two_three_four_five_six_seven_eight_nine_ten"));
+        // Nested constructor trees compose recursively under the hug.
+        assert!(out.contains(
+            "        }, [\n            ui.rect({ui.rect.position() => point(0.0, 0.0), ui.rect.size() => size(80.0, 40.0)}, [\n                label\n            ])\n        ])\n"
+        ));
+        // Fallback: an atom among the arguments stays one-per-line.
+        assert!(out.contains(
+            "        atom_fallback = ui.section(\n            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(240.0, 120.0)}\n            cancel_sec\n        )\n"
+        ));
+        // Fallback: a clause literal is never hugged.
+        assert!(out.contains(
+            "        clause_fallback = ui.section(\n            [props_one, props_two, props_three]:: body_call_one, body_call_two end\n"
+        ));
+        // Fallback: an attached comment disables the hug call-wide.
+        assert!(
+            out.contains("        comment_fallback = ui.section(\n            // props comment\n")
+        );
+        assert!(out.contains(
+            "            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(240.0, 120.0)}\n            [kids]\n        )\n"
+        ));
         // Broken groups are comma-free: db.doc string run, map pairs, list items.
         assert!(out.contains(
             "            \"A db.doc run whose strings ride one per line after formatting, without boundary commas\"\n            \".\"\n"

@@ -3,6 +3,8 @@
 - **Status**: Accepted
 - **Date**: 2026-12-18
 
+> **Amended by [ADR-0241](0241-kr-hugging.md):** decision 4's multi-argument exclusion is lifted; the hug extends to all-composite calls, and decision 1's comma regime is restated by line-sharing.
+
 ## Context
 
 [ADR-0235](0235-source-formatter.md) decided the `.mnt` source formatter's trivia model, comment attachment, blank-line policy, 100-column layout walk, and correctness gate. Landing the walk over the real corpus surfaced four places where the rules, read literally, either contradict each other or leave a choice that would be a silent divergence between the code and the record. This amendment records the resolutions; everything in ADR-0235 stands otherwise.

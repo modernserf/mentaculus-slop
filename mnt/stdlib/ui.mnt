@@ -407,10 +407,8 @@ ui.button.cell(
                 ui.section.position() => pos
                 ui.section.size() => size(w, h)
                 ui.section.capture() => events
-                ui.section.press() => ui.press(
-                    ui.button.cell.style.pressed()
-                    ui.button.cell.label.style.pressed()
-                )
+                ui.section.press() => ui.press(ui.button.cell.style.pressed(), ui.button.cell.label.style.pressed(
+                ))
             }
             st = ui.button.cell.style()
         else
@@ -700,10 +698,8 @@ ui.button.large(
                 ui.section.position() => pos
                 ui.section.size() => size(w, h)
                 ui.section.capture() => events
-                ui.section.press() => ui.press(
-                    ui.button.large.style.pressed()
-                    ui.button.label.style.pressed()
-                )
+                ui.section.press() => ui.press(ui.button.large.style.pressed(), ui.button.label.style.pressed(
+                ))
             }
             st = ui.button.large.style()
         else
@@ -839,10 +835,8 @@ ui.button.mini(
                 ui.section.position() => pos
                 ui.section.size() => size(w, h)
                 ui.section.capture() => events
-                ui.section.press() => ui.press(
-                    ui.button.mini.style.pressed()
-                    ui.button.label.style.pressed()
-                )
+                ui.section.press() => ui.press(ui.button.mini.style.pressed(), ui.button.label.style.pressed(
+                ))
             }
             st = ui.button.mini.style()
         else
@@ -1067,10 +1061,8 @@ ui.button.preset(
         // pressed rule is routing-scoped to click-capturing sections, so a
         // stamp over a captureless card would be dead data), the card still
         // builds
-        apply(
-            [off, {ui.button.position() => point(0.0, 0.0), ui.button.width() => 80.0}, "off"]
-            ui.button.mini()
-        )
+        apply([off, {ui.button.position() => point(0.0, 0.0), ui.button.width() => 80.0}, "off"], ui.button.mini(
+        ))
         ui.section(off_props, _) = off
         map.get(no_cap, off_props, ui.section.capture())
         test.eq(no_cap, fail())
@@ -1078,10 +1070,8 @@ ui.button.preset(
         test.eq(no_press, fail())
         // the toggle: always capturing, always stamped -- pressed feedback
         // exists in both its states (ADR-0139's precedence pin)
-        apply(
-            [tgl, {ui.button.position() => point(0.0, 0.0), ui.button.width() => 96.0}, "select"]
-            ui.button.toggle()
-        )
+        apply([tgl, {ui.button.position() => point(0.0, 0.0), ui.button.width() => 96.0}, "select"], ui.button.toggle(
+        ))
         ui.section(tgl_props, _) = tgl
         map.get(ok(ui.press(tcard, tlabel)), tgl_props, ui.section.press())
         test.eq(ui.button.toggle.style.pressed(), tcard)
@@ -1166,10 +1156,8 @@ ui.button.toggle(
             ui.section.position() => pos
             ui.section.size() => size(w, h)
             ui.section.capture() => events
-            ui.section.press() => ui.press(
-                ui.button.toggle.style.pressed()
-                ui.button.label.style.pressed()
-            )
+            ui.section.press() => ui.press(ui.button.toggle.style.pressed(), ui.button.label.style.pressed(
+            ))
         }
         try
             map.get(ok(tag), params, ui.button.tag())
@@ -2707,24 +2695,21 @@ ui.field.view(
         sw = @font.measure(hpre, text_style) - lw
         dy = h - lh
         ty = dy / 2
-        out = ui.section(
-            {
-                ui.section.position() => point(0.0, 0.0)
-                ui.section.size() => size(w, h)
-                ui.section.capture() => ui.capture(
-                    {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
-                )
-                ui.section.caret() => ui.caret(point(cx, ty), lh)
-            }
-            [
-                ui.rect({
-                    ui.rect.position() => point(sx, ty)
-                    ui.rect.size() => size(sw, lh)
-                    ui.rect.style() => sel_style
-                })
-                ui.text({ui.text.position() => point(4.0, ty), ui.text.style() => text_style}, s)
-            ]
-        )
+        out = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+            ui.section.capture() => ui.capture(
+                {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+            )
+            ui.section.caret() => ui.caret(point(cx, ty), lh)
+        }, [
+            ui.rect({
+                ui.rect.position() => point(sx, ty)
+                ui.rect.size() => size(sw, lh)
+                ui.rect.style() => sel_style
+            })
+            ui.text({ui.text.position() => point(4.0, ty), ui.text.style() => text_style}, s)
+        ])
     end
 
     test()::
@@ -3489,10 +3474,9 @@ ui.font.place(
                     {ui.text.position() => point(4.0, 1.0), ui.text.style() => ui.doc.style.body()}
                     line
                 )
-                ui.section(
-                    {ui.section.position() => point(4.0, 18.0), ui.section.size() => sz}
-                    [doc_el]
-                )
+                ui.section({ui.section.position() => point(4.0, 18.0), ui.section.size() => sz}, [
+                    doc_el
+                ])
             ]
             height = 18.0 + doc_h
             y_next = y + height
@@ -3709,10 +3693,9 @@ ui.image.frames(
 
     [out, bitmaps, sz]::
         out = [
-            ui.section(
-                {ui.section.position() => point(0.0, 0.0), ui.section.size() => sz}
-                [ui.image({ui.image.position() => point(0.0, 0.0), ui.image.image() => bmp})]
-            )
+            ui.section({ui.section.position() => point(0.0, 0.0), ui.section.size() => sz}, [
+                ui.image({ui.image.position() => point(0.0, 0.0), ui.image.image() => bmp})
+            ])
             for
                 list.member(bmp, bitmaps)
         ]
@@ -4313,10 +4296,8 @@ ui.input.preset(
         list.member(22.0, bands)
         // disabled: absent events -- the section captureless (the walk's own
         // capture stripped), the disabled chrome spelling it
-        apply(
-            [off, {ui.input.position() => point(0.0, 0.0), ui.input.width() => 160.0}, ["", 0, 0]]
-            ui.input.body()
-        )
+        apply([off, {ui.input.position() => point(0.0, 0.0), ui.input.width() => 160.0}, ["", 0, 0]], ui.input.body(
+        ))
         ui.section(off_props, [off_chrome, _]) = off
         map.get(no_off_cap, off_props, ui.section.capture())
         test.eq(no_off_cap, fail())
@@ -4328,20 +4309,17 @@ ui.input.preset(
         // the working capture: no key would still be disabled -- the editing
         // set is what every live consumer passes. Apply the headline with it
         // and pin the band and the face's line height
-        apply(
-            [
-                def
-                {
-                    ui.input.position() => point(0.0, 0.0)
-                    ui.input.width() => 160.0
-                    ui.input.events() => ui.capture(
-                        {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
-                    )
-                }
-                ["", 0, 0]
-            ]
-            ui.input.headline()
-        )
+        apply([
+            def
+            {
+                ui.input.position() => point(0.0, 0.0)
+                ui.input.width() => 160.0
+                ui.input.events() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}
+                )
+            }
+            ["", 0, 0]
+        ], ui.input.headline())
         ui.section(def_props, [_, def_field]) = def
         map.get(ok(ui.capture(def_kinds)), def_props, ui.section.capture())
         test.eq({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}, def_kinds)
@@ -5041,10 +5019,10 @@ ui.line.style(
                 ui.rect.style() => ui.style.card()
             })
         end
-        tree = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
-            [painted]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [painted])
     end
 
     test()::
@@ -7286,10 +7264,10 @@ ui.rect.style(
                 ui.rect.style() => ui.style.card()
             })
         end
-        tree = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
-            [painted]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [painted])
     end
 
     test()::
@@ -7504,57 +7482,37 @@ ui.route.hit(
     end
 
     test()::
-        tree = ui.section(
-            {
-                ui.section.position() => point(0.0, 0.0)
-                ui.section.size() => size(120.0, 80.0)
-                ui.section.capture() => ui.capture({ui.event.pointer.down()})
-            }
-            [
-                ui.section(
-                    {
-                        ui.section.position() => point(4.0, 4.0)
-                        ui.section.size() => size(40.0, 60.0)
-                    }
-                    [
-                        ui.section(
-                            {
-                                ui.section.position() => point(2.0, 2.0)
-                                ui.section.size() => size(20.0, 8.0)
-                                ui.section.capture() => ui.capture(
-                                    {ui.event.pointer.down(), ui.event.click()}
-                                )
-                            }
-                            []
-                        )
-                        ui.section(
-                            {
-                                ui.section.position() => point(30.0, 50.0)
-                                ui.section.size() => size(20.0, 8.0)
-                                ui.section.capture() => ui.capture({ui.event.click()})
-                            }
-                            []
-                        )
-                    ]
-                )
-                ui.section(
-                    {
-                        ui.section.position() => point(60.0, 0.0)
-                        ui.section.size() => size(40.0, 40.0)
-                        ui.section.capture() => ui.capture({ui.event.any()})
-                    }
-                    []
-                )
-                ui.section(
-                    {
-                        ui.section.position() => point(30.0, 20.0)
-                        ui.section.size() => size(0.0, 0.0)
-                        ui.section.capture() => ui.capture({ui.event.click()})
-                    }
-                    []
-                )
-            ]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(120.0, 80.0)
+            ui.section.capture() => ui.capture({ui.event.pointer.down()})
+        }, [
+            ui.section({
+                ui.section.position() => point(4.0, 4.0)
+                ui.section.size() => size(40.0, 60.0)
+            }, [
+                ui.section({
+                    ui.section.position() => point(2.0, 2.0)
+                    ui.section.size() => size(20.0, 8.0)
+                    ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                }, [])
+                ui.section({
+                    ui.section.position() => point(30.0, 50.0)
+                    ui.section.size() => size(20.0, 8.0)
+                    ui.section.capture() => ui.capture({ui.event.click()})
+                }, [])
+            ])
+            ui.section({
+                ui.section.position() => point(60.0, 0.0)
+                ui.section.size() => size(40.0, 40.0)
+                ui.section.capture() => ui.capture({ui.event.any()})
+            }, [])
+            ui.section({
+                ui.section.position() => point(30.0, 20.0)
+                ui.section.size() => size(0.0, 0.0)
+                ui.section.capture() => ui.capture({ui.event.click()})
+            }, [])
+        ])
         // topmost-first: the press inside the button is the button's, not
         // the capturing root's
         ui.route.hit(p1, tree, point(10.0, 10.0), ui.event.pointer.down())
@@ -7588,42 +7546,27 @@ ui.route.hit(
         // the assembly shape: a plane that owns the empty board, a morph
         // frame on it, viewport-fixed chrome beside it, the root capturing
         // nothing
-        board = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(200.0, 150.0)}
-            [
-                ui.section(
-                    {
-                        ui.section.position() => point(0.0, 0.0)
-                        ui.section.size() => size(200.0, 150.0)
-                        ui.section.capture() => ui.capture(
-                            {ui.event.pointer.down(), ui.event.scrolled()}
-                        )
-                    }
-                    [
-                        ui.section(
-                            {
-                                ui.section.position() => point(20.0, 20.0)
-                                ui.section.size() => size(60.0, 40.0)
-                                ui.section.capture() => ui.capture(
-                                    {ui.event.pointer.down(), ui.event.click()}
-                                )
-                            }
-                            []
-                        )
-                    ]
-                )
-                ui.section(
-                    {
-                        ui.section.position() => point(120.0, 10.0)
-                        ui.section.size() => size(70.0, 30.0)
-                        ui.section.capture() => ui.capture(
-                            {ui.event.pointer.down(), ui.event.click()}
-                        )
-                    }
-                    []
-                )
-            ]
-        )
+        board = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(200.0, 150.0)
+        }, [
+            ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(200.0, 150.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.scrolled()})
+            }, [
+                ui.section({
+                    ui.section.position() => point(20.0, 20.0)
+                    ui.section.size() => size(60.0, 40.0)
+                    ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                }, [])
+            ])
+            ui.section({
+                ui.section.position() => point(120.0, 10.0)
+                ui.section.size() => size(70.0, 30.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+            }, [])
+        ])
         ui.route.hit(p1, board, point(100.0, 100.0), ui.event.pointer.down())
         test.eq([0], p1)
         ui.route.hit(p2, board, point(30.0, 30.0), ui.event.pointer.down())
@@ -8300,47 +8243,33 @@ ui.route.release.click(
     test()::
         // a tagged button inside a capturing frame: the release over the
         // button retargets -- the button's path, the tag riding
-        tree = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(100.0, 100.0)}
-            [
-                ui.section(
-                    {
-                        ui.section.position() => point(0.0, 0.0)
-                        ui.section.size() => size(100.0, 100.0)
-                        ui.section.capture() => ui.capture(
-                            {ui.event.pointer.down(), ui.event.click()}
-                        )
-                    }
-                    [
-                        ui.section(
-                            {
-                                ui.section.position() => point(10.0, 10.0)
-                                ui.section.size() => size(30.0, 18.0)
-                                ui.section.capture() => ui.capture({ui.event.click()})
-                                ui.section.tag() => "home"
-                            }
-                            []
-                        )
-                        ui.section(
-                            {
-                                ui.section.position() => point(10.0, 32.0)
-                                ui.section.size() => size(30.0, 18.0)
-                                ui.section.capture() => ui.capture({ui.event.click()})
-                            }
-                            []
-                        )
-                        ui.section(
-                            {
-                                ui.section.position() => point(10.0, 54.0)
-                                ui.section.size() => size(30.0, 18.0)
-                                ui.section.tag() => "ghost"
-                            }
-                            []
-                        )
-                    ]
-                )
-            ]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(100.0, 100.0)
+        }, [
+            ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(100.0, 100.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+            }, [
+                ui.section({
+                    ui.section.position() => point(10.0, 10.0)
+                    ui.section.size() => size(30.0, 18.0)
+                    ui.section.capture() => ui.capture({ui.event.click()})
+                    ui.section.tag() => "home"
+                }, [])
+                ui.section({
+                    ui.section.position() => point(10.0, 32.0)
+                    ui.section.size() => size(30.0, 18.0)
+                    ui.section.capture() => ui.capture({ui.event.click()})
+                }, [])
+                ui.section({
+                    ui.section.position() => point(10.0, 54.0)
+                    ui.section.size() => size(30.0, 18.0)
+                    ui.section.tag() => "ghost"
+                }, [])
+            ])
+        ])
         // the tagged button wins over the frame: the retargeted path, tag
         // riding, payload frame-local (the frame is at (0, 0))
         ui.route.release.click(d1, tree, [0], point(20.0, 20.0), point(20.0, 20.0))
@@ -8361,28 +8290,22 @@ ui.route.release.click(
     test()::
         // the subtree restriction: a sibling frame's tagged button is not a
         // retarget target -- the scan cannot escape the grab
-        tree = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(200.0, 100.0)}
-            [
-                ui.section(
-                    {
-                        ui.section.position() => point(0.0, 0.0)
-                        ui.section.size() => size(100.0, 100.0)
-                        ui.section.capture() => ui.capture({ui.event.pointer.down()})
-                    }
-                    []
-                )
-                ui.section(
-                    {
-                        ui.section.position() => point(100.0, 0.0)
-                        ui.section.size() => size(30.0, 18.0)
-                        ui.section.capture() => ui.capture({ui.event.click()})
-                        ui.section.tag() => "other"
-                    }
-                    []
-                )
-            ]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(200.0, 100.0)
+        }, [
+            ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(100.0, 100.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down()})
+            }, [])
+            ui.section({
+                ui.section.position() => point(100.0, 0.0)
+                ui.section.size() => size(30.0, 18.0)
+                ui.section.capture() => ui.capture({ui.event.click()})
+                ui.section.tag() => "other"
+            }, [])
+        ])
         ui.route.release.click(d5, tree, [0], point(120.0, 8.0), point(120.0, 8.0))
         d5 = [[[0], ui.event.click(point(120.0, 8.0))]]
     end
@@ -10445,34 +10368,31 @@ ui.slider(
                     ui.rect.size() => size(w, 4.0)
                     ui.rect.style() => ui.slider.track.style()
                 })
-                ui.section(
-                    {ui.section.position() => point(tx, 2.0), ui.section.size() => size(8.0, 16.0)}
-                    [
-                        ui.rect({
-                            ui.rect.position() => point(0.0, 0.0)
-                            ui.rect.size() => size(8.0, 16.0)
-                            ui.rect.style() => ui.slider.thumb.style()
-                        })
-                    ]
-                )
+                ui.section({
+                    ui.section.position() => point(tx, 2.0)
+                    ui.section.size() => size(8.0, 16.0)
+                }, [
+                    ui.rect({
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(8.0, 16.0)
+                        ui.rect.style() => ui.slider.thumb.style()
+                    })
+                ])
             ]
         )
     end
 
     test()::
-        apply(
-            [
-                enabled
-                {
-                    ui.slider.position() => point(0.0, 0.0)
-                    ui.slider.width() => 160.0
-                    ui.slider.range() => range.to(0, 256)
-                    ui.slider.tag() => "r"
-                }
-                0
-            ]
-            ui.slider()
-        )
+        apply([
+            enabled
+            {
+                ui.slider.position() => point(0.0, 0.0)
+                ui.slider.width() => 160.0
+                ui.slider.range() => range.to(0, 256)
+                ui.slider.tag() => "r"
+            }
+            0
+        ], ui.slider())
         ui.section(props, kids) = enabled
         map.get(ok(size(160.0, 20.0)), props, ui.section.size())
         map.get(ok(range.to(0, 256)), props, ui.section.slider())
@@ -10490,26 +10410,21 @@ ui.slider(
         map.get(ok(ui.slider.thumb.style()), hp2, ui.rect.style())
         // the last member sits at the track's end (the travel is the band
         // minus the thumb's width)
-        apply(
-            [
-                last
-                {
-                    ui.slider.position() => point(0.0, 0.0)
-                    ui.slider.width() => 160.0
-                    ui.slider.range() => range.to(0, 256)
-                }
-                255
-            ]
-            ui.slider()
-        )
+        apply([
+            last
+            {
+                ui.slider.position() => point(0.0, 0.0)
+                ui.slider.width() => 160.0
+                ui.slider.range() => range.to(0, 256)
+            }
+            255
+        ], ui.slider())
         ui.section(_, [_, _, last_thumb]) = last
         last_thumb = ui.section(lp, _)
         map.get(ok(point(152.0, 2.0)), lp, ui.section.position())
         // disabled: absent range -- no prop, no capture, the disabled chrome
-        apply(
-            [off, {ui.slider.position() => point(0.0, 0.0), ui.slider.width() => 160.0}, 0]
-            ui.slider()
-        )
+        apply([off, {ui.slider.position() => point(0.0, 0.0), ui.slider.width() => 160.0}, 0], ui.slider(
+        ))
         ui.section(op, okids) = off
         map.get(no_prop, op, ui.section.slider())
         test.eq(no_prop, fail())
@@ -11434,63 +11349,42 @@ ui.tree.tagged(
     end
 
     test()::
-        tree = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(100.0, 80.0)}
-            [
-                ui.section(
-                    {
-                        ui.section.position() => point(4.0, 4.0)
-                        ui.section.size() => size(40.0, 60.0)
-                    }
-                    [
-                        ui.rect({
-                            ui.rect.position() => point(2.0, 2.0)
-                            ui.rect.size() => size(10.0, 10.0)
-                        })
-                        ui.section(
-                            {
-                                ui.section.position() => point(6.0, 6.0)
-                                ui.section.size() => size(20.0, 8.0)
-                                ui.section.tag() => "deep"
-                            }
-                            []
-                        )
-                    ]
-                )
-                ui.section(
-                    {
-                        ui.section.position() => point(0.0, 0.0)
-                        ui.section.size() => size(10.0, 10.0)
-                        ui.section.tag() => "select"
-                    }
-                    []
-                )
-                ui.section(
-                    {
-                        ui.section.position() => point(50.0, 50.0)
-                        ui.section.size() => size(10.0, 10.0)
-                        ui.section.tag() => "select"
-                    }
-                    []
-                )
-                ui.section(
-                    {
-                        ui.section.position() => point(70.0, 0.0)
-                        ui.section.size() => size(20.0, 20.0)
-                    }
-                    [
-                        ui.section(
-                            {
-                                ui.section.position() => point(2.0, 2.0)
-                                ui.section.size() => size(8.0, 8.0)
-                                ui.section.tag() => "inner"
-                            }
-                            []
-                        )
-                    ]
-                )
-            ]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(100.0, 80.0)
+        }, [
+            ui.section({
+                ui.section.position() => point(4.0, 4.0)
+                ui.section.size() => size(40.0, 60.0)
+            }, [
+                ui.rect({ui.rect.position() => point(2.0, 2.0), ui.rect.size() => size(10.0, 10.0)})
+                ui.section({
+                    ui.section.position() => point(6.0, 6.0)
+                    ui.section.size() => size(20.0, 8.0)
+                    ui.section.tag() => "deep"
+                }, [])
+            ])
+            ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(10.0, 10.0)
+                ui.section.tag() => "select"
+            }, [])
+            ui.section({
+                ui.section.position() => point(50.0, 50.0)
+                ui.section.size() => size(10.0, 10.0)
+                ui.section.tag() => "select"
+            }, [])
+            ui.section({
+                ui.section.position() => point(70.0, 0.0)
+                ui.section.size() => size(20.0, 20.0)
+            }, [
+                ui.section({
+                    ui.section.position() => point(2.0, 2.0)
+                    ui.section.size() => size(8.0, 8.0)
+                    ui.section.tag() => "inner"
+                }, [])
+            ])
+        ])
         // topmost-first: of the two "select" carriers the later sibling
         // (the last painted) binds -- the one a click would address
         ui.tree.tagged(sel, tree, "select")
@@ -11504,14 +11398,11 @@ ui.tree.tagged(
         // absence is failure -- the legible outcome
         test.fail(ui.tree.tagged(_, tree, "absent"))
         // the tagged root binds whole
-        root = ui.section(
-            {
-                ui.section.position() => point(0.0, 0.0)
-                ui.section.size() => size(4.0, 4.0)
-                ui.section.tag() => "root"
-            }
-            []
-        )
+        root = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(4.0, 4.0)
+            ui.section.tag() => "root"
+        }, [])
         test.ok(ui.tree.tagged(_, root, "root"))
     end
 )
@@ -11569,36 +11460,27 @@ ui.tree.tags(
     end
 
     test()::
-        tree = ui.section(
-            {
-                ui.section.position() => point(0.0, 0.0)
-                ui.section.size() => size(60.0, 40.0)
-                ui.section.tag() => "grip"
-            }
-            [
-                ui.section(
-                    {
-                        ui.section.position() => point(4.0, 4.0)
-                        ui.section.size() => size(20.0, 20.0)
-                        ui.section.tag() => "select"
-                    }
-                    [
-                        ui.section(
-                            {
-                                ui.section.position() => point(2.0, 2.0)
-                                ui.section.size() => size(8.0, 8.0)
-                                ui.section.tag() => "select"
-                            }
-                            []
-                        )
-                    ]
-                )
-                ui.text(
-                    {ui.text.position() => point(4.0, 30.0), ui.text.style() => ui.doc.style.body()}
-                    "untagged leaf"
-                )
-            ]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(60.0, 40.0)
+            ui.section.tag() => "grip"
+        }, [
+            ui.section({
+                ui.section.position() => point(4.0, 4.0)
+                ui.section.size() => size(20.0, 20.0)
+                ui.section.tag() => "select"
+            }, [
+                ui.section({
+                    ui.section.position() => point(2.0, 2.0)
+                    ui.section.size() => size(8.0, 8.0)
+                    ui.section.tag() => "select"
+                }, [])
+            ])
+            ui.text(
+                {ui.text.position() => point(4.0, 30.0), ui.text.style() => ui.doc.style.body()}
+                "untagged leaf"
+            )
+        ])
         // exactly-these: duplicates collapse, the leaf contributes nothing
         ui.tree.tags(roster, tree)
         test.eq({"grip", "select"}, roster)

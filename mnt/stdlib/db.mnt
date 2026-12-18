@@ -252,24 +252,24 @@ db.command(
             }
             [buf, c, a]
         )
-        caption1 = ui.section(
-            {ui.section.position() => point(12.0, 10.0), ui.section.size() => size(112.0, 14.0)}
-            [
-                ui.text(
-                    {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
-                    "label"
-                )
-            ]
-        )
-        caption2 = ui.section(
-            {ui.section.position() => point(12.0, 52.0), ui.section.size() => size(112.0, 14.0)}
-            [
-                ui.text(
-                    {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
-                    "style"
-                )
-            ]
-        )
+        caption1 = ui.section({
+            ui.section.position() => point(12.0, 10.0)
+            ui.section.size() => size(112.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
+                "label"
+            )
+        ])
+        caption2 = ui.section({
+            ui.section.position() => point(12.0, 52.0)
+            ui.section.size() => size(112.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
+                "style"
+            )
+        ])
         db.command.style.rows(
             rows
             [p for db.datom(db.schema(p, ui.button.preset()))]
@@ -1196,17 +1196,12 @@ db.doc.view(
             ui.doc.view(rendered, doc, dw)
             ui.doc.links(links, doc, dw)
             live_clicks = [
-                ui.section(
-                    {
-                        ui.section.position() => pt
-                        ui.section.size() => sz
-                        ui.section.capture() => ui.capture(
-                            {ui.event.pointer.down(), ui.event.click()}
-                        )
-                        ui.section.tag() => tag
-                    }
-                    []
-                )
+                ui.section({
+                    ui.section.position() => pt
+                    ui.section.size() => sz
+                    ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                    ui.section.tag() => tag
+                }, [])
                 for
                     list.member(region, links)
                     ui.doc.link(target, idx, pt, sz) = region
@@ -1214,14 +1209,11 @@ db.doc.view(
                     string.render(tag, idx)
             ]
             live_drags = [
-                ui.section(
-                    {
-                        ui.section.position() => pt
-                        ui.section.size() => sz
-                        ui.section.drag() => ui.drag(target, value())
-                    }
-                    []
-                )
+                ui.section({
+                    ui.section.position() => pt
+                    ui.section.size() => sz
+                    ui.section.drag() => ui.drag(target, value())
+                }, [])
                 for
                     list.member(region, links)
                     ui.doc.link(target, idx, pt, sz) = region
@@ -1233,33 +1225,30 @@ db.doc.view(
             list.append(doc_kids, with_clicks, live_drags)
             map.put(shifted_props, rprops, ui.section.position(), point(0.0, 40.0))
             doc_tree = ui.section(shifted_props, doc_kids)
-            wrapper = ui.section(
-                {
-                    ui.section.position() => point(8.0, 8.0)
-                    ui.section.size() => size(w - 16.0, h - 16.0)
-                }
-                [header, doc_tree]
-            )
+            wrapper = ui.section({
+                ui.section.position() => point(8.0, 8.0)
+                ui.section.size() => size(w - 16.0, h - 16.0)
+            }, [header, doc_tree])
             card = ui.rect({
                 ui.rect.position() => point(0.0, 0.0)
                 ui.rect.size() => size(w, h)
                 ui.rect.style() => ui.style.card()
             })
-            tree = ui.section(
-                {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
-                [card, wrapper]
-            )
+            tree = ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            }, [card, wrapper])
         else
-            tree = ui.section(
-                {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
-                [
-                    ui.rect({
-                        ui.rect.position() => point(0.0, 0.0)
-                        ui.rect.size() => size(w, h)
-                        ui.rect.style() => ui.style.card()
-                    })
-                ]
-            )
+            tree = ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => ui.style.card()
+                })
+            ])
         end
     end
 
@@ -1914,18 +1903,12 @@ db.entity.data_lines(
 
     [out, lines, x, w]::
         out = [
-            ui.section(
-                {ui.section.size() => size(w, 14.0)}
-                [
-                    ui.text(
-                        {
-                            ui.text.position() => point(x, 2.0)
-                            ui.text.style() => ui.doc.style.body()
-                        }
-                        line
-                    )
-                ]
-            )
+            ui.section({ui.section.size() => size(w, 14.0)}, [
+                ui.text(
+                    {ui.text.position() => point(x, 2.0), ui.text.style() => ui.doc.style.body()}
+                    line
+                )
+            ])
             for
                 list.member(line, lines)
         ]
@@ -1991,15 +1974,15 @@ db.entity.editor(
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(subject)])
         db.entity.editor.rows.of(rows, morph)
         list.length(n, rows)
-        id_row = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, 20.0)}
-            [
-                ui.text(
-                    {ui.text.position() => point(4.0, 3.0), ui.text.style() => ui.doc.style.body()}
-                    @uuid.format(subject)
-                )
-            ]
-        )
+        id_row = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, 20.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(4.0, 3.0), ui.text.style() => ui.doc.style.body()}
+                @uuid.format(subject)
+            )
+        ])
         // the focused-row discipline (ADR-0111): exactly one caret in the
         // tree -- the focused row's -- so the frame caret hoist lifts it and
         // the compositor's focus gate paints it; the focus param (declared
@@ -2059,32 +2042,23 @@ db.entity.editor(
             }
             "reset"
         )
-        bar = ui.section(
-            {
-                ui.section.position() => point(0.0, bar_y)
-                ui.section.size() => size(w, 24.0)
-                ui.section.capture() => ui.capture({ui.event.click()})
-            }
-            [add_sec, save_sec, reset_sec]
-        )
+        bar = ui.section({
+            ui.section.position() => point(0.0, bar_y)
+            ui.section.size() => size(w, 24.0)
+            ui.section.capture() => ui.capture({ui.event.click()})
+        }, [add_sec, save_sec, reset_sec])
         try
             db.datom(db.entity.editor.error(morph, err))
         then
-            band = ui.section(
-                {
-                    ui.section.position() => point(0.0, bar_y + 24.0)
-                    ui.section.size() => size(w, 18.0)
-                }
-                [
-                    ui.text(
-                        {
-                            ui.text.position() => point(4.0, 2.0)
-                            ui.text.style() => ui.doc.style.body()
-                        }
-                        @string.display(err)
-                    )
-                ]
-            )
+            band = ui.section({
+                ui.section.position() => point(0.0, bar_y + 24.0)
+                ui.section.size() => size(w, 18.0)
+            }, [
+                ui.text(
+                    {ui.text.position() => point(4.0, 2.0), ui.text.style() => ui.doc.style.body()}
+                    @string.display(err)
+                )
+            ])
             list.append(kids1, [id_row], row_secs)
             list.append(kids, kids1, [bar, band])
         else
@@ -5885,18 +5859,18 @@ db.tx.history.view(
                 list.at(tx, rows, i)
                 db.tx.history.label(s, tx)
                 y = 14.0 * i
-                sec = ui.section(
-                    {ui.section.position() => point(0.0, y), ui.section.size() => size(w, 14.0)}
-                    [
-                        ui.text(
-                            {
-                                ui.text.position() => point(4.0, 0.0)
-                                ui.text.style() => ui.doc.style.body()
-                            }
-                            s
-                        )
-                    ]
-                )
+                sec = ui.section({
+                    ui.section.position() => point(0.0, y)
+                    ui.section.size() => size(w, 14.0)
+                }, [
+                    ui.text(
+                        {
+                            ui.text.position() => point(4.0, 0.0)
+                            ui.text.style() => ui.doc.style.body()
+                        }
+                        s
+                    )
+                ])
             end
         )
         list.append(

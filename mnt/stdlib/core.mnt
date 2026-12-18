@@ -5253,60 +5253,44 @@ test.board(
     db.schema(predicate())
 
     [out]::
-        out = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(200.0, 150.0)}
-            [
-                ui.section(
-                    {
-                        ui.section.position() => point(0.0, 0.0)
-                        ui.section.size() => size(180.0, 140.0)
-                        ui.section.capture() => ui.capture(
-                            {ui.event.pointer.down(), ui.event.scrolled()}
-                        )
-                    }
-                    [
-                        ui.section(
-                            {
-                                ui.section.position() => point(20.0, 20.0)
-                                ui.section.size() => size(60.0, 40.0)
-                                ui.section.capture() => ui.capture({
-                                    ui.event.pointer.down()
-                                    ui.event.click()
-                                    ui.event.pointer.move()
-                                    ui.event.moved()
-                                })
-                            }
-                            [
-                                ui.section(
-                                    {
-                                        ui.section.position() => point(8.0, 8.0)
-                                        ui.section.size() => size(20.0, 8.0)
-                                        ui.section.capture() => ui.capture({
-                                            ui.event.pointer.down()
-                                            ui.event.click()
-                                            ui.event.pointer.move()
-                                            ui.event.moved()
-                                            ui.event.key()
-                                        })
-                                    }
-                                    []
-                                )
-                            ]
-                        )
-                    ]
-                )
-                ui.section(
-                    {
-                        ui.section.position() => point(120.0, 10.0)
-                        ui.section.size() => size(70.0, 30.0)
-                        ui.section.capture() => ui.capture(
-                            {ui.event.pointer.down(), ui.event.click()}
-                        )
-                    }
-                    []
-                )
-            ]
-        )
+        out = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(200.0, 150.0)
+        }, [
+            ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(180.0, 140.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.scrolled()})
+            }, [
+                ui.section({
+                    ui.section.position() => point(20.0, 20.0)
+                    ui.section.size() => size(60.0, 40.0)
+                    ui.section.capture() => ui.capture({
+                        ui.event.pointer.down()
+                        ui.event.click()
+                        ui.event.pointer.move()
+                        ui.event.moved()
+                    })
+                }, [
+                    ui.section({
+                        ui.section.position() => point(8.0, 8.0)
+                        ui.section.size() => size(20.0, 8.0)
+                        ui.section.capture() => ui.capture({
+                            ui.event.pointer.down()
+                            ui.event.click()
+                            ui.event.pointer.move()
+                            ui.event.moved()
+                            ui.event.key()
+                        })
+                    }, [])
+                ])
+            ])
+            ui.section({
+                ui.section.position() => point(120.0, 10.0)
+                ui.section.size() => size(70.0, 30.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+            }, [])
+        ])
     end
 )
 
@@ -5903,48 +5887,42 @@ test.view.row_sections(
                     outcome = fail(detail)
                 then
                     string.display(detail_text, detail)
-                    sec = ui.section(
-                        {ui.section.size() => size(w, 28.0)}
-                        [
-                            ui.rect({
-                                ui.rect.position() => point(4.0, 3.0)
-                                ui.rect.size() => size(8.0, 8.0)
-                                ui.rect.style() => ui.style.fail()
-                            })
-                            ui.text(
-                                {
-                                    ui.text.position() => point(20.0, 2.0)
-                                    ui.text.style() => ui.doc.style.body()
-                                }
-                                clause_text
-                            )
-                            ui.text(
-                                {
-                                    ui.text.position() => point(20.0, 16.0)
-                                    ui.text.style() => ui.doc.style.body()
-                                }
-                                detail_text
-                            )
-                        ]
-                    )
+                    sec = ui.section({ui.section.size() => size(w, 28.0)}, [
+                        ui.rect({
+                            ui.rect.position() => point(4.0, 3.0)
+                            ui.rect.size() => size(8.0, 8.0)
+                            ui.rect.style() => ui.style.fail()
+                        })
+                        ui.text(
+                            {
+                                ui.text.position() => point(20.0, 2.0)
+                                ui.text.style() => ui.doc.style.body()
+                            }
+                            clause_text
+                        )
+                        ui.text(
+                            {
+                                ui.text.position() => point(20.0, 16.0)
+                                ui.text.style() => ui.doc.style.body()
+                            }
+                            detail_text
+                        )
+                    ])
                 else
-                    sec = ui.section(
-                        {ui.section.size() => size(w, 14.0)}
-                        [
-                            ui.rect({
-                                ui.rect.position() => point(4.0, 3.0)
-                                ui.rect.size() => size(8.0, 8.0)
-                                ui.rect.style() => ui.style.pass()
-                            })
-                            ui.text(
-                                {
-                                    ui.text.position() => point(20.0, 2.0)
-                                    ui.text.style() => ui.doc.style.body()
-                                }
-                                clause_text
-                            )
-                        ]
-                    )
+                    sec = ui.section({ui.section.size() => size(w, 14.0)}, [
+                        ui.rect({
+                            ui.rect.position() => point(4.0, 3.0)
+                            ui.rect.size() => size(8.0, 8.0)
+                            ui.rect.style() => ui.style.pass()
+                        })
+                        ui.text(
+                            {
+                                ui.text.position() => point(20.0, 2.0)
+                                ui.text.style() => ui.doc.style.body()
+                            }
+                            clause_text
+                        )
+                    ])
                 end
             end
         )
@@ -7191,22 +7169,19 @@ value.editor(
                 }
                 [s, c, a]
             )
-            band = ui.section(
-                {ui.section.position() => point(0.0, 22.0), ui.section.size() => size(w, 18.0)}
-                [
-                    ui.text(
-                        {
-                            ui.text.position() => point(4.0, 2.0)
-                            ui.text.style() => ui.doc.style.body()
-                        }
-                        @string.display(err)
-                    )
-                ]
-            )
-            tree = ui.section(
-                {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
-                [field, band]
-            )
+            band = ui.section({
+                ui.section.position() => point(0.0, 22.0)
+                ui.section.size() => size(w, 18.0)
+            }, [
+                ui.text(
+                    {ui.text.position() => point(4.0, 2.0), ui.text.style() => ui.doc.style.body()}
+                    @string.display(err)
+                )
+            ])
+            tree = ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            }, [field, band])
         else
             ui.input.headline(
                 tree
@@ -7719,18 +7694,12 @@ value.lines(
 
     [out, lines, w]::
         out = [
-            ui.section(
-                {ui.section.size() => size(w, 14.0)}
-                [
-                    ui.text(
-                        {
-                            ui.text.position() => point(4.0, 2.0)
-                            ui.text.style() => ui.doc.style.body()
-                        }
-                        line
-                    )
-                ]
-            )
+            ui.section({ui.section.size() => size(w, 14.0)}, [
+                ui.text(
+                    {ui.text.position() => point(4.0, 2.0), ui.text.style() => ui.doc.style.body()}
+                    line
+                )
+            ])
             for
                 list.member(line, lines)
         ]

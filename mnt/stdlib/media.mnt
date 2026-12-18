@@ -71,16 +71,16 @@ bitmap(
         db.pull(morph, [ui.morph.size(size(fw, fh)), ui.morph.value(bmp)])
         db.datom(bitmap.size(bmp, bitmap.size(_w, _h)))
         ui.view.param.of(s, morph, bitmap.scale())
-        tree = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(fw, fh)}
-            [
-                ui.image({
-                    ui.image.position() => point(0.0, 0.0)
-                    ui.image.image() => bmp
-                    ui.image.scale() => s
-                })
-            ]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(fw, fh)
+        }, [
+            ui.image({
+                ui.image.position() => point(0.0, 0.0)
+                ui.image.image() => bmp
+                ui.image.scale() => s
+            })
+        ])
     end
 
     test()::
@@ -1351,10 +1351,10 @@ color(
                 ui.rect.style() => ui.style.card()
             })
         end
-        tree = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
-            [swatch]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [swatch])
     end
 
     test()::
@@ -1542,24 +1542,21 @@ color.editor(
                 for
                     list.member([_, label, y, lx, _, _, _, _, _], geoms)
             ]
-            swatch = ui.section(
-                {
-                    ui.section.position() => point(4.0, 4.0)
-                    ui.section.size() => size(w - 8.0, 32.0)
-                    ui.section.drag() => ui.drag(val, color())
-                }
-                [
-                    ui.rect({
-                        ui.rect.position() => point(0.0, 0.0)
-                        ui.rect.size() => size(w - 8.0, 32.0)
-                        ui.rect.style() => {
-                            ui.style.fill_color() => val
-                            ui.style.stroke_color() => color.foreground()
-                            ui.style.stroke_width() => 1.0
-                        }
-                    })
-                ]
-            )
+            swatch = ui.section({
+                ui.section.position() => point(4.0, 4.0)
+                ui.section.size() => size(w - 8.0, 32.0)
+                ui.section.drag() => ui.drag(val, color())
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w - 8.0, 32.0)
+                    ui.rect.style() => {
+                        ui.style.fill_color() => val
+                        ui.style.stroke_color() => color.foreground()
+                        ui.style.stroke_width() => 1.0
+                    }
+                })
+            ])
             sliders = [
                 slider
                 for
@@ -1604,21 +1601,15 @@ color.editor(
             else
                 err_text = ""
             end
-            error_band = ui.section(
-                {
-                    ui.section.position() => point(4.0, 136.0)
-                    ui.section.size() => size(w - 8.0, 14.0)
-                }
-                [
-                    ui.text(
-                        {
-                            ui.text.position() => point(0.0, 1.0)
-                            ui.text.style() => ui.input.body.text()
-                        }
-                        err_text
-                    )
-                ]
-            )
+            error_band = ui.section({
+                ui.section.position() => point(4.0, 136.0)
+                ui.section.size() => size(w - 8.0, 14.0)
+            }, [
+                ui.text(
+                    {ui.text.position() => point(0.0, 1.0), ui.text.style() => ui.input.body.text()}
+                    err_text
+                )
+            ])
             list.append(top1, [card], labels)
             list.append(top2, top1, [swatch])
             list.append(mid1, top2, sliders)
@@ -2683,52 +2674,44 @@ color.theme(
                 name
             )
 
-            apply(
-                [
-                    use_button
-                    {
-                        ui.button.position() => point(w - 32.0, 0.0)
-                        ui.button.width() => 28.0
-                        ui.button.events() => ui.capture(
-                            {ui.event.pointer.down(), ui.event.click()}
-                        )
-                        ui.button.tag() => "use"
-                        ui.button.toggled() => is_current
-                    }
-                    "use"
-                ]
-                ui.button.toggle()
-            )
+            apply([
+                use_button
+                {
+                    ui.button.position() => point(w - 32.0, 0.0)
+                    ui.button.width() => 28.0
+                    ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                    ui.button.tag() => "use"
+                    ui.button.toggled() => is_current
+                }
+                "use"
+            ], ui.button.toggle())
             swatches = [
-                ui.section(
-                    {
-                        ui.section.position() => point(x, y)
-                        ui.section.size() => size(32.0, 32.0)
-                        ui.section.drag() => ui.drag(value, color())
-                    }
-                    [
-                        ui.rect({
-                            ui.rect.position() => point(0.0, 0.0)
-                            ui.rect.size() => size(32.0, 32.0)
-                            ui.rect.style() => {
-                                ui.style.fill_color() => value
-                                ui.style.stroke_color() => color.foreground()
-                                ui.style.stroke_width() => 1.0
+                ui.section({
+                    ui.section.position() => point(x, y)
+                    ui.section.size() => size(32.0, 32.0)
+                    ui.section.drag() => ui.drag(value, color())
+                }, [
+                    ui.rect({
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(32.0, 32.0)
+                        ui.rect.style() => {
+                            ui.style.fill_color() => value
+                            ui.style.stroke_color() => color.foreground()
+                            ui.style.stroke_width() => 1.0
+                        }
+                    })
+                    ui.text(
+                        {
+                            ui.text.position() => point(4.0, 8.0)
+                            ui.text.style() => {
+                                ui.style.font_face() => face
+                                ui.style.font_size() => fsz
+                                ui.style.text_color() => ink
                             }
-                        })
-                        ui.text(
-                            {
-                                ui.text.position() => point(4.0, 8.0)
-                                ui.text.style() => {
-                                    ui.style.font_face() => face
-                                    ui.style.font_size() => fsz
-                                    ui.style.text_color() => ink
-                                }
-                            }
-                            label
-                        )
-                    ]
-                )
+                        }
+                        label
+                    )
+                ])
                 for
                     list.member([_attr, value, label, x, y, ink], rows)
             ]
@@ -3030,15 +3013,12 @@ color.theme.slots(
         rows = [
             [attr, v, label, x, 22.0, ink]
             for
-                list.member(
-                    [attr, label, x, ink]
-                    [
-                        [color.background(), "bg", 4.0, color.foreground()]
-                        [color.tint(), "ti", 40.0, color.foreground()]
-                        [color.tone(), "to", 76.0, color.foreground()]
-                        [color.foreground(), "fg", 112.0, color.background()]
-                    ]
-                )
+                list.member([attr, label, x, ink], [
+                    [color.background(), "bg", 4.0, color.foreground()]
+                    [color.tint(), "ti", 40.0, color.foreground()]
+                    [color.tone(), "to", 76.0, color.foreground()]
+                    [color.foreground(), "fg", 112.0, color.background()]
+                ])
                 db.datom(theme, attr, v)
         ]
     end
@@ -3865,113 +3845,92 @@ song(
                 ]
                 marks
             )
-            tree = ui.section(
-                {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(fw, fh)}
-                [
+            tree = ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(fw, fh)
+            }, [
+                ui.text(
+                    {ui.text.position() => point(pad, pad), ui.text.style() => ui.doc.style.body()}
+                    readout
+                )
+                ui.section(
+                    {
+                        ui.section.position() => point(pad, pad + line_h)
+                        ui.section.size() => size(inner_w, strip_h)
+                        ui.section.playhead() => ui.playhead(start, frames)
+                    }
+                    strip_kids
+                )
+                ui.section({
+                    ui.section.position() => point(pad, pad + line_h + strip_h + 4.0)
+                    ui.section.size() => size(48.0, row_h)
+                    ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                    ui.section.tag() => "play"
+                }, [
+                    ui.rect({
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(48.0, row_h)
+                        ui.rect.style() => {
+                            ui.style.fill_color() => color.tint()
+                            ui.style.stroke_color() => color.tone()
+                            ui.style.stroke_width() => 1.0
+                        }
+                    })
                     ui.text(
                         {
-                            ui.text.position() => point(pad, pad)
+                            ui.text.position() => point(6.0, 3.0)
                             ui.text.style() => ui.doc.style.body()
                         }
-                        readout
+                        "play"
                     )
-                    ui.section(
-                        {
-                            ui.section.position() => point(pad, pad + line_h)
-                            ui.section.size() => size(inner_w, strip_h)
-                            ui.section.playhead() => ui.playhead(start, frames)
+                ])
+                ui.section({
+                    ui.section.position() => point(pad + 52.0, pad + line_h + strip_h + 4.0)
+                    ui.section.size() => size(48.0, row_h)
+                    ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                    ui.section.tag() => "stop"
+                }, [
+                    ui.rect({
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(48.0, row_h)
+                        ui.rect.style() => {
+                            ui.style.fill_color() => color.tint()
+                            ui.style.stroke_color() => color.tone()
+                            ui.style.stroke_width() => 1.0
                         }
-                        strip_kids
-                    )
-                    ui.section(
+                    })
+                    ui.text(
                         {
-                            ui.section.position() => point(pad, pad + line_h + strip_h + 4.0)
-                            ui.section.size() => size(48.0, row_h)
-                            ui.section.capture() => ui.capture(
-                                {ui.event.pointer.down(), ui.event.click()}
-                            )
-                            ui.section.tag() => "play"
+                            ui.text.position() => point(6.0, 3.0)
+                            ui.text.style() => ui.doc.style.body()
                         }
-                        [
-                            ui.rect({
-                                ui.rect.position() => point(0.0, 0.0)
-                                ui.rect.size() => size(48.0, row_h)
-                                ui.rect.style() => {
-                                    ui.style.fill_color() => color.tint()
-                                    ui.style.stroke_color() => color.tone()
-                                    ui.style.stroke_width() => 1.0
-                                }
-                            })
-                            ui.text(
-                                {
-                                    ui.text.position() => point(6.0, 3.0)
-                                    ui.text.style() => ui.doc.style.body()
-                                }
-                                "play"
-                            )
-                        ]
+                        "stop"
                     )
-                    ui.section(
+                ])
+                ui.section({
+                    ui.section.position() => point(pad + 104.0, pad + line_h + strip_h + 4.0)
+                    ui.section.size() => size(48.0, row_h)
+                    ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                    ui.section.tag() => "loop"
+                }, [
+                    ui.rect({
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(48.0, row_h)
+                        ui.rect.style() => {
+                            ui.style.fill_color() => color.tint()
+                            ui.style.stroke_color() => color.tone()
+                            ui.style.stroke_width() => 1.0
+                        }
+                    })
+                    ui.text(
                         {
-                            ui.section.position() => point(pad + 52.0, pad + line_h + strip_h + 4.0)
-                            ui.section.size() => size(48.0, row_h)
-                            ui.section.capture() => ui.capture(
-                                {ui.event.pointer.down(), ui.event.click()}
-                            )
-                            ui.section.tag() => "stop"
+                            ui.text.position() => point(6.0, 3.0)
+                            ui.text.style() => ui.doc.style.body()
                         }
-                        [
-                            ui.rect({
-                                ui.rect.position() => point(0.0, 0.0)
-                                ui.rect.size() => size(48.0, row_h)
-                                ui.rect.style() => {
-                                    ui.style.fill_color() => color.tint()
-                                    ui.style.stroke_color() => color.tone()
-                                    ui.style.stroke_width() => 1.0
-                                }
-                            })
-                            ui.text(
-                                {
-                                    ui.text.position() => point(6.0, 3.0)
-                                    ui.text.style() => ui.doc.style.body()
-                                }
-                                "stop"
-                            )
-                        ]
+                        "loop"
                     )
-                    ui.section(
-                        {
-                            ui.section.position() => point(
-                                pad + 104.0
-                                pad + line_h + strip_h + 4.0
-                            )
-                            ui.section.size() => size(48.0, row_h)
-                            ui.section.capture() => ui.capture(
-                                {ui.event.pointer.down(), ui.event.click()}
-                            )
-                            ui.section.tag() => "loop"
-                        }
-                        [
-                            ui.rect({
-                                ui.rect.position() => point(0.0, 0.0)
-                                ui.rect.size() => size(48.0, row_h)
-                                ui.rect.style() => {
-                                    ui.style.fill_color() => color.tint()
-                                    ui.style.stroke_color() => color.tone()
-                                    ui.style.stroke_width() => 1.0
-                                }
-                            })
-                            ui.text(
-                                {
-                                    ui.text.position() => point(6.0, 3.0)
-                                    ui.text.style() => ui.doc.style.body()
-                                }
-                                "loop"
-                            )
-                        ]
-                    )
-                ]
-            )
+                ])
+            ])
         else
             fail()
         end
@@ -5205,69 +5164,60 @@ sound(
                             ui.style.stroke_width() => 1.0
                         }
                     })
-                    ui.line(
+                    ui.line({
+                        ui.line.style() => {
+                            ui.style.stroke_color() => color.tone()
+                            ui.style.stroke_width() => 1.0
+                        }
+                    }, point(0.0, wave_h / 2.0), point(wave_w, wave_h / 2.0))
+                ]
+                list.append(wave_kids, kids, bars)
+                tree = ui.section({
+                    ui.section.position() => point(0.0, 0.0)
+                    ui.section.size() => size(fw, fh)
+                }, [
+                    ui.text(
                         {
-                            ui.line.style() => {
+                            ui.text.position() => point(pad, pad + wave_h + 2.0)
+                            ui.text.style() => ui.doc.style.body()
+                        }
+                        readout
+                    )
+                    ui.section(
+                        {
+                            ui.section.position() => point(pad, pad)
+                            ui.section.size() => size(wave_w, wave_h)
+                        }
+                        wave_kids
+                    )
+                    ui.section({
+                        ui.section.position() => point(pad, fh - pad - strip_h)
+                        ui.section.size() => size(wave_w, strip_h)
+                        ui.section.capture() => ui.capture(
+                            {ui.event.pointer.down(), ui.event.click()}
+                        )
+                        ui.section.press() => ui.press(ui.button.mini.style.pressed(), ui.button.label.style.pressed(
+                        ))
+                        ui.section.tag() => "play"
+                    }, [
+                        ui.rect({
+                            ui.rect.position() => point(0.0, 0.0)
+                            ui.rect.size() => size(wave_w, strip_h)
+                            ui.rect.style() => {
+                                ui.style.fill_color() => color.tint()
                                 ui.style.stroke_color() => color.tone()
                                 ui.style.stroke_width() => 1.0
                             }
-                        }
-                        point(0.0, wave_h / 2.0)
-                        point(wave_w, wave_h / 2.0)
-                    )
-                ]
-                list.append(wave_kids, kids, bars)
-                tree = ui.section(
-                    {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(fw, fh)}
-                    [
+                        })
                         ui.text(
                             {
-                                ui.text.position() => point(pad, pad + wave_h + 2.0)
+                                ui.text.position() => point(8.0, 5.0)
                                 ui.text.style() => ui.doc.style.body()
                             }
-                            readout
+                            "play"
                         )
-                        ui.section(
-                            {
-                                ui.section.position() => point(pad, pad)
-                                ui.section.size() => size(wave_w, wave_h)
-                            }
-                            wave_kids
-                        )
-                        ui.section(
-                            {
-                                ui.section.position() => point(pad, fh - pad - strip_h)
-                                ui.section.size() => size(wave_w, strip_h)
-                                ui.section.capture() => ui.capture(
-                                    {ui.event.pointer.down(), ui.event.click()}
-                                )
-                                ui.section.press() => ui.press(
-                                    ui.button.mini.style.pressed()
-                                    ui.button.label.style.pressed()
-                                )
-                                ui.section.tag() => "play"
-                            }
-                            [
-                                ui.rect({
-                                    ui.rect.position() => point(0.0, 0.0)
-                                    ui.rect.size() => size(wave_w, strip_h)
-                                    ui.rect.style() => {
-                                        ui.style.fill_color() => color.tint()
-                                        ui.style.stroke_color() => color.tone()
-                                        ui.style.stroke_width() => 1.0
-                                    }
-                                })
-                                ui.text(
-                                    {
-                                        ui.text.position() => point(8.0, 5.0)
-                                        ui.text.style() => ui.doc.style.body()
-                                    }
-                                    "play"
-                                )
-                            ]
-                        )
-                    ]
-                )
+                    ])
+                ])
             else
                 fail()
             end

@@ -185,20 +185,20 @@ demo.card(
 
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.value(s), ui.morph.size(size(w, h))])
-        tree = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
-            [
-                ui.rect({
-                    ui.rect.position() => point(4.0, 4.0)
-                    ui.rect.size() => size(w - 8.0, h - 8.0)
-                    ui.rect.style() => demo.style.card()
-                })
-                ui.text(
-                    {ui.text.position() => point(10.0, 12.0), ui.text.style() => demo.style.body()}
-                    s
-                )
-            ]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [
+            ui.rect({
+                ui.rect.position() => point(4.0, 4.0)
+                ui.rect.size() => size(w - 8.0, h - 8.0)
+                ui.rect.style() => demo.style.card()
+            })
+            ui.text(
+                {ui.text.position() => point(10.0, 12.0), ui.text.style() => demo.style.body()}
+                s
+            )
+        ])
     end
 
     test()::
@@ -2722,29 +2722,23 @@ demo.form.bitmap(
             }
             "create"
         )
-        bar = ui.section(
-            {
-                ui.section.position() => point(0.0, 76.0)
-                ui.section.size() => size(w, 24.0)
-                ui.section.capture() => ui.capture({ui.event.click()})
-            }
-            [cancel_sec, create_sec]
-        )
+        bar = ui.section({
+            ui.section.position() => point(0.0, 76.0)
+            ui.section.size() => size(w, 24.0)
+            ui.section.capture() => ui.capture({ui.event.click()})
+        }, [cancel_sec, create_sec])
         try
             db.datom(demo.form.bitmap.error(morph, err))
         then
-            band = ui.section(
-                {ui.section.position() => point(0.0, 102.0), ui.section.size() => size(w, 18.0)}
-                [
-                    ui.text(
-                        {
-                            ui.text.position() => point(4.0, 2.0)
-                            ui.text.style() => ui.doc.style.body()
-                        }
-                        @string.display(err)
-                    )
-                ]
-            )
+            band = ui.section({
+                ui.section.position() => point(0.0, 102.0)
+                ui.section.size() => size(w, 18.0)
+            }, [
+                ui.text(
+                    {ui.text.position() => point(4.0, 2.0), ui.text.style() => ui.doc.style.body()}
+                    @string.display(err)
+                )
+            ])
             list.append(tail, [bar], [band])
         else
             list.append(tail, [bar], [])
@@ -3951,29 +3945,23 @@ demo.form.pattern(
             }
             "create"
         )
-        bar = ui.section(
-            {
-                ui.section.position() => point(0.0, 52.0)
-                ui.section.size() => size(w, 24.0)
-                ui.section.capture() => ui.capture({ui.event.click()})
-            }
-            [cancel_sec, create_sec]
-        )
+        bar = ui.section({
+            ui.section.position() => point(0.0, 52.0)
+            ui.section.size() => size(w, 24.0)
+            ui.section.capture() => ui.capture({ui.event.click()})
+        }, [cancel_sec, create_sec])
         try
             db.datom(demo.form.pattern.error(morph, err))
         then
-            band = ui.section(
-                {ui.section.position() => point(0.0, 78.0), ui.section.size() => size(w, 20.0)}
-                [
-                    ui.text(
-                        {
-                            ui.text.position() => point(4.0, 2.0)
-                            ui.text.style() => ui.doc.style.body()
-                        }
-                        @string.display(err)
-                    )
-                ]
-            )
+            band = ui.section({
+                ui.section.position() => point(0.0, 78.0)
+                ui.section.size() => size(w, 20.0)
+            }, [
+                ui.text(
+                    {ui.text.position() => point(4.0, 2.0), ui.text.style() => ui.doc.style.body()}
+                    @string.display(err)
+                )
+            ])
             list.append(tail, [bar], [band])
         else
             list.append(tail, [bar], [])
@@ -5905,23 +5893,20 @@ demo.doc(
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.value(raw_doc), ui.morph.size(size(w, h))])
         text.of(doc, raw_doc)
-        tree = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
-            [
-                ui.rect({
-                    ui.rect.position() => point(0.0, 0.0)
-                    ui.rect.size() => size(w, h)
-                    ui.rect.style() => demo.style.card()
-                })
-                ui.section(
-                    {
-                        ui.section.position() => point(8.0, 8.0)
-                        ui.section.size() => size(w - 16.0, h - 16.0)
-                    }
-                    [@ui.doc.view(doc, w - 16.0)]
-                )
-            ]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [
+            ui.rect({
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => demo.style.card()
+            })
+            ui.section({
+                ui.section.position() => point(8.0, 8.0)
+                ui.section.size() => size(w - 16.0, h - 16.0)
+            }, [@ui.doc.view(doc, w - 16.0)])
+        ])
     end
 
     test()::
@@ -6005,23 +5990,20 @@ demo.doc.styled(
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.value(raw_doc), ui.morph.size(size(w, h))])
         text.of(doc, raw_doc)
-        tree = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
-            [
-                ui.rect({
-                    ui.rect.position() => point(0.0, 0.0)
-                    ui.rect.size() => size(w, h)
-                    ui.rect.style() => demo.style.card()
-                })
-                ui.section(
-                    {
-                        ui.section.position() => point(8.0, 8.0)
-                        ui.section.size() => size(w - 16.0, h - 16.0)
-                    }
-                    [@ui.doc.view(doc, w - 16.0, ui.button.label.style())]
-                )
-            ]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [
+            ui.rect({
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => demo.style.card()
+            })
+            ui.section({
+                ui.section.position() => point(8.0, 8.0)
+                ui.section.size() => size(w - 16.0, h - 16.0)
+            }, [@ui.doc.view(doc, w - 16.0, ui.button.label.style())])
+        ])
     end
 
     test()::
@@ -6080,24 +6062,21 @@ demo.shape(
 
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.value(s), ui.morph.size(size(w, h))])
-        tree = ui.section(
-            {
-                ui.section.position() => point(0.0, 0.0)
-                ui.section.size() => size(w, h)
-                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
-            }
-            [
-                ui.rect({
-                    ui.rect.position() => point(4.0, 4.0)
-                    ui.rect.size() => size(w - 8.0, h - 8.0)
-                    ui.rect.style() => demo.style.swatch()
-                })
-                ui.text(
-                    {ui.text.position() => point(10.0, 12.0), ui.text.style() => demo.style.body()}
-                    s
-                )
-            ]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+            ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+        }, [
+            ui.rect({
+                ui.rect.position() => point(4.0, 4.0)
+                ui.rect.size() => size(w - 8.0, h - 8.0)
+                ui.rect.style() => demo.style.swatch()
+            })
+            ui.text(
+                {ui.text.position() => point(10.0, 12.0), ui.text.style() => demo.style.body()}
+                s
+            )
+        ])
     end
 
     ui.view.handle(morph, event)::
@@ -6840,28 +6819,24 @@ demo.inspector(
             // the machinery shadow follows this rect, not the tall frame
             ui.rect.surface() => ok()
         })
-        rule_mid = ui.line(
-            {ui.line.style() => demo.style.rule()}
-            point(8.0, 90.0)
-            point(w - 12.0, 90.0)
-        )
-        grip = ui.section(
-            {
-                ui.section.position() => point(0.0, 0.0)
-                ui.section.size() => size(w, 18.0)
-                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.moved()})
-                // the grip's locator tag (ADR-0159): delivery-neutral --
-                // moved carries no tag slot and the grip captures no click
-                ui.section.tag() => "grip"
-            }
-            [
-                ui.rect({
-                    ui.rect.position() => point(0.0, 0.0)
-                    ui.rect.size() => size(w, 18.0)
-                    ui.rect.style() => demo.style.grip()
-                })
-            ]
-        )
+        rule_mid = ui.line({ui.line.style() => demo.style.rule()}, point(8.0, 90.0), point(
+            w - 12.0
+            90.0
+        ))
+        grip = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, 18.0)
+            ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.moved()})
+            // the grip's locator tag (ADR-0159): delivery-neutral --
+            // moved carries no tag slot and the grip captures no click
+            ui.section.tag() => "grip"
+        }, [
+            ui.rect({
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, 18.0)
+                ui.rect.style() => demo.style.grip()
+            })
+        ])
         list.append(prims, [bg, rule_mid], [grip])
         list.append(tier_secs, [browse_sec, select_sec], secs1)
         list.append(more_secs, tier_secs, secs2)
@@ -6880,14 +6855,11 @@ demo.inspector(
             // the mount wrapper carries the extension's locator tag
             // (ADR-0159): captureless, so delivery-neutral -- the tests'
             // address for the mount whose origin is ADR-0148's one number
-            ext_sec = ui.section(
-                {
-                    ui.section.position() => point(0.0, 208.0)
-                    ui.section.size() => size(w, h - 208.0)
-                    ui.section.tag() => "extension mount"
-                }
-                [ext3]
-            )
+            ext_sec = ui.section({
+                ui.section.position() => point(0.0, 208.0)
+                ui.section.size() => size(w, h - 208.0)
+                ui.section.tag() => "extension mount"
+            }, [ext3])
             list.append(mounted, all_secs, [ext_sec])
         end
         list.append(kids, prims, mounted)
@@ -7675,59 +7647,54 @@ demo.gallery(
 
     ui.view.render(tree, morph)::
         db.datom(ui.morph.size(morph, size(w, h)))
-        tree = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
-            [
-                ui.rect({
-                    ui.rect.position() => point(4.0, 4.0)
-                    ui.rect.size() => size(w - 8.0, h - 8.0)
-                    ui.rect.style() => demo.style.card()
-                })
-                ui.text(
-                    {ui.text.position() => point(12.0, 12.0), ui.text.style() => demo.style.body()}
-                    "primitives"
-                )
-                ui.line(
-                    {ui.line.style() => demo.style.rule()}
-                    point(8.0, 32.0)
-                    point(w - 16.0, 32.0)
-                )
-                ui.rect({
-                    ui.rect.position() => point(12.0, 40.0)
-                    ui.rect.size() => size(48.0, 48.0)
-                    ui.rect.style() => demo.style.swatch()
-                })
-                ui.text(
-                    {ui.text.position() => point(12.0, 96.0), ui.text.style() => demo.style.body()}
-                    "pattern"
-                )
-                ui.image(
-                    {ui.image.position() => point(84.0, 56.0), ui.image.image() => demo.gradient()}
-                )
-                ui.text(
-                    {ui.text.position() => point(76.0, 96.0), ui.text.style() => demo.style.body()}
-                    "image"
-                )
-                ui.rect({
-                    ui.rect.position() => point(132.0, 40.0)
-                    ui.rect.size() => size(44.0, 48.0)
-                    ui.rect.style() => demo.style.card()
-                })
-                ui.text(
-                    {ui.text.position() => point(132.0, 96.0), ui.text.style() => demo.style.body()}
-                    "rounded"
-                )
-                ui.line(
-                    {ui.line.style() => demo.style.example()}
-                    point(12.0, 120.0)
-                    point(120.0, 120.0)
-                )
-                ui.text(
-                    {ui.text.position() => point(12.0, 132.0), ui.text.style() => demo.style.body()}
-                    "3px, outset"
-                )
-            ]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [
+            ui.rect({
+                ui.rect.position() => point(4.0, 4.0)
+                ui.rect.size() => size(w - 8.0, h - 8.0)
+                ui.rect.style() => demo.style.card()
+            })
+            ui.text(
+                {ui.text.position() => point(12.0, 12.0), ui.text.style() => demo.style.body()}
+                "primitives"
+            )
+            ui.line({ui.line.style() => demo.style.rule()}, point(8.0, 32.0), point(w - 16.0, 32.0))
+            ui.rect({
+                ui.rect.position() => point(12.0, 40.0)
+                ui.rect.size() => size(48.0, 48.0)
+                ui.rect.style() => demo.style.swatch()
+            })
+            ui.text(
+                {ui.text.position() => point(12.0, 96.0), ui.text.style() => demo.style.body()}
+                "pattern"
+            )
+            ui.image(
+                {ui.image.position() => point(84.0, 56.0), ui.image.image() => demo.gradient()}
+            )
+            ui.text(
+                {ui.text.position() => point(76.0, 96.0), ui.text.style() => demo.style.body()}
+                "image"
+            )
+            ui.rect({
+                ui.rect.position() => point(132.0, 40.0)
+                ui.rect.size() => size(44.0, 48.0)
+                ui.rect.style() => demo.style.card()
+            })
+            ui.text(
+                {ui.text.position() => point(132.0, 96.0), ui.text.style() => demo.style.body()}
+                "rounded"
+            )
+            ui.line({ui.line.style() => demo.style.example()}, point(12.0, 120.0), point(
+                120.0
+                120.0
+            ))
+            ui.text(
+                {ui.text.position() => point(12.0, 132.0), ui.text.style() => demo.style.body()}
+                "3px, outset"
+            )
+        ])
     end
 
     test()::
@@ -8125,20 +8092,20 @@ demo.clock(
         env.unix(t)
         demo.clock.format(s, t)
         db.datom(ui.morph.size(morph, size(w, h)))
-        tree = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
-            [
-                ui.rect({
-                    ui.rect.position() => point(0.0, 0.0)
-                    ui.rect.size() => size(w, h)
-                    ui.rect.style() => demo.style.card()
-                })
-                ui.text(
-                    {ui.text.position() => point(4.0, 4.0), ui.text.style() => demo.style.body()}
-                    s
-                )
-            ]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [
+            ui.rect({
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => demo.style.card()
+            })
+            ui.text(
+                {ui.text.position() => point(4.0, 4.0), ui.text.style() => demo.style.body()}
+                s
+            )
+        ])
     end
 
     test("the clock renders the seeded second as card digits and declares the tick")::
@@ -8995,17 +8962,17 @@ demo.gallery.pressed(
             ]
         )
         size(w, h) = sz
-        tree = ui.section(
-            {ui.section.position() => point(0.0, 2.0), ui.section.size() => size(w, h)}
-            [
-                ui.rect({
-                    ui.rect.position() => point(0.0, 0.0)
-                    ui.rect.size() => size(w, h)
-                    ui.rect.style() => card
-                })
-                ui.text({ui.text.position() => point(4.0, 1.0), ui.text.style() => label}, s)
-            ]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 2.0)
+            ui.section.size() => size(w, h)
+        }, [
+            ui.rect({
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => card
+            })
+            ui.text({ui.text.position() => point(4.0, 1.0), ui.text.style() => label}, s)
+        ])
     end
 )
 
@@ -11037,21 +11004,19 @@ demo.editor.bitmap(
             s > 2
         then
             vgrid = [
-                ui.line(
-                    {ui.line.style() => demo.bitmap.editor.grid.style()}
-                    point(x, 0.0)
-                    point(x, ch)
-                )
+                ui.line({ui.line.style() => demo.bitmap.editor.grid.style()}, point(x, 0.0), point(
+                    x
+                    ch
+                ))
                 for
                     range.through(i, 0, w)
                     x = i * s * 1.0
             ]
             hgrid = [
-                ui.line(
-                    {ui.line.style() => demo.bitmap.editor.grid.style()}
-                    point(0.0, y)
-                    point(cw, y)
-                )
+                ui.line({ui.line.style() => demo.bitmap.editor.grid.style()}, point(0.0, y), point(
+                    cw
+                    y
+                ))
                 for
                     range.through(j, 0, h)
                     y = j * s * 1.0
@@ -11072,23 +11037,21 @@ demo.editor.bitmap(
             grid
         )
         demo.editor.bitmap.canvas.at(point(cx, cy))
-        tree = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(fw, fh)}
-            [
-                ui.section(
-                    {
-                        ui.section.position() => point(cx, cy)
-                        ui.section.size() => size(cw, ch)
-                        ui.section.capture() => ui.capture({
-                            ui.event.pointer.down()
-                            ui.event.pointer.move()
-                            ui.event.pointer.up()
-                        })
-                    }
-                    kids
-                )
-            ]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(fw, fh)
+        }, [
+            ui.section(
+                {
+                    ui.section.position() => point(cx, cy)
+                    ui.section.size() => size(cw, ch)
+                    ui.section.capture() => ui.capture(
+                        {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.pointer.up()}
+                    )
+                }
+                kids
+            )
+        ])
     end
 
     ui.view.inspector(sec, morph)::
@@ -11108,42 +11071,34 @@ demo.editor.bitmap(
             ui.view.param.of(current, morph, demo.bitmap.editor.slot())
             demo.bitmap.editor.strip(rows)
             swatches = [
-                ui.section(
-                    {
-                        ui.section.position() => point(x, y)
-                        ui.section.size() => size(24.0, 24.0)
-                        ui.section.capture() => ui.capture(
-                            {ui.event.pointer.down(), ui.event.click()}
-                        )
-                    }
-                    [
-                        ui.rect({
-                            ui.rect.position() => point(0.0, 0.0)
-                            ui.rect.size() => size(24.0, 24.0)
-                            ui.rect.style() => {
-                                ui.style.fill_color() => fill
-                                ui.style.stroke_color() => color.foreground()
-                                ui.style.stroke_width() => sw
-                            }
-                        })
-                    ]
-                )
+                ui.section({
+                    ui.section.position() => point(x, y)
+                    ui.section.size() => size(24.0, 24.0)
+                    ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                }, [
+                    ui.rect({
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(24.0, 24.0)
+                        ui.rect.style() => {
+                            ui.style.fill_color() => fill
+                            ui.style.stroke_color() => color.foreground()
+                            ui.style.stroke_width() => sw
+                        }
+                    })
+                ])
                 for
                     list.member([slot, fill, x, y], rows)
                     try slot = current then sw = 2.0 else sw = 1.0 end
             ]
-            cap = ui.section(
-                {ui.section.position() => point(12.0, 6.0), ui.section.size() => size(112.0, 14.0)}
-                [
-                    ui.text(
-                        {
-                            ui.text.position() => point(0.0, 0.0)
-                            ui.text.style() => ui.doc.style.body()
-                        }
-                        "color"
-                    )
-                ]
-            )
+            cap = ui.section({
+                ui.section.position() => point(12.0, 6.0)
+                ui.section.size() => size(112.0, 14.0)
+            }, [
+                ui.text(
+                    {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
+                    "color"
+                )
+            ])
             list.append(color_secs, [cap], swatches)
             extra_prims = []
             zy = 48.0
@@ -11164,21 +11119,18 @@ demo.editor.bitmap(
                         ui.style.stroke_width() => 1.0
                     }
                 })
-                cap = ui.section(
-                    {
-                        ui.section.position() => point(12.0, 6.0)
-                        ui.section.size() => size(112.0, 14.0)
-                    }
-                    [
-                        ui.text(
-                            {
-                                ui.text.position() => point(0.0, 0.0)
-                                ui.text.style() => ui.doc.style.body()
-                            }
-                            "color"
-                        )
-                    ]
-                )
+                cap = ui.section({
+                    ui.section.position() => point(12.0, 6.0)
+                    ui.section.size() => size(112.0, 14.0)
+                }, [
+                    ui.text(
+                        {
+                            ui.text.position() => point(0.0, 0.0)
+                            ui.text.style() => ui.doc.style.body()
+                        }
+                        "color"
+                    )
+                ])
                 ui.button.mini(
                     btn
                     {
@@ -11208,15 +11160,15 @@ demo.editor.bitmap(
         end
         string.render(zs, z)
         string.concat(zlabel, zs, "x")
-        zcap = ui.section(
-            {ui.section.position() => point(12.0, zy), ui.section.size() => size(112.0, 14.0)}
-            [
-                ui.text(
-                    {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
-                    "zoom"
-                )
-            ]
-        )
+        zcap = ui.section({
+            ui.section.position() => point(12.0, zy)
+            ui.section.size() => size(112.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
+                "zoom"
+            )
+        ])
         ui.button.mini(
             zdown
             {
@@ -11237,24 +11189,24 @@ demo.editor.bitmap(
             }
             "+"
         )
-        zval = ui.section(
-            {ui.section.position() => point(44.0, zc + 2.0), ui.section.size() => size(52.0, 14.0)}
-            [
-                ui.text(
-                    {ui.text.position() => point(0.0, 1.0), ui.text.style() => ui.doc.style.body()}
-                    zlabel
-                )
-            ]
-        )
-        tcap = ui.section(
-            {ui.section.position() => point(12.0, ty), ui.section.size() => size(112.0, 14.0)}
-            [
-                ui.text(
-                    {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
-                    "tool"
-                )
-            ]
-        )
+        zval = ui.section({
+            ui.section.position() => point(44.0, zc + 2.0)
+            ui.section.size() => size(52.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 1.0), ui.text.style() => ui.doc.style.body()}
+                zlabel
+            )
+        ])
+        tcap = ui.section({
+            ui.section.position() => point(12.0, ty)
+            ui.section.size() => size(112.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
+                "tool"
+            )
+        ])
         demo.bitmap.editor.tool_rows(tool_secs, tool, tr)
         list.append(prims, [card], extra_prims)
         list.append(secs1, color_secs, [zcap, zdown, zval, zup, tcap])
@@ -11549,24 +11501,21 @@ demo.palette(
         db.query.run(colors, rq)
         demo.palette.cells(cells, colors)
         swatches = [
-            ui.section(
-                {
-                    ui.section.position() => point(x, y)
-                    ui.section.size() => size(24.0, 24.0)
-                    ui.section.drag() => ui.drag(c, color())
-                }
-                [
-                    ui.rect({
-                        ui.rect.position() => point(0.0, 0.0)
-                        ui.rect.size() => size(24.0, 24.0)
-                        ui.rect.style() => {
-                            ui.style.fill_color() => c
-                            ui.style.stroke_color() => color.foreground()
-                            ui.style.stroke_width() => 1.0
-                        }
-                    })
-                ]
-            )
+            ui.section({
+                ui.section.position() => point(x, y)
+                ui.section.size() => size(24.0, 24.0)
+                ui.section.drag() => ui.drag(c, color())
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(24.0, 24.0)
+                    ui.rect.style() => {
+                        ui.style.fill_color() => c
+                        ui.style.stroke_color() => color.foreground()
+                        ui.style.stroke_width() => 1.0
+                    }
+                })
+            ])
             for
                 list.member([c, x, y], cells)
         ]
@@ -12595,20 +12544,18 @@ demo.editor.pattern(
                     b = 1
             ]
             vgrid = [
-                ui.line(
-                    {ui.line.style() => demo.pattern.editor.grid.style()}
-                    point(i * s * 1.0, 0.0)
-                    point(i * s * 1.0, ch)
-                )
+                ui.line({ui.line.style() => demo.pattern.editor.grid.style()}, point(
+                    i * s * 1.0
+                    0.0
+                ), point(i * s * 1.0, ch))
                 for
                     range.through(i, 0, n)
             ]
             hgrid = [
-                ui.line(
-                    {ui.line.style() => demo.pattern.editor.grid.style()}
-                    point(0.0, j * s * 1.0)
-                    point(cw, j * s * 1.0)
-                )
+                ui.line({ui.line.style() => demo.pattern.editor.grid.style()}, point(
+                    0.0
+                    j * s * 1.0
+                ), point(cw, j * s * 1.0))
                 for
                     range.through(j, 0, n)
             ]
@@ -12624,20 +12571,20 @@ demo.editor.pattern(
                 }
                 kids
             )
-            tree = ui.section(
-                {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(fw, fh)}
-                [card, label, canvas]
-            )
+            tree = ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(fw, fh)
+            }, [card, label, canvas])
         else
             card = ui.rect({
                 ui.rect.position() => point(0.0, 0.0)
                 ui.rect.size() => size(fw, fh)
                 ui.rect.style() => ui.style.card()
             })
-            tree = ui.section(
-                {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(fw, fh)}
-                [card]
-            )
+            tree = ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(fw, fh)
+            }, [card])
         end
     end
 
@@ -13735,21 +13682,19 @@ demo.editor.character.view(
         cw = cells_x * s * 1.0
         chh = cells_y * s * 1.0
         vgrid = [
-            ui.line(
-                {ui.line.style() => demo.bitmap.editor.grid.style()}
-                point(x, 0.0)
-                point(x, chh)
-            )
+            ui.line({ui.line.style() => demo.bitmap.editor.grid.style()}, point(x, 0.0), point(
+                x
+                chh
+            ))
             for
                 range.through(i, 0, cells_x)
                 x = i * s * 1.0
         ]
         hgrid = [
-            ui.line(
-                {ui.line.style() => demo.bitmap.editor.grid.style()}
-                point(0.0, y)
-                point(cw, y)
-            )
+            ui.line({ui.line.style() => demo.bitmap.editor.grid.style()}, point(0.0, y), point(
+                cw
+                y
+            ))
             for
                 range.through(j, 0, cells_y)
                 y = j * s * 1.0
@@ -13764,26 +13709,22 @@ demo.editor.character.view(
             marks
             grid
             [
-                ui.line(
-                    {ui.line.style() => demo.character.editor.caret.style()}
-                    point(0.0, base_f)
-                    point(cw, base_f)
-                )
-                ui.line(
-                    {ui.line.style() => demo.character.editor.caret.style()}
-                    point(wd_f, 0.0)
-                    point(wd_f, chh)
-                )
-                ui.line(
-                    {ui.line.style() => demo.character.editor.caret.style()}
-                    point(ox_f, 0.0)
-                    point(ox_f, base_f)
-                )
-                ui.line(
-                    {ui.line.style() => demo.character.editor.caret.style()}
-                    point(0.0, top_f)
-                    point(cw, top_f)
-                )
+                ui.line({ui.line.style() => demo.character.editor.caret.style()}, point(0.0, base_f), point(
+                    cw
+                    base_f
+                ))
+                ui.line({ui.line.style() => demo.character.editor.caret.style()}, point(wd_f, 0.0), point(
+                    wd_f
+                    chh
+                ))
+                ui.line({ui.line.style() => demo.character.editor.caret.style()}, point(ox_f, 0.0), point(
+                    ox_f
+                    base_f
+                ))
+                ui.line({ui.line.style() => demo.character.editor.caret.style()}, point(0.0, top_f), point(
+                    cw
+                    top_f
+                ))
                 ui.image({
                     ui.image.image() => ch
                     ui.image.position() => point(ox_f, top_f)
@@ -13801,30 +13742,28 @@ demo.editor.character.view(
         string.concat(t4, t3, "  off ")
         string.concat(label, t4, off_text)
         demo.editor.character.canvas.at(point(cx, cy))
-        out = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(fw, fh)}
-            [
-                ui.text(
-                    {
-                        ui.text.position() => point(4.0, chh + 12.0)
-                        ui.text.style() => ui.doc.style.body()
-                    }
-                    label
-                )
-                ui.section(
-                    {
-                        ui.section.position() => point(cx, cy)
-                        ui.section.size() => size(cw, chh)
-                        ui.section.capture() => ui.capture({
-                            ui.event.pointer.down()
-                            ui.event.pointer.move()
-                            ui.event.pointer.up()
-                        })
-                    }
-                    marks
-                )
-            ]
-        )
+        out = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(fw, fh)
+        }, [
+            ui.text(
+                {
+                    ui.text.position() => point(4.0, chh + 12.0)
+                    ui.text.style() => ui.doc.style.body()
+                }
+                label
+            )
+            ui.section(
+                {
+                    ui.section.position() => point(cx, cy)
+                    ui.section.size() => size(cw, chh)
+                    ui.section.capture() => ui.capture(
+                        {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.pointer.up()}
+                    )
+                }
+                marks
+            )
+        ])
     end
 )
 
@@ -14303,24 +14242,21 @@ demo.db.entity.table.cell(
     [sec, d]::
         [a, v, txt, x, y, cwid, ch] = d
         try a = [] then view = demo.db.entity.table() else demo.db.entity.table.tear(view, v) end
-        sec = ui.section(
-            {
-                ui.section.position() => point(x, y)
-                ui.section.size() => size(cwid, ch)
-                ui.section.drag() => ui.drag(v, view)
-            }
-            [
-                ui.rect({
-                    ui.rect.position() => point(0.0, 0.0)
-                    ui.rect.size() => size(cwid, ch)
-                    ui.rect.style() => demo.style.table.border()
-                })
-                ui.text(
-                    {ui.text.position() => point(4.0, 2.0), ui.text.style() => demo.style.body()}
-                    txt
-                )
-            ]
-        )
+        sec = ui.section({
+            ui.section.position() => point(x, y)
+            ui.section.size() => size(cwid, ch)
+            ui.section.drag() => ui.drag(v, view)
+        }, [
+            ui.rect({
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(cwid, ch)
+                ui.rect.style() => demo.style.table.border()
+            })
+            ui.text(
+                {ui.text.position() => point(4.0, 2.0), ui.text.style() => demo.style.body()}
+                txt
+            )
+        ])
     end
 )
 
@@ -16338,16 +16274,13 @@ demo.slideshow.remote(
             ui.rect.size() => size(w, h)
             ui.rect.style() => demo.style.card()
         })
-        tree = ui.section(
-            {
-                ui.section.position() => point(0.0, 0.0)
-                ui.section.size() => size(w, h)
-                // the authoring rule: capture the press as well as the
-                // click, so the root wins the grab and the click commits
-                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
-            }
-            [bg, prev_sec, mid_sec, next_sec]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+            // the authoring rule: capture the press as well as the
+            // click, so the root wins the grab and the click commits
+            ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+        }, [bg, prev_sec, mid_sec, next_sec])
     end
 
     ui.view.handle(morph, event)::
@@ -17390,28 +17323,25 @@ demo.match3(
             try ms = [] then dead = 1 else dead = 0 end
             tx = (bw - @font.measure("No more moves!", demo.style.match3.overlay_text())) / 2.0
             ty = (bh - 32.0) / 2.0
-            overlay = ui.section(
-                {
-                    ui.section.position() => point(margin, margin)
-                    ui.section.size() => size(bw, bh)
-                    ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
-                    ui.section.tag() => "overlay"
-                }
-                [
-                    ui.rect({
-                        ui.rect.position() => point(0.0, 0.0)
-                        ui.rect.size() => size(bw, bh)
-                        ui.rect.style() => demo.style.match3.overlay()
-                    })
-                    ui.text(
-                        {
-                            ui.text.position() => point(tx, ty)
-                            ui.text.style() => demo.style.match3.overlay_text()
-                        }
-                        "No more moves!"
-                    )
-                ]
-            )
+            overlay = ui.section({
+                ui.section.position() => point(margin, margin)
+                ui.section.size() => size(bw, bh)
+                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.section.tag() => "overlay"
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(bw, bh)
+                    ui.rect.style() => demo.style.match3.overlay()
+                })
+                ui.text(
+                    {
+                        ui.text.position() => point(tx, ty)
+                        ui.text.style() => demo.style.match3.overlay_text()
+                    }
+                    "No more moves!"
+                )
+            ])
         then
             try
                 db.datom(game, demo.match3.anim(), demo.match3.anim(nonce, frames))
@@ -17492,16 +17422,16 @@ demo.match3(
                 )
             end
         else
-            tree = ui.section(
-                {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(fw, fh)}
-                [
-                    ui.rect({
-                        ui.rect.position() => point(0.0, 0.0)
-                        ui.rect.size() => size(fw, fh)
-                        ui.rect.style() => ui.style.card()
-                    })
-                ]
-            )
+            tree = ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(fw, fh)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(fw, fh)
+                    ui.rect.style() => ui.style.card()
+                })
+            ])
         end
     end
 
@@ -17575,15 +17505,15 @@ demo.match3(
                 n = k
         ]
         demo.match3.tileset_rows(rows, presets, current, 22.0)
-        caption = ui.section(
-            {ui.section.position() => point(12.0, 10.0), ui.section.size() => size(112.0, 14.0)}
-            [
-                ui.text(
-                    {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
-                    "tileset"
-                )
-            ]
-        )
+        caption = ui.section({
+            ui.section.position() => point(12.0, 10.0)
+            ui.section.size() => size(112.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
+                "tileset"
+            )
+        ])
         list.append(
             kids
             [
@@ -19080,10 +19010,11 @@ demo.match3.opening(
     ])
 
     test()::
-        db.pull(
-            demo.match3.opening()
-            [demo.match3.size(size), demo.match3.kind_count(k), demo.match3.data(data)]
-        )
+        db.pull(demo.match3.opening(), [
+            demo.match3.size(size)
+            demo.match3.kind_count(k)
+            demo.match3.data(data)
+        ])
         test.eq(demo.match3.size(8, 8), size)
         test.eq(6, k)
         list.length(n, data)
@@ -19750,10 +19681,11 @@ demo.morph.new.match3(
     db.shape([ui.screen(), demo.match3(), ui.morph()])
 
     db.command.batch(batch, screen, game, new)::
-        db.pull(
-            demo.match3.opening()
-            [demo.match3.size(sz), demo.match3.kind_count(k), demo.match3.data(data)]
-        )
+        db.pull(demo.match3.opening(), [
+            demo.match3.size(sz)
+            demo.match3.kind_count(k)
+            demo.match3.data(data)
+        ])
         game_moves = [
             [db.op.assert(), game, db.schema(), demo.match3()]
             [db.op.assert(), game, demo.match3.size(), sz]
@@ -19775,10 +19707,11 @@ demo.morph.new.match3(
         db.command.execute(tx, demo.morph.new.match3(s, game, n))
         db.datom(db.tx.command(tx, stamp))
         test.eq(demo.morph.new.match3(s, game, n), stamp)
-        db.pull(
-            demo.match3.opening()
-            [demo.match3.size(sz), demo.match3.kind_count(k), demo.match3.data(data)]
-        )
+        db.pull(demo.match3.opening(), [
+            demo.match3.size(sz)
+            demo.match3.kind_count(k)
+            demo.match3.data(data)
+        ])
         test.ok(db.datom(game, db.schema(), demo.match3()))
         test.ok(db.datom(game, demo.match3.size(), sz))
         test.ok(db.datom(game, demo.match3.kind_count(), k))
@@ -19999,19 +19932,16 @@ demo.animation.mixed(
                 })
             ]
         )
-        spin = ui.section(
-            {
-                ui.section.position() => point(w - 48.0, (h - 32.0) / 2.0)
-                ui.section.size() => size(32.0, 32.0)
-                ui.section.cycle() => ui.cycle(200, 0, 4)
-            }
-            [
-                ui.image({
-                    ui.image.position() => point(0.0, 0.0)
-                    ui.image.image() => demo.animation.bitmap.water()
-                })
-            ]
-        )
+        spin = ui.section({
+            ui.section.position() => point(w - 48.0, (h - 32.0) / 2.0)
+            ui.section.size() => size(32.0, 32.0)
+            ui.section.cycle() => ui.cycle(200, 0, 4)
+        }, [
+            ui.image({
+                ui.image.position() => point(0.0, 0.0)
+                ui.image.image() => demo.animation.bitmap.water()
+            })
+        ])
         f1 = ui.section(
             p0
             [
@@ -20041,14 +19971,11 @@ demo.animation.mixed(
                 )
             ]
         )
-        tree = ui.section(
-            {
-                ui.section.position() => point(0.0, 0.0)
-                ui.section.size() => size(w, h)
-                ui.section.step() => ui.step(1, 3, period, ui.step.wrap())
-            }
-            [f1, f2, f0]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+            ui.section.step() => ui.step(1, 3, period, ui.step.wrap())
+        }, [f1, f2, f0])
     end
 
     test("the mixed view emits three frame sections with a wrap step")::
@@ -20309,24 +20236,21 @@ demo.animation.cycle(
                 demo.animation.run(run)
             ]
         )
-        tree = ui.section(
-            {
-                ui.section.position() => point(0.0, 0.0)
-                ui.section.size() => size(w, h)
-                ui.section.cycle() => ui.cycle(period, origin, run)
-            }
-            [
-                ui.rect({
-                    ui.rect.position() => point(0.0, 0.0)
-                    ui.rect.size() => size(w, h)
-                    ui.rect.style() => demo.style.card()
-                })
-                ui.image({
-                    ui.image.position() => point((w - 32.0) / 2.0, (h - 32.0) / 2.0)
-                    ui.image.image() => bmp
-                })
-            ]
-        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+            ui.section.cycle() => ui.cycle(period, origin, run)
+        }, [
+            ui.rect({
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => demo.style.card()
+            })
+            ui.image({
+                ui.image.position() => point((w - 32.0) / 2.0, (h - 32.0) / 2.0)
+                ui.image.image() => bmp
+            })
+        ])
     end
 
     test("the cycle view emits the cycle prop and one centered image")::

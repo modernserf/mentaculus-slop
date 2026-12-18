@@ -275,22 +275,19 @@ repl.session(
             }
             "> "
         )
-        out = ui.section(
-            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
-            [
-                ui.rect({
-                    ui.rect.position() => point(0.0, 0.0)
-                    ui.rect.size() => size(w, h)
-                    ui.rect.style() => ui.style.card()
-                })
-                prompt
-                ui.section(
-                    {ui.section.position() => point(4.0, 4.0), ui.section.size() => size(fw, area)}
-                    bands
-                )
-                input
-            ]
-        )
+        out = ui.section({ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}, [
+            ui.rect({
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => ui.style.card()
+            })
+            prompt
+            ui.section(
+                {ui.section.position() => point(4.0, 4.0), ui.section.size() => size(fw, area)}
+                bands
+            )
+            input
+        ])
     end
 
     test()::

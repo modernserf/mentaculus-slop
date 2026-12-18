@@ -96,6 +96,42 @@ entry.head(
             fifth_long_element_name,
             -1
         ]
+
+        // K&R hugging: a breaking all-composite call keeps delimiters attached.
+        layout = ui.section({
+            ui.section.position() => point(0.0, 76.0)
+            ui.section.size() => size(wide_width_value, 24.0)
+        }, [cancel_sec, create_sec])
+        // Mixed flat and broken children compose under the hug.
+        mixed = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(240.0, 120.0)
+        }, [one_two_three_four_five_six_seven_eight_nine_ten, eleven_twelve_thirteen_fourteen])
+        // Nested constructor trees compose recursively.
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(240.0, 120.0)
+        }, [
+            ui.rect({ui.rect.position() => point(0.0, 0.0), ui.rect.size() => size(80.0, 40.0)}, [
+                label
+            ])
+        ])
+        // Fallback 1: an atom among the arguments stays one-per-line.
+        atom_fallback = ui.section(
+            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(240.0, 120.0)}
+            cancel_sec
+        )
+        // Fallback 2: a clause literal among the arguments stays one-per-line.
+        clause_fallback = ui.section(
+            [props_one, props_two, props_three]:: body_call_one, body_call_two end
+            [kids_one, kids_two, kids_three, kids_four, kids_five, kids_six]
+        )
+        // Fallback 3: an attached comment disables the hug call-wide.
+        comment_fallback = ui.section(
+            // props comment
+            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(240.0, 120.0)}
+            [kids]
+        )
     // trailing comment at end of clause body
     end
 )

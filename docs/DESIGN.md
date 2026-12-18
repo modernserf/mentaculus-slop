@@ -359,7 +359,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#45a7b437cf9d — Promote the morph close command to standard vocabulary](backlog/45a7b437cf9d-morph-close-command.md)
 - [#a9db5b59d14c — The bitmap resize form and bitmap.blit content transforms](backlog/a9db5b59d14c-bitmap-resize-form.md)
 - [#3a91096fcdc6 — Palette authoring and swappable rgba8 palettes](backlog/3a91096fcdc6-palette-authoring.md)
-- [#aa9813ff1ecf — K&R hugging for all-composite call arguments](backlog/aa9813ff1ecf-kr-hugging.md)
 - [#b1aec23e5e85 — The splat-slot and splat-idiom lint rules](backlog/b1aec23e5e85-splat-lint-rules.md)
 
 ### Dormant — reopen on trigger

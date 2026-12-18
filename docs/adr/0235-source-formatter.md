@@ -4,6 +4,8 @@
 - **Date**: 2026-12-18
 
 > **Amended by [ADR-0236](0236-source-formatter-implementation-clarifications.md):** hard-separator comma safety when a broken item starts with an infix operator, paragraph-broken entry clause attrs, single-operator hugs, and the single-delimited-argument delimiter hug.
+>
+> **Further amended by [ADR-0241](0241-kr-hugging.md):** the all-composite call hug and the shared-line comma regime, restating decision 7's phrasing.
 
 ## Context
 

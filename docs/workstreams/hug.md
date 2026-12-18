@@ -41,3 +41,5 @@ Commit: `hug: K&R hugging for all-composite call arguments`
 - `src/formatter.rs`, `src/formatter_fixtures.mnt`, `mnt/stdlib/*.mnt`, `mnt/demo.mnt` — the amended walk and the churn.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 - The usual `mnt/` caveat: land when no other workstream is mid-flight on `mnt/` edits.
+
+Status: merged into main on 2026-12-18.
