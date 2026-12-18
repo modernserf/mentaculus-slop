@@ -6,6 +6,25 @@ pub struct Span {
     pub end: usize,
 }
 
+/// One line comment in a separator gap: its byte span (the `//` through the
+/// byte before the line terminator) and verbatim text. ADR-0235 decision 1.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comment {
+    pub span: Span,
+    pub text: String,
+}
+
+/// Structured trivia for a separator run (ADR-0235 decision 1): the lexer's
+/// separator-collapse loop records the gap's comments, newline count, and
+/// comma count instead of discarding them. The parser still sees exactly one
+/// `Separator` token per gap; only the formatter consumes this record.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Trivia {
+    pub comments: Vec<Comment>,
+    pub newlines: usize,
+    pub commas: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokType {
     Int,
@@ -44,6 +63,8 @@ pub struct Tok {
     /// Raw source slice for the token (Str content is *not* escape-decoded).
     pub text: String,
     pub span: Span,
+    /// Structured separator trivia; non-empty only on `Separator` tokens.
+    pub trivia: Trivia,
 }
 
 #[derive(Debug, Clone)]
@@ -92,7 +113,8 @@ pub fn bare_ident_eligible(name: &str) -> bool {
 }
 
 /// Lex `src` into a token stream. Runs of whitespace/commas/comments collapse
-/// into one `Separator`; `//` line comments are skipped entirely.
+/// into one `Separator` whose `trivia` records the gap structure (ADR-0235);
+/// `//` line comments are skipped as parser input but retained as trivia.
 pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
     let s = src.as_bytes();
     let mut toks = Vec::new();
@@ -103,14 +125,29 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
         let c = s[i];
         if is_separator_byte(c) || (c == b'/' && i + 1 < s.len() && s[i + 1] == b'/') {
             // collapse the whole separator run (whitespace, commas, comments)
+            // while recording its structure (comments, newline/comma counts)
             let start = i;
+            let mut trivia = Trivia::default();
             while i < s.len() {
                 if is_separator_byte(s[i]) {
+                    if s[i] == b'\n' {
+                        trivia.newlines += 1;
+                    } else if s[i] == b',' {
+                        trivia.commas += 1;
+                    }
                     i += 1;
                 } else if s[i] == b'/' && i + 1 < s.len() && s[i + 1] == b'/' {
+                    let cstart = i;
                     while i < s.len() && s[i] != b'\n' {
                         i += 1;
                     }
+                    trivia.comments.push(Comment {
+                        span: Span {
+                            start: cstart,
+                            end: i,
+                        },
+                        text: src[cstart..i].to_string(),
+                    });
                 } else {
                     break;
                 }
@@ -119,6 +156,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                 ty: TokType::Separator,
                 text: src[start..i].to_string(),
                 span: Span { start, end: i },
+                trivia,
             });
             continue;
         }
@@ -131,6 +169,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                     start: i,
                     end: i + 1,
                 },
+                trivia: Trivia::default(),
             });
             i += 1;
             continue;
@@ -175,6 +214,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                 ty: TokType::Ident,
                 text: src[name_start..i].to_string(),
                 span: Span { start, end: i + 1 },
+                trivia: Trivia::default(),
             });
             i += 1;
             continue;
@@ -209,6 +249,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                 ty,
                 text: text.to_string(),
                 span: Span { start, end: i },
+                trivia: Trivia::default(),
             });
             continue;
         }
@@ -271,6 +312,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                 },
                 text: text.to_string(),
                 span: Span { start, end: i },
+                trivia: Trivia::default(),
             });
             continue;
         }
@@ -330,6 +372,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                 ty: TokType::Bytes,
                 text: src[start..i].to_string(),
                 span: Span { start, end: i },
+                trivia: Trivia::default(),
             });
             continue;
         }
@@ -357,6 +400,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                 ty: TokType::Str,
                 text: src[start..i].to_string(),
                 span: Span { start, end: i },
+                trivia: Trivia::default(),
             });
             continue;
         }
@@ -409,6 +453,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                 start: i,
                 end: i + len,
             },
+            trivia: Trivia::default(),
         });
         i += len;
     }
@@ -555,6 +600,80 @@ mod tests {
                 TokType::Ident
             ]
         );
+        // ADR-0235 decision 1: the collapse loop records the gap's structure
+        // as trivia instead of discarding it — the parser-facing token stream
+        // is unchanged (still exactly one Separator per gap).
+        let toks = lex("a,  b\n\nc // comment\n, d").unwrap();
+        let seps: Vec<&Trivia> = toks
+            .iter()
+            .filter(|t| t.ty == TokType::Separator)
+            .map(|t| &t.trivia)
+            .collect();
+        assert_eq!(seps.len(), 3);
+        // comma then spaces: one comma, no newline, no comments
+        assert_eq!(seps[0].commas, 1);
+        assert_eq!(seps[0].newlines, 0);
+        assert!(seps[0].comments.is_empty());
+        // two newlines: blank-line counting across a gap
+        assert_eq!(seps[1].commas, 0);
+        assert_eq!(seps[1].newlines, 2);
+        assert!(seps[1].comments.is_empty());
+        // space, comment, newline, comma, space
+        assert_eq!(seps[2].newlines, 1);
+        assert_eq!(seps[2].commas, 1);
+        assert_eq!(seps[2].comments.len(), 1);
+        assert_eq!(seps[2].comments[0].text, "// comment");
+        assert_eq!(seps[2].comments[0].span, Span { start: 9, end: 19 });
+    }
+
+    #[test]
+    fn trivia_edge_cases() {
+        // `//` inside strings and stropped names is content, not a comment
+        let toks = lex(r#""a//b" `http://x`"#).unwrap();
+        assert!(
+            toks.iter()
+                .all(|t| t.ty != TokType::Separator || t.trivia.comments.is_empty())
+        );
+        let comments: Vec<&str> = toks
+            .iter()
+            .flat_map(|t| t.trivia.comments.iter())
+            .map(|c| c.text.as_str())
+            .collect();
+        assert!(comments.is_empty());
+        assert_eq!(toks[0].text, r#""a//b""#);
+        assert_eq!(toks[toks.len() - 1].text, "http://x");
+
+        // a comment run at EOF with no trailing newline is still recorded
+        let toks = lex("a // tail").unwrap();
+        let sep = toks.last().unwrap();
+        assert_eq!(sep.ty, TokType::Separator);
+        assert_eq!(sep.trivia.comments.len(), 1);
+        assert_eq!(sep.trivia.comments[0].text, "// tail");
+        assert_eq!(sep.trivia.newlines, 0);
+        assert_eq!(sep.trivia.commas, 0);
+
+        // several comments in one run, separated by newlines; commas count
+        let toks = lex("a // one\n// two\n,\n// three").unwrap();
+        let sep = toks.last().unwrap();
+        assert_eq!(sep.trivia.comments.len(), 3);
+        assert_eq!(sep.trivia.newlines, 3);
+        assert_eq!(sep.trivia.commas, 1);
+
+        // a comment beginning with `//` at file start with no preceding token
+        let toks = lex("// only\n").unwrap();
+        assert_eq!(toks.len(), 1);
+        assert_eq!(toks[0].ty, TokType::Separator);
+        assert_eq!(toks[0].trivia.comments[0].text, "// only");
+        assert_eq!(toks[0].trivia.newlines, 1);
+    }
+
+    #[test]
+    fn trivia_does_not_change_non_separator_tokens() {
+        let toks = lex("foo(1, 2)//x").unwrap();
+        let foo = &toks[0];
+        assert_eq!(foo.ty, TokType::Ident);
+        assert_eq!(foo.trivia, Trivia::default());
+        assert_eq!(toks.last().unwrap().trivia.comments[0].text, "//x");
     }
 
     #[test]
@@ -637,7 +756,8 @@ b`")
             Tok {
                 ty: TokType::Ident,
                 text: "ab".into(),
-                span: Span { start: 0, end: 2 }
+                span: Span { start: 0, end: 2 },
+                trivia: Trivia::default(),
             }
         );
         assert_eq!(
@@ -645,7 +765,8 @@ b`")
             Tok {
                 ty: TokType::Operator,
                 text: "+".into(),
-                span: Span { start: 3, end: 4 }
+                span: Span { start: 3, end: 4 },
+                trivia: Trivia::default(),
             }
         );
         assert_eq!(
@@ -653,7 +774,8 @@ b`")
             Tok {
                 ty: TokType::Int,
                 text: "1".into(),
-                span: Span { start: 5, end: 6 }
+                span: Span { start: 5, end: 6 },
+                trivia: Trivia::default(),
             }
         );
     }
