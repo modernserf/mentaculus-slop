@@ -1,6 +1,6 @@
 # ADR-0190: Surface-derived chrome shadows — the view-declared surface rect, radius inheritance, and the morph fallback
 
-- **Status**: Accepted
+- **Status**: Superseded by [ADR-0260](0260-outset-chrome-shadows.md)
 - **Date**: 2026-12-15
 
 ## Context

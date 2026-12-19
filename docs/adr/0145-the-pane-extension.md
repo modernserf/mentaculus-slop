@@ -34,3 +34,7 @@ The triage fixed the shape — appended below, not a slot in the middle — beca
 ## Amendment (2026-12-15, the surface-derived shadow)
 
 [ADR-0190](0190-surface-derived-chrome-shadows.md) amends decision 3's visible consequence: the inspector's fixed-height background rect carries the `ui.rect.surface() => ok()` marker, so the chrome shadow follows the painted `136×208` pane rather than the tall `136×336` morph frame. The unpainted extension band below the fixed pane therefore no longer shows ADR-0057's 50% dither ghost — it shows the screen's themed backdrop, and the band still reads as room for a selection whose view carries no `ui.view.inspector` clause. The fixed pane height (208), the extension origin (0, 208), EXT (128), the seed size, the viewport, and the extension-local coordinate contract are unchanged; only the shadow's geometry source and the two screen goldens' band pixels change.
+
+## Amendment (2026-12-19, the outset shadow)
+
+[ADR-0260](0260-outset-chrome-shadows.md) supersedes the surface-derived shadow amendment above: the `ui.rect.surface` marker retires from `demo.inspector` and the standard library, and the chrome shadow is a 4 px outset L outside the ring's bottom and right edges that never paints behind the frame interior. The unpainted extension band still shows the screen's themed backdrop (with no 3 px surface-shadow stripe), and the fixed pane height, extension origin, EXT, seed size, viewport, and extension-local coordinate contract are unchanged; only the shadow geometry and the two screen goldens' chrome pixels change.
