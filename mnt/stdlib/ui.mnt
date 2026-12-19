@@ -12104,7 +12104,7 @@ ui.style.bar.label.tint(
             text.code("color.foreground()")
             " slot, paired with "
             text.link(ui.style.bar.tint())
-            " -- the machinery bar reads the morph's db.doc (or view ident fallback) in this style when the bar is not selected. The theme resolves at draw time."
+            " -- the machinery bar reads the morph's layered display name (morph db.label, else the value entity's db.label or registered db.ident, else the view ident, else the view uuid) in this style when the bar is not selected. The theme resolves at draw time."
         ])
     ])
     db.schema(ui.text.style())

@@ -2010,7 +2010,7 @@ pub(crate) struct Ids {
     event_scrolled: uuid::Uuid,
     screen_theme: uuid::Uuid,
     background_style: uuid::Uuid,
-    db_doc: uuid::Uuid,
+    db_label: uuid::Uuid,
     morph_position: uuid::Uuid,
     morph_size: uuid::Uuid,
     morph_view: uuid::Uuid,
@@ -2075,7 +2075,7 @@ impl Ids {
             event_scrolled: id(m, "ui.event.scrolled")?,
             screen_theme: id(m, "ui.screen.theme")?,
             background_style: id(m, "ui.style.background")?,
-            db_doc: id(m, "db.doc")?,
+            db_label: id(m, "db.label")?,
             morph_position: id(m, "ui.morph.position")?,
             morph_size: id(m, "ui.morph.size")?,
             morph_view: id(m, "ui.morph.view")?,
@@ -3018,11 +3018,11 @@ fn stored_point(ids: &Ids, stored: &Value) -> Result<(f64, f64), String> {
 /// before the frame, outside the morph, frame-width wide, spanning y−16..y,
 /// capturing `pointer.down` + `moved` directly (the move gesture's
 /// grabber-exact opt-in). One full-bleed rect in the tint/tone bar style,
-/// plus the read-only window label (the morph's db.doc flattened, falling
-/// back to the view ident) as a machinery text op when the measured label
-/// plus its 4px lead pad fits the bar — omitted outright when it does not,
-/// no ellipsis and no truncation. Adjacency is the bar→frame pairing the
-/// compositor reads (`bar_for_frame`).
+/// plus the read-only window label (the layered name walk of ADR-0257) as
+/// a machinery text op when the measured label plus its 4px lead pad fits
+/// the bar — omitted outright when it does not, no ellipsis and no
+/// truncation. Adjacency is the bar→frame pairing the compositor reads
+/// (`bar_for_frame`).
 fn bar_section(m: &Machine, ids: &Ids, morph: uuid::Uuid, tone: bool) -> Result<Value, String> {
     let h = render::WINDOW_BAR_HEIGHT;
     let position = one_attr(m, morph, ids.morph_position, "ui.morph.position")?;
@@ -3071,18 +3071,31 @@ fn bar_section(m: &Machine, ids: &Ids, morph: uuid::Uuid, tone: bool) -> Result<
     ))
 }
 
-/// The bar label's source (ADR-0250): the morph's `db.doc`, flattened to
-/// its text for a single-line bar, falling back to the presenting view's
-/// `db.ident` when no doc stands. Read-only: the label never edits.
+/// The bar label's source (ADR-0257): a layered name walk, read-only —
+/// the label never edits. The morph's `db.label` wins; else the value
+/// entity's `db.label_of` minus its rendered-value fallback — its
+/// `db.label`, else its registered `db.ident` — with the value entity read
+/// through `db.entity`'s subject rule (any box's head: a 0-item ref is the
+/// entity, a completed box its head, a non-box value skips); else the
+/// presenting view's registered `db.ident`; else the view uuid. `db.doc`
+/// is not consulted.
 fn window_label(m: &Machine, ids: &Ids, morph: uuid::Uuid) -> Result<String, String> {
-    if let Some(doc) = m.checkout.attr_values(morph, ids.db_doc).into_iter().next() {
-        if let Ok(s) = doc.resolve_string() {
-            return Ok(s.to_string());
-        }
-        let mut parts = Vec::new();
-        collect_doc_strings(&doc, &mut parts);
-        if !parts.is_empty() {
-            return Ok(parts.join(" "));
+    if let Some(label) = string_attr(m, morph, ids.db_label) {
+        return Ok(label);
+    }
+    if let Some(val) = m
+        .checkout
+        .attr_values(morph, ids.morph_value)
+        .into_iter()
+        .next()
+    {
+        if let Ok((subject, _)) = val.resolve_box() {
+            if let Some(label) = string_attr(m, subject, ids.db_label) {
+                return Ok(label);
+            }
+            if let Some(name) = m.idents.name(&subject) {
+                return Ok(name.to_string());
+            }
         }
     }
     let view = one_attr(m, morph, ids.morph_view, "ui.morph.view")?;
@@ -3093,16 +3106,13 @@ fn window_label(m: &Machine, ids: &Ids, morph: uuid::Uuid) -> Result<String, Str
         .unwrap_or_else(|| format!("{view}")))
 }
 
-fn collect_doc_strings(v: &Value, out: &mut Vec<String>) {
-    match &*v.0 {
-        ValueData::String(s) => out.push(s.clone()),
-        ValueData::Box { items, .. } => {
-            for item in items {
-                collect_doc_strings(item, out);
-            }
-        }
-        _ => {}
-    }
+/// An entity's stored string attr, if present and a string.
+fn string_attr(m: &Machine, entity: uuid::Uuid, attr: uuid::Uuid) -> Option<String> {
+    m.checkout
+        .attr_values(entity, attr)
+        .into_iter()
+        .next()
+        .and_then(|v| v.resolve_string().ok().map(|s| s.to_string()))
 }
 
 /// A stored text style's published metrics (the face table seam, ADR-0078):
@@ -6582,17 +6592,54 @@ mod driver_tests {
         assert!(matches!(delivered, Delivery::Delivered(_)), "{delivered:?}");
     }
 
+    /// The bar's text ops in draw-op order — the window-label probe.
+    fn bar_label_texts(comp: &mut Compositor, d: &Driver, morph: uuid::Uuid) -> Vec<String> {
+        let frame = d.frame_of[&morph];
+        let bar = comp.bar_for_frame(frame).expect("bar");
+        comp.section_ops(bar)
+            .expect("bar ops")
+            .iter()
+            .filter_map(|op| match op {
+                render::DrawOp::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Replaces (or retracts) one attr's value on an entity — the bar-label
+    /// test's staging helper.
+    fn set_attr(d: &mut Driver, entity: uuid::Uuid, attr: uuid::Uuid, new: Option<Value>) {
+        let old = d
+            .machine
+            .checkout
+            .attr_values(entity, attr)
+            .into_iter()
+            .next();
+        let mut batch = Vec::new();
+        if let Some(o) = old {
+            batch.push((crate::db::Op::Retract, entity, attr, o));
+        }
+        if let Some(n) = new {
+            batch.push((crate::db::Op::Assert, entity, attr, n));
+        }
+        d.machine
+            .transact(batch, Value::string("test: set attr".into()))
+            .expect("the attr write commits");
+    }
+
     #[test]
     fn window_bar_label_fits_or_is_omitted() {
-        // ADR-0250: the label is the morph's db.doc (view-ident fallback),
-        // a machinery text op in the bar section; a bar narrower than the
-        // measured label omits it outright.
+        // ADR-0257: the label is the layered name walk — morph db.label →
+        // value entity's db.label / registered db.ident (db.entity's subject
+        // rule: a ref or completed box head; a non-box skips) → view ident
+        // → view uuid; db.doc is ignored. A bar narrower than the measured
+        // label omits it outright.
         let mut d = driver();
-        let _seed = fixture_entities(&d.machine).expect("fixture entities");
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
         let morph = add_morph(
             &mut d,
             "ui.screen.root",
-            "fixture.box",
+            "fixture.chrome",
             "v",
             20.0,
             100.0,
@@ -6600,96 +6647,117 @@ mod driver_tests {
             30.0,
         );
         let doc = id(&d.machine, "db.doc").expect("db.doc");
-        d.machine
-            .transact(
-                vec![(
-                    crate::db::Op::Assert,
-                    morph,
-                    doc,
-                    Value::string("Hello".into()),
-                )],
-                Value::string("test: label".into()),
-            )
-            .expect("doc");
-        d.render().expect("render");
+        let label_attr = id(&d.machine, "db.label").expect("db.label");
+        let value_attr = id(&d.machine, "ui.morph.value").expect("ui.morph.value");
+        let set =
+            |d: &mut Driver, attr: uuid::Uuid, new: Option<Value>| set_attr(d, morph, attr, new);
         let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let frame = d.frame_of[&morph];
-        let bar = comp.bar_for_frame(frame).expect("bar");
-        let texts: Vec<String> = comp
-            .section_ops(bar)
-            .expect("bar ops")
-            .iter()
-            .filter_map(|op| match op {
-                render::DrawOp::Text { text, .. } => Some(text.clone()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(texts, vec!["Hello".to_string()], "the bar carries db.doc");
 
-        // Without a doc the view ident is the fallback.
+        // db.doc leaves the walk: a string value skips to the view ident.
+        set(&mut d, doc, Some(Value::string("Hello".into())));
+        d.render().expect("render");
+        comp.apply_log(d.log());
+        assert_eq!(
+            bar_label_texts(&mut comp, &d, morph),
+            vec!["fixture.chrome".to_string()],
+            "db.doc is ignored; a non-box value falls to the view ident"
+        );
+
+        // The morph's own db.label wins.
+        set(
+            &mut d,
+            label_attr,
+            Some(Value::string("Morph Label".into())),
+        );
+        d.render().expect("render");
+        comp.apply_log(d.log());
+        assert_eq!(
+            bar_label_texts(&mut comp, &d, morph),
+            vec!["Morph Label".to_string()],
+            "the morph's db.label wins"
+        );
+
+        // Without a morph label, a 0-item value ref names the value entity's
+        // db.label; a completed box uses its head entity.
+        set(&mut d, label_attr, None);
+        set(
+            &mut d,
+            value_attr,
+            Some(Value::box_(seed.board, Vec::new())),
+        );
+        d.render().expect("render");
+        comp.apply_log(d.log());
+        assert_eq!(
+            bar_label_texts(&mut comp, &d, morph),
+            vec!["fixture".to_string()],
+            "a 0-item value ref takes the board's db.label"
+        );
+        set(
+            &mut d,
+            value_attr,
+            Some(Value::box_(
+                seed.board,
+                vec![Value::string("payload".into())],
+            )),
+        );
+        d.render().expect("render");
+        comp.apply_log(d.log());
+        assert_eq!(
+            bar_label_texts(&mut comp, &d, morph),
+            vec!["fixture".to_string()],
+            "a completed box takes its head entity's label"
+        );
+
+        // With the board's label gone, the value entity's registered db.ident
+        // stands (db.label_of's rendered-value fallback is excluded).
+        let board_label = d
+            .machine
+            .checkout
+            .attr_values(seed.board, label_attr)
+            .into_iter()
+            .next()
+            .expect("fixture board label");
         d.machine
             .transact(
-                vec![(
-                    crate::db::Op::Retract,
-                    morph,
-                    doc,
-                    Value::string("Hello".into()),
-                )],
-                Value::string("test: drop doc".into()),
+                vec![(crate::db::Op::Retract, seed.board, label_attr, board_label)],
+                Value::string("test: drop board label".into()),
             )
-            .expect("retract doc");
-        d.render().expect("re-render");
+            .expect("board label retracted");
+        d.render().expect("render");
         comp.apply_log(d.log());
-        let bar = comp.bar_for_frame(d.frame_of[&morph]).expect("bar");
-        let texts: Vec<String> = comp
-            .section_ops(bar)
-            .expect("bar ops")
-            .iter()
-            .filter_map(|op| match op {
-                render::DrawOp::Text { text, .. } => Some(text.clone()),
-                _ => None,
-            })
-            .collect();
         assert_eq!(
-            texts,
-            vec!["fixture.box".to_string()],
-            "view-ident fallback"
+            bar_label_texts(&mut comp, &d, morph),
+            vec!["fixture.board".to_string()],
+            "the value entity's registered ident follows its missing label"
         );
 
         // A narrow bar omits the label outright (no ellipsis, no truncation).
         let size_attr = id(&d.machine, "ui.morph.size").expect("size");
-        let old = d
-            .machine
-            .checkout
-            .attr_values(morph, size_attr)
-            .into_iter()
-            .next()
-            .expect("size");
-        d.machine
-            .transact(
-                vec![
-                    (crate::db::Op::Retract, morph, size_attr, old),
-                    (
-                        crate::db::Op::Assert,
-                        morph,
-                        size_attr,
-                        geometry(id(&d.machine, "size").expect("size"), 20.0, 30.0),
-                    ),
-                ],
-                Value::string("test: narrow".into()),
-            )
-            .expect("narrow");
-        d.render().expect("re-render narrow");
+        let narrow = geometry(id(&d.machine, "size").expect("size"), 20.0, 30.0);
+        set_attr(&mut d, morph, size_attr, Some(narrow));
+        d.render().expect("render narrow");
         comp.apply_log(d.log());
-        let bar = comp.bar_for_frame(d.frame_of[&morph]).expect("bar");
         assert!(
-            !comp
-                .section_ops(bar)
-                .expect("bar ops")
-                .iter()
-                .any(|op| matches!(op, render::DrawOp::Text { .. })),
+            bar_label_texts(&mut comp, &d, morph).is_empty(),
             "the label is omitted when the bar is too narrow"
+        );
+
+        // An unregistered view with no label and a non-entity value falls to
+        // the view uuid (the last walk layer).
+        set(&mut d, value_attr, Some(Value::string("v".into())));
+        let view_attr = id(&d.machine, "ui.morph.view").expect("ui.morph.view");
+        let fresh = uuid::Uuid::now_v7();
+        set_attr(
+            &mut d,
+            morph,
+            view_attr,
+            Some(Value::box_(fresh, Vec::new())),
+        );
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        assert_eq!(
+            window_label(&d.machine, &ids, morph).expect("label"),
+            format!("{fresh}"),
+            "the view uuid is the final layer"
         );
     }
 
@@ -8333,6 +8401,25 @@ mod demo_boot_tests {
 
         let second = d.render().expect("the second render");
         assert!(second.is_empty(), "no changes → no deltas");
+    }
+
+    #[test]
+    fn window_bar_labels_walk_the_demo_names() {
+        // ADR-0257's acceptance cases: chrome falls to the view ident,
+        // caption morphs title the board's db.label, specimen morphs title
+        // their own db.label, and home's link buttons title their labels
+        // instead of the db.command view ident.
+        let m = crate::glossary::template_machine();
+        let ids = Ids::resolve(&m).expect("ids");
+        let label = |name: &str| {
+            let morph = id(&m, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+            window_label(&m, &ids, morph).unwrap_or_else(|e| panic!("{name}: {e}"))
+        };
+        assert_eq!(label("demo.morph.chrome"), "demo.inspector");
+        assert_eq!(label("demo.caption.board.text"), "text");
+        assert_eq!(label("demo.morph.animation.loop"), "looping sprite");
+        assert_eq!(label("demo.morph.repl.live"), "live");
+        assert_eq!(label("demo.morph.home.link.text"), "text");
     }
 
     #[test]
