@@ -66,3 +66,4 @@ reserve numbers.
 | 0244-0244 | splat-lint | 2026-12-18 |
 | 0246-0246 | try-or | 2026-12-19 |
 | 0247-0249 | multiline-text | 2026-12-19 |
+| 0250-0252 | windowed-select | 2026-12-19 |

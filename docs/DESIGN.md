@@ -369,6 +369,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#45a7b437cf9d — Promote the morph close command to standard vocabulary](backlog/45a7b437cf9d-morph-close-command.md)
 - [#a9db5b59d14c — The bitmap resize form and bitmap.blit content transforms](backlog/a9db5b59d14c-bitmap-resize-form.md)
 - [#3a91096fcdc6 — Palette authoring and swappable rgba8 palettes](backlog/3a91096fcdc6-palette-authoring.md)
+- [#1ae114b06ae4 — Window chrome remainder: close box, z-order controls, and cursor affordances](backlog/1ae114b06ae4-window-chrome-remainder.md)
 
 ### Dormant — reopen on trigger
 
