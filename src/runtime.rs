@@ -4440,7 +4440,7 @@ mod driver_tests {
     }
 
     /// Transacts a fresh morph presenting a fixture view with the given
-    /// geometry and value, parented to `parent_ident` (ADR-0190's tests).
+    /// geometry and value, parented to `parent_ident` (the outset-shadow tests).
     fn add_morph(
         d: &mut Driver,
         parent_ident: &str,

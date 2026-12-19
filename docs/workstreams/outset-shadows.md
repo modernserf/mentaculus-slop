@@ -52,4 +52,4 @@ The only pixels the shadow can still reach are through unpainted holes inside th
 - `src/runtime.rs` — `shadow_section` outset geometry, surface walk/`Ids` removal, tests; `src/render/mod.rs` — outset constant (and any ADR-0190 assertion removal). `web/` only if an unexpected client reference surfaces.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/outset-shadows.md` is this charter (status recorded at merge).
 
-Status: triaged 2026-12-19; awaiting execution.
+Status: implemented 2026-12-19; awaiting review and merge.
