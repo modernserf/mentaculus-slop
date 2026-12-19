@@ -69,3 +69,4 @@ reserve numbers.
 | 0250-0252 | windowed-select | 2026-12-19 |
 | 0254-0256 | type-boards | 2026-12-19 |
 | 0257-0259 | ui-revisions | 2026-12-19 |
+| 0260-0260 | outset-shadows | 2026-12-19 |
