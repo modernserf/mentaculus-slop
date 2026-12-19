@@ -209,6 +209,9 @@ pub fn load_vocabulary_sources(
         // still carrying the retired demo.board.label/db.command.label attrs)
         // re-lands so the display helpers resolve.
         && id(m, "db.label").is_ok()
+        // ADR-0259's caption header style: a log predating it re-lands so
+        // the caption role style resolves in the demo caption overrides.
+        && id(m, "ui.doc.style.caption").is_ok()
         // ADR-0214's default theme and the theme view's label_of identity
         // read: a log predating them re-lands so the theme duplicate's
         // absent-screen fallback resolves and an unnamed duplicate renders.

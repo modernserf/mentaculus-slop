@@ -19170,6 +19170,7 @@ demo.caption.board(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(360.0, 260.0))
     ui.morph.parent(demo.board())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board())
 )
 
@@ -19180,6 +19181,7 @@ demo.caption.board.text(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 280.0))
     ui.morph.parent(demo.board.text())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.text())
 )
 
@@ -19190,6 +19192,7 @@ demo.caption.board.graphics(
     ui.morph.position(point(560.0, 24.0))
     ui.morph.size(size(320.0, 160.0))
     ui.morph.parent(demo.board.graphics())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.graphics())
 )
 
@@ -19200,6 +19203,7 @@ demo.caption.board.clock(
     ui.morph.position(point(24.0, 56.0))
     ui.morph.size(size(232.0, 120.0))
     ui.morph.parent(demo.board.clock())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.clock())
 )
 
@@ -19210,6 +19214,7 @@ demo.caption.board.games(
     ui.morph.position(point(24.0, 340.0))
     ui.morph.size(size(320.0, 120.0))
     ui.morph.parent(demo.board.games())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.games())
 )
 
@@ -19220,6 +19225,7 @@ demo.caption.board.schema(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 184.0))
     ui.morph.parent(demo.board.schema())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.schema())
 )
 
@@ -19230,6 +19236,7 @@ demo.caption.board.value(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 136.0))
     ui.morph.parent(demo.board.value())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.value())
 )
 
@@ -19240,6 +19247,7 @@ demo.caption.board.entity(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 152.0))
     ui.morph.parent(demo.board.entity())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.entity())
 )
 
@@ -19250,6 +19258,7 @@ demo.caption.board.query(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 152.0))
     ui.morph.parent(demo.board.query())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.query())
 )
 
@@ -19260,6 +19269,7 @@ demo.caption.board.command(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 296.0))
     ui.morph.parent(demo.board.command())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.command())
 )
 
@@ -19270,6 +19280,7 @@ demo.caption.board.log(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 160.0))
     ui.morph.parent(demo.board.log())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.log())
 )
 
@@ -19280,6 +19291,7 @@ demo.caption.board.branch(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 152.0))
     ui.morph.parent(demo.board.branch())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.branch())
 )
 
@@ -19290,6 +19302,7 @@ demo.caption.board.repl(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 208.0))
     ui.morph.parent(demo.board.repl())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.repl())
 )
 
@@ -19300,6 +19313,7 @@ demo.caption.board.morph(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 152.0))
     ui.morph.parent(demo.board.morph())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.morph())
 )
 
@@ -19310,6 +19324,7 @@ demo.caption.board.embeds(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 160.0))
     ui.morph.parent(demo.board.embeds())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.embeds())
 )
 
@@ -19320,6 +19335,7 @@ demo.caption.board.screen(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 152.0))
     ui.morph.parent(demo.board.screen())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.screen())
 )
 
@@ -19330,6 +19346,7 @@ demo.caption.board.view(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 152.0))
     ui.morph.parent(demo.board.view())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.view())
 )
 
@@ -19340,6 +19357,7 @@ demo.caption.board.frame(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 152.0))
     ui.morph.parent(demo.board.frame())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.frame())
 )
 
@@ -19350,6 +19368,7 @@ demo.caption.board.style(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 320.0))
     ui.morph.parent(demo.board.style())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.style())
 )
 
@@ -19360,6 +19379,7 @@ demo.caption.board.font(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(320.0, 160.0))
     ui.morph.parent(demo.board.font())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.font())
 )
 
@@ -19370,6 +19390,7 @@ demo.caption.board.bitmap(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 128.0))
     ui.morph.parent(demo.board.bitmap())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.bitmap())
 )
 
@@ -19380,6 +19401,7 @@ demo.caption.board.pattern(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 152.0))
     ui.morph.parent(demo.board.pattern())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.pattern())
 )
 
@@ -19390,6 +19412,7 @@ demo.caption.board.color(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(548.0, 152.0))
     ui.morph.parent(demo.board.color())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.color())
 )
 
@@ -19400,6 +19423,7 @@ demo.caption.board.theme(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(548.0, 152.0))
     ui.morph.parent(demo.board.theme())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.theme())
 )
 
@@ -19410,6 +19434,7 @@ demo.caption.board.sound(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 200.0))
     ui.morph.parent(demo.board.sound())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.sound())
 )
 
@@ -19420,6 +19445,7 @@ demo.caption.board.song(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 232.0))
     ui.morph.parent(demo.board.song())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.song())
 )
 
@@ -19430,6 +19456,7 @@ demo.caption.board.animation(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(440.0, 224.0))
     ui.morph.parent(demo.board.animation())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.animation())
 )
 
@@ -19440,6 +19467,7 @@ demo.caption.board.test(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 152.0))
     ui.morph.parent(demo.board.test())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.test())
 )
 
@@ -19450,6 +19478,7 @@ demo.caption.board.drops(
     ui.morph.position(point(24.0, 24.0))
     ui.morph.size(size(232.0, 152.0))
     ui.morph.parent(demo.board.drops())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.drops())
 )
 
@@ -19460,6 +19489,7 @@ demo.caption.board.slideshow(
     ui.morph.position(point(336.0, 16.0))
     ui.morph.size(size(232.0, 160.0))
     ui.morph.parent(demo.board.slideshow())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board.slideshow())
 )
 
@@ -19972,6 +20002,7 @@ demo.caption.morph.repl.fresh(
     ui.morph.position(point(24.0, 408.0))
     ui.morph.size(size(288.0, 88.0))
     ui.morph.parent(demo.board.repl())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.morph.repl.fresh())
 )
 
@@ -19982,6 +20013,7 @@ demo.caption.morph.repl.live(
     ui.morph.position(point(288.0, 240.0))
     ui.morph.size(size(288.0, 88.0))
     ui.morph.parent(demo.board.repl())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.morph.repl.live())
 )
 
@@ -20344,6 +20376,7 @@ demo.caption.morph.animation.loop(
     ui.morph.position(point(24.0, 296.0))
     ui.morph.size(size(160.0, 88.0))
     ui.morph.parent(demo.board.animation())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.morph.animation.loop())
 )
 
@@ -20354,6 +20387,7 @@ demo.caption.morph.animation.mixed(
     ui.morph.position(point(200.0, 312.0))
     ui.morph.size(size(180.0, 88.0))
     ui.morph.parent(demo.board.animation())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.morph.animation.mixed())
 )
 
@@ -20364,6 +20398,7 @@ demo.caption.morph.animation.cycle.water(
     ui.morph.position(point(24.0, 496.0))
     ui.morph.size(size(160.0, 88.0))
     ui.morph.parent(demo.board.animation())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.morph.animation.cycle.water())
 )
 
@@ -20374,6 +20409,7 @@ demo.caption.morph.animation.cycle.pulse(
     ui.morph.position(point(200.0, 496.0))
     ui.morph.size(size(160.0, 88.0))
     ui.morph.parent(demo.board.animation())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.morph.animation.cycle.pulse())
 )
 
@@ -20384,6 +20420,7 @@ demo.caption.morph.animation.cycle.spin(
     ui.morph.position(point(376.0, 496.0))
     ui.morph.size(size(160.0, 88.0))
     ui.morph.parent(demo.board.animation())
+    db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.morph.animation.cycle.spin())
 )
 

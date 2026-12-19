@@ -1600,6 +1600,32 @@ ui.doc.style.body(
     ui.style.text_color(color.foreground())
 )
 
+// Refs: adr/0259-caption-header-style.md (ADR-0259)
+ui.doc.style.caption(
+    db.id("e79be085-a1c7-4496-9f43-dfc63510e02e")
+    db.doc([
+        text.para([
+            "The caption header role style: the headline face at 1x (16px, its native line height), foreground -- the same voice as "
+            text.link(ui.button.label.style())
+            " and the window-bar labels, distinct from the 32px page heading ("
+            text.link(ui.doc.style.heading())
+            "). Caption morphs override "
+            text.code("db.doc.view.heading.style()")
+            " with this entity; topic docs and the doc browser keep the heading default. The theme resolves at draw time."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face(font.headline.regular())
+    ui.style.font_size(16.0)
+    ui.style.text_color(color.foreground())
+
+    test()::
+        db.datom(ui.style.font_face(ui.doc.style.caption(), font.headline.regular()))
+        db.datom(ui.style.font_size(ui.doc.style.caption(), 16.0))
+        db.datom(ui.style.text_color(ui.doc.style.caption(), color.foreground()))
+    end
+)
+
 // Refs: browser.md
 ui.doc.style.code(
     db.id("01a1f02b-1fe5-7088-a294-e2fabef1aad6")
