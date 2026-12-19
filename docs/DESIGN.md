@@ -291,6 +291,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0238 — The diagnostics model and the static lint — spanned diagnostics, named rules, and comment-directive suppression](adr/0238-diagnostics-and-lint.md)
 - [0241 — K&R hugging for all-composite call arguments — the shared-line comma regime](adr/0241-kr-hugging.md)
 - [0243 — The splat lint rules — `splat-slot` and `splat-idiom`](adr/0243-splat-lint-rules.md)
+- [0245 — The `try`/`or` guard chain — `or` as the seventh hard keyword](adr/0245-try-or-chain.md)
 
 ## Backlog
 
@@ -359,6 +360,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#45a7b437cf9d — Promote the morph close command to standard vocabulary](backlog/45a7b437cf9d-morph-close-command.md)
 - [#a9db5b59d14c — The bitmap resize form and bitmap.blit content transforms](backlog/a9db5b59d14c-bitmap-resize-form.md)
 - [#3a91096fcdc6 — Palette authoring and swappable rgba8 palettes](backlog/3a91096fcdc6-palette-authoring.md)
+- [#c401e12398b0 — The try/or guard-chain syntax](backlog/c401e12398b0-try-or-chain.md)
 
 ### Dormant — reopen on trigger
 
