@@ -218,6 +218,7 @@ rows:
 - `match3.cjs`: a gap click commits and the cascade plays through frames · playback settles on the changed final frame · a second window replays and converges on the settled frame
 - `animation.cjs`: the looping sprite plays and wraps without transactions · the cycle specimens rotate without transactions · reduced motion paints the animation static
 - `string-editor.cjs`: string editor: typing, newline, and soft wrap render · string editor: click-to-caret and drag-select place the caret and selection · string editor: paste ingress inserts normalized text · string editor: arrow navigation scrolls the caret into view · string editor: Commit writes the value and converges by replay · string editor: Reset disposes the draft and converges by replay
+- `windowed-select.cjs`: palette select toggle arms select mode · body click navigates in select mode · palette dispatch navigates in select mode · field takes the caret and types in select mode · slider slides in select mode · bar drag moves the window in select mode · corner drag resizes the window in select mode · palette browse toggle dispatches in select mode · windowed-select state converges in a peer window
 - `repaint.cjs`: boot paints · gallery present: deliver + paint · drag commits land · probe threw
 
 The SharedWorker's console messages do not surface in every headless harness

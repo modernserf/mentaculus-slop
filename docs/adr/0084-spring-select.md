@@ -39,3 +39,7 @@ Everything the mode arms — the rings, the capture opt-ins, the press-select, t
 - Undo history carries the spring's opens and closes as stamped commands — auditable like every toggle, mildly chatty for a held key. The no-op suppression keeps repeated holds cheap.
 - Keyboard chords remain shell policy, not vocabulary: other shells pick their own spring modifier; the commands do not care what held them.
 - The chord composes with the layer chords harmlessly — their Control keydown springs open for the chord's duration, and nothing selects without a pointer press.
+
+## Amendment (2026-12-19, board-layer scope)
+
+The spring's hold/release vocabulary and ownership marker stand unchanged, but under [ADR-0251](0251-layered-posture.md) the chord arms **only the board layer** (board morphs enter the windowed posture for the hold's duration): screen chrome is always windowed and always interactive, so the chord no longer changes it. The hold marker still means the board-tool mode instance the spring opened, and the create handoff no longer retracts the mode, so the spring is no longer clobbered by creates.

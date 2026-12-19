@@ -190,6 +190,54 @@ async function clickMorphCenter(page, ident) {
   );
 }
 
+/// The machinery window bar's center for a morph frame — the 16px
+/// outside-the-frame sibling spanning `y-16..y` (ADR-0250).
+async function morphBarCenter(page, ident) {
+  const rect = await rectOf(page, ident);
+  const { box, scale } = await pxPerLogical(page);
+  return {
+    x: box.x + (rect.x + rect.w / 2) * scale,
+    y: box.y + (rect.y - 8) * scale,
+  };
+}
+
+/// A resize ring corner point for a morph frame — the 4px stroke band
+/// outside the frame (ADR-0250/0252). `corner` is 'tl' or 'br'. The top
+/// corner nub sits outside the bar's frame-width span.
+async function morphRingCorner(page, ident, corner = 'br') {
+  const rect = await rectOf(page, ident);
+  const { box, scale } = await pxPerLogical(page);
+  const x = corner === 'tl' ? rect.x - 2 : rect.x + rect.w + 2;
+  const y = corner === 'tl' ? rect.y - 2 : rect.y + rect.h + 2;
+  return { x: box.x + x * scale, y: box.y + y * scale };
+}
+
+/// Drags between two CSS-pixel points (a press, a move, a release).
+async function dragCss(page, from, to, steps = 4) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let i = 1; i <= steps; i++) {
+    await page.mouse.move(
+      from.x + ((to.x - from.x) * i) / steps,
+      from.y + ((to.y - from.y) * i) / steps,
+    );
+  }
+  await page.mouse.up();
+}
+
+/// Polls the rects table until the morph's rect satisfies `pred`.
+async function waitForRect(page, ident, pred, timeoutMs = 8000) {
+  const t0 = Date.now();
+  let last = null;
+  while (Date.now() - t0 < timeoutMs) {
+    const rect = await rectOf(page, ident, 500).catch(() => null);
+    last = rect;
+    if (rect && pred(rect)) return rect;
+    await sleep(100);
+  }
+  throw new Error(`rect for ${ident} never satisfied the gate (last: ${JSON.stringify(last)})`);
+}
+
 /// Polls the sections table until the tag is present — the gate for
 /// presence assertions (the table ships with every batch, so presence is
 /// pollable observable state, never a sleep). `ident` scopes to one
@@ -278,4 +326,8 @@ module.exports = {
   moveToLogical,
   pxPerLogical,
   waitForRects,
+  morphBarCenter,
+  morphRingCorner,
+  dragCss,
+  waitForRect,
 };

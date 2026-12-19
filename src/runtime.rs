@@ -581,6 +581,11 @@ pub struct Driver {
     /// release's containment table, the embed frames included (their own
     /// frames are the structural spawn's targets).
     frame_rects: Vec<FrameRect>,
+    /// Window bar / resize ring section ids → owning morph (ADR-0250/0252):
+    /// the delivery half's machinery-chrome classification. Rebuilt from the
+    /// envelope walk every render.
+    bars: std::collections::HashMap<u64, uuid::Uuid>,
+    rings: std::collections::HashMap<u64, uuid::Uuid>,
     /// The parked REPL stream (ADR-0062 decision 5): the detached execution
     /// state of the evaluation a submit started, waiting for enter-again.
     /// `None` — no evaluation in flight, or it exhausted/threw.
@@ -627,9 +632,19 @@ pub(crate) const REFERENCE_UNIX: i64 = 1_700_000_000;
 /// SECTION children, matching the reconciler's shadow paths (the assembly
 /// only builds tables over children that are all sections, and view trees
 /// whose roots are primitives carry no entries to misalign).
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum EntryKind {
+    #[default]
+    Misc,
+    Frame,
+    Bar,
+    Ring,
+}
+
 struct ChildEntry {
     owner: Option<uuid::Uuid>,
     frame: bool,
+    kind: EntryKind,
     children: Option<Box<ChildTable>>,
 }
 
@@ -640,9 +655,20 @@ struct ChildTable {
 
 impl ChildTable {
     fn push(&mut self, owner: Option<uuid::Uuid>, frame: bool, children: Option<ChildTable>) {
+        self.push_kind(owner, frame, EntryKind::Misc, children);
+    }
+
+    fn push_kind(
+        &mut self,
+        owner: Option<uuid::Uuid>,
+        frame: bool,
+        kind: EntryKind,
+        children: Option<ChildTable>,
+    ) {
         self.entries.push(ChildEntry {
             owner,
             frame,
+            kind,
             children: children.map(Box::new),
         });
     }
@@ -654,23 +680,23 @@ impl ChildTable {
     /// the frame flag only there — a frame's view-tree sections resolve to
     /// the frame's morph with the flag off (they route to it, they are not
     /// its frame), the focus-send translation staying exact.
-    fn resolve(&self, path: &[usize]) -> (Option<uuid::Uuid>, bool) {
+    fn resolve(&self, path: &[usize]) -> (Option<uuid::Uuid>, bool, EntryKind) {
         let mut table = self;
         for (i, idx) in path.iter().enumerate() {
             let Some(e) = table.entries.get(*idx) else {
-                return (None, false); // a section the driver did not emit
+                return (None, false, EntryKind::Misc); // a section the driver did not emit
             };
             if i + 1 == path.len() {
-                return (e.owner, e.frame);
+                return (e.owner, e.frame, e.kind);
             }
             match &e.children {
                 Some(t) => table = t,
                 // subtree below a frame: the owner rides, the frame flag
                 // does not (the old walk's `_ => false` arm, recursive now)
-                None => return (e.owner, false),
+                None => return (e.owner, false, e.kind),
             }
         }
-        (None, false) // the empty path: the root
+        (None, false, EntryKind::Misc) // the empty path: the root
     }
 }
 
@@ -765,6 +791,8 @@ impl Driver {
             embed_frames: Vec::new(),
             tears: std::collections::HashMap::new(),
             frame_rects: Vec::new(),
+            bars: std::collections::HashMap::new(),
+            rings: std::collections::HashMap::new(),
             repl_parked: None,
             repl_running: None,
             repl_high_water,
@@ -949,15 +977,15 @@ impl Driver {
             .into_iter()
             .next()
             .is_some_and(|v| ref_of(&v) == ids.mode_select);
-        let selected = if select_mode {
-            m.checkout
-                .attr_values(screen, ids.screen_selected)
-                .into_iter()
-                .next()
-                .map(|v| ref_of(&v))
-        } else {
-            None
-        };
+        // The selection names the tone upgrade in either mode (ADR-0250):
+        // screen chrome is windowed in browse too, so a selection standing
+        // there paints the selected chrome's bar and ring in the tone key.
+        let selected = m
+            .checkout
+            .attr_values(screen, ids.screen_selected)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v));
         // The hidden layers (ADR-0076): `ui.screen.hidden` — one datom per
         // hidden layer, absent = all visible (the ordinary-signal
         // convention). The machinery implements the hiding (the ADR-0070
@@ -1079,6 +1107,7 @@ impl Driver {
             if !board_hidden {
                 let mut ctx = AssemblyCtx {
                     select_mode,
+                    windowed: select_mode,
                     selected,
                     ancestors: vec![board_id],
                     path: vec![0],
@@ -1118,6 +1147,7 @@ impl Driver {
         if self.chrome && !chrome_hidden {
             let mut ctx = AssemblyCtx {
                 select_mode,
+                windowed: true,
                 selected,
                 ancestors: Vec::new(),
                 path: Vec::new(),
@@ -1167,14 +1197,25 @@ impl Driver {
         self.owners.clear();
         self.frame_of.clear();
         self.embed_planes.clear();
+        self.bars.clear();
+        self.rings.clear();
         if let Some(paths) = self.reconciler.shadow_paths() {
             for (path, id) in paths {
-                let (owner, frame) = self.root_children.resolve(&path);
+                let (owner, frame, kind) = self.root_children.resolve(&path);
                 if let Some(morph) = owner {
                     if frame {
                         self.frame_of.insert(morph, id);
                     }
                     self.owners.insert(id, morph);
+                    match kind {
+                        EntryKind::Bar => {
+                            self.bars.insert(id, morph);
+                        }
+                        EntryKind::Ring => {
+                            self.rings.insert(id, morph);
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
@@ -1284,160 +1325,77 @@ impl Driver {
         let Some(morph) = self.owners.get(&ev.section).copied() else {
             return Ok(Delivery::Dropped); // a section the driver did not emit
         };
+        let palette = palette_view(m, &ids, morph)?;
+        let is_bar = self.bars.contains_key(&ev.section);
+        let is_ring = self.rings.contains_key(&ev.section);
+        let is_tear = self.tears.contains_key(&ev.section);
+        // The layered posture (ADR-0251): screen-parented morphs are
+        // windowed in every mode; board morphs only in select mode.
+        let screen_layer = m
+            .checkout
+            .attr_values(morph, ids.morph_parent)
+            .into_iter()
+            .next()
+            .is_some_and(|p| ref_of(&p) == ids.screen_root);
+        let windowed = screen_layer || select_mode(m)?;
+
+        // The tear-off release (ADR-0141/0142): machinery's, for both
+        // layers when stamped (the stamps exist select-mode only). The
+        // resolution runs before any view-bound arm.
+        if let EventKind::Torn { at, corner } = &ev.kind {
+            if self.tears.is_empty() {
+                return Ok(Delivery::Dropped);
+            }
+            let n = tear_release(
+                m,
+                &self.tears,
+                &self.frame_rects,
+                &self.board_offsets,
+                ev.section,
+                *at,
+                *corner,
+            )?;
+            return Ok(Delivery::Delivered(n));
+        }
         // The tear-off press (ADR-0141): a press on a drag-stamped section
-        // is the tear gesture's first half — machinery's, and nothing
-        // commits at the press (no select: pressing a cell pulls content
-        // out of the table, it does not arrange it; the zero-delta release
-        // commits nothing, v1 a cell click is nothing).
-        let tear_press =
-            matches!(&ev.kind, EventKind::PointerDown(_)) && self.tears.contains_key(&ev.section);
-        // The select mode's delivery half (ADR-0070 decision 2, as amended):
-        // routed events on every morph but the palette are machinery's — the
-        // press selects (the standard `ui.screen.select` executing
-        // machinery-side, the `pan_screen` precedent: the gesture is
-        // machinery's, so its commit's handler is too), the move commit
-        // places (the promoted `ui.morph.place`), and everything view-bound —
-        // click commits, pointer streams, keys routed to a section focused
-        // while browse held the grab — drops. The palette (the morph
-        // presenting a `ui.view.palette` view) is exempt: its presses stay
-        // view-bound so its rows dispatch and it never selects itself.
-        if select_mode(m)? && !palette_exempt(m, &ids, morph)? {
+        // is the tear gesture's first half — machinery's, consuming, and
+        // nothing commits at the press (no select).
+        if matches!(&ev.kind, EventKind::PointerDown(_)) && is_tear {
+            return Ok(Delivery::Delivered(0));
+        }
+        if matches!(&ev.kind, EventKind::PointerUp(_)) && is_tear {
+            return Ok(Delivery::Dropped); // the tear owns its release; Torn follows
+        }
+
+        // The chrome arms (ADR-0250/0252): bar press selects at press and
+        // bar moved executes the move commit; ring press selects at press
+        // and ring resized commits the resize. Bar/ring sections are never
+        // view-bound: their other events (the grab's pointer.up, etc.)
+        // drop rather than reach the owning morph's handler. Palette morphs
+        // are full windows too, except that they skip the select write.
+        if is_bar || is_ring {
             return match &ev.kind {
-                EventKind::PointerDown(_) if tear_press => Ok(Delivery::Delivered(0)),
                 EventKind::PointerDown(_) => {
-                    let cmd = Value::box_(
-                        ids.screen_select,
-                        vec![
-                            Value::box_(ids.screen_root, Vec::new()),
-                            Value::box_(morph, Vec::new()),
-                        ],
-                    );
-                    machinery_execute(m, cmd)?;
-                    Ok(Delivery::Delivered(1))
-                }
-                EventKind::Moved(p) => {
-                    // The move commit (ADR-0070 decision 5's `ui.morph.place`),
-                    // with the embed-era boundary check (ADR-0104 decision 5):
-                    // the payload is the drag frame's new position in its
-                    // parent's coordinates; converted to root coordinates
-                    // through the presented-board chain, it names the deepest
-                    // embed frame containing it — or the base board. A release
-                    // on a different plane re-parents (`ui.morph.mount`) with
-                    // the position converted back down the target's chain; the
-                    // same-plane release places as always. Chrome morphs have
-                    // no presented-board chain and place as always.
-                    //
-                    // The drop pre-pass runs first (ADR-0143 as amended): the
-                    // deepest frame under the release point runs its view's
-                    // drop clause with the dragged morph's value — acceptance
-                    // consumes the gesture (the value lands, the morph stays
-                    // put), decline is not a commit and the gesture remains
-                    // what it always was, a move: the placement path below
-                    // runs exactly as before. A plain drag carries the drop
-                    // intent implicitly; no modifier, no second gesture.
-                    {
-                        let drag_parent = m
-                            .checkout
-                            .attr_values(morph, ids.morph_parent)
-                            .into_iter()
-                            .next()
-                            .map(|v| ref_of(&v));
-                        let root = drag_parent.and_then(|b| self.board_offsets.get(&b).copied());
-                        let (rx, ry) = match root {
-                            Some((ox, oy)) => (p.x + ox, p.y + oy),
-                            None => (p.x, p.y),
-                        };
-                        let n = drop_pre_pass(
-                            m,
-                            &self.frame_rects,
-                            &self.board_offsets,
-                            morph,
-                            render::Point::new(rx, ry),
-                        )?;
-                        if n > 0 {
-                            return Ok(Delivery::Delivered(n));
-                        }
+                    if palette {
+                        Ok(Delivery::Delivered(0))
+                    } else {
+                        machinery_select(m, &ids, morph)?;
+                        Ok(Delivery::Delivered(1))
                     }
-                    let parent = m
-                        .checkout
-                        .attr_values(morph, ids.morph_parent)
-                        .into_iter()
-                        .next()
-                        .map(|v| ref_of(&v));
-                    let plane_offset = parent.and_then(|b| self.board_offsets.get(&b).copied());
-                    let cmd = match (parent, plane_offset) {
-                        (Some(parent_board), Some((offx, offy))) => {
-                            let rx = p.x + offx;
-                            let ry = p.y + offy;
-                            let target = self.embed_frames.iter().fold(None, |acc, f| {
-                                let inside =
-                                    rx >= f.x && rx < f.x + f.w && ry >= f.y && ry < f.y + f.h;
-                                let deeper = acc.is_none_or(|(_, d)| f.depth > d);
-                                if inside && deeper {
-                                    Some((f.board, f.depth))
-                                } else {
-                                    acc
-                                }
-                            });
-                            let base = m
-                                .checkout
-                                .attr_values(ids.screen_root, ids.screen_board)
-                                .into_iter()
-                                .next()
-                                .map(|v| ref_of(&v));
-                            let target_board = target.map(|(b, _)| b).or(base);
-                            match target_board {
-                                Some(board) if board != parent_board => {
-                                    // Cross-boundary: the release point expressed
-                                    // in the target board's coordinates (the same
-                                    // root point, the target chain's offset).
-                                    let toff = self.board_offsets.get(&board).copied();
-                                    match toff {
-                                        Some((tx, ty)) => Value::box_(
-                                            ids.morph_mount,
-                                            vec![
-                                                Value::box_(morph, Vec::new()),
-                                                Value::box_(board, Vec::new()),
-                                                geometry(ids.point, rx - tx, ry - ty),
-                                            ],
-                                        ),
-                                        None => Value::box_(
-                                            ids.morph_place,
-                                            vec![
-                                                Value::box_(morph, Vec::new()),
-                                                geometry(ids.point, p.x, p.y),
-                                            ],
-                                        ),
-                                    }
-                                }
-                                _ => Value::box_(
-                                    ids.morph_place,
-                                    vec![
-                                        Value::box_(morph, Vec::new()),
-                                        geometry(ids.point, p.x, p.y),
-                                    ],
-                                ),
-                            }
-                        }
-                        _ => Value::box_(
-                            ids.morph_place,
-                            vec![
-                                Value::box_(morph, Vec::new()),
-                                geometry(ids.point, p.x, p.y),
-                            ],
-                        ),
-                    };
-                    machinery_execute(m, cmd)?;
-                    Ok(Delivery::Delivered(1))
                 }
-                EventKind::Resized(r) => {
-                    // The resize commit (ADR-0074): the payload is the ring's
-                    // new rect in its parent's coordinates — the frame's rect
-                    // is the ring inset by the stroke. One command, one
-                    // transaction; top- and left-edge resizes arrive already
-                    // position-compensated (the commit's anchor arithmetic),
-                    // the moving edges already snapped, the 1×1 frame floor
-                    // already clamped in ring space.
+                EventKind::Moved(p) if is_bar => machinery_move_commit(
+                    m,
+                    &ids,
+                    morph,
+                    p,
+                    &self.frame_rects,
+                    &self.board_offsets,
+                    &self.embed_frames,
+                ),
+                EventKind::Resized(r) if is_ring => {
+                    // The resize commit (ADR-0074): the payload is the
+                    // ring's new rect in its parent's coordinates — the
+                    // frame's rect is the ring inset by the stroke.
                     let s = render::RESIZE_RING_STROKE;
                     let cmd = Value::box_(
                         ids.morph_resize,
@@ -1450,29 +1408,65 @@ impl Driver {
                     machinery_execute(m, cmd)?;
                     Ok(Delivery::Delivered(1))
                 }
-                EventKind::Torn { at, corner } => {
-                    // The tear-off release (ADR-0141/0142): the stamped
-                    // section's payload resolves the release — the deepest
-                    // frame containing the point runs its view's drop
-                    // clause (an embed window: the structural spawn one
-                    // level down), no frame at all: the presented board
-                    // spawns, everything else declines silently. The commit
-                    // carries both the release point (routing and drop
-                    // hit-testing) and the ghost's top-left (the spawn's
-                    // position), so a spawn lands where the drag showed it.
-                    let n = tear_release(
-                        m,
-                        &self.tears,
-                        &self.frame_rects,
-                        &self.board_offsets,
-                        ev.section,
-                        *at,
-                        *corner,
-                    )?;
-                    Ok(Delivery::Delivered(n))
-                }
                 _ => Ok(Delivery::Dropped),
             };
+        }
+
+        // The body's windowed machinery arms (ADR-0251/0252): a moved
+        // commit (a view's grabber-exact opt-in), a resized commit, and the
+        // release-inside select arm on the grabber-addressed pointer.up.
+        // Everything else falls through to the view handler — the mask is
+        // inverted, so clicks, pointer streams, keys, focus pairs, scroll
+        // routes, and slide commits all deliver.
+        let mut machinery_selected = false;
+        if windowed {
+            match &ev.kind {
+                EventKind::Moved(p) => {
+                    return machinery_move_commit(
+                        m,
+                        &ids,
+                        morph,
+                        p,
+                        &self.frame_rects,
+                        &self.board_offsets,
+                        &self.embed_frames,
+                    );
+                }
+                EventKind::Resized(r) => {
+                    let s = render::RESIZE_RING_STROKE;
+                    let cmd = Value::box_(
+                        ids.morph_resize,
+                        vec![
+                            Value::box_(morph, Vec::new()),
+                            geometry(ids.point, r.x + s, r.y + s),
+                            geometry(ids.size, r.w - 2.0 * s, r.h - 2.0 * s),
+                        ],
+                    );
+                    machinery_execute(m, cmd)?;
+                    return Ok(Delivery::Delivered(1));
+                }
+                EventKind::PointerUp(p) => {
+                    // Selection timing splits by surface (ADR-0252): the
+                    // chrome selected at press; the body selects at
+                    // release-inside. The grabber-addressed pointer.up
+                    // delivers unconditionally under a grab, so this works
+                    // for morphs whose views capture no click at all. A
+                    // tear-stamped grabber is the tear gesture's (its press
+                    // already consumed, no select). Palette views skip the
+                    // select write on both arms.
+                    if !is_tear && !palette {
+                        let (w, h) = one_attr(m, morph, ids.morph_size, "ui.morph.size")
+                            .ok()
+                            .and_then(|v| stored_pair(&ids, &v))
+                            .unwrap_or((0.0, 0.0));
+                        if p.x >= 0.0 && p.x < w && p.y >= 0.0 && p.y < h {
+                            machinery_select(m, &ids, morph)?;
+                            machinery_selected = true;
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
         let Some(view) = m
             .checkout
@@ -1480,7 +1474,11 @@ impl Driver {
             .into_iter()
             .next()
         else {
-            return Ok(Delivery::Dropped); // not a morph / no view
+            return Ok(if machinery_selected {
+                Delivery::Delivered(1)
+            } else {
+                Delivery::Dropped
+            }); // not a morph / no view
         };
         let Some(clause) = m
             .checkout
@@ -1488,7 +1486,11 @@ impl Driver {
             .into_iter()
             .next()
         else {
-            return Ok(Delivery::Dropped); // no handler: undelivered is normal
+            return Ok(if machinery_selected {
+                Delivery::Delivered(1)
+            } else {
+                Delivery::Dropped
+            }); // no handler: undelivered is normal
         };
         let event = match &ev.kind {
             EventKind::PointerDown(p) => event_box(m, "ui.event.pointer.down", p)?,
@@ -1601,7 +1603,10 @@ impl Driver {
         // submit/next stamp this delivery committed is answered here, before
         // the caller's next render — the entries appear in the same batch.
         self.service_repl()?;
-        Ok(outcome)
+        Ok(match outcome {
+            Delivery::Delivered(n) if machinery_selected => Delivery::Delivered(n + 1),
+            other => other,
+        })
     }
 
     // ------------------------------------------------------------------
@@ -2001,10 +2006,12 @@ pub(crate) struct Ids {
     view_param_of: uuid::Uuid,
     view_tick: uuid::Uuid,
     event_pointer_down: uuid::Uuid,
+    event_moved: uuid::Uuid,
     event_resized: uuid::Uuid,
     event_scrolled: uuid::Uuid,
     screen_theme: uuid::Uuid,
     background_style: uuid::Uuid,
+    db_doc: uuid::Uuid,
     morph_position: uuid::Uuid,
     morph_size: uuid::Uuid,
     morph_view: uuid::Uuid,
@@ -2019,12 +2026,21 @@ pub(crate) struct Ids {
     rect_size: uuid::Uuid,
     rect_style: uuid::Uuid,
     rect_surface: uuid::Uuid,
+    ui_text: uuid::Uuid,
+    text_position: uuid::Uuid,
+    text_style: uuid::Uuid,
     shadow_style: uuid::Uuid,
     style_fill_color: uuid::Uuid,
     style_fill_pattern: uuid::Uuid,
     style_corner_radius: uuid::Uuid,
+    style_font_face: uuid::Uuid,
+    style_font_size: uuid::Uuid,
     ring_tint: uuid::Uuid,
     ring_tone: uuid::Uuid,
+    bar_tint: uuid::Uuid,
+    bar_tone: uuid::Uuid,
+    bar_label_tint: uuid::Uuid,
+    bar_label_tone: uuid::Uuid,
 }
 
 impl Ids {
@@ -2059,10 +2075,12 @@ impl Ids {
             view_param_of: id(m, "ui.view.param.of")?,
             view_tick: id(m, "ui.view.tick")?,
             event_pointer_down: id(m, "ui.event.pointer.down")?,
+            event_moved: id(m, "ui.event.moved")?,
             event_resized: id(m, "ui.event.resized")?,
             event_scrolled: id(m, "ui.event.scrolled")?,
             screen_theme: id(m, "ui.screen.theme")?,
             background_style: id(m, "ui.style.background")?,
+            db_doc: id(m, "db.doc")?,
             morph_position: id(m, "ui.morph.position")?,
             morph_size: id(m, "ui.morph.size")?,
             morph_view: id(m, "ui.morph.view")?,
@@ -2077,12 +2095,21 @@ impl Ids {
             rect_size: id(m, "ui.rect.size")?,
             rect_style: id(m, "ui.rect.style")?,
             rect_surface: id(m, "ui.rect.surface")?,
+            ui_text: id(m, "ui.text")?,
+            text_position: id(m, "ui.text.position")?,
+            text_style: id(m, "ui.text.style")?,
             shadow_style: id(m, "ui.style.shadow")?,
             style_fill_color: id(m, "ui.style.fill_color")?,
             style_fill_pattern: id(m, "ui.style.fill_pattern")?,
             style_corner_radius: id(m, "ui.style.corner_radius")?,
+            style_font_face: id(m, "ui.style.font_face")?,
+            style_font_size: id(m, "ui.style.font_size")?,
             ring_tint: id(m, "ui.style.ring.tint")?,
             ring_tone: id(m, "ui.style.ring.tone")?,
+            bar_tint: id(m, "ui.style.bar.tint")?,
+            bar_tone: id(m, "ui.style.bar.tone")?,
+            bar_label_tint: id(m, "ui.style.bar.label.tint")?,
+            bar_label_tone: id(m, "ui.style.bar.label.tone")?,
         })
     }
 }
@@ -2262,7 +2289,12 @@ pub const EMBED_BORDER: f64 = 1.0;
 /// shadow path of the container being filled, and the chain bookkeeping
 /// the cross-boundary moves read at delivery time.
 struct AssemblyCtx<'a> {
+    /// The screen-wide interaction mode (select = board tool, ADR-0251).
     select_mode: bool,
+    /// Whether the current layer is in the windowed posture (ADR-0251):
+    /// screen-parented morphs in every mode; board morphs in select mode
+    /// only; reset to the board posture at embed splices.
+    windowed: bool,
     selected: Option<uuid::Uuid>,
     /// The boards being presented above the current frame, current board
     /// last — an embed whose target is already on the chain cycles.
@@ -2638,7 +2670,6 @@ fn assemble_morph_frame(
     children: &mut Vec<Value>,
     container_offset: (f64, f64),
 ) -> Result<(), String> {
-    let exempt = palette_exempt(m, ids, morph)?;
     let tree = match view_tree(m, ids, morph) {
         Ok(tree) => tree,
         Err(why) => {
@@ -2656,26 +2687,27 @@ fn assemble_morph_frame(
     // The view's declared wake subscription (ADR-0231): recorded for every
     // presented view whose invocation succeeded, coalesced across the pass.
     record_tick(m, ids, morph, ctx.tick_ms);
-    // The tear-off stamps (ADR-0141), select mode's read of the tree: the
-    // capture opt-in and the release payloads, recorded in one walk. The
-    // relative paths absolutize below, once the tree child's position in
-    // the frame is known (a spliced plane shifts it to child 1).
-    let edit_frame = ctx.select_mode && !exempt;
+    // The tree's machinery reads (ADR-0141/0176/0251/0252): tear stamps
+    // stay select-mode-gated for both layers (tearing is an editing
+    // gesture); slider arming follows interactivity and runs in every mode
+    // alongside the tear stamps. The relative tear paths absolutize below,
+    // once the tree child's position in the frame is known (a spliced plane
+    // shifts it to child 1).
+    let windowed = ctx.windowed;
+    let tear_arm = ctx.select_mode;
     let mut rel_tears = Vec::new();
-    let tree = if edit_frame {
+    let tree = if tear_arm {
         let mut stamp_path = Vec::new();
         match stamp_drag_walk(m, ids, &tree, &mut stamp_path, &mut rel_tears)? {
             Some(stamped) => stamped,
             None => tree,
         }
     } else {
-        // Browse mode arms the sliders (ADR-0176): the prop-stamped sections
-        // gain the press capture, the compositor's slide gesture the only
-        // reader. Select mode's branch above owns the tree instead.
-        match stamp_slider_walk(m, ids, &tree)? {
-            Some(stamped) => stamped,
-            None => tree,
-        }
+        tree
+    };
+    let tree = match stamp_slider_walk(m, ids, &tree)? {
+        Some(stamped) => stamped,
+        None => tree,
     };
     // The chrome shadow (ADR-0057): a machinery sibling section immediately
     // before the frame — shadow and frame rise and fall together (the
@@ -2701,6 +2733,16 @@ fn assemble_morph_frame(
     if shadow {
         children.push(shadow_section(m, ids, morph, surface.as_ref())?);
         table.push(None, false, None);
+    }
+    // The machinery window bar (ADR-0250/0251): immediately before the
+    // frame, outside the morph, 16px tall and frame-width wide. A bar is
+    // emitted in the windowed posture only — screen chrome in every mode,
+    // board morphs in select mode; for screen morphs the shadow already
+    // sits before it.
+    if windowed {
+        let tone = ctx.selected == Some(morph);
+        children.push(bar_section(m, ids, morph, tone)?);
+        table.push_kind(Some(morph), false, EntryKind::Bar, None);
     }
     let position = one_attr(m, morph, ids.morph_position, "ui.morph.position")?;
     let size = one_attr(m, morph, ids.morph_size, "ui.morph.size")?;
@@ -2736,15 +2778,14 @@ fn assemble_morph_frame(
     // skip's purpose holds one level down).
     let mut captures = Vec::new();
     subtree_captures(m, ids, &tree, &mut captures)?;
-    if edit_frame {
-        // Select mode (ADR-0070 decision 2): the frame opts itself in — a
-        // frame-level capture, not a union entry (the union skip for the
-        // gesture commits is exactly what keeps view opt-ins grabber-exact
-        // in browse mode).
-        for name in ["ui.event.pointer.down", "ui.event.moved"] {
-            if !captures.iter().any(|n| n == name) {
-                captures.push(name.to_string());
-            }
+    if windowed {
+        // Windowed posture (ADR-0252 decision 2): the frame keeps ONLY the
+        // press opt-in. Body presses grab the frame (so click-only buttons
+        // still get a press to retarget from) while body drags commit
+        // nothing — the bar owns the move gesture.
+        let name = "ui.event.pointer.down";
+        if !captures.iter().any(|n| n == name) {
+            captures.push(name.to_string());
         }
     }
     if !captures.is_empty() {
@@ -2779,10 +2820,12 @@ fn assemble_morph_frame(
         } else {
             let viewport = embed_viewport(m, ids, morph);
             let (ew, eh) = presented_extent(m, ids, sub_board);
-            // The ring pad (ADR-0074) one level down: the nested plane
-            // grows by the stroke in select mode so the sub-rings paint
-            // inside its clip; pan_embed pads its clamp to match.
-            let ring_pad = if ctx.select_mode {
+            // The board-posture reset at an embed splice (ADR-0251): the
+            // sub-board's morphs are board layer — windowed in select mode
+            // only, regardless of the enclosing layer. The ring pad
+            // (ADR-0074/0250) follows that posture.
+            let sub_windowed = ctx.select_mode;
+            let ring_pad = if sub_windowed {
                 render::RESIZE_RING_STROKE
             } else {
                 0.0
@@ -2835,7 +2878,10 @@ fn assemble_morph_frame(
             ctx.ancestors.push(sub_board);
             ctx.path.push(frame_index);
             ctx.path.push(0);
+            let outer_windowed = ctx.windowed;
+            ctx.windowed = sub_windowed;
             let sub_children = assemble_plane_children(m, ids, sub_board, ctx, &mut sub_table)?;
+            ctx.windowed = outer_windowed;
             ctx.path.pop();
             ctx.path.pop();
             ctx.ancestors.pop();
@@ -2872,16 +2918,16 @@ fn assemble_morph_frame(
         ids.ui_section,
         vec![props.into_map(), Value::list(frame_children)],
     ));
-    table.push(Some(morph), true, child_table);
+    table.push_kind(Some(morph), true, EntryKind::Frame, child_table);
     // The resize ring (ADR-0074) follows its frame, one level down as here:
     // a machinery sibling immediately after, the same capture set, the same
     // pairing the compositor reads.
-    if edit_frame {
+    if windowed {
         let tone = ctx.selected == Some(morph);
         match ring_section(m, ids, morph, tone) {
             Ok(ring) => {
                 children.push(ring);
-                table.push(Some(morph), false, None);
+                table.push_kind(Some(morph), false, EntryKind::Ring, None);
             }
             Err(why) => ctx.containment.push(format!(
                 "view runtime: morph {morph} ring failed ({why}); the morph keeps its frame"
@@ -3009,27 +3055,150 @@ fn stored_size(ids: &Ids, stored: &Value) -> Result<(f64, f64), String> {
     Ok((out[0], out[1]))
 }
 
-/// The select-mode resize ring (ADR-0074): a machinery section immediately
+/// The machinery window bar (ADR-0250/0251): a 16px sibling immediately
+/// before the frame, outside the morph, frame-width wide, spanning y−16..y,
+/// capturing `pointer.down` + `moved` directly (the move gesture's
+/// grabber-exact opt-in). One full-bleed rect in the tint/tone bar style,
+/// plus the read-only window label (the morph's db.doc flattened, falling
+/// back to the view ident) as a machinery text op when the measured label
+/// plus its 4px lead pad fits the bar — omitted outright when it does not,
+/// no ellipsis and no truncation. Adjacency is the bar→frame pairing the
+/// compositor reads (`bar_for_frame`).
+fn bar_section(m: &Machine, ids: &Ids, morph: uuid::Uuid, tone: bool) -> Result<Value, String> {
+    let h = render::WINDOW_BAR_HEIGHT;
+    let position = one_attr(m, morph, ids.morph_position, "ui.morph.position")?;
+    let size = one_attr(m, morph, ids.morph_size, "ui.morph.size")?;
+    let (x, y) = stored_pair(ids, &position).ok_or("ui.morph.position is not a point")?;
+    let (w, _) = stored_pair(ids, &size).ok_or("ui.morph.size is not a size")?;
+    let style = if tone { ids.bar_tone } else { ids.bar_tint };
+    let label_style = if tone {
+        ids.bar_label_tone
+    } else {
+        ids.bar_label_tint
+    };
+    let mut props = PropBuilder::new();
+    props.set(ids.sec_position, geometry(ids.point, x, y - h));
+    props.set(ids.sec_size, geometry(ids.size, w, h));
+    let mut kinds = im::OrdMap::new();
+    kinds.insert(Value::box_(ids.event_pointer_down, Vec::new()), None);
+    kinds.insert(Value::box_(ids.event_moved, Vec::new()), None);
+    props.set(
+        ids.sec_capture,
+        Value::box_(ids.ui_capture, vec![Value::map(kinds)]),
+    );
+    let mut rect = PropBuilder::new();
+    rect.set(ids.rect_position, geometry(ids.point, 0.0, 0.0));
+    rect.set(ids.rect_size, geometry(ids.size, w, h));
+    rect.set(ids.rect_style, Value::box_(style, Vec::new()));
+    let mut kids = vec![Value::box_(ids.ui_rect, vec![rect.into_map()])];
+    // The read-only window label: omit outright when it cannot fit whole.
+    let label = window_label(m, ids, morph)?;
+    if !label.is_empty() {
+        let metrics = style_metrics(m, ids, label_style)?;
+        let width = crate::render::font::measure(&label, &metrics);
+        if 4.0 + width <= w {
+            let mut text = PropBuilder::new();
+            text.set(ids.text_position, geometry(ids.point, 4.0, 0.0));
+            text.set(ids.text_style, Value::box_(label_style, Vec::new()));
+            kids.push(Value::box_(
+                ids.ui_text,
+                vec![text.into_map(), Value::string(label)],
+            ));
+        }
+    }
+    Ok(Value::box_(
+        ids.ui_section,
+        vec![props.into_map(), Value::list(kids)],
+    ))
+}
+
+/// The bar label's source (ADR-0250): the morph's `db.doc`, flattened to
+/// its text for a single-line bar, falling back to the presenting view's
+/// `db.ident` when no doc stands. Read-only: the label never edits.
+fn window_label(m: &Machine, ids: &Ids, morph: uuid::Uuid) -> Result<String, String> {
+    if let Some(doc) = m.checkout.attr_values(morph, ids.db_doc).into_iter().next() {
+        if let Ok(s) = doc.resolve_string() {
+            return Ok(s.to_string());
+        }
+        let mut parts = Vec::new();
+        collect_doc_strings(&doc, &mut parts);
+        if !parts.is_empty() {
+            return Ok(parts.join(" "));
+        }
+    }
+    let view = one_attr(m, morph, ids.morph_view, "ui.morph.view")?;
+    let view = ref_of(&view);
+    Ok(m.idents
+        .name(&view)
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("{view}")))
+}
+
+fn collect_doc_strings(v: &Value, out: &mut Vec<String>) {
+    match &*v.0 {
+        ValueData::String(s) => out.push(s.clone()),
+        ValueData::Box { items, .. } => {
+            for item in items {
+                collect_doc_strings(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A stored text style's published metrics (the face table seam, ADR-0078):
+/// the bar-label style entities always carry face + size, so a malformed
+/// one fails the morph's assembly loudly rather than guessing.
+fn style_metrics(
+    m: &Machine,
+    ids: &Ids,
+    style: uuid::Uuid,
+) -> Result<crate::render::font::FontMetrics, String> {
+    let face = m
+        .checkout
+        .attr_values(style, ids.style_font_face)
+        .into_iter()
+        .next()
+        .ok_or("ui.style.font_face: no value on the style entity")?;
+    let face = ref_of(&face);
+    let size = m
+        .checkout
+        .attr_values(style, ids.style_font_size)
+        .into_iter()
+        .next()
+        .ok_or("ui.style.font_size: no value on the style entity")?;
+    let size = match &*size.0 {
+        ValueData::Float(f) => *f,
+        ValueData::Int(i) => *i as f64,
+        _ => return Err("ui.style.font_size: expected a number".into()),
+    };
+    let table = crate::faces::face_table(m, face)?;
+    Ok(crate::render::font::metrics_for_source(
+        crate::render::font::FaceSource::Derived(table),
+        size,
+    ))
+}
+
+/// The windowed resize ring (ADR-0074/0250): a machinery section immediately
 /// after the morph's frame — the frame inflated by the 4px stroke on every
-/// side, one full-bounds rect in the tint style (tone when the morph is the
-/// selected one), capturing `pointer.down` + `resized`. The ring is the
-/// resize gesture's hit zone: pressing it grabs the ring, whose drag frame
-/// is the ring itself (the walk's plane/root case), so the commit's payload
-/// is its rect in the morph's parent's coordinates and the delivery insets
-/// the stroke. The ring doubles as the ghost — the compositor's gesture-rect
-/// override slides it with a move drag and stretches it with a resize, the
-/// content landing at the commit re-render. Adjacency is the frame→ring
-/// pairing the compositor reads (`ring_for_frame`).
+/// side, capturing `pointer.down` + `resized`. The paint is FIVE band rects
+/// (left, right, bottom, and the two top corner nubs) leaving the top-mid
+/// gap where the bar sits, in the tint style (tone when selected); hit
+/// semantics agree with the paint (the bar-paired ring's top-mid falls
+/// through to the plane). The ring is the resize gesture's hit zone and its
+/// own ghost, and the frame→ring pairing is structural (`ring_for_frame`).
 fn ring_section(m: &Machine, ids: &Ids, morph: uuid::Uuid, tone: bool) -> Result<Value, String> {
     let s = render::RESIZE_RING_STROKE;
     let position = one_attr(m, morph, ids.morph_position, "ui.morph.position")?;
     let size = one_attr(m, morph, ids.morph_size, "ui.morph.size")?;
     let (x, y) = stored_pair(ids, &position).ok_or("ui.morph.position is not a point")?;
     let (w, h) = stored_pair(ids, &size).ok_or("ui.morph.size is not a size")?;
+    let rw = w + 2.0 * s;
+    let rh = h + 2.0 * s;
     let style = if tone { ids.ring_tone } else { ids.ring_tint };
     let mut props = PropBuilder::new();
     props.set(ids.sec_position, geometry(ids.point, x - s, y - s));
-    props.set(ids.sec_size, geometry(ids.size, w + 2.0 * s, h + 2.0 * s));
+    props.set(ids.sec_size, geometry(ids.size, rw, rh));
     let mut kinds = im::OrdMap::new();
     kinds.insert(Value::box_(ids.event_pointer_down, Vec::new()), None);
     kinds.insert(Value::box_(ids.event_resized, Vec::new()), None);
@@ -3037,16 +3206,27 @@ fn ring_section(m: &Machine, ids: &Ids, morph: uuid::Uuid, tone: bool) -> Result
         ids.sec_capture,
         Value::box_(ids.ui_capture, vec![Value::map(kinds)]),
     );
-    let mut rect = PropBuilder::new();
-    rect.set(ids.rect_position, geometry(ids.point, 0.0, 0.0));
-    rect.set(ids.rect_size, geometry(ids.size, w + 2.0 * s, h + 2.0 * s));
-    rect.set(ids.rect_style, Value::box_(style, Vec::new()));
+    // The five band rects: the two top corner nubs, the left/right sides
+    // from below the nubs to the bottom, and the bottom middle — the top
+    // middle (where the bar sits) is the gap.
+    let bands = [
+        (0.0, 0.0, s, s),                        // top-left nub
+        (rw - s, 0.0, s, s),                     // top-right nub
+        (0.0, s, s, (rh - s).max(0.0)),          // left side
+        (rw - s, s, s, (rh - s).max(0.0)),       // right side
+        (s, rh - s, (rw - 2.0 * s).max(0.0), s), // bottom middle
+    ];
+    let mut kids = Vec::with_capacity(bands.len());
+    for (bx, by, bw, bh) in bands {
+        let mut rect = PropBuilder::new();
+        rect.set(ids.rect_position, geometry(ids.point, bx, by));
+        rect.set(ids.rect_size, geometry(ids.size, bw, bh));
+        rect.set(ids.rect_style, Value::box_(style, Vec::new()));
+        kids.push(Value::box_(ids.ui_rect, vec![rect.into_map()]));
+    }
     Ok(Value::box_(
         ids.ui_section,
-        vec![
-            props.into_map(),
-            Value::list(vec![Value::box_(ids.ui_rect, vec![rect.into_map()])]),
-        ],
+        vec![props.into_map(), Value::list(kids)],
     ))
 }
 
@@ -3481,12 +3661,12 @@ pub fn repair_screen(m: &mut Machine) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether the morph presents a palette view (ADR-0070 decision 8, as
-/// amended): the `ui.view.palette` marker on the view entity declares the
-/// mode UI — the select-mode machinery exempts morphs presenting it, so
-/// the palette's own rows keep dispatching and it never selects itself,
-/// while every other morph (board and screen alike) is machinery-managed.
-fn palette_exempt(m: &Machine, ids: &Ids, morph: uuid::Uuid) -> Result<bool, String> {
+/// Whether the morph presents a palette view (ADR-0251): the
+/// `ui.view.palette` marker on the view entity survives as the one
+/// selection-skip arm — the palette is a screen window like any other
+/// (bar, ring, machinery move/resize, view-bound delivery), but it never
+/// selects itself. The old press/dispatch exemption retired.
+fn palette_view(m: &Machine, ids: &Ids, morph: uuid::Uuid) -> Result<bool, String> {
     let view = match m
         .checkout
         .attr_values(morph, ids.morph_view)
@@ -3563,6 +3743,127 @@ pub fn spring_select(m: &mut Machine, on: bool) -> Result<usize, String> {
         vec![Value::box_(id(m, "ui.screen.root")?, Vec::new())],
     );
     machinery_execute(m, cmd)
+}
+
+/// The machinery's select write (ADR-0252): the standard
+/// `ui.screen.select(screen, morph)` executed machinery-side — the
+/// `pan_screen` precedent. Both selection arms (chrome press, body
+/// release-inside) call this; the command's own batch no-op-suppresses a
+/// same-EVA selection.
+fn machinery_select(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<usize, String> {
+    let cmd = Value::box_(
+        ids.screen_select,
+        vec![
+            Value::box_(ids.screen_root, Vec::new()),
+            Value::box_(morph, Vec::new()),
+        ],
+    );
+    machinery_execute(m, cmd)
+}
+
+/// The machinery's move commit (ADR-0070 decision 5 / ADR-0104 decision 5
+/// / ADR-0143): the bar's `moved` payload places or re-parents the morph,
+/// running the drop pre-pass first. Shared by the bar section arm and any
+/// windowed morph's view-level moved delivery.
+fn machinery_move_commit(
+    m: &mut Machine,
+    ids: &Ids,
+    morph: uuid::Uuid,
+    p: &render::Point,
+    frame_rects: &[FrameRect],
+    board_offsets: &std::collections::HashMap<uuid::Uuid, (f64, f64)>,
+    embed_frames: &[EmbedFrameRect],
+) -> Result<Delivery, String> {
+    {
+        let drag_parent = m
+            .checkout
+            .attr_values(morph, ids.morph_parent)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v));
+        let root = drag_parent.and_then(|b| board_offsets.get(&b).copied());
+        let (rx, ry) = match root {
+            Some((ox, oy)) => (p.x + ox, p.y + oy),
+            None => (p.x, p.y),
+        };
+        let n = drop_pre_pass(
+            m,
+            frame_rects,
+            board_offsets,
+            morph,
+            render::Point::new(rx, ry),
+        )?;
+        if n > 0 {
+            return Ok(Delivery::Delivered(n));
+        }
+    }
+    let parent = m
+        .checkout
+        .attr_values(morph, ids.morph_parent)
+        .into_iter()
+        .next()
+        .map(|v| ref_of(&v));
+    let plane_offset = parent.and_then(|b| board_offsets.get(&b).copied());
+    let cmd = match (parent, plane_offset) {
+        (Some(parent_board), Some((offx, offy))) => {
+            let rx = p.x + offx;
+            let ry = p.y + offy;
+            let target = embed_frames.iter().fold(None, |acc, f| {
+                let inside = rx >= f.x && rx < f.x + f.w && ry >= f.y && ry < f.y + f.h;
+                let deeper = acc.is_none_or(|(_, d)| f.depth > d);
+                if inside && deeper {
+                    Some((f.board, f.depth))
+                } else {
+                    acc
+                }
+            });
+            let base = m
+                .checkout
+                .attr_values(ids.screen_root, ids.screen_board)
+                .into_iter()
+                .next()
+                .map(|v| ref_of(&v));
+            let target_board = target.map(|(b, _)| b).or(base);
+            match target_board {
+                Some(board) if board != parent_board => {
+                    let toff = board_offsets.get(&board).copied();
+                    match toff {
+                        Some((tx, ty)) => Value::box_(
+                            ids.morph_mount,
+                            vec![
+                                Value::box_(morph, Vec::new()),
+                                Value::box_(board, Vec::new()),
+                                geometry(ids.point, rx - tx, ry - ty),
+                            ],
+                        ),
+                        None => Value::box_(
+                            ids.morph_place,
+                            vec![
+                                Value::box_(morph, Vec::new()),
+                                geometry(ids.point, p.x, p.y),
+                            ],
+                        ),
+                    }
+                }
+                _ => Value::box_(
+                    ids.morph_place,
+                    vec![
+                        Value::box_(morph, Vec::new()),
+                        geometry(ids.point, p.x, p.y),
+                    ],
+                ),
+            }
+        }
+        _ => Value::box_(
+            ids.morph_place,
+            vec![
+                Value::box_(morph, Vec::new()),
+                geometry(ids.point, p.x, p.y),
+            ],
+        ),
+    };
+    machinery_execute(m, cmd)?;
+    Ok(Delivery::Delivered(1))
 }
 
 /// The machinery's command execution (ADR-0070 decision 2): the driver
@@ -4429,8 +4730,11 @@ mod driver_tests {
             .iter()
             .position(|c| *c == frame)
             .expect("the frame is a root child");
-        assert!(idx > 0, "the frame has a shadow sibling before it");
-        kids[idx - 1]
+        assert!(
+            idx >= 2,
+            "the frame has a shadow then a window bar before it"
+        );
+        kids[idx - 2]
     }
 
     /// The draw-op style id a shadow section's sole rect carries.
@@ -5238,10 +5542,14 @@ mod driver_tests {
         let root = d.root_id().expect("root");
         let plane = d.board_plane_id().expect("plane");
         let kids = comp.section(root).expect("root").children.clone();
-        assert_eq!(kids.len(), 3, "plane, the inspector's shadow, its frame");
+        assert_eq!(
+            kids.len(),
+            5,
+            "plane, the inspector's shadow, its bar, its frame, its ring"
+        );
         assert_eq!(kids[0], plane, "the plane paints first");
         let shadow = kids[1];
-        let frame = kids[2];
+        let frame = kids[3];
         assert_eq!(
             frame, d.frame_of[&seed.chrome],
             "the frame follows its shadow"
@@ -5294,9 +5602,13 @@ mod driver_tests {
             let f = comp.section(frame).expect("frame");
             (f.position.x, f.position.y, f.size.w, f.size.h)
         };
-        let hit = comp.pointer_down(render::Point::new(fx + 24.0, fy + fh + 1.0));
-        assert_eq!(hit, Some(plane), "the margin falls through to the plane");
-        comp.pointer_up(render::Point::new(fx + 24.0, fy + fh + 1.0));
+        let hit = comp.pointer_down(render::Point::new(fx + 24.0, fy + fh + 5.0));
+        assert_eq!(
+            hit,
+            Some(plane),
+            "the margin outside the ring falls through to the plane"
+        );
+        comp.pointer_up(render::Point::new(fx + 24.0, fy + fh + 5.0));
         let hit = comp.pointer_down(render::Point::new(fx + fw - 8.0, fy + 52.0));
         assert_eq!(hit, Some(frame), "the frame routes to the chrome");
         comp.pointer_up(render::Point::new(fx + fw - 8.0, fy + 52.0));
@@ -5686,8 +5998,8 @@ mod driver_tests {
         let root = d.root_id().expect("root");
         assert_eq!(
             comp.section(root).expect("root").children.len(),
-            3,
-            "plane, the inspector's shadow, its frame — no pair for the broken morph"
+            5,
+            "plane, the inspector's shadow, bar, frame, ring — no pair for the broken morph"
         );
         let canvas = comp.section(root).expect("root").size;
         comp.paint(canvas, 2);
@@ -5781,10 +6093,10 @@ mod driver_tests {
         comp.apply_log(d.log());
         // box.a sits at (240, 24); a fractional press-to-release delta of
         // (10.4, 10.6) would land (250.4, 34.6) unsnapped.
-        let hit = comp.pointer_down(render::Point::new(260.0, 40.0));
-        assert!(hit.is_some(), "the box captures the press");
+        let hit = comp.pointer_down(render::Point::new(260.0, 16.0));
+        assert!(hit.is_some(), "the bar captures the press");
         comp.take_events();
-        comp.pointer_up(render::Point::new(270.4, 50.6));
+        comp.pointer_up(render::Point::new(270.4, 26.6));
         let evs = comp.take_events();
         let moved = evs
             .iter()
@@ -5968,33 +6280,35 @@ mod driver_tests {
     }
 
     /// The held drag from the select: arm select, then one compositor
-    /// gesture — body-press select, move (+20, +16), release — whose moved
-    /// commit places shape_a at (260, 40). The grab lives in the
-    /// compositor, so press/move/release ride one instance.
+    /// gesture on the window bar — press (select at press), move (+20,
+    /// +16), release — whose moved commit places shape_a at (260, 40). The
+    /// grab lives in the compositor, so press/move/release ride one instance.
+    /// The bar spans y−16..y above the frame: box_a at (240,24) has its bar
+    /// at y 8..24, so the press is at (260,16).
     fn drag_shape_a_to_260_40(d: &mut Driver, seed: &FixtureSeed) {
         arm_select_mode(d, seed);
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
-        let hit = comp.pointer_down(render::Point::new(260.0, 40.0));
-        assert_eq!(d.owners[&hit.expect("the press routes")], seed.box_a);
-        d.deliver(&comp.take_events()[0])
-            .expect("delivery runs")
-            .delivered_or_panic();
+        let hit = comp.pointer_down(render::Point::new(260.0, 16.0));
+        assert_eq!(d.owners[&hit.expect("the bar press routes")], seed.box_a);
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
         assert_eq!(
             selected_of(d),
             Some(seed.box_a),
-            "select mode press-selects"
+            "the bar press selects at press"
         );
-        comp.pointer_move(render::Point::new(280.0, 56.0));
-        comp.pointer_up(render::Point::new(280.0, 56.0));
-        let moved = comp
-            .take_events()
-            .into_iter()
-            .find(|e| matches!(e.kind, EventKind::Moved(_)))
-            .expect("the drag commits the move");
-        d.deliver(&moved)
-            .expect("delivery runs")
-            .delivered_or_panic();
+        comp.pointer_move(render::Point::new(280.0, 32.0));
+        comp.pointer_up(render::Point::new(280.0, 32.0));
+        let evs = comp.take_events();
+        assert!(
+            evs.iter().any(|e| matches!(e.kind, EventKind::Moved(_))),
+            "the bar drag commits the move"
+        );
+        for ev in evs {
+            d.deliver(&ev).expect("delivery runs");
+        }
         d.render().expect("render");
     }
 
@@ -6011,10 +6325,28 @@ mod driver_tests {
     }
 
     fn ring_rect_style(comp: &Compositor, ring: render::Id) -> render::Id {
-        match comp.section_ops(ring).expect("the ring's draw op") {
-            [render::DrawOp::Rect { style, .. }] => *style,
-            ops => panic!("the ring carries one full-bounds rect op, got {ops:?}"),
-        }
+        let ops = comp.section_ops(ring).expect("the ring's draw ops");
+        let mut styles = ops.iter().filter_map(|op| match op {
+            render::DrawOp::Rect { style, .. } => Some(*style),
+            _ => None,
+        });
+        let first = styles.next().expect("the ring carries rect ops");
+        assert!(
+            styles.all(|s| s == first),
+            "every ring band carries the same style"
+        );
+        first
+    }
+
+    /// The bar is the machinery sibling immediately before the frame.
+    fn bar_of(comp: &Compositor, d: &Driver, frame: render::Id) -> render::Id {
+        let plane = comp
+            .section(d.root_id().expect("root"))
+            .expect("root")
+            .children[0];
+        let kids = comp.section(plane).expect("plane").children.clone();
+        let idx = kids.iter().position(|c| *c == frame).expect("the frame");
+        kids[idx - 1]
     }
 
     #[test]
@@ -6092,15 +6424,37 @@ mod driver_tests {
         comp.apply_log(d.log());
         let frame_a = d.frame_of[&seed.box_a];
         assert!(
-            comp.captures(frame_a, "ui.event.moved"),
-            "select mode opts the frame in"
+            comp.captures(frame_a, "ui.event.pointer.down"),
+            "windowed frames keep the press opt-in"
         );
+        assert!(
+            !comp.captures(frame_a, "ui.event.moved"),
+            "the frame drops moved — body drags are dead (ADR-0252)"
+        );
+        let bar_a = bar_of(&comp, &d, frame_a);
+        assert!(comp.captures(bar_a, "ui.event.pointer.down"));
+        assert!(comp.captures(bar_a, "ui.event.moved"));
         let ring_a = ring_of(&comp, &d, frame_a);
         let tint_id = d
             .reconciler
             .resource_id(ids.ring_tint)
             .expect("the tint style uploaded");
+        let bar_tint_id = d
+            .reconciler
+            .resource_id(ids.bar_tint)
+            .expect("the bar tint style uploaded");
         assert_eq!(ring_rect_style(&comp, ring_a), tint_id, "the ambient tint");
+        assert_eq!(
+            comp.section_ops(bar_a)
+                .expect("bar ops")
+                .iter()
+                .find_map(|op| match op {
+                    render::DrawOp::Rect { style, .. } => Some(*style),
+                    _ => None,
+                }),
+            Some(bar_tint_id),
+            "the unselected bar is the tint style"
+        );
         assert_eq!(
             comp.section(frame_a).expect("frame a").children.len(),
             1,
@@ -6114,6 +6468,15 @@ mod driver_tests {
             (f.position.x, f.position.y, f.size.w, f.size.h)
         };
         assert_eq!(
+            comp.section(bar_a).expect("bar").position,
+            render::Point::new(fx, fy - 16.0),
+            "the bar sits outside above the frame, spanning y-16..y"
+        );
+        assert_eq!(
+            comp.section(bar_a).expect("bar").size,
+            render::Size::new(fw, 16.0)
+        );
+        assert_eq!(
             comp.section(ring_a).expect("ring").position,
             render::Point::new(fx - 4.0, fy - 4.0),
             "the ring wraps the frame (the stroke outside the content)"
@@ -6121,6 +6484,12 @@ mod driver_tests {
         assert_eq!(
             comp.section(ring_a).expect("ring").size,
             render::Size::new(fw + 8.0, fh + 8.0)
+        );
+        let ring_ops = comp.section_ops(ring_a).expect("ring ops");
+        assert_eq!(
+            ring_ops.len(),
+            5,
+            "the ring paints five band rects with the top-middle gap"
         );
     }
 
@@ -6146,9 +6515,21 @@ mod driver_tests {
             frame_a,
             "the body press grabs the view, not the frame"
         );
-        d.deliver(&comp.take_events()[0])
-            .expect("delivery runs")
-            .delivered_or_panic();
+        // Body selection happens at release-inside (ADR-0252): the press
+        // delivers view-bound, the release writes the selection.
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        assert_eq!(selected_of(&mut d), None, "no press-select on the body");
+        comp.pointer_up(render::Point::new(260.0, 40.0));
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        assert_eq!(
+            selected_of(&mut d),
+            Some(seed.box_a),
+            "release-inside selects"
+        );
         d.render().expect("render");
 
         comp.apply_log(d.log());
@@ -6171,6 +6552,22 @@ mod driver_tests {
             ring_rect_style(&comp, ring_b),
             tint_id,
             "the sibling stays tint"
+        );
+        let bar_a = bar_of(&comp, &d, frame_a);
+        let bar_tone_id = d
+            .reconciler
+            .resource_id(ids.bar_tone)
+            .expect("the bar tone style uploaded");
+        assert_eq!(
+            comp.section_ops(bar_a)
+                .expect("bar ops")
+                .iter()
+                .find_map(|op| match op {
+                    render::DrawOp::Rect { style, .. } => Some(*style),
+                    _ => None,
+                }),
+            Some(bar_tone_id),
+            "the selected morph's bar is the tone"
         );
         let (fx, fy, ..) = {
             let f = comp.section(frame_a).expect("frame a");
@@ -6203,24 +6600,63 @@ mod driver_tests {
     }
 
     #[test]
-    fn view_bound_delivery_is_masked_in_select_mode() {
-        // The release inside the grabber queues a click (the grabber's
-        // union carries it) and the select-mode arm drops it — the shape's
-        // own view handler never runs in select mode.
+    fn select_mode_body_delivery_reaches_the_view_and_selects_at_release() {
+        // ADR-0252: the mask inverts. A body click in select mode delivers
+        // its view-bound events (click, pointer stream) and the body
+        // selects at release-inside; a body drag releases inside but
+        // commits no move (the frame dropped moved).
         let (mut d, seed, _ids) = select_mode_fixture();
         arm_select_mode(&mut d, &seed);
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
         comp.pointer_down(render::Point::new(260.0, 40.0));
+        let press: Vec<_> = comp.take_events();
+        assert!(
+            press
+                .iter()
+                .any(|e| matches!(e.kind, EventKind::PointerDown(_)))
+        );
+        for ev in &press {
+            d.deliver(ev).expect("delivery runs").delivered_or_panic();
+        }
+        assert_eq!(selected_of(&mut d), None, "the body does not press-select");
         comp.pointer_up(render::Point::new(260.0, 40.0));
-        let click = comp
-            .take_events()
-            .into_iter()
+        let release = comp.take_events();
+        let click = release
+            .iter()
             .find(|e| matches!(e.kind, EventKind::Click { .. }))
             .expect("the release-inside click commits");
-        let delivered = d.deliver(&click).expect("delivery runs");
-        assert!(matches!(delivered, Delivery::Dropped), "{delivered:?}");
+        // The click delivers to the view (fixture.box's handler executes
+        // ui.screen.select — no longer masked).
+        let delivered = d.deliver(click).expect("delivery runs");
+        assert!(matches!(delivered, Delivery::Delivered(_)), "{delivered:?}");
+        for ev in &release {
+            d.deliver(ev).expect("delivery runs");
+        }
+        assert_eq!(selected_of(&mut d), Some(seed.box_a));
         d.render().expect("render");
+
+        // A body drag (not the bar) commits no move.
+        let (mut d, seed, ids) = select_mode_fixture();
+        arm_select_mode(&mut d, &seed);
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        comp.pointer_down(render::Point::new(260.0, 40.0));
+        comp.pointer_move(render::Point::new(280.0, 56.0));
+        comp.pointer_up(render::Point::new(280.0, 56.0));
+        let evs = comp.take_events();
+        assert!(
+            !evs.iter().any(|e| matches!(e.kind, EventKind::Moved(_))),
+            "a body drag is the dead window gesture"
+        );
+        for ev in &evs {
+            d.deliver(ev).expect("delivery runs");
+        }
+        assert_eq!(
+            shape_position(&d, &ids, seed.box_a),
+            (240.0, 24.0),
+            "a body drag moves nothing"
+        );
     }
 
     #[test]
@@ -6271,10 +6707,265 @@ mod driver_tests {
             !comp.captures(frame_a, "ui.event.moved"),
             "browse disarms the frame"
         );
+        // The screen chrome stays windowed through the mode change: its
+        // bar is still there in browse (ADR-0251).
+        let chrome_frame = d.frame_of[&seed.chrome];
+        assert!(comp.bar_for_frame(chrome_frame).is_some());
         assert_eq!(
             comp.section(frame_a).expect("frame a").children.len(),
             1,
             "the ring drops with the mode"
+        );
+    }
+
+    #[test]
+    fn screen_chrome_is_windowed_in_browse_and_board_layer_is_not() {
+        // ADR-0251: the layered posture keys the window chrome by layer —
+        // the screen's own morph is windowed in every mode, the board's only
+        // in select mode.
+        let (d, seed, _ids) = select_mode_fixture();
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let chrome_frame = d.frame_of[&seed.chrome];
+        let chrome_bar = comp.bar_for_frame(chrome_frame);
+        let chrome_ring = comp.ring_for_frame(chrome_frame);
+        assert!(
+            chrome_bar.is_some(),
+            "screen chrome carries its bar in browse"
+        );
+        assert!(
+            chrome_ring.is_some(),
+            "screen chrome carries its ring in browse"
+        );
+        assert_eq!(comp.bar_for_ring(chrome_ring.unwrap()), chrome_bar);
+        let board_frame = d.frame_of[&seed.box_a];
+        assert!(
+            comp.bar_for_frame(board_frame).is_none(),
+            "board morphs are not windowed in browse"
+        );
+        assert!(
+            comp.ring_for_frame(board_frame).is_none(),
+            "no board ring in browse"
+        );
+    }
+
+    #[test]
+    fn palette_window_controls_skip_the_select_write() {
+        // ADR-0251/0252: the palette is a screen window — bar and ring
+        // presses are chrome presses, but the ui.view.palette marker skips
+        // the select write on both arms: the palette never selects itself.
+        let (mut d, seed, ids) = select_mode_fixture();
+        arm_select_mode(&mut d, &seed);
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let chrome_frame = d.frame_of[&seed.chrome];
+        let bar = comp.bar_for_frame(chrome_frame).expect("palette bar");
+        let ring = comp.ring_for_frame(chrome_frame).expect("palette ring");
+        let hit_bar = comp.pointer_down(render::Point::new(400.0, 4.0));
+        assert_eq!(hit_bar, Some(bar), "the palette bar wins its middle");
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery").delivered_or_panic();
+        }
+        comp.pointer_up(render::Point::new(400.0, 4.0));
+        comp.take_events();
+        assert_eq!(
+            selected_of(&mut d),
+            None,
+            "the palette bar never selects it"
+        );
+
+        // The palette ring's top-left corner nub.
+        let hit_ring = comp.pointer_down(render::Point::new(334.0, 6.0));
+        assert_eq!(hit_ring, Some(ring), "the palette ring corner wins");
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery").delivered_or_panic();
+        }
+        comp.pointer_up(render::Point::new(334.0, 6.0));
+        comp.take_events();
+        assert_eq!(
+            selected_of(&mut d),
+            None,
+            "the palette ring never selects it"
+        );
+        let _ = ids;
+    }
+
+    #[test]
+    fn select_mode_keys_deliver_and_fields_edit() {
+        // ADR-0252: keys unmask in select mode — a field's view handler
+        // edits through the ordinary key delivery.
+        let (mut d, seed, ids) = select_mode_fixture();
+        arm_select_mode(&mut d, &seed);
+        let frame = d.frame_of[&seed.editor];
+        let before = d
+            .machine
+            .checkout
+            .attr_values(seed.editor, ids.morph_value)
+            .into_iter()
+            .next()
+            .expect("value");
+        assert_eq!(before.resolve_string().expect("string"), "fixture");
+        let delivered = d
+            .deliver(&render::Event {
+                section: frame,
+                kind: render::EventKind::Key {
+                    text: "x".into(),
+                    mods: Vec::new(),
+                },
+            })
+            .expect("delivery");
+        assert!(matches!(delivered, Delivery::Delivered(_)), "{delivered:?}");
+        let after = d
+            .machine
+            .checkout
+            .attr_values(seed.editor, ids.morph_value)
+            .into_iter()
+            .next()
+            .expect("value");
+        assert_eq!(
+            after.resolve_string().expect("string"),
+            "fixturex",
+            "the field's key edit committed in select mode"
+        );
+    }
+
+    #[test]
+    fn sliders_arm_and_deliver_in_select_mode() {
+        // ADR-0251/0252: slider arming follows interactivity —
+        // stamp_slider_walk runs in select mode too, the slide section wins
+        // the press over the frame, and the slid commit delivers view-bound.
+        let (mut d, seed, _ids) = select_mode_fixture();
+        arm_select_mode(&mut d, &seed);
+        let morph = id(&d.machine, "fixture.morph.slider").expect("slider morph");
+        let frame = d.frame_of[&morph];
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        // The slider frame sits at (24,180) sized 120x20; the inner slider
+        // section covers its whole frame.
+        let hit = comp.pointer_down(render::Point::new(30.0, 190.0));
+        assert!(hit.is_some());
+        assert_ne!(hit, Some(frame), "the armed slider section wins the press");
+        assert_eq!(d.owners[&hit.unwrap()], morph);
+        comp.take_events();
+        comp.pointer_move(render::Point::new(90.0, 190.0));
+        comp.pointer_up(render::Point::new(90.0, 190.0));
+        let evs = comp.take_events();
+        let slid = evs
+            .iter()
+            .find(|e| matches!(e.kind, EventKind::Slid { .. }))
+            .expect("the slide commits one slid event");
+        let delivered = d.deliver(slid).expect("delivery");
+        assert!(matches!(delivered, Delivery::Delivered(_)), "{delivered:?}");
+    }
+
+    #[test]
+    fn window_bar_label_fits_or_is_omitted() {
+        // ADR-0250: the label is the morph's db.doc (view-ident fallback),
+        // a machinery text op in the bar section; a bar narrower than the
+        // measured label omits it outright.
+        let mut d = driver();
+        let _seed = fixture_entities(&d.machine).expect("fixture entities");
+        let morph = add_morph(
+            &mut d,
+            "ui.screen.root",
+            "fixture.box",
+            "v",
+            20.0,
+            100.0,
+            260.0,
+            30.0,
+        );
+        let doc = id(&d.machine, "db.doc").expect("db.doc");
+        d.machine
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    morph,
+                    doc,
+                    Value::string("Hello".into()),
+                )],
+                Value::string("test: label".into()),
+            )
+            .expect("doc");
+        d.render().expect("render");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let frame = d.frame_of[&morph];
+        let bar = comp.bar_for_frame(frame).expect("bar");
+        let texts: Vec<String> = comp
+            .section_ops(bar)
+            .expect("bar ops")
+            .iter()
+            .filter_map(|op| match op {
+                render::DrawOp::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts, vec!["Hello".to_string()], "the bar carries db.doc");
+
+        // Without a doc the view ident is the fallback.
+        d.machine
+            .transact(
+                vec![(
+                    crate::db::Op::Retract,
+                    morph,
+                    doc,
+                    Value::string("Hello".into()),
+                )],
+                Value::string("test: drop doc".into()),
+            )
+            .expect("retract doc");
+        d.render().expect("re-render");
+        comp.apply_log(d.log());
+        let bar = comp.bar_for_frame(d.frame_of[&morph]).expect("bar");
+        let texts: Vec<String> = comp
+            .section_ops(bar)
+            .expect("bar ops")
+            .iter()
+            .filter_map(|op| match op {
+                render::DrawOp::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            texts,
+            vec!["fixture.box".to_string()],
+            "view-ident fallback"
+        );
+
+        // A narrow bar omits the label outright (no ellipsis, no truncation).
+        let size_attr = id(&d.machine, "ui.morph.size").expect("size");
+        let old = d
+            .machine
+            .checkout
+            .attr_values(morph, size_attr)
+            .into_iter()
+            .next()
+            .expect("size");
+        d.machine
+            .transact(
+                vec![
+                    (crate::db::Op::Retract, morph, size_attr, old),
+                    (
+                        crate::db::Op::Assert,
+                        morph,
+                        size_attr,
+                        geometry(id(&d.machine, "size").expect("size"), 20.0, 30.0),
+                    ),
+                ],
+                Value::string("test: narrow".into()),
+            )
+            .expect("narrow");
+        d.render().expect("re-render narrow");
+        comp.apply_log(d.log());
+        let bar = comp.bar_for_frame(d.frame_of[&morph]).expect("bar");
+        assert!(
+            !comp
+                .section_ops(bar)
+                .expect("bar ops")
+                .iter()
+                .any(|op| matches!(op, render::DrawOp::Text { .. })),
+            "the label is omitted when the bar is too narrow"
         );
     }
 
@@ -6372,10 +7063,12 @@ mod driver_tests {
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
         let frame_a = d.frame_of[&seed.box_a];
+        let bar_a = bar_of(&comp, &d, frame_a);
         assert!(
-            comp.captures(frame_a, "ui.event.moved"),
-            "the spring arms the frame"
+            comp.captures(bar_a, "ui.event.moved"),
+            "the spring arms the board layer's window bar"
         );
+        assert!(!comp.captures(frame_a, "ui.event.moved"));
 
         // The chord's point: a press on a board morph selects — the same
         // machinery path the palette-armed mode runs. shape_a sits at
@@ -6383,13 +7076,13 @@ mod driver_tests {
         // bands route resizes, the interior falls through).
         comp.pointer_down(render::Point::new(260.0, 40.0));
         comp.pointer_up(render::Point::new(260.0, 40.0));
-        d.deliver(&comp.take_events()[0])
-            .expect("delivery runs")
-            .delivered_or_panic();
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
         assert_eq!(
             selected_of(&mut d),
             Some(seed.box_a),
-            "the spring press selects"
+            "the spring body click selects at release-inside"
         );
 
         // Hold while held: idempotent — the marker is the only ownership
@@ -6938,19 +7631,29 @@ mod driver_tests {
         comp.apply_log(d.log());
         let sub_frame = d.frame_of[&inner];
         assert!(
-            comp.captures(sub_frame, "ui.event.moved"),
-            "select mode opts sub-frames into the move gesture"
+            comp.captures(sub_frame, "ui.event.pointer.down"),
+            "select mode gives sub-frames the press opt-in"
+        );
+        assert!(!comp.captures(sub_frame, "ui.event.moved"));
+        assert!(
+            comp.bar_for_frame(sub_frame).is_some(),
+            "the bar pairs to the sub-frame"
         );
         let ring = comp.ring_for_frame(sub_frame);
         assert!(ring.is_some(), "the sub-frame carries its resize ring");
-        // the press on the sub-frame selects (the delivery mask machinery-
-        // side). Root coordinates: the window interior starts at the frame
+        // the press on the sub-frame selects at release-inside (ADR-0252).
+        // Root coordinates: the window interior starts at the frame
         // position (20, 20) + the border inset, and the inner morph sits at
         // sub-board (150, 100), so its frame's body is at root (171, 121).
         let hit = comp.pointer_down(render::Point::new(176.0, 126.0));
         assert_eq!(hit, Some(sub_frame), "the body press grabs the sub-frame");
-        let ev = comp.take_events()[0].clone();
-        d.deliver(&ev).expect("delivery").delivered_or_panic();
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery"); // pointer.down to a handle-less view drops
+        }
+        comp.pointer_up(render::Point::new(176.0, 126.0));
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery").delivered_or_panic();
+        }
         let sel = d
             .machine
             .checkout

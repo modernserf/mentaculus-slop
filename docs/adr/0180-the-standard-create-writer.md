@@ -76,3 +76,7 @@ The forks this record decides: the arg order and the `params` representation; wh
 ## Amendment (2026-12-16, the create-and-mount skeleton)
 
 Decision 9's recorded fourth-constructor trigger fired in both the pattern and color-create workstreams. [ADR-0218](0218-the-pattern-constructor.md) promotes the family cascade (`origin + 12 + 20·n`) and the writer lookup/`apply` wiring into the demo-level `demo.create.mount(batch, new, value, view, screen, params, family)` predicate, which every constructor applies — the three original flows, the pattern form flow, [ADR-0213](0213-the-color-constructor-and-the-create-and-mount-skeleton.md)'s `demo.morph.new.color`, and [ADR-0214](0214-the-theme-constructor.md)'s `demo.morph.new.color.theme`. `ui.morph.create` itself is unchanged; the cascade's demo-level home is now the `demo.create.mount` skeleton rather than each constructor copy.
+
+## Amendment (2026-12-19, selection survives, mode retraction deletes)
+
+[ADR-0251](0251-layered-posture.md) removes decision 5's `ui.screen.mode` retraction from the screen branch: screen-mounted editors are typeable in every mode once view-bound delivery is unmasked (ADR-0252). The selection handoff and its retract-carried discipline stand.

@@ -791,7 +791,7 @@ demo.inspector.extension(
         demo.inspector.extension(
             insp
             screen
-            ui.event.click(point(60.0, 208.0 + 64.0 + 16.0 * mi + 8.0), mini_name)
+            ui.event.click(point(60.0, 190.0 + 64.0 + 16.0 * mi + 8.0), mini_name)
         )
         test.ok(db.datom(db.command.button_style(btn, ui.button.mini())))
         // the stale race: the selection moved on, the walk's headline read
@@ -819,7 +819,7 @@ demo.inspector.extension.local(
         text.para([
             "The extension's event translation: "
             text.code("demo.inspector.extension.local(le, ev)")
-            " -- the delivered event's point payloads (frame-local, ADR-0111) re-wrapped into the extension-local space the view's clause paints in: the mount origin's one constant (0, 208 -- ADR-0148's re-flow moved it from 262; the migration's one number, exercised) subtracted from every point, the shapes verbatim otherwise. The point-carrying kinds translate -- clicks in both arities, the pointer stream -- and everything else (keys, focus pairs, unknown future kinds) passes verbatim, so the walk never blocks an event the clause could read. The invariant this serves: a clause author never hard-codes the pane's height, in paint or in code -- the translation is the seam, the redesign changes one number here."
+            " -- the delivered event's point payloads (frame-local, ADR-0111) re-wrapped into the extension-local space the view's clause paints in: the mount origin's one constant (0, 190 -- ADR-0148's re-flow moved it from 262; the migration's one number, exercised) subtracted from every point, the shapes verbatim otherwise. The point-carrying kinds translate -- clicks in both arities, the pointer stream -- and everything else (keys, focus pairs, unknown future kinds) passes verbatim, so the walk never blocks an event the clause could read. The invariant this serves: a clause author never hard-codes the pane's height, in paint or in code -- the translation is the seam, the redesign changes one number here."
         ])
     ])
     db.schema(predicate())
@@ -829,27 +829,27 @@ demo.inspector.extension.local(
             ev = ui.event.click(pt, tag)
         then
             point(px, py) = pt
-            le = ui.event.click(point(px, py - 208.0), tag)
+            le = ui.event.click(point(px, py - 190.0), tag)
         or
             ev = ui.event.click(pt)
         then
             point(px, py) = pt
-            le = ui.event.click(point(px, py - 208.0))
+            le = ui.event.click(point(px, py - 190.0))
         or
             ev = ui.event.pointer.down(pt)
         then
             point(px, py) = pt
-            le = ui.event.pointer.down(point(px, py - 208.0))
+            le = ui.event.pointer.down(point(px, py - 190.0))
         or
             ev = ui.event.pointer.move(pt)
         then
             point(px, py) = pt
-            le = ui.event.pointer.move(point(px, py - 208.0))
+            le = ui.event.pointer.move(point(px, py - 190.0))
         or
             ev = ui.event.pointer.up(pt)
         then
             point(px, py) = pt
-            le = ui.event.pointer.up(point(px, py - 208.0))
+            le = ui.event.pointer.up(point(px, py - 190.0))
         else
             le = ev
         end
@@ -858,15 +858,15 @@ demo.inspector.extension.local(
     test()::
         test.eq(
             ui.event.click(point(60.0, 38.0), "t")
-            @demo.inspector.extension.local(ui.event.click(point(60.0, 246.0), "t"))
+            @demo.inspector.extension.local(ui.event.click(point(60.0, 228.0), "t"))
         )
         test.eq(
             ui.event.click(point(60.0, 38.0))
-            @demo.inspector.extension.local(ui.event.click(point(60.0, 246.0)))
+            @demo.inspector.extension.local(ui.event.click(point(60.0, 228.0)))
         )
         test.eq(
             ui.event.pointer.move(point(20.0, 28.0))
-            @demo.inspector.extension.local(ui.event.pointer.move(point(20.0, 236.0)))
+            @demo.inspector.extension.local(ui.event.pointer.move(point(20.0, 218.0)))
         )
         test.eq(ui.event.key("x", {}), @demo.inspector.extension.local(ui.event.key("x", {})))
     end
@@ -916,7 +916,7 @@ demo.inspector.extension.focus.at(
     db.schema(predicate())
 
     [morph, p]::
-        try point(_, ey) = p, ey >= 208.0 then ui.focus(morph) else ok() end
+        try point(_, ey) = p, ey >= 190.0 then ui.focus(morph) else ok() end
     end
 )
 
@@ -961,25 +961,25 @@ demo.inspector.nav_half(
             text.code("demo.inspector.nav_half(secs, morph, s, board_label, back_on, fwd_on)")
             " -- the presented board's "
             text.code("db.label")
-            " name as the board cell's content at y 46 (the "
+            " name as the board cell's content at y 28 (the "
             text.code("\"?\"")
             " fallback the caller's walk spells; the cell's fixed tag "
             text.code("history")
-            " names the dispatch clause, ADR-0147) and the navigation controls on one row at y 68 in the toolbar order -- back x 12-48, home x 50-90, forward x 92-124 -- the 7.21 per-label widths, mode-independent (the activeness is history-derived, not mode-derived). The board cell is the history menu's opener (demo.history.open, ADR-0150)."
+            " names the dispatch clause, ADR-0147) and the navigation controls on one row at y 50 in the toolbar order -- back x 12-48, home x 50-90, forward x 92-124 -- the 7.21 per-label widths, mode-independent (the activeness is history-derived, not mode-derived). The board cell is the history menu's opener (demo.history.open, ADR-0150)."
         ])
     ])
     db.schema(predicate())
 
     // lint:allow splat-idiom
     [secs, _morph, _s, board_label, back_on, fwd_on]::
-        demo.inspector.cell(board_sec, "history", 12.0, 46.0, 112.0, board_label, ok())
-        demo.inspector.button(back_sec, "back", 12.0, 68.0, 36.0, back_on)
-        demo.inspector.button(home_sec, "home", 50.0, 68.0, 40.0, ok())
+        demo.inspector.cell(board_sec, "history", 12.0, 28.0, 112.0, board_label, ok())
+        demo.inspector.button(back_sec, "back", 12.0, 50.0, 36.0, back_on)
+        demo.inspector.button(home_sec, "home", 50.0, 50.0, 40.0, ok())
         secs = [
             board_sec
             back_sec
             home_sec
-            @demo.inspector.button("fwd", 92.0, 68.0, 32.0, fwd_on)
+            @demo.inspector.button("fwd", 92.0, 50.0, 32.0, fwd_on)
         ]
     end
 
@@ -1021,7 +1021,7 @@ demo.inspector.create_row(
         text.para([
             "The create tier's content: "
             text.code("demo.inspector.create_row(secs)")
-            " -- the new button (x 12-44), find's reserved seat collapsed to the middle column (x 46-82) and the undo button on the right (x 84-124) on one row at y 94. New and undo are always enabled: the create gestures and the history view start from nothing, in either mode (the mode handoff rides the mount and the create, not the tier). New is just a button -- no toggle, no open state: its dispatch clause mounts a "
+            " -- the new button (x 12-44), find's reserved seat collapsed to the middle column (x 46-82) and the undo button on the right (x 84-124) on one row at y 76. New and undo are always enabled: the create gestures and the history view start from nothing, in either mode (the selection handoff rides the mount and the create (no selection handoff: screen windows are interactive in every mode), not the tier). New is just a button -- no toggle, no open state: its dispatch clause mounts a "
             text.link(ui.picker())
             " menu morph per click ("
             text.link(demo.morph.new.open())
@@ -1034,9 +1034,9 @@ demo.inspector.create_row(
 
     // lint:allow splat-idiom
     [secs]::
-        demo.inspector.button(new_sec, "new", 12.0, 94.0, 32.0, ok())
-        demo.inspector.button(find_sec, "find", 46.0, 94.0, 36.0, fail())
-        secs = [new_sec, find_sec, @demo.inspector.button("undo", 84.0, 94.0, 40.0, ok())]
+        demo.inspector.button(new_sec, "new", 12.0, 76.0, 32.0, ok())
+        demo.inspector.button(find_sec, "find", 46.0, 76.0, 36.0, fail())
+        secs = [new_sec, find_sec, @demo.inspector.button("undo", 84.0, 76.0, 40.0, ok())]
     end
 
     test("the create tier paints new, find's disabled seat, and undo")::
@@ -1055,7 +1055,7 @@ demo.inspector.create_row(
         map.get(ok(ftag), fprops, ui.section.tag())
         test.eq("find", ftag)
         map.get(ok(fpos), fprops, ui.section.position())
-        test.eq(point(46.0, 94.0), fpos)
+        test.eq(point(46.0, 76.0), fpos)
         map.get(ok(fsz), fprops, ui.section.size())
         test.eq(size(36.0, 18.0), fsz)
         fkids = [frect, _]
@@ -1070,7 +1070,7 @@ demo.inspector.create_row(
         map.get(ok(utag), uprops, ui.section.tag())
         test.eq("undo", utag)
         map.get(ok(upos), uprops, ui.section.position())
-        test.eq(point(84.0, 94.0), upos)
+        test.eq(point(84.0, 76.0), upos)
         map.get(ok(usz), uprops, ui.section.size())
         test.eq(size(40.0, 18.0), usz)
     end
@@ -1199,7 +1199,7 @@ demo.morph.new.open(
             text.link(ui.picker.row_command())
             " completes each with the screen and mints its shape slots at the gesture), no mark, width 200, parent the screen, cascading position, size fit to the row count, selected, and "
             text.code("ui.screen.mode")
-            " retracted -- the mount handoff. One stamped command: a menu's appearance is logged like every create. A regular morph: no palette exemption."
+            " left untouched -- no mode handoff (screen windows are interactive in every mode). One stamped command: a menu's appearance is logged like every create. A regular morph: no palette exemption."
         ])
     ])
     db.schema(db.command())
@@ -1223,8 +1223,8 @@ demo.morph.new.open(
         test.fail(db.datom(ui.picker.select(m, _)))
         test.fail(db.datom(ui.picker.mark(m, _)))
         test.ok(db.datom(ui.screen.selected(s, m)))
-        // the handoff: the menu's rows must receive clicks
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        // no selection handoff: screen windows are interactive in every mode
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // the size fits the registry: the card's 8-pixel pad over one
         // 14-pixel band per constructor; the nine-row menu is 200 x 134
         // (ADR-0232's geometry check, re-verified at nine rows once the
@@ -1318,13 +1318,12 @@ demo.morph.new.open(
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         db.command.execute(_, demo.morph.new.open(s, m))
-        // re-arm select after the mount's own handoff, so the pick's create
-        // itself fires the handoff
+        // re-arm select so the pick's create runs in select mode
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
         test.deliver(m, ui.event.click(point(100.0, 53.0)))
         db.datom(ui.screen.selected(s, n))
         test.ok(db.datom(ui.morph.view(n, color.editor())))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         db.datom(pick_tx, db.tx.command(), demo.morph.new.color(s, n))
         db.command.execute(_, db.tx.undo(pick_tx))
         test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
@@ -1409,14 +1408,13 @@ demo.morph.new.open(
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(m)
         db.command.execute(_, demo.morph.new.open(s, m))
-        // re-arm select after the mount's own handoff, so the pick's create
-        // itself fires the handoff
+        // re-arm select so the pick's create runs in select mode
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
         test.deliver(m, ui.event.click(point(100.0, 81.0)))
         db.datom(ui.screen.selected(s, n))
         test.ok(db.datom(ui.morph.view(n, repl.session())))
         db.datom(ui.morph.value(n, session))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         db.datom(pick_tx, db.tx.command(), demo.morph.new.repl.session(s, session, n))
         db.command.execute(_, db.tx.undo(pick_tx))
         test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
@@ -1562,13 +1560,13 @@ demo.inspector.morph_half(
             else
                 plabel = "pick"
             end
-            demo.inspector.button(pick_sec, plabel, 12.0, 116.0, 32.0, ok())
-            demo.inspector.button(copy_sec, "copy", 46.0, 116.0, 36.0, ok())
-            demo.inspector.button(close_sec, "close", 84.0, 116.0, 40.0, ok())
-            demo.inspector.cell(value_sec, "value", 12.0, 138.0, 112.0, vtext, ok())
-            demo.inspector.cell(view_sec, "view", 12.0, 160.0, 84.0, vname, ok())
-            demo.inspector.button(plus_sec, "+", 100.0, 160.0, 24.0, ok())
-            demo.inspector.button(edit_sec, "edit morph", 12.0, 182.0, 112.0, ok())
+            demo.inspector.button(pick_sec, plabel, 12.0, 98.0, 32.0, ok())
+            demo.inspector.button(copy_sec, "copy", 46.0, 98.0, 36.0, ok())
+            demo.inspector.button(close_sec, "close", 84.0, 98.0, 40.0, ok())
+            demo.inspector.cell(value_sec, "value", 12.0, 120.0, 112.0, vtext, ok())
+            demo.inspector.cell(view_sec, "view", 12.0, 142.0, 84.0, vname, ok())
+            demo.inspector.button(plus_sec, "+", 100.0, 142.0, 24.0, ok())
+            demo.inspector.button(edit_sec, "edit morph", 12.0, 164.0, 112.0, ok())
             secs = [pick_sec, copy_sec, close_sec, value_sec, view_sec, plus_sec, edit_sec]
             // the extension (ADR-0144): the selected view's own editor
             // card, extension-local, or nothing -- presence is the guard,
@@ -1587,13 +1585,13 @@ demo.inspector.morph_half(
             // the empty state is the cells themselves (ADR-0148): the
             // value and view cells captureless-disabled carrying "?",
             // the actions captureless-disabled -- no prose line survives
-            demo.inspector.button(pick_sec, "pick", 12.0, 116.0, 32.0, fail())
-            demo.inspector.button(copy_sec, "copy", 46.0, 116.0, 36.0, fail())
-            demo.inspector.button(close_sec, "close", 84.0, 116.0, 40.0, fail())
-            demo.inspector.cell(value_sec, "value", 12.0, 138.0, 112.0, "?", fail())
-            demo.inspector.cell(view_sec, "view", 12.0, 160.0, 84.0, "?", fail())
-            demo.inspector.button(plus_sec, "+", 100.0, 160.0, 24.0, fail())
-            demo.inspector.button(edit_sec, "edit morph", 12.0, 182.0, 112.0, fail())
+            demo.inspector.button(pick_sec, "pick", 12.0, 98.0, 32.0, fail())
+            demo.inspector.button(copy_sec, "copy", 46.0, 98.0, 36.0, fail())
+            demo.inspector.button(close_sec, "close", 84.0, 98.0, 40.0, fail())
+            demo.inspector.cell(value_sec, "value", 12.0, 120.0, 112.0, "?", fail())
+            demo.inspector.cell(view_sec, "view", 12.0, 142.0, 84.0, "?", fail())
+            demo.inspector.button(plus_sec, "+", 100.0, 142.0, 24.0, fail())
+            demo.inspector.button(edit_sec, "edit morph", 12.0, 164.0, 112.0, fail())
             secs = [pick_sec, copy_sec, close_sec, value_sec, view_sec, plus_sec, edit_sec]
             ext = fail()
         end
@@ -1911,7 +1909,7 @@ demo.morph.new.value(
             text.code("value.editor()")
             ", parent the screen, a cascading position (the screen's origin offset by 20 logical pixels per editor morph already mounted there), a one-band size -- selects it, and retracts "
             text.code("ui.screen.mode")
-            ": the mode handoff -- select mode masks view-bound events for every morph but the palette, so a fresh editor is untypeable until browse returns; the create gesture IS the enter-editing gesture. The fresh entity is minted at the call site ("
+            ": the selection handoff -- screen-mounted editors are typeable in every mode (ADR-0251/0252), so no mode retraction rides the create. The fresh entity is minted at the call site ("
             text.code("uuid.now")
             " is an effect and the batch clause is pure -- the "
             text.link(demo.morph.copy())
@@ -1922,7 +1920,7 @@ demo.morph.new.value(
             text.link(demo.create.mount())
             " skeleton ([ADR-0218](adr/0218-the-pattern-constructor.md)), which computes the family cascade and applies the standard "
             text.link(ui.morph.create())
-            " batch ([ADR-0180](adr/0180-the-standard-create-writer.md)): the five required asserts, the size as a param, the selection, and the mode handoff are the writer's, so a change to the handoff reaches every constructor without touching them. This constructor supplies only its value, view, size, and view family."
+            " batch ([ADR-0180](adr/0180-the-standard-create-writer.md)): the five required asserts, the size as a param, the selection are the writer's, so a change to the handoff reaches every constructor without touching them. This constructor supplies only its value, view, size, and view family."
         ])
         text.para([
             "The registration: the command is a "
@@ -1967,8 +1965,8 @@ demo.morph.new.value(
         test.ok(db.datom(ui.morph.parent(n, s)))
         test.ok(db.datom(ui.morph.size(n, size(260.0, 22.0))))
         test.ok(db.datom(ui.screen.selected(s, n)))
-        // the mode handoff: the create retracts select mode
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        // the mode stays untouched: screen-mounted editors are typeable in every mode
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // the cascade: a second editor mounts 20 logical pixels down-right
         uuid.now(n2)
         db.command.execute(_, demo.morph.new.value(s, n2))
@@ -2002,7 +2000,7 @@ demo.morph.new.entity(
             text.code("db.entity.editor()")
             " (the "
             text.link(demo.morph.edit())
-            " shape with the subject minted). The stored size is the empty derivation's own: the id band plus the bar, 44. Selection, the cascade, and the mode handoff ride the shared "
+            " shape with the subject minted). The stored size is the empty derivation's own: the id band plus the bar, 44. Selection and the cascade ride the shared "
             text.link(demo.create.mount())
             " skeleton ([ADR-0218](adr/0218-the-pattern-constructor.md)) around the standard "
             text.link(ui.morph.create())
@@ -2094,7 +2092,7 @@ demo.morph.new.bitmap.open(
             text.link(demo.form.bitmap())
             ", parent the screen, a cascading position (the screen's origin offset by 20 logical pixels per form morph already mounted there), a size fit to the empty form -- selects it, and retracts "
             text.code("ui.screen.mode")
-            ": the mount handoff, the form's fields must receive keys (the "
+            ": the selection handoff, the form's fields must receive keys (the "
             text.link(demo.morph.new.open())
             " shape). The fresh id is minted at the call site ("
             text.code("uuid.now")
@@ -2151,8 +2149,8 @@ demo.morph.new.bitmap.open(
         test.ok(db.datom(ui.morph.parent(f, s)))
         test.ok(db.datom(ui.morph.size(f, size(260.0, 104.0))))
         test.ok(db.datom(ui.screen.selected(s, f)))
-        // the mount handoff: the form's fields must receive keys
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        // screen windows stay interactive in every mode (no selection handoff)
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // the cascade: a second form mounts 20 logical pixels down-right
         uuid.now(f2)
         db.command.execute(_, demo.morph.new.bitmap.open(s, f2))
@@ -2178,7 +2176,7 @@ demo.morph.new.color(
             text.link(color.editor())
             " view in the editor's "
             text.code("size(260.0, 154.0)")
-            " frame, selects it, and retracts a standing "
+            " frame and selects it; the mode is untouched (screen-mounted editors are typeable in every mode) -- "
             text.link(ui.screen.mode())
             " -- the create gesture is the enter-editing gesture. The writes ride the shared "
             text.link(demo.create.mount())
@@ -2237,8 +2235,8 @@ demo.morph.new.color(
         test.ok(db.datom(ui.morph.parent(n, s)))
         test.ok(db.datom(ui.morph.size(n, size(260.0, 154.0))))
         test.ok(db.datom(ui.screen.selected(s, n)))
-        // the mode handoff: the create retracts select mode
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        // the mode stays untouched: screen-mounted editors are typeable in every mode
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // the cascade: a second color editor mounts 20 logical pixels down-right
         uuid.now(n2)
         db.command.execute(_, demo.morph.new.color(s, n2))
@@ -2368,7 +2366,7 @@ demo.morph.new.color.theme(
         test.ok(db.datom(ui.morph.parent(n, s)))
         test.ok(db.datom(ui.morph.size(n, size(148.0, 58.0))))
         test.ok(db.datom(ui.screen.selected(s, n)))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // the cascade: theme cards count their own view family
         uuid.now(t2)
         uuid.now(n2)
@@ -2525,7 +2523,7 @@ demo.morph.new.repl.session(
         test.ok(db.datom(ui.morph.parent(n, s)))
         test.ok(db.datom(ui.morph.size(n, size(288.0, 144.0))))
         test.ok(db.datom(ui.screen.selected(s, n)))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // the cascade: session morphs count their own view family
         uuid.now(session2)
         uuid.now(n2)
@@ -3451,7 +3449,7 @@ demo.form.bitmap.encoding.open(
             text.link(demo.form.bitmap.encodings())
             " (the three encoding cases, labelled through their db.label attrs), and the pick command "
             text.link(demo.form.bitmap.encoding.set())
-            " as the select config. The menu is a regular morph -- selected with the mode handoff riding so its rows receive clicks -- and closes on the pick in one stamped transaction. The fresh menu id is minted at the gesture (uuid.now is an effect and the batch is pure)."
+            " as the select config. The menu is a regular screen window -- selected and interactive in either mode -- and closes on the pick in one stamped transaction. The fresh menu id is minted at the gesture (uuid.now is an effect and the batch is pure)."
         ])
     ])
     db.schema(db.command())
@@ -3486,7 +3484,7 @@ demo.form.bitmap.encoding.open(
         test.ok(db.datom(ui.picker.rows(menu, demo.form.bitmap.encodings())))
         test.ok(db.datom(ui.picker.select(menu, demo.form.bitmap.encoding.set())))
         test.ok(db.datom(ui.screen.selected(s, menu)))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
     end
 )
 
@@ -3656,13 +3654,7 @@ demo.morph.new.bitmap.commit(
                 sel_moves = [[db.op.assert(), screen, ui.screen.selected(), form]]
             end
             list.append(batch1, moves1, sel_moves)
-            try
-                db.datom(ui.screen.mode(screen, old_mode))
-            then
-                list.append(batch, batch1, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
-            else
-                batch = batch1
-            end
+            batch = batch1
         else
             try demo.form.bitmap.valid(_, wb) then field = "height" else field = "width" end
             string.concat(m1, field, " must be a positive integer")
@@ -3725,7 +3717,7 @@ demo.morph.new.bitmap.commit(
         test.eq(wf, 264.0)
         test.eq(hf, 284.0)
         test.ok(db.datom(ui.screen.selected(s, f)))
-        // the handoff rides: a mode standing at submit retracts
+        // screen windows stay interactive: the mode stands through submit
         uuid.now(f2)
         uuid.now(bmp2)
         db.command.execute(_, demo.morph.new.bitmap.open(s, f2))
@@ -3737,7 +3729,7 @@ demo.morph.new.bitmap.commit(
             ]
         )
         db.command.execute(_, demo.morph.new.bitmap.commit(f2, bmp2))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         test.ok(db.datom(bitmap.encoding(bmp2, bitmap.encoding.theme2())))
         bitmap.fill(expect2, bitmap.size(32, 32), bitmap.encoding.theme2(), 0)
         test.ok(db.datom(bitmap.data(bmp2, expect2)))
@@ -3788,7 +3780,7 @@ demo.morph.new.pattern.open(
             text.link(demo.form.pattern())
             ", size 240 × 80, selected, and retracts "
             text.code("ui.screen.mode")
-            " (the mount handoff). The registration names the user-conceived product "
+            " (the selection handoff). The registration names the user-conceived product "
             text.code("pattern()")
             " (the mask document, not the form scene); the commit half "
             text.link(demo.morph.new.pattern.commit())
@@ -3820,7 +3812,7 @@ demo.morph.new.pattern.open(
         test.ok(db.datom(ui.morph.parent(f, s)))
         test.ok(db.datom(ui.morph.size(f, size(240.0, 80.0))))
         test.ok(db.datom(ui.screen.selected(s, f)))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // the cascade: a second form mounts 20 logical pixels down-right
         uuid.now(f2)
         db.command.execute(_, demo.morph.new.pattern.open(s, f2))
@@ -4515,7 +4507,7 @@ demo.morph.new.pattern.commit(
             text.code("(w·8 + 8, h·8 + 28)")
             "), "
             text.link(pattern.scale())
-            " to 8, selected, mode retracted, and any standing error cleared. The params stay as dormant extra data -- undo restores the form with typed state."
+            " to 8, selected and any standing error cleared. The params stay as dormant extra data -- undo restores the form with typed state."
         ])
         text.para([
             "Invalid: the no-veto record -- the error param asserted (a "
@@ -4584,13 +4576,7 @@ demo.morph.new.pattern.commit(
                 sel_moves = [[db.op.assert(), screen, ui.screen.selected(), form]]
             end
             list.append(batch1, moves1, sel_moves)
-            try
-                db.datom(ui.screen.mode(screen, old_mode))
-            then
-                list.append(batch, batch1, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
-            else
-                batch = batch1
-            end
+            batch = batch1
         else
             try
                 demo.form.pattern.valid(bw, wb)
@@ -4670,13 +4656,13 @@ demo.morph.new.pattern.commit(
         test.eq(wf, 72.0)
         test.eq(hf, 92.0)
         test.ok(db.datom(ui.screen.selected(s, f)))
-        // the handoff rides
+        // no selection handoff: screen windows stay interactive
         uuid.now(f2)
         uuid.now(pat2)
         db.command.execute(_, demo.morph.new.pattern.open(s, f2))
         db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
         db.command.execute(_, demo.morph.new.pattern.commit(f2, pat2))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // invalid branch: error recorded, frame grown, form stands
         uuid.now(f3)
         uuid.now(pat3)
@@ -4731,7 +4717,7 @@ demo.morph.edit(
             text.code("db.entity.editor()")
             ", parent the screen found through "
             text.code("ui.screen.of")
-            " (the presenting screen -- the button acts where it is), a cascading position, and the editor selected with the mode handoff riding (the "
+            " (the presenting screen -- the button acts where it is), a cascading position, and the editor selected with the selection handoff (the "
             text.link(demo.morph.new.value())
             " skeleton). Enabled whenever a selection exists -- it edits whatever is selected, morph or not."
         ])
@@ -4783,13 +4769,7 @@ demo.morph.edit(
         else
             list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), editor]])
         end
-        try
-            db.datom(ui.screen.mode(screen, old_mode))
-        then
-            list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
-        else
-            batch = sel_moves
-        end
+        batch = sel_moves
     end
 
     test()::
@@ -4810,7 +4790,7 @@ demo.morph.edit(
         test.ok(db.datom(ui.morph.view(ed, db.entity.editor())))
         test.ok(db.datom(ui.morph.parent(ed, s)))
         test.ok(db.datom(ui.screen.selected(s, ed)))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
     end
 )
 
@@ -4833,7 +4813,7 @@ demo.value.edit(
             text.code("ui.morph.value")
             " through it. The parent is the selection's presenting screen ("
             text.code("ui.screen.of(sel)")
-            " -- the pane names it; an arbitrary value entity may present nowhere, so the mount follows the selection), a cascading position (20 logical pixels per editor morph already on the screen, the two editor kinds counted together), and the editor selected with the mode handoff riding -- the "
+            " -- the pane names it; an arbitrary value entity may present nowhere, so the mount follows the selection), a cascading position (20 logical pixels per editor morph already on the screen, the two editor kinds counted together), and the editor selected with the selection handoff -- the "
             text.link(demo.morph.edit())
             " skeleton. The value cell opens the VALUE's editor; the edit morph button opens the MORPH's -- two subjects, one row apart."
         ])
@@ -4901,13 +4881,7 @@ demo.value.edit(
         else
             list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), editor]])
         end
-        try
-            db.datom(ui.screen.mode(screen, old_mode))
-        then
-            list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
-        else
-            batch = sel_moves
-        end
+        batch = sel_moves
     end
 
     test("the entity branch mounts the value entity's attrs editor")::
@@ -4958,8 +4932,8 @@ demo.value.edit(
         test.ok(db.datom(ui.morph.view(ed, value.editor())))
         test.ok(db.datom(ui.morph.size(ed, size(260.0, 22.0))))
         test.ok(db.datom(ui.screen.selected(s, ed)))
-        // the mode handoff rode (the editor is untypeable until browse)
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        // the mode stays untouched: screen-mounted editors are typeable in every mode
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         test.eq("\"alpha\"", @value.editor.text(ed))
         db.command.execute(_, value.editor.edit(ed, "\"beta\"", 6, 6))
         db.command.execute(_, value.editor.submit(ed))
@@ -5640,7 +5614,7 @@ demo.morph.pickup(
 )
 
 // The view-picker mount walk: the one place that computes the picker's
-// frame, cascade, selection move, and mode handoff. Both opening commands
+// frame, cascade, selection move, and selection handoff. Both opening commands
 // call it with their own intent, so the cell's replace and the plus's add
 // share one picker and one row table (ADR-0186, ADR-0187).
 // Refs: adr/0086-view-registry-view-as.md (ADR-0086)
@@ -5648,7 +5622,7 @@ demo.morph.pickup(
 //   adr/0187-view-as-to-add.md (ADR-0187)
 // The view-as mount: the inspector's morph-tier action -- mounts a fresh
 // picker morph for the selection (the demo.morph.edit shape: the presenting
-// screen, a cascading position, the picker selected, the mode handoff
+// screen, a cascading position, the picker selected, the selection handoff
 // riding so the picker's rows receive clicks -- select mode masks
 // view-bound events, and the create gesture is the enter-editing gesture).
 // Refs: adr/0086-view-registry-view-as.md (ADR-0086)
@@ -5721,7 +5695,7 @@ demo.morph.view.as(
         test.ok(db.datom(ui.picker.label(pk, demo.view.label())))
         test.ok(db.datom(ui.picker.mark(pk, demo.view.mark())))
         test.ok(db.datom(ui.screen.selected(s, pk)))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // the size fits the registry: the card's 8-pixel pad over one
         // 14-pixel band per fitting view
         db.datom(ui.morph.size(pk, size(_w, h)))
@@ -5785,7 +5759,7 @@ demo.morph.view.add(
             text.link(ui.picker.mount())
             " walk with the "
             text.link(demo.view.as.add())
-            " select config. Everything else -- the presenting screen, the cascade, the rows/label/mark config, the selection and mode handoff -- is the cell's mount verbatim; only the select config differs (ADR-0187)."
+            " select config. Everything else -- the presenting screen, the cascade, the rows/label/mark config, the selection handoff -- is the cell's mount verbatim; only the select config differs (ADR-0187)."
         ])
     ])
     db.schema(db.command())
@@ -6244,7 +6218,7 @@ demo.history.open(
             text.code("db.label")
             " then "
             text.code("\"?\"")
-            "), width 200, parent the screen, cascading position, size fit to the stack, selected with the mode handoff. One stamped command; a menu's appearance is logged like every mount. The board cell is always enabled, so a fresh screen's one-entry stack opens the one-marked-row card -- honest: nowhere to go. A regular morph: no palette exemption."
+            "), width 200, parent the screen, cascading position, size fit to the stack, selected with the selection handoff. One stamped command; a menu's appearance is logged like every mount. The board cell is always enabled, so a fresh screen's one-entry stack opens the one-marked-row card -- honest: nowhere to go. A regular morph: no palette exemption."
         ])
     ])
     db.schema(db.command())
@@ -6275,8 +6249,8 @@ demo.history.open(
         test.ok(db.datom(ui.picker.select(m, demo.history.pick())))
         test.fail(db.datom(ui.picker.label(m, _)))
         test.ok(db.datom(ui.screen.selected(s, m)))
-        // the handoff: the menu's rows must receive clicks
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        // no selection handoff: screen windows are interactive in every mode
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // the size fits the stack: the card's 8-pixel pad over one
         // 14-pixel band per entry
         db.datom(ui.morph.size(m, size(_w, h)))
@@ -6365,7 +6339,7 @@ demo.history.view.open(
             text.code("size(240.0, 140.0)")
             " (ten 14-logical-pixel row bands, the view's height-derived limit), presented with the view's value, selected so the inspector's close button closes it, and "
             text.code("ui.screen.mode")
-            " retracted in the same transaction (the mount handoff: a view's row clicks must receive clicks in either mode -- a regular morph, no palette exemption). One stamped command; the view's row clicks then execute "
+            " left untouched (screen windows are interactive in every mode -- a regular morph, no palette exemption). One stamped command; the view's row clicks then execute "
             text.link(db.tx.undo())
             " in one gesture."
         ])
@@ -6395,13 +6369,7 @@ demo.history.view.open(
         else
             list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), view]])
         end
-        try
-            db.datom(ui.screen.mode(screen, old_mode))
-        then
-            list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
-        else
-            batch = sel_moves
-        end
+        batch = sel_moves
     end
 
     test("the history view mounts at the screen's top-left, ten rows tall")::
@@ -6420,8 +6388,8 @@ demo.history.view.open(
             ]
         )
         test.ok(db.datom(ui.screen.selected(s, m)))
-        // the handoff: the view's row clicks must receive clicks
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        // no selection handoff: screen windows are interactive in every mode
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
     end
 )
 
@@ -6551,7 +6519,7 @@ demo.inspector.button(
 
     // lint:allow splat-idiom
     test("the plus is a labelled 24-wide mini, click-capturing when enabled")::
-        ui.section(props, kids) = @demo.inspector.button("+", 100.0, 160.0, 24.0, ok())
+        ui.section(props, kids) = @demo.inspector.button("+", 100.0, 142.0, 24.0, ok())
         map.get(ok(tag), props, ui.section.tag())
         test.eq("+", tag)
         map.get(ok(cap), props, ui.section.capture())
@@ -6560,10 +6528,10 @@ demo.inspector.button(
         map.get(ok(sz), props, ui.section.size())
         map.get(ok(pos), props, ui.section.position())
         test.eq(size(24.0, 18.0), sz)
-        test.eq(point(100.0, 160.0), pos)
+        test.eq(point(100.0, 142.0), pos)
         list.first(text_el, @list.rest(kids))
         ui.text(_, "+") = text_el
-        ui.section(off_props, _) = @demo.inspector.button("+", 100.0, 160.0, 24.0, fail())
+        ui.section(off_props, _) = @demo.inspector.button("+", 100.0, 142.0, 24.0, fail())
         map.get(ok(off_tag), off_props, ui.section.tag())
         test.eq("+", off_tag)
         test.fail(map.get(ok(_), off_props, ui.section.capture()))
@@ -6622,7 +6590,7 @@ demo.inspector.cell(
     // lint:allow splat-idiom
     test("the cell carries the fixed tag beside the dynamic content")::
         ui.section(props, kids)
-        = @demo.inspector.cell("value", 12.0, 138.0, 112.0, "\"alpha\"", ok())
+        = @demo.inspector.cell("value", 12.0, 120.0, 112.0, "\"alpha\"", ok())
         map.get(ok(tag), props, ui.section.tag())
         test.eq("value", tag)
         map.get(ok(cap), props, ui.section.capture())
@@ -6631,10 +6599,10 @@ demo.inspector.cell(
         list.first(text_el, @list.rest(kids))
         ui.text(_, "\"alpha\"") = text_el
         // the view cell's narrowed band (ADR-0186), still its fixed tag
-        ui.section(vprops, _) = @demo.inspector.cell("view", 12.0, 160.0, 84.0, "demo.shape", ok())
+        ui.section(vprops, _) = @demo.inspector.cell("view", 12.0, 142.0, 84.0, "demo.shape", ok())
         map.get(ok(vsz), vprops, ui.section.size())
         test.eq(size(84.0, 18.0), vsz)
-        ui.section(off_props, _) = @demo.inspector.cell("view", 12.0, 160.0, 84.0, "?", fail())
+        ui.section(off_props, _) = @demo.inspector.cell("view", 12.0, 142.0, 84.0, "?", fail())
         map.get(ok(off_tag), off_props, ui.section.tag())
         test.eq("view", off_tag)
         test.fail(map.get(ok(_), off_props, ui.section.capture()))
@@ -6701,17 +6669,17 @@ demo.inspector(
             " (pure clauses over the stamped log) for the captureless-disabled convention."
         ])
         text.para([
-            "The top band is the palette's drag surface: an 18px patterned grip bar ("
-            text.code("demo.style.grip")
-            ") that opts into the pure-local move gesture by capturing "
+            "The hand-rolled grip band retired onto the machinery window bar (ADR-0250/0251): the screen-parented pane is always windowed, so the assembly emits its 16px outside-the-frame bar (capturing "
+            text.code("ui.event.pointer.down")
+            " and "
             text.code("ui.event.moved")
-            " -- the browser ghosts the morph while the pointer moves (paint-time-only feedback, no machine events mid-gesture) and the release commits one "
+            "), its gapped resize ring, and its read-only label in the bar and ring styles. The browser ghosts the bar and ring while the pointer moves (paint-time-only feedback, no machine events mid-gesture) and the release commits one "
             text.code("ui.event.moved")
-            " carrying the drag frame's new position, which the promoted "
+            " carrying the frame's new position, which the promoted "
             text.code("ui.morph.place")
             " writes as "
             text.code("ui.morph.position")
-            " (the pan gesture's shape). A press-release on the band moves nothing and navigates nowhere -- a title-bar click. The buttons capture only the click, the frame's subtree union carrying the press, so the click commits to the frame -- and retargets (ADR-0127) to the deepest click-capturing section under it containing the release point: the pressed button, its tag riding (ADR-0126). The dispatch ("
+            " (the pan gesture's shape). A press-release on the bar moves nothing and navigates nowhere -- a title-bar click. The buttons capture only the click, the frame's subtree union carrying the press, so the click commits to the frame -- and retargets (ADR-0127) to the deepest click-capturing section under it containing the release point: the pressed button, its tag riding (ADR-0126). The dispatch ("
             text.link(demo.inspector.dispatch())
             ") is unification, not geometry: one clause per painted tag, top to bottom -- browse, select, history, back, home, fwd, new, undo, pick, put, copy, close, value, view, +, edit morph -- the presets' labels and the cells' fixed tags the single statement of each control's extent (pick and put the one pickup action's two painted tags; new mounting the constructor menu morph per click, ADR-0136; undo mounting the standard history view at the screen's top-left, ADR-0207; find paints no clause -- captureless, no click ever carries its tag); a disabled button's region no-ops because its card is captureless and the retarget finds nothing, a stale control's clause no-ops on its headline read. The last clause is the extension fallback (ADR-0144): a tag no pane clause claimed -- and, through the handle's catch-all, every untagged click, key, and pointer move the pane does not consume -- routes to "
             text.link(demo.inspector.extension())
@@ -6721,14 +6689,14 @@ demo.inspector(
         ])
         text.para([
             "The pane morph is tall beyond its painted background: the seed grew it once to the fixed pane's height plus the fixed-and-generous extension ("
-            text.code("size(136.0, 336.0)")
-            " -- fixed 208, EXT 128; ADR-0145 grown once, ADR-0148's re-flow re-deriving the fixed height and the seed with it, the migration's one number exercised), the background rect staying at the fixed height and carrying the "
+            text.code("size(136.0, 318.0)")
+            " -- fixed 190, EXT 128; ADR-0145 grown once, ADR-0148's re-flow re-deriving the fixed height and the seed with it, the migration's one number exercised), the background rect staying at the fixed height and carrying the "
             text.code("ui.rect.surface")
             " marker so the chrome shadow follows the painted pane, not the tall frame (ADR-0190) -- the unpainted band below shows the screen's themed backdrop, no shadow dither -- no selection, or a selection whose view carries no "
             text.code("ui.view.inspector")
             " clause, leaves the band as plain backdrop ("
             text.code("demo.inspector.morph_half")
-            "'s extension slot binds fail(), no wrapper mounts, the generic tier stands). A view with a clause gets its one section -- the view's own card -- wrapped in the mount section at (0, 208) sized to whatever the seed granted below the fixed pane -- extension-local coordinates, the pane translating on append, the clause author never hard-coding the pane's height -- and the handle's extension-band presses focus the pane (the same constant), so the view's fields take keys while it is elected."
+            "'s extension slot binds fail(), no wrapper mounts, the generic tier stands). A view with a clause gets its one section -- the view's own card -- wrapped in the mount section at (0, 190) sized to whatever the seed granted below the fixed pane -- extension-local coordinates, the pane translating on append, the clause author never hard-coding the pane's height -- and the handle's extension-band presses focus the pane (the same constant), so the view's fields take keys while it is elected."
         ])
     ])
     db.schema(ui.view())
@@ -6751,42 +6719,28 @@ demo.inspector(
             browse_mark = ok()
             select_mark = fail()
         end
-        demo.inspector.toggle(browse_sec, "browse", 8.0, 22.0, 56.0, browse_mark)
-        demo.inspector.toggle(select_sec, "select", 66.0, 22.0, 56.0, select_mark)
+        demo.inspector.toggle(browse_sec, "browse", 8.0, 4.0, 56.0, browse_mark)
+        demo.inspector.toggle(select_sec, "select", 66.0, 4.0, 56.0, select_mark)
         demo.inspector.nav_half(secs1, morph, s, name, back_on, fwd_on)
         demo.inspector.create_row(secs2)
         demo.inspector.morph_half(secs3, ext3, s)
         bg = ui.rect({
             ui.rect.position() => point(0.0, 0.0)
-            ui.rect.size() => size(w, 208.0)
+            ui.rect.size() => size(w, 190.0)
             ui.rect.style() => ui.style.panel()
             // the painted pane is the chrome's visual surface (ADR-0190):
             // the machinery shadow follows this rect, not the tall frame
             ui.rect.surface() => ok()
         })
-        rule_mid = ui.line({ui.line.style() => demo.style.rule()}, point(8.0, 90.0), point(
+        rule_mid = ui.line({ui.line.style() => demo.style.rule()}, point(8.0, 72.0), point(
             w - 12.0
-            90.0
+            72.0
         ))
-        grip = ui.section({
-            ui.section.position() => point(0.0, 0.0)
-            ui.section.size() => size(w, 18.0)
-            ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.moved()})
-            // the grip's locator tag (ADR-0159): delivery-neutral --
-            // moved carries no tag slot and the grip captures no click
-            ui.section.tag() => "grip"
-        }, [
-            ui.rect({
-                ui.rect.position() => point(0.0, 0.0)
-                ui.rect.size() => size(w, 18.0)
-                ui.rect.style() => demo.style.grip()
-            })
-        ])
-        list.append(prims, [bg, rule_mid], [grip])
+        prims = [bg, rule_mid]
         list.append(more_secs, @list.append([browse_sec, select_sec], secs1), secs2)
         list.append(all_secs, more_secs, secs3)
         // the extension mount (ADR-0145): the view's card translates to
-        // (0, 208) -- the fixed pane's bottom edge, ADR-0148's re-flowed
+        // (0, 190) -- the fixed pane's bottom edge, ADR-0148's re-flowed
         // height -- inside one section spanning whatever the seed granted
         // below it; nothing to mount, no section (the unpainted band shows
         // the screen's backdrop). The none-marker is failure itself: the
@@ -6800,8 +6754,8 @@ demo.inspector(
             // (ADR-0159): captureless, so delivery-neutral -- the tests'
             // address for the mount whose origin is ADR-0148's one number
             ext_sec = ui.section({
-                ui.section.position() => point(0.0, 208.0)
-                ui.section.size() => size(w, h - 208.0)
+                ui.section.position() => point(0.0, 190.0)
+                ui.section.size() => size(w, h - 190.0)
                 ui.section.tag() => "extension mount"
             }, [ext3])
             list.append(mounted, all_secs, [ext_sec])
@@ -6859,7 +6813,6 @@ demo.inspector(
         // tagged controls -- the shape claim as a set, re-layout-proof
         test.eq(
             {
-                "grip"
                 "browse"
                 "select"
                 "history"
@@ -6880,7 +6833,6 @@ demo.inspector(
             @ui.tree.tags(tree)
         )
         // the controls under test, found by tag
-        ui.tree.tagged(grip1, tree, "grip")
         ui.tree.tagged(browse_row1, tree, "browse")
         ui.tree.tagged(select_row1, tree, "select")
         ui.tree.tagged(board_cell1, tree, "history")
@@ -6923,9 +6875,6 @@ demo.inspector(
         test.eq({ui.event.click()}, ubkinds)
         test.ok(ui.button.toggle.is_toggled(ok(), browse_row1))
         test.ok(ui.button.toggle.is_toggled(fail(), select_row1))
-        ui.section(gprops, _) = grip1
-        map.get(ok(ui.capture(gkinds)), gprops, ui.section.capture())
-        test.eq({ui.event.pointer.down(), ui.event.moved()}, gkinds)
         ui.section(hprops, _) = home_btn1
         map.get(ok(ui.capture(hkinds)), hprops, ui.section.capture())
         test.eq({ui.event.click()}, hkinds)
@@ -6970,7 +6919,7 @@ demo.inspector(
                 ui.morph.size(size(240.0, 140.0))
             ]
         )
-        test.fail(db.datom(ui.screen.mode(screen, _)))
+        test.ok(db.datom(ui.screen.mode(screen, ui.screen.mode.select())))
     end
 
     test("the moved gesture places, no-op-suppressed")::
@@ -7170,8 +7119,9 @@ demo.inspector(
         db.transact(_, [[ghost, ui.morph.parent(), elsewhere], [ghost, ui.morph.value(), "ghost"]])
         db.command.execute(_, ui.screen.select(screen, ghost))
         apply([tree5, insp], rclause)
-        ui.section(_, kids5) = tree5
-        kids5 = [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, value_cell5, view_cell5, plus5, _]
+        ui.tree.tagged(value_cell5, tree5, "value")
+        ui.tree.tagged(view_cell5, tree5, "view")
+        ui.tree.tagged(plus5, tree5, "+")
         // the damaged attrs read "?" (the per-attr fallback), the cells
         // stay enabled -- the stale-control posture, the click no-opping
         // one read deep
@@ -7227,7 +7177,7 @@ demo.inspector(
         demo.test.inspector.world(screen, _home, _elsewhere, _shape, insp)
         // the button mounts a constructor menu morph per click; the menu is
         // a regular morph -- it mounts selected (the close button closes it
-        // unpicked) with the mode handoff riding so its rows receive clicks
+        // unpicked) with the selection handoff riding so its rows receive clicks
         test.deliver(insp, ui.event.click(point(0.0, 0.0), "new"))
         db.datom(ui.screen.selected(screen, menu))
         test.ok(db.datom(ui.morph.view(menu, ui.picker())))
@@ -7313,7 +7263,6 @@ demo.inspector(
         // wrapper plus the style picker's four preset rows
         test.eq(
             {
-                "grip"
                 "browse"
                 "select"
                 "history"
@@ -7343,7 +7292,7 @@ demo.inspector(
         // own contract -- and the view's card its child, the card's own
         // shape (the editor's build) its contract under test
         ui.section(wprops, wkids) = @ui.tree.tagged(tree, "extension mount")
-        map.get(ok(point(0.0, 208.0)), wprops, ui.section.position())
+        map.get(ok(point(0.0, 190.0)), wprops, ui.section.position())
         map.get(ok(size(136.0, 128.0)), wprops, ui.section.size())
         // one child: the view's own card, the view owning its chrome
         list.length(1, wkids)
@@ -7372,7 +7321,6 @@ demo.inspector(
         apply([tree2, insp], rclause)
         test.eq(
             {
-                "grip"
                 "browse"
                 "select"
                 "history"
@@ -7417,7 +7365,7 @@ demo.inspector(
         presets = [p for db.datom(db.schema(p, ui.button.preset()))]
         list.index(mi, ui.button.mini(), presets)
         db.datom(ui.button.mini(), db.ident(), mini_name)
-        test.deliver(insp, ui.event.click(point(60.0, 208.0 + 64.0 + 16.0 * mi + 8.0), mini_name))
+        test.deliver(insp, ui.event.click(point(60.0, 190.0 + 64.0 + 16.0 * mi + 8.0), mini_name))
         test.ok(db.datom(db.command.button_style(btn, ui.button.mini())))
         // the paint follows: mini's row now carries the highlight -- the
         // mount wrapper found by its tag (ADR-0159), the row shape
@@ -7456,7 +7404,7 @@ demo.inspector(
         // -- keys route through focus (the provide catches the send)
         provide(
             sent:: try sent = ui.focus(fv) then ok() else fail() end end
-            [test.deliver(insp, ui.event.pointer.down(point(60.0, 238.0)))]
+            [test.deliver(insp, ui.event.pointer.down(point(60.0, 220.0)))]
         )
         test.eq(fv, insp)
         ui.field.index.at(ci, 44.0, ui.input.body.text(), "ui.screen.navigate")
@@ -7482,7 +7430,7 @@ demo.inspector(
         // text origin (frame-local y 238 = extension-local 30, in-band) --
         // the press, not a click: the field captures no click (the grab
         // posture), so no click ever commits there
-        test.deliver(insp, ui.event.pointer.down(point(16.0, 238.0)))
+        test.deliver(insp, ui.event.pointer.down(point(16.0, 220.0)))
         test.ok(db.datom(db.command.edit_buffer(btn, ["ui.screen.navigate", 0, 0])))
         // keys pipe through the field walk (the pane handle's catch-all);
         // typing collapses the anchor to the caret
@@ -7516,7 +7464,7 @@ demo.test.inspector.world(
             text.code("demo.test.inspector.world(screen, home, elsewhere, shape, insp)")
             " mints the fixture screen (presenting a panned-away board labeled \"away\"), the home board, the inspector chrome at "
             text.code("point(336.0, 8.0)")
-            " sized for the fixed pane plus its extension (136x336 -- fixed 208 plus EXT 128, ADR-0148) with its home extra data, and one shape morph (\"alpha\", 96x40 at "
+            " sized for the fixed pane plus its extension (136x318 -- fixed 190 plus EXT 128, ADR-0148) with its home extra data, and one shape morph (\"alpha\", 96x40 at "
             text.code("point(112.0, 134.0)")
             " on the away board). The interaction behaviors re-stage it per described test (ADR-0118: the runner's rollback makes the shared fixture free); the extension tests stage their own "
             text.code("db.command")
@@ -7545,7 +7493,7 @@ demo.test.inspector.world(
                 [home, db.label(), "home"]
                 [insp, ui.morph.view(), demo.inspector()]
                 [insp, ui.morph.position(), point(336.0, 8.0)]
-                [insp, ui.morph.size(), size(136.0, 336.0)]
+                [insp, ui.morph.size(), size(136.0, 318.0)]
                 [insp, ui.morph.parent(), screen]
                 [insp, demo.inspector.home(), home]
                 [shape, ui.morph.view(), demo.shape()]
@@ -8726,10 +8674,10 @@ demo.morph.chrome(
     db.schema(ui.morph())
     ui.morph.view(demo.inspector())
     ui.morph.position(point(336.0, 8.0))
-    // the fixed pane (208, ADR-0148's re-flow) plus the extension budget
+    // the fixed pane (190, ADR-0148's re-flow minus the retired grip band) plus the extension budget
     // EXT = 128 (ADR-0145): the tall morph, the background staying at the
     // fixed height
-    ui.morph.size(size(136.0, 336.0))
+    ui.morph.size(size(136.0, 318.0))
     ui.morph.parent(ui.screen.root())
     ui.morph.value("inspector")
     demo.inspector.home(demo.board())
@@ -8746,7 +8694,7 @@ demo.morph.chrome.dark(
     db.schema(ui.morph())
     ui.morph.view(demo.inspector())
     ui.morph.position(point(336.0, 8.0))
-    ui.morph.size(size(136.0, 336.0))
+    ui.morph.size(size(136.0, 318.0))
     ui.morph.parent(ui.screen.root.dark())
     ui.morph.value("inspector")
     demo.inspector.home(demo.board())
@@ -10981,7 +10929,6 @@ demo.editor.bitmap(
             ui.rect.position() => point(0.0, 0.0)
             ui.rect.size() => size(136.0, 128.0)
             ui.rect.style() => ui.style.panel()
-            ui.rect.surface() => ok()
         })
         try
             enc = bitmap.encoding.theme2()
@@ -11252,27 +11199,27 @@ demo.editor.bitmap(
         demo.inspector.extension(
             insp
             screen
-            ui.event.click(point(20.0, 208.0 + 70.0), "zoom out")
+            ui.event.click(point(20.0, 190.0 + 70.0), "zoom out")
         )
         test.ok(db.datom(demo.bitmap.editor.scale(m, 4)))
         demo.inspector.extension(
             insp
             screen
-            ui.event.click(point(110.0, 208.0 + 70.0), "zoom in")
+            ui.event.click(point(110.0, 190.0 + 70.0), "zoom in")
         )
         test.ok(db.datom(demo.bitmap.editor.scale(m, 8)))
         // tool row pick by ident tag
         demo.inspector.extension(
             insp
             screen
-            ui.event.click(point(20.0, 208.0 + 105.0), eraser_tag)
+            ui.event.click(point(20.0, 190.0 + 105.0), eraser_tag)
         )
         test.ok(db.datom(demo.bitmap.editor.tool(m, demo.bitmap.editor.tool.eraser())))
         // mono1 declines the palette launch (no color control)
         test.fail(demo.inspector.extension(
             insp
             screen
-            ui.event.click(point(60.0, 208.0 + 30.0), "palette")
+            ui.event.click(point(60.0, 190.0 + 30.0), "palette")
         ))
         // theme2: the symbolic four-swatch strip, untagged, hit-tested
         uuid.now(b2)
@@ -11294,9 +11241,9 @@ demo.editor.bitmap(
         apply([sec1, m2], iclause)
         test.eq({"zoom out", "zoom in", ink_tag, eraser_tag}, @ui.tree.tags(sec1))
         // click the slot-2 swatch (x 68..92, y 20..44)
-        demo.inspector.extension(insp, screen, ui.event.click(point(76.0, 208.0 + 30.0)))
+        demo.inspector.extension(insp, screen, ui.event.click(point(76.0, 190.0 + 30.0)))
         test.ok(db.datom(demo.bitmap.editor.slot(m2, 2)))
-        demo.inspector.extension(insp, screen, ui.event.click(point(104.0, 208.0 + 30.0)))
+        demo.inspector.extension(insp, screen, ui.event.click(point(104.0, 190.0 + 30.0)))
         test.ok(db.datom(demo.bitmap.editor.slot(m2, 3)))
         // rgba8: color swatch + palette launch; the palette mounts selected
         uuid.now(b3)
@@ -11318,12 +11265,12 @@ demo.editor.bitmap(
         db.command.execute(_, ui.screen.select(screen, m3))
         apply([sec2, m3], iclause)
         test.eq({"zoom out", "zoom in", ink_tag, eraser_tag, "palette"}, @ui.tree.tags(sec2))
-        demo.inspector.extension(insp, screen, ui.event.click(point(60.0, 208.0 + 30.0), "palette"))
+        demo.inspector.extension(insp, screen, ui.event.click(point(60.0, 190.0 + 30.0), "palette"))
         db.datom(pm, demo.palette.target(), m3)
         test.ok(db.datom(ui.morph.view(pm, demo.palette())))
         test.ok(db.datom(ui.morph.value(pm, demo.palette.swatches())))
         test.ok(db.datom(ui.screen.selected(screen, pm)))
-        test.fail(db.datom(ui.screen.mode(screen, _)))
+        test.ok(db.datom(ui.screen.mode(screen, ui.screen.mode.select())))
         // the grid pick writes the editor's color and closes the palette
         test.deliver(pm, ui.event.click(point(40.0, 10.0)))
         test.ok(db.datom(demo.bitmap.editor.color(m3, color.rgba(64, 64, 64, 1.0))))
@@ -11745,7 +11692,7 @@ demo.palette.open(
             text.link(demo.palette.swatches())
             ", the query and target config asserted, 124 pixels wide and height fit to the completed query's swatch count, cascading 12 + 20·n from the screen origin over same-view palettes, selecting the menu, and retracting "
             text.code("ui.screen.mode")
-            " (the regular-morph mount handoff; the grid clicks work in browse). The batch is pure; the ids are minted at the gesture."
+            " (the regular-morph selection handoff; the grid clicks work in browse). The batch is pure; the ids are minted at the gesture."
         ])
     ])
     db.schema(db.command())
@@ -11789,13 +11736,7 @@ demo.palette.open(
         else
             list.append(sel, moves, [[db.op.assert(), screen, ui.screen.selected(), menu]])
         end
-        try
-            db.datom(ui.screen.mode(screen, old_mode))
-        then
-            list.append(batch, sel, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
-        else
-            batch = sel
-        end
+        batch = sel
     end
 
     test("the launch mounts, fits, selects, and hands off the mode")::
@@ -11821,7 +11762,7 @@ demo.palette.open(
         test.ok(db.datom(demo.palette.rows(menu, demo.palette.query())))
         test.ok(db.datom(demo.palette.target(menu, ed)))
         test.ok(db.datom(ui.screen.selected(s, menu)))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // a second palette cascades from the first and coexists
         uuid.now(menu2)
         db.command.execute(_, demo.palette.open(ed, menu2))
@@ -15956,7 +15897,7 @@ demo.slideshow.picker.open(
         test.ok(db.datom(ui.picker.select(menu, demo.slideshow.add())))
         test.fail(db.datom(ui.picker.mark(menu, _)))
         test.ok(db.datom(ui.screen.selected(s, menu)))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
     end
 
     // lint:allow splat-idiom
@@ -16239,13 +16180,7 @@ demo.slideshow.remote.open(
         else
             list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), remote]])
         end
-        try
-            db.datom(ui.screen.mode(screen, old_mode))
-        then
-            list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
-        else
-            batch = sel_moves
-        end
+        batch = sel_moves
     end
 
     test()::
@@ -16270,7 +16205,7 @@ demo.slideshow.remote.open(
         test.ok(db.datom(ui.morph.position(remote, point(8.0, 320.0))))
         test.ok(db.datom(ui.morph.size(remote, size(146.0, 26.0))))
         test.ok(db.datom(ui.screen.selected(s, remote)))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // a second mount cascades
         uuid.now(remote2)
         db.command.execute(_, demo.slideshow.remote.open(s, show, remote2))
@@ -16340,7 +16275,7 @@ demo.morph.slideshow.remote(
             text.link(demo.slideshow.remote.open())
             "), or the seeded one is copied screen-ward with "
             text.link(demo.morph.copy())
-            " -- the screen-parented copy survives board switches. The view is inert in select mode wherever it sits, because select mode masks view-bound delivery for every non-palette morph."
+            " -- the screen-parented copy survives board switches. The view stays view-interactive in every mode (screen chain windows are always windowed, and delivery is no longer masked, ADR-0251/0252)."
         ])
     ])
     db.schema(ui.morph())
@@ -17334,7 +17269,6 @@ demo.match3(
                     ui.rect.position() => point(0.0, 0.0)
                     ui.rect.size() => size(136.0, 128.0)
                     ui.rect.style() => ui.style.panel()
-                    ui.rect.surface() => ok()
                 })
                 caption
             ]
@@ -19477,7 +19411,7 @@ demo.morph.new.match3(
         test.ok(db.datom(ui.morph.parent(n, s)))
         test.ok(db.datom(ui.morph.size(n, size(300.0, 300.0))))
         test.ok(db.datom(ui.screen.selected(s, n)))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // the cascade: a second game mounts 20 logical pixels down-right
         uuid.now(game2)
         uuid.now(n2)
@@ -20168,7 +20102,7 @@ demo.morph.new.clock(
         test.ok(db.datom(ui.morph.parent(n, s)))
         test.ok(db.datom(ui.morph.size(n, size(96.0, 22.0))))
         test.ok(db.datom(ui.screen.selected(s, n)))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // the cascade: a second clock mounts 20 logical pixels down-right
         uuid.now(n2)
         db.command.execute(_, demo.morph.new.clock(s, n2))

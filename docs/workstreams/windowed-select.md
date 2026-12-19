@@ -61,3 +61,5 @@ A press-to-click fact drives the design: preset buttons capture `{click}` only, 
 - `mnt/demo.mnt` and `docs/screenshots/` — the inspector/palette grip retirement and any intentionally re-blessed select-mode goldens.
 - `docs/backlog/1ae114b06ae4-window-chrome-remainder.md` — origin already points here; confirm its contents match what landed. Any follow-up items minted during the workstream.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/windowed-select.md` is this charter (status recorded at merge).
+
+Status: merged into main on 2026-12-19.

@@ -136,13 +136,13 @@ const SCALE = 2; // the client's PAINT_SCALE
   console.log('chrome at', chrome.x, chrome.y, chrome.w, chrome.h);
 
   // Select mode, then the create tier's new flow (ADR-0136): the new
-  // button (x 12-44, y 94-112) mounts a constructor menu morph per click —
+  // button (x 12-44, y 76-94) mounts a constructor menu morph per click —
   // a regular morph, mounted selected with the handoff; the menu's entity
   // row click (the second 14-pixel band past the 4-pixel pad) closes the
   // menu and executes the constructor.
-  click(chrome.x + 28, chrome.y + 103);
-  const menu = morphRects().find((r) => r.w === 200 && r.h === 50);
-  if (!menu) fail('the constructor menu (200x50) is missing from the rects table');
+  click(chrome.x + 28, chrome.y + 85);
+  const menu = morphRects().find((r) => r.w === 200 && r.h === 134);
+  if (!menu) fail('the constructor menu (200x134) is missing from the rects table');
   console.log('constructor menu at', menu.x, menu.y, 'size', menu.w + 'x' + menu.h);
   click(menu.x + 100, menu.y + 25);
 
@@ -255,9 +255,9 @@ const SCALE = 2; // the client's PAINT_SCALE
   // selected (260x104); the width field's click focuses it, the default
   // reads select-all so typing replaces, and the create button's click
   // transforms the form in place into the minted bitmap's pixel editor.
-  click(chrome.x + 28, chrome.y + 103);
-  const menu2 = morphRects().find((r) => r.w === 200 && r.h === 50);
-  if (!menu2) fail('the second constructor menu (200x50) is missing from the rects table');
+  click(chrome.x + 28, chrome.y + 85);
+  const menu2 = morphRects().find((r) => r.w === 200 && r.h === 134);
+  if (!menu2) fail('the second constructor menu (200x134) is missing from the rects table');
   click(menu2.x + 100, menu2.y + 4 + 28 + 7);
   const form = morphRects().find((r) => r.w === 260 && r.h === 104);
   if (!form) fail('the new-document form (260x104) is missing from the rects table');
@@ -287,9 +287,9 @@ const SCALE = 2; // the client's PAINT_SCALE
 
   // Cancel is the ordinary morph close: a second form opened and cancelled
   // retracts whole.
-  click(chrome.x + 28, chrome.y + 103);
-  const menu3 = morphRects().find((r) => r.w === 200 && r.h === 50);
-  if (!menu3) fail('the third constructor menu (200x50) is missing from the rects table');
+  click(chrome.x + 28, chrome.y + 85);
+  const menu3 = morphRects().find((r) => r.w === 200 && r.h === 134);
+  if (!menu3) fail('the third constructor menu (200x134) is missing from the rects table');
   click(menu3.x + 100, menu3.y + 4 + 28 + 7);
   const form2 = morphRects().find((r) => r.w === 260 && r.h === 104);
   if (!form2) fail('the second new-document form (260x104) is missing from the rects table');

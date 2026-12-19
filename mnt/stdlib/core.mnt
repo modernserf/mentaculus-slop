@@ -4292,7 +4292,6 @@ string.editor(
                 ui.rect.position() => point(0.0, 0.0)
                 ui.rect.size() => size(136.0, 128.0)
                 ui.rect.style() => ui.style.panel()
-                ui.rect.surface() => ok()
             })
             commit_sec
             reset_sec

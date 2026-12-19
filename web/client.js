@@ -116,8 +116,10 @@ const pan = {
 // morph appears exactly where the ghost sat, never snapping back.
 const drag = {
   active: false,
-  frame: 0, // the outline ghost's section (browse mode)
-  ring: 0, // the ring ghost's section (select mode, ADR-0074)
+  frame: 0, // the outline ghost's section (legacy grabber-exact moved without a ring)
+  ring: 0, // the ring ghost's section (windowed morphs, ADR-0074)
+  bar: 0, // the window bar ghosting with the ring (ADR-0250)
+  barRect: null, // the bar's scene rect at a move press
   tear: 0, // the outline ghost's stamped section — the tear-off drag (ADR-0141)
   slider: 0, // the thumb section a slide drag ghosts (ADR-0176)
   resize: null, // the press's edge bands when this drag resizes
@@ -149,8 +151,13 @@ function setSpring(on) {
 // pre-clamp precedent).
 const RING_STROKE = 4;
 const RING_MIN = 1 + 2 * RING_STROKE;
+const BAR_HEIGHT = 16; // the machinery window bar's height (ADR-0250)
 
 function ringRect(id) {
+  return [comp.sectionX(id), comp.sectionY(id), comp.sectionW(id), comp.sectionH(id)];
+}
+
+function barRect(id) {
   return [comp.sectionX(id), comp.sectionY(id), comp.sectionW(id), comp.sectionH(id)];
 }
 
@@ -201,6 +208,25 @@ function paintGhost() {
           drag.startRect[3],
         ];
     comp.setGestureRect(drag.ring, x, y, w, h);
+    // The bar ghosts with the ring (ADR-0250): translated with a move,
+    // placed above the resized frame top and narrowed to the new frame
+    // width on a resize.
+    if (drag.bar) {
+      if (drag.resize) {
+        const fx = x + RING_STROKE;
+        const fy = y + RING_STROKE;
+        const fw = Math.max(0, w - 2 * RING_STROKE);
+        comp.setGestureRect(drag.bar, fx, fy - BAR_HEIGHT, fw, BAR_HEIGHT);
+      } else if (drag.barRect) {
+        comp.setGestureRect(
+          drag.bar,
+          drag.barRect[0] + Math.round(drag.dx),
+          drag.barRect[1] + Math.round(drag.dy),
+          drag.barRect[2],
+          drag.barRect[3],
+        );
+      }
+    }
   } else if (drag.tear) {
     // The tear-off ghost (ADR-0141): the outline over the stamped
     // section's own bounds, translated by the pointer delta — the content
@@ -242,8 +268,11 @@ function clearGhost() {
   else if (drag.frame) comp.paintOutline(drag.frame, 0, 0);
   else if (drag.tear) comp.paintOutline(drag.tear, 0, 0);
   else if (drag.slider) comp.setGestureRect(drag.slider, 0, 0, 0, 0);
+  if (drag.bar) comp.setGestureRect(drag.bar, 0, 0, 0, 0);
   drag.frame = 0;
   drag.ring = 0;
+  drag.bar = 0;
+  drag.barRect = null;
   drag.tear = 0;
   drag.slider = 0;
   drag.resize = null;
@@ -1203,6 +1232,11 @@ canvas.addEventListener('pointerdown', (e) => {
         if (ring) {
           drag.ring = ring;
           drag.startRect = ringRect(ring);
+          const bar = comp.barFrame(frame);
+          if (bar) {
+            drag.bar = bar;
+            drag.barRect = barRect(bar);
+          }
         } else {
           drag.frame = frame;
         }
@@ -1218,6 +1252,8 @@ canvas.addEventListener('pointerdown', (e) => {
           drag.startX = x;
           drag.startY = y;
           drag.startRect = ringRect(ring);
+          const bar = comp.barForRing(ring);
+          if (bar) drag.bar = bar;
           // The bands classify in the ring's ROOT space (the press is a root
           // point); the ghost stretches in the parent's space (the commit
           // payload's). The two spaces part ways inside an embed's nested

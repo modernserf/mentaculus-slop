@@ -56,6 +56,13 @@ pub use scene::{
 /// offset's precedent: a machinery constant, pinned by tests on both ends).
 pub const RESIZE_RING_STROKE: f64 = 4.0;
 
+/// The machinery window bar's height, in logical pixels (ADR-0250): the
+/// outside-the-frame sibling immediately before every windowed morph's
+/// frame, spanning `y − 16 .. y`. The runtime's assembly mirrors it (the
+/// ADR-0057 shadow offset's precedent: one machinery constant, pinned by
+/// tests on both ends).
+pub const WINDOW_BAR_HEIGHT: f64 = 16.0;
+
 /// The smallest rect a resize commit can produce: the 1×1 frame floor plus
 /// the stroke on every side. Whole numbers throughout — the commit snaps
 /// the moving edges and clamps against this floor (no flip; the anchored
@@ -216,7 +223,7 @@ pub struct Compositor {
     /// painted scene (the outline form; the ring is the outline). Browser
     /// gesture feedback, never display state; hit-testing ignores it, so
     /// routing never sees it. Zero width or height clears; NaN clears.
-    gesture_rect: Option<(Id, Rect)>,
+    gesture_rects: Vec<(Id, Rect)>,
     /// Delivered events (the browser → Mentaculus direction), drained by
     /// [`Compositor::take_events`] — routing produced them, the environment
     /// runtime delivers them in-language as `use` sends (ADR-0052 decision 5).
@@ -237,7 +244,7 @@ pub struct Compositor {
     /// `paint` (the full path) never touches these: it does not write the
     /// backing store.
     painted_outline: Option<raster::PlaneRect>,
-    painted_ring: Option<raster::PlaneRect>,
+    painted_rings: Vec<raster::PlaneRect>,
     /// The pressed chrome's painted band (ADR-0139, the overlay forms'
     /// record posture): the subject's band as of the last `paint_delta`, so
     /// a form erased or moved under a dirty region repaints exactly. The
@@ -1486,7 +1493,22 @@ impl Compositor {
                     .get(&parent)
                     .is_some_and(|p| p.captures("ui.event.scrolled"));
             if is_boundary {
-                return Some(chain[i]);
+                let boundary = chain[i];
+                // The machinery bar is the sibling immediately before the
+                // frame; a grab on the bar names its paired frame, so the
+                // move commit stays frame-anchored (ADR-0250). Frames no
+                // longer capture moved themselves, so a boundary section
+                // capturing it directly is the bar.
+                if self
+                    .sections
+                    .get(&boundary)
+                    .is_some_and(|s| s.captures_directly("ui.event.moved"))
+                {
+                    if let Some(frame) = self.next_sibling(boundary) {
+                        return Some(frame);
+                    }
+                }
+                return Some(boundary);
             }
         }
         None
@@ -1616,10 +1638,9 @@ impl Compositor {
 
     /// The resize ring paired to a frame (ADR-0074): the frame's next
     /// sibling in paint order when that sibling itself captures
-    /// `ui.event.resized` — select mode's assembly interleaves each ring
-    /// immediately after its frame, so the pairing is structural. None in
-    /// browse mode (no rings): the client reads it as the mode signal and
-    /// ghosts the 1px outline instead.
+    /// `ui.event.resized` — the assembly interleaves each ring immediately
+    /// after its frame, so the pairing is structural. None when the frame
+    /// is not windowed (no ring).
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
     pub fn ring_for_frame(&mut self, id: Id) -> Option<Id> {
         let flats = self.flatten();
@@ -1632,6 +1653,53 @@ impl Compositor {
             .get(&ring)
             .is_some_and(|s| s.captures_directly("ui.event.resized"))
             .then_some(ring)
+    }
+
+    /// The window bar paired to a frame (ADR-0250): the frame's previous
+    /// sibling in paint order when that sibling captures `ui.event.moved`
+    /// and `ui.event.pointer.down` directly — the assembly interleaves each
+    /// bar immediately before its frame. Structural, mirroring
+    /// [`Self::ring_for_frame`].
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn bar_for_frame(&mut self, id: Id) -> Option<Id> {
+        self.bar_for_frame_of(id)
+    }
+
+    fn bar_for_frame_of(&self, frame: Id) -> Option<Id> {
+        let bar = self.prev_sibling(frame)?;
+        self.sections
+            .get(&bar)
+            .is_some_and(|s| {
+                s.captures_directly("ui.event.moved")
+                    && s.captures_directly("ui.event.pointer.down")
+            })
+            .then_some(bar)
+    }
+
+    /// The bar paired to a ring's frame: the ring's previous sibling is the
+    /// frame; that frame's previous sibling, when it captures moved, is the
+    /// bar. The client's resize ghost uses it to move and stretch the bar
+    /// with the ring.
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn bar_for_ring(&mut self, ring: Id) -> Option<Id> {
+        let frame = self.prev_sibling(ring)?;
+        self.bar_for_frame_of(frame)
+    }
+
+    fn prev_sibling(&self, id: Id) -> Option<Id> {
+        let parent = self.sections.values().find(|p| p.children.contains(&id))?;
+        let idx = parent.children.iter().position(|c| *c == id)?;
+        if idx == 0 {
+            None
+        } else {
+            Some(parent.children[idx - 1])
+        }
+    }
+
+    fn next_sibling(&self, id: Id) -> Option<Id> {
+        let parent = self.sections.values().find(|p| p.children.contains(&id))?;
+        let idx = parent.children.iter().position(|c| *c == id)?;
+        parent.children.get(idx + 1).copied()
     }
 
     /// Whether a section captures an event kind (or the wildcard
@@ -1820,31 +1888,32 @@ impl Compositor {
     /// batch).
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
     pub fn set_gesture_rect(&mut self, id: Id, rect: Rect) {
-        // The ring's section is suppressed while ghosted (ADR-0074): its
-        // own paint vanishes from the scene across its bounds, old subject
-        // and new — those bounds note dirty beside the two bands (the old
-        // band erases, the new band paints — ADR-0097, as the outline).
+        // The ghosted section's own paint is suppressed while overridden
+        // (ADR-0074/0250): its scene bounds note dirty, the old ghost band
+        // erases, and the new band paints (ADR-0097). Several sections can
+        // ghost together (bar + ring on a windowed move/resize); a repeat
+        // call replaces that section's entry.
         if let Some(bounds) = self.absolute_bounds(id) {
             self.note_dirty(bounds);
         }
-        if let Some((rid, old)) = self.gesture_rect {
+        if let Some(pos) = self.gesture_rects.iter().position(|(rid, _)| *rid == id) {
+            let (rid, old) = self.gesture_rects.remove(pos);
             if let Some(band) = self.ring_band(rid, old) {
                 self.note_dirty(band);
             }
         }
-        self.gesture_rect = Some((id, rect)).filter(|(_, r)| {
-            r.x.is_finite()
-                && r.y.is_finite()
-                && r.w.is_finite()
-                && r.h.is_finite()
-                && r.w > 0.0
-                && r.h > 0.0
-        });
-        if let Some((rid, rr)) = self.gesture_rect {
-            if let Some(bounds) = self.absolute_bounds(rid) {
+        let valid = rect.x.is_finite()
+            && rect.y.is_finite()
+            && rect.w.is_finite()
+            && rect.h.is_finite()
+            && rect.w > 0.0
+            && rect.h > 0.0;
+        if valid {
+            self.gesture_rects.push((id, rect));
+            if let Some(bounds) = self.absolute_bounds(id) {
                 self.note_dirty(bounds);
             }
-            if let Some(band) = self.ring_band(rid, rr) {
+            if let Some(band) = self.ring_band(id, rect) {
                 self.note_dirty(band);
             }
         }
@@ -1853,7 +1922,7 @@ impl Compositor {
     #[cfg(test)]
     /// The provisional ring ghost, for the tests.
     pub fn gesture_rect(&self) -> Option<(Id, Rect)> {
-        self.gesture_rect
+        self.gesture_rects.first().copied()
     }
 
     /// Drains the events routed since the last drain — pointer deliveries,
@@ -1990,11 +2059,24 @@ impl Compositor {
             return true;
         }
         let inset = RESIZE_RING_STROKE;
-        let in_band = world.x < flat.bounds.x0 + inset
-            || world.x >= flat.bounds.x1 - inset
-            || world.y < flat.bounds.y0 + inset
-            || world.y >= flat.bounds.y1 - inset;
-        in_band
+        let left = world.x < flat.bounds.x0 + inset;
+        let right = world.x >= flat.bounds.x1 - inset;
+        let bottom = world.y >= flat.bounds.y1 - inset;
+        let top = world.y < flat.bounds.y0 + inset;
+        // A bar-paired ring leaves a gap at the top middle where the bar
+        // sits (ADR-0250): that span falls through to the plane (pan). The
+        // top corner nubs stay resize zones via the left/right bands; a
+        // view's grabber-exact resized opt-in without a paired bar keeps
+        // the original four-band semantics.
+        let bar_paired = self
+            .prev_sibling(flat.id)
+            .and_then(|frame| self.bar_for_frame_of(frame))
+            .is_some();
+        if bar_paired {
+            left || right || bottom || (top && (left || right))
+        } else {
+            left || right || bottom || top
+        }
     }
 
     #[cfg(test)]
@@ -2080,7 +2162,7 @@ impl Compositor {
             self.dirty_all = true;
             self.dirty.clear();
             self.painted_outline = None;
-            self.painted_ring = None;
+            self.painted_rings.clear();
             self.painted_pressed = None;
             self.painted_playhead.clear();
         }
@@ -2100,7 +2182,7 @@ impl Compositor {
         // the blit there is exact.
         let mut regions = self.dirty.clone();
         regions.extend(self.painted_outline);
-        regions.extend(self.painted_ring);
+        regions.extend(self.painted_rings.iter().copied());
         regions.extend(self.painted_pressed);
         regions.extend(self.painted_playhead.iter().copied());
         regions.extend(self.playhead_bands(self.playhead_phase));
@@ -2109,7 +2191,7 @@ impl Compositor {
                 regions.push(band);
             }
         }
-        if let Some((id, rect)) = self.gesture_rect {
+        for (id, rect) in self.gesture_rects.clone() {
             if let Some(band) = self.ring_band(id, rect) {
                 regions.push(band);
             }
@@ -2149,9 +2231,11 @@ impl Compositor {
         self.painted_outline = self
             .gesture_outline
             .and_then(|(id, off)| self.outline_band(id, off));
-        self.painted_ring = self
-            .gesture_rect
-            .and_then(|(id, rect)| self.ring_band(id, rect));
+        let ghost_rects = self.gesture_rects.clone();
+        self.painted_rings = ghost_rects
+            .into_iter()
+            .filter_map(|(id, rect)| self.ring_band(id, rect))
+            .collect();
         self.painted_pressed = self.pressed_subject.and_then(|id| self.pressed_band(id));
         self.painted_playhead = self.playhead_bands(self.playhead_phase);
         let rects = if self.dirty_all {
@@ -2238,11 +2322,11 @@ impl Compositor {
         // plane at the origin is the degenerate chain (the old arithmetic
         // happened to agree); an embed's nested plane is the forcing case
         // (ADR-0104).
-        if let Some((id, rect)) = self.gesture_rect {
-            let flat = self.flatten().into_iter().find(|f| f.id == id);
-            if let (Some(section), Some(flat)) = (self.sections.get(&id).cloned(), flat) {
-                let pan = self.gesture_pan_sum(id);
-                let ops = self.ops.get(&id).cloned().unwrap_or_default();
+        for (gid, rect) in self.gesture_rects.clone() {
+            let flat = self.flatten().into_iter().find(|f| f.id == gid);
+            if let (Some(section), Some(flat)) = (self.sections.get(&gid).cloned(), flat) {
+                let pan = self.gesture_pan_sum(gid);
+                let ops = self.ops.get(&gid).cloned().unwrap_or_default();
                 let resources = &self.resources;
                 let painter_clip = intersect(clip, restrict);
                 let mut painter = Painter {
@@ -2257,21 +2341,39 @@ impl Compositor {
                     cycle: None,
                     warnings: &mut self.warnings,
                 };
-                // The assembly contract (ADR-0074): a ring section carries
-                // exactly one full-bounds ui.rect op — the machinery owns
-                // the shape, so the ghost re-emits its style at the
-                // overriding rect, the op's own geometry replaced.
+                // The ghost re-emits the section's ops at the overriding
+                // rect (ADR-0250): full-bounds rects stretch full, edge
+                // bands keep their edge offsets, and non-rect ops (the
+                // bar label) translate with the section. This covers both
+                // the old single-op ghost (a slider thumb, a view ring)
+                // and the multi-op machinery ring and bar.
                 for op in &ops {
-                    if let DrawOp::Rect { style, .. } = op {
-                        painter.draw(
-                            &DrawOp::Rect {
-                                position: Point::new(0.0, 0.0),
-                                size: Size::new(rect.w, rect.h),
+                    let ghost_op = match op {
+                        DrawOp::Rect {
+                            position,
+                            size,
+                            style,
+                        } => {
+                            let (nx, nw) = map_axis(position.x, size.w, section.size.w, rect.w);
+                            let (ny, nh) = map_axis(position.y, size.h, section.size.h, rect.h);
+                            DrawOp::Rect {
+                                position: Point::new(nx, ny),
+                                size: Size::new(nw, nh),
                                 style: *style,
-                            },
-                            resources,
-                        );
-                    }
+                            }
+                        }
+                        DrawOp::Text {
+                            position,
+                            style,
+                            text,
+                        } => DrawOp::Text {
+                            position: *position,
+                            style: *style,
+                            text: text.clone(),
+                        },
+                        other => other.clone(),
+                    };
+                    painter.draw(&ghost_op, resources);
                 }
             }
         }
@@ -2342,7 +2444,7 @@ impl Compositor {
         // The ring ghost's suppression (ADR-0074): the overridden section
         // paints only through the ghost (after the roots, at the overriding
         // rect) — its scene paint would be a stale second ring.
-        if self.gesture_rect.is_some_and(|(gid, _)| gid == id) {
+        if self.gesture_rects.iter().any(|(gid, _)| *gid == id) {
             return;
         }
         if !visited.insert(id) {
@@ -2576,6 +2678,25 @@ fn intersect(a: raster::PlaneRect, b: Option<raster::PlaneRect>) -> raster::Plan
             x1: a.x1.min(b.x1),
             y1: a.y1.min(b.y1),
         },
+    }
+}
+
+/// Maps one axis of an op's rect from a section's old size to the
+/// overriding ghost rect's size (ADR-0250): a full-bounds op stretches
+/// full, an edge-anchored band keeps its leading/trailing offset, and an
+/// interior span stretches between its offsets.
+fn map_axis(pos: f64, size: f64, old: f64, new: f64) -> (f64, f64) {
+    let trailing = old - (pos + size);
+    let pos = pos.max(0.0);
+    let trailing = trailing.max(0.0);
+    if pos == 0.0 && trailing == 0.0 {
+        (0.0, new.max(0.0))
+    } else if pos == 0.0 {
+        (0.0, size.min(new.max(0.0)))
+    } else if trailing == 0.0 {
+        ((new - size).max(0.0), size.min(new.max(0.0)))
+    } else {
+        (pos, (new - pos - trailing).max(0.0))
     }
 }
 
@@ -3407,11 +3528,13 @@ mod tests {
     // commit snaps the moving edges and floors at the 1×1 frame, and the
     // ghost override slides or stretches the ring above the scene.
 
-    /// The select-mode gesture scene: a plane (the root's first child,
-    /// scrolled-captured — the walk's plane recognition), one morph frame
-    /// (body: pointer.down + moved) and its ring sibling (pointer.down +
+    /// The windowed gesture scene (ADR-0250/0252): a plane (the root's
+    /// first child, scrolled-captured — the walk's plane recognition), one
+    /// morph frame (pointer.down only), its paired window bar before it
+    /// (pointer.down + moved) and its paired ring after it (pointer.down +
     /// resized) wrapping the frame by the 4px stroke. World coords: the
-    /// frame [50,110)×[50,90), the ring [46,114)×[46,94).
+    /// frame [50,110)×[50,90), the bar [50,110)×[34,50), the ring
+    /// [46,114)×[46,94).
     fn resize_scene() -> (Compositor, Id, Id, Id) {
         let mut comp = Compositor::new();
         let sec =
@@ -3446,7 +3569,7 @@ mod tests {
             180.0,
             180.0,
             &["ui.event.pointer.down", "ui.event.scrolled"],
-            &[3, 4],
+            &[5, 3, 4],
         )));
         comp.apply(&Message::UpsertSection(sec(
             3,
@@ -3454,7 +3577,7 @@ mod tests {
             40.0,
             60.0,
             40.0,
-            &["ui.event.pointer.down", "ui.event.moved"],
+            &["ui.event.pointer.down"],
             &[],
         )));
         comp.apply(&Message::UpsertSection(sec(
@@ -3466,26 +3589,47 @@ mod tests {
             &["ui.event.pointer.down", "ui.event.resized"],
             &[],
         )));
+        comp.apply(&Message::UpsertSection(sec(
+            5,
+            40.0,
+            24.0,
+            60.0,
+            16.0,
+            &["ui.event.pointer.down", "ui.event.moved"],
+            &[],
+        )));
         (comp, 2, 3, 4)
     }
 
     #[test]
-    fn ring_presses_resize_and_body_presses_move() {
-        // The two zones (ADR-0074): a body press grabs the morph — the
-        // ring's interior falls through (band-only routing), or nothing
-        // inside a morph could ever be pressed; a band press grabs the
-        // ring, and the walk names the ring itself as the commit's subject.
+    fn windowed_gestures_bar_moves_ring_resizes_body_is_dead() {
+        // The three windowed press zones (ADR-0250/0252): a body press
+        // grabs the frame and a body drag commits nothing (moved dropped);
+        // the bar press grabs the bar, whose drag_frame pairing names the
+        // frame, and commits one moved of the frame's new position; the
+        // ring's edge band commits one resized.
         let (mut comp, _plane, frame, ring) = resize_scene();
         assert_eq!(comp.pointer_down(Point::new(70.0, 70.0)), Some(frame));
         comp.take_events();
         comp.pointer_move(Point::new(77.4, 74.9));
         comp.pointer_up(Point::new(77.4, 74.9));
+        let evs = comp.take_events();
+        assert!(
+            !evs.iter().any(|e| matches!(e.kind, EventKind::Moved(_))),
+            "a body drag is the dead window gesture"
+        );
+
+        let bar = 5;
+        assert_eq!(comp.pointer_down(Point::new(70.0, 40.0)), Some(bar));
+        comp.take_events();
+        comp.pointer_move(Point::new(77.4, 44.9));
+        comp.pointer_up(Point::new(77.4, 44.9));
         let moved = comp
             .take_events()
             .into_iter()
             .find(|e| matches!(e.kind, EventKind::Moved(_)))
-            .expect("the body drag commits the move");
-        assert_eq!(moved.section, frame);
+            .expect("the bar drag commits the move");
+        assert_eq!(moved.section, bar);
         assert_eq!(
             moved.kind,
             EventKind::Moved(Point::new(47.0, 45.0)),
@@ -3524,6 +3668,23 @@ mod tests {
             EventKind::Resized(Rect::new(36.0, 36.0, 74.0, 44.0)),
             "x2 rounds 119.5 to 120, y2 rounds 89.5 to 90 (half away from zero)"
         );
+
+        // The bar-paired ring's top-middle gap (ADR-0250): the ring does
+        // not win the top-mid span — the overlapping bar does
+        // (pointer-down+moved, so a press there moves), while the top
+        // corner nub still routes to the ring.
+        assert_eq!(
+            comp.pointer_down(Point::new(80.0, 48.0)),
+            Some(bar),
+            "top-mid falls through the ring to the bar"
+        );
+        comp.take_events();
+        assert_eq!(
+            comp.pointer_down(Point::new(47.0, 48.0)),
+            Some(ring),
+            "a top corner nub remains a resize zone"
+        );
+        comp.take_events();
     }
 
     #[test]
@@ -6371,6 +6532,41 @@ mod route_publication {
             )],
         );
         corpus.push(("tagged", tagged));
+
+        // windowed: the bar/ring pairing row (ADR-0250) — a bar, its
+        // frame, and its gapped ring. The sweep's presses hit the bar
+        // (top-mid), the ring's corner nubs and side bands, the frame's
+        // body, and the ring's top-mid gap falling through to the bar.
+        let windowed = section(
+            &m,
+            (0.0, 0.0),
+            (200.0, 150.0),
+            &[],
+            vec![
+                section(
+                    &m,
+                    (20.0, 24.0),
+                    (60.0, 16.0),
+                    &["ui.event.pointer.down", "ui.event.moved"],
+                    vec![],
+                ),
+                section(
+                    &m,
+                    (20.0, 40.0),
+                    (60.0, 40.0),
+                    &["ui.event.pointer.down"],
+                    vec![],
+                ),
+                section(
+                    &m,
+                    (16.0, 36.0),
+                    (68.0, 48.0),
+                    &["ui.event.pointer.down", "ui.event.resized"],
+                    vec![],
+                ),
+            ],
+        );
+        corpus.push(("windowed", windowed));
         corpus
     }
 

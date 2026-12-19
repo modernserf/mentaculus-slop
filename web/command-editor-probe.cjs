@@ -105,7 +105,7 @@ const fs = require('fs');
   // db.command morph), and walk the label flow exactly as a browser user
   // would.
   click(476, 83);
-  click(chrome.x + 94, chrome.y + 32); // select mode
+  click(chrome.x + 94, chrome.y + 14); // select mode
   const toggle = rects().find(
     (r) => r.w === 96 && r.h === 40 && Math.abs(r.x - 280) < 2 && Math.abs(r.y - 228) < 2
   );
@@ -113,12 +113,12 @@ const fs = require('fs');
   press(toggle.x + 10, toggle.y + 10); // the machinery's press-select
 
   // The extension's field band: extension-local (12..124, 22..42) — world =
-  // chrome origin + (x, 208 + y), the mount origin 208 after ADR-0148's
+  // chrome origin + (x, 190 + y), the mount origin 190 after ADR-0148's
   // re-flow. Press it: the stage and the focus ride one press. The grab
   // must be the field section itself.
-  const grabbed = Number(comp.pointerDown(chrome.x + 60, chrome.y + 208 + 30));
+  const grabbed = Number(comp.pointerDown(chrome.x + 60, chrome.y + 190 + 30));
   deliver(comp.takeEvents());
-  comp.pointerUp(chrome.x + 60, chrome.y + 208 + 30);
+  comp.pointerUp(chrome.x + 60, chrome.y + 190 + 30);
   deliver(comp.takeEvents());
   paint();
   if (!grabbed) fail('the field press grabbed nothing — the extension did not mount');

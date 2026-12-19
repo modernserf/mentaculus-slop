@@ -273,6 +273,8 @@
         stepping: () => x.ment_compositor_stepping(c) !== 0,
         resizeFrame: (id) => x.ment_compositor_resize_frame(c, id),
         ringFrame: (id) => x.ment_compositor_ring_frame(c, id),
+        barFrame: (id) => x.ment_compositor_bar_frame(c, id),
+        barForRing: (id) => x.ment_compositor_bar_for_ring(c, id),
         setGestureRect: (id, rx, ry, rw, rh) => x.ment_compositor_set_gesture_rect(c, id, rx, ry, rw, rh),
         captures: (id, kind) => {
           const [p, l] = this.writeStr(kind);

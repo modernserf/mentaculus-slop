@@ -324,6 +324,36 @@ fixture.chrome(
     end
 )
 
+// The slider view and its board morph (ADR-0176/0252): a 120x20 band
+// carrying the slider prop and a thumb child, so the select-mode
+// interactivity tests can pin the slide gesture's arming and delivery.
+fixture.slider(
+    db.id("b0f99937-c98a-44ba-9357-60bc97bbb510")
+    db.schema(ui.view())
+    ui.view.of(value())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h))])
+        thumb = ui.section({
+            ui.section.position() => point(0.0, 2.0)
+            ui.section.size() => size(8.0, 16.0)
+        }, [])
+        track = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+            ui.section.slider() => range.to(0, 10)
+        }, [thumb])
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [track])
+    end
+
+    ui.view.handle(morph, event)::
+        ok()
+    end
+)
+
 // The chrome surface fixture (ADR-0190): a rounded stored style and a view
 // whose painted body is selected by the morph's value -- the runtime tests'
 // standalone surface shapes, never seeded as morphs.
@@ -474,6 +504,16 @@ fixture.morph.editor(
     ui.morph.value("fixture")
     fixture.editor.caret(7)
     fixture.editor.anchor(7)
+)
+
+fixture.morph.slider(
+    db.id("07001331-f65b-45e4-88b7-f4013e163816")
+    db.schema(ui.morph())
+    ui.morph.view(fixture.slider())
+    ui.morph.position(point(24.0, 180.0))
+    ui.morph.size(size(120.0, 20.0))
+    ui.morph.parent(fixture.board())
+    ui.morph.value("slider")
 )
 
 fixture.morph.far(

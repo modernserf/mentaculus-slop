@@ -1387,11 +1387,14 @@ fn glossary_entry_count() {
     // ADR-0225 added ui.step and ui.section.step (the step phase); ADR-0226
     // added bitmap.encoding.theme2; ADR-0231 added ui.view.tick and env.unix;
     // ADR-0233 added ui.step.mode's cases and ui.image.frames; ADR-0234
-    // added ui.cycle and ui.section.cycle. Update this pin deliberately with
-    // any vocabulary growth.
+    // added ui.cycle and ui.section.cycle; ADR-0250 added the window bar and
+    // route pairing vocabulary (ui.style.bar.*, ui.route.bar_for_frame,
+    // ui.route.ring_for_frame, ui.route.parent, ui.route.press.gate,
+    // ui.route.hit.captures.direct). Update this pin deliberately with any
+    // vocabulary growth.
     assert_eq!(
         entries.len(),
-        799,
+        808,
         "glossary entry count changed; update this test deliberately"
     );
 }

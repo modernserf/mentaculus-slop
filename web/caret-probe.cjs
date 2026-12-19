@@ -127,9 +127,9 @@ const SCALE = 2; // the client's PAINT_SCALE
   console.log('chrome at', chrome.x, chrome.y, chrome.w, chrome.h);
 
   // Select mode, then the create tier's value button (the ADR-0083 bands:
-  // the toggle row at y 22-42, create at y 94-118 with value at x 12-50).
-  click(chrome.x + 80, chrome.y + 32);
-  click(chrome.x + 30, chrome.y + 106);
+  // the toggle row at y 4-22, create at y 76-94 with value at x 12-50).
+  click(chrome.x + 80, chrome.y + 14);
+  click(chrome.x + 30, chrome.y + 85);
 
   // The fresh editor mounts at the cascade position (12, 12) for the first
   // create — click into its field band (the morph spans y 12..34).

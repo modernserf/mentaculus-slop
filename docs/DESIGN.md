@@ -71,15 +71,15 @@ Quick reference only; canonical names and full definitions live in the authorita
 
 ### Browser
 
-- **screen** — The viewport panning over the presented board; screen-parented morphs are fixed chrome.
+- **screen** — The viewport panning over the presented board; screen-parented morphs are fixed chrome, always windowed (bar, gapped ring, label, machinery move/resize) and always interactive.
 - **board** — A document entity: a 2D space whose morphs the viewport pans over; extent derived from content.
 - **morph** — The visible representation of a value: value, view, position, parent, and optional extra data.
 - **view** — Code that produces a UI for values of a type.
-- **section** — A scene node of the display protocol: position, size, ordered children, capture set, id; lower-level than a morph.
+- **section** — A scene node of the display protocol: position, size, ordered children, capture set, id; lower-level than a morph. The machinery adds window bars and gapped resize rings as sibling sections around windowed morph frames.
 - **event** — A routed input value: capture sets name event kinds, delivery adds payload.
 - **picker** — The standard row-menu view (`ui.picker()`), configured per morph by its rows query, optional pick command, label clause, and mark query; mounts through `ui.picker.mount` and picks through `ui.picker.run` in one stamped transaction.
-- **inspector** — The pane showing the presented board, the selection ladder, and the selected view's own editor section.
-- **mode** — The screen's interaction mode: browse (views take input) or select (machinery selects, moves, and resizes morphs); views never read it.
+- **inspector** — The pane showing the presented board, the selection ladder, and the selected view's own editor section; a screen window with the machinery bar replacing its retired hand-rolled grip band.
+- **mode** — The screen's board-layer interaction tool: browse (board morphs are plain view-interactive) or select (board morphs join the windowed posture — bar, gapped ring, machinery select/move/resize — while views stay interactive); screen chrome is windowed in every mode and views never read the mode.
 - **Commit** — The editor gesture that promotes a draft buffer into its subject (the draft→subject write, `string.editor.submit`); distinct from a transaction **commit**, the stamped database write every gesture rides.
 
 ## ADR Index
@@ -296,6 +296,9 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0247 — The soft-wrapped multiline field — the wrap/line observation seam and `ui.field.multiline`](adr/0247-the-multiline-field.md)
 - [0248 — `ui.input.multiline` and `string.editor` — Commit/Reset in the inspector and field-local scroll](adr/0248-the-string-editor.md)
 - [0249 — Text paste ingress — `ui.event.text` and `EventKind::Text`](adr/0249-text-paste-ingress.md)
+- [0250 — The machinery window bar and the gapped resize ring](adr/0250-window-bar-and-ring.md)
+- [0251 — The layered posture — select mode as the board tool, screen chrome always windowed](adr/0251-layered-posture.md)
+- [0252 — The interactive delivery — mask inversion, frame press posture, and split selection timing](adr/0252-interactive-delivery.md)
 
 ## Backlog
 

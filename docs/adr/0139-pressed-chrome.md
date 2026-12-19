@@ -38,3 +38,7 @@ The questions the triage left to this record: the prop's shape (a style-naming p
 **Harder**: the pressed look is compositor paint keyed on live gesture state, so it exists only where the compositor's walk runs — a static golden cannot spell it (the gallery paints the recipe's entities instead, a picture one step removed from the mechanism); the two-style bundle is one more prop shape for the emitter to decode; the subject walk rides the paint path, paying a flatten per paint while a grab is live (the ring ghost's precedent); and the toggle's pressed look being identical in both states is a decision a reader might mistake for an oversight — this record and the gallery's doc are the citation.
 
 **Follow-up work**: hover rides the prop when 7.7 lands (the walk's key widens to pointer-without-grab; the dirty bookkeeping is this record's); an active/focus visual family would join the same shape with its own prop if a consumer appears; the publication question never arises — the rule is machinery paint, not routing, so nothing joins the [ADR-0067](0067-routing-publication.md) corpus (the ghosts' posture).
+
+## Amendment (2026-12-19, move-drag silence)
+
+The move-drag silence now keys on the bar's `moved` in the windowed posture ([ADR-0250](0250-window-bar-and-ring.md)): frames drop `moved`, so a body press in select mode no longer silences pressed chrome — it paints the pressed look as a click press and selects its morph at release inside ([ADR-0252](0252-interactive-delivery.md)).

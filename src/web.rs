@@ -1501,14 +1501,36 @@ pub unsafe extern "C" fn ment_compositor_resize_frame(c: *mut WebCompositor, id:
 
 /// The resize ring paired to a frame (ADR-0074): the frame's next sibling
 /// when that sibling itself captures `ui.event.resized` — select mode
-/// interleaves each ring immediately after its frame. 0 in browse mode (no
-/// rings: the client reads it as the mode signal and ghosts the outline).
+/// interleaves each ring immediately after its frame. 0 when the frame is
+/// not windowed (no ring).
 ///
 /// # Safety
 /// `c` must be a compositor pointer this module returned.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ment_compositor_ring_frame(c: *mut WebCompositor, id: Id) -> Id {
     with_comp(c, |wc| wc.comp.ring_for_frame(id)).unwrap_or(0)
+}
+
+/// The window bar paired to a frame (ADR-0250): the frame's previous
+/// sibling when that sibling itself captures `ui.event.moved` and
+/// `ui.event.pointer.down` directly — the assembly interleaves each bar
+/// immediately before its frame. 0 when the frame is not windowed.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_bar_frame(c: *mut WebCompositor, id: Id) -> Id {
+    with_comp(c, |wc| wc.comp.bar_for_frame(id)).unwrap_or(0)
+}
+
+/// The bar paired to a ring's frame (ADR-0250): the client's resize ghost
+/// moves and stretches the bar with the ring. 0 when no bar is paired.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_bar_for_ring(c: *mut WebCompositor, id: Id) -> Id {
+    with_comp(c, |wc| wc.comp.bar_for_ring(id)).unwrap_or(0)
 }
 
 /// The ring ghost (ADR-0074): the named section paints at the overriding

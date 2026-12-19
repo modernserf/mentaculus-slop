@@ -1031,13 +1031,14 @@ mod tests {
         let root = ident_of(&m, "ui.screen.root").expect("ui.screen.root ident");
         let dark = ident_of(&m, "ui.screen.root.dark").expect("ui.screen.root.dark ident");
         // the root singleton presents the inspector chrome (plane, the
-        // inspector's shadow, its frame); the dark root presents its own
-        // inspector (`demo.morph.chrome.dark`, the chrome re-parented), so
-        // both goldens are the whole screen — chrome and board — under
-        // their stored themes
+        // inspector's shadow, its window bar, its frame, its ring — the
+        // screen layer is always windowed, ADR-0251); the dark root presents
+        // its own inspector (`demo.morph.chrome.dark`, the chrome
+        // re-parented), so both goldens are the whole screen — chrome and
+        // board — under their stored themes
         for (screen, name, children) in [
-            (root, "ui.screen.root", 3),
-            (dark, "ui.screen.root.dark", 3),
+            (root, "ui.screen.root", 5),
+            (dark, "ui.screen.root.dark", 5),
         ] {
             let golden = manifest(&mut m)
                 .expect("manifest solves")

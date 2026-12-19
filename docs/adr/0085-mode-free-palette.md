@@ -32,3 +32,7 @@ The mode survives untouched as the **machinery's** contract — the rings, the d
 - The ADR-0082 edit handoff needs nothing: its mode retract is already conditional, so edit from browse is a clean no-op handoff.
 - The toggle row remains the only mode-aware paint in the palette (the active state's mark); switching modes is still possible from the palette itself, as before.
 - A future palette carrying `ui.view.palette` inherits the same posture: mode-free activeness, selection- and history-derived.
+
+## Amendment (2026-12-19, board tool)
+
+The palette's mode-free activeness and the machinery's mode contract survive; [ADR-0251](0251-layered-posture.md) narrows what that mode is — the **board layer's tool** — while screen chrome is always windowed and the palette is an ordinary screen window whose `ui.view.palette` marker only skips the select write.

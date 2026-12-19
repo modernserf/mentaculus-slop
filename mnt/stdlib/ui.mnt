@@ -2060,7 +2060,7 @@ ui.event.moved(
             text.code("ui.morph.position")
             ". Opt-in is capture membership on the grabbing section alone -- a section that captures "
             text.code("ui.event.moved")
-            " begins the gesture when pressed; the frame's subtree union never carries it (a body press is not a drag). The browser paints the gesture provisionally -- the pan gesture's browser-local feedback, no machine events mid-gesture, one commit on release; a zero-delta release commits nothing (a title-bar click)."
+            " begins the gesture when pressed; the frame's subtree union never carries it (a body press is not a drag). In the windowed posture (ADR-0250/0251) the machinery window bar carries it directly -- the bar is outside the frame and replaces the top resize border -- and the frame drops it so body drags commit nothing; the bar-to-frame pairing keeps the drag frame the morph's frame. The browser paints the gesture provisionally -- the pan gesture's browser-local feedback, no machine events mid-gesture, one commit on release; a zero-delta release commits nothing (a title-bar click)."
         ])
     ])
     db.schema(ui.event())
@@ -2132,7 +2132,7 @@ ui.event.resized(
             ". "
             "pinned the payload as a bare size; the rect amendment lands with the machinery -- a top- or left-edge resize moves the frame as well as sizing it, so one commit carries both slots. Opt-in is the grabbing section's own capture of "
             text.code("ui.event.resized")
-            " -- select mode's resize ring (the frame's subtree union never carries it). The browser paints the gesture provisionally -- the ring itself stretches -- and a zero-delta release commits nothing."
+            " -- the windowed resize ring (the frame's subtree union never carries it): screen chrome in every mode, board morphs in select mode only (ADR-0251). The ring is bar-paired in the machinery assembly and gaps its top-middle span where the bar sits; a view's grabber-exact opt-in without a paired bar keeps the four-band semantics. The browser paints the gesture provisionally -- the ring itself stretches -- and a zero-delta release commits nothing."
         ])
     ])
     db.schema(ui.event())
@@ -6386,11 +6386,7 @@ ui.morph.create(
             " rule); one command, one transaction, stamped -- undoable and auditable like any command."
         ])
         text.para([
-            "A screen-parented create also selects the new morph and retracts a standing "
-            text.link(ui.screen.mode())
-            " in the same transaction: the create gesture IS the enter-editing gesture (ADR-0082's invariant, carried through the registry by "
-            text.link("adr/0135-the-constructor-registry-and-the-new-flow.md", ["ADR-0135"])
-            "), because select mode masks view-bound events for every morph but the palette, so a fresh editor is untypeable until browse returns. The old selection retracts before the new one asserts (constraint-one discipline); an absent selection asserts plainly, and an absent mode writes nothing. A board-parented create writes none of it: a board carries no selection and needs no handoff. The branch is a "
+            "A screen-parented create also selects the new morph in the same transaction (the selection handoff survives); the old selection retracts before the new one asserts (constraint-one discipline), and an absent selection asserts plainly. The mode is untouched: screen-mounted editors are typeable in every mode (ADR-0251), so the old mode-retraction handoff retired. A board-parented create writes neither selection nor mode: a board carries no selection. The branch is a "
             text.code("try")
             "-guarded read of "
             text.link(ui.screen.board())
@@ -6467,18 +6463,7 @@ ui.morph.create(
             else
                 selection = [[db.op.assert(), parent, ui.screen.selected(), new]]
             end
-            list.append(selected, created, selection)
-            try
-                db.datom(ui.screen.mode(parent, standing))
-            then
-                list.append(
-                    batch
-                    selected
-                    [[db.op.retract(), parent, ui.screen.mode(), standing]]
-                )
-            else
-                batch = selected
-            end
+            list.append(batch, created, selection)
         else
             batch = created
         end
@@ -6510,10 +6495,10 @@ ui.morph.create(
         test.ok(db.datom(ui.morph.position(n, point(30.0, 20.0))))
         test.ok(db.datom(ui.morph.size(n, size(80.0, 14.0))))
         test.ok(db.datom(bitmap.scale(n, 4)))
-        // the screen bookkeeping: the selection moved, the mode handed off
+        // the screen bookkeeping: the selection moved, the mode untouched
         test.ok(db.datom(ui.screen.selected(s, n)))
         test.fail(db.datom(ui.screen.selected(s, old)))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // one transaction, stamped with the create box
         db.datom(db.tx.command(tx, stamp))
         test.eq(ui.morph.create(n, "alpha", value(), s, point(30.0, 20.0), params), stamp)
@@ -6701,7 +6686,7 @@ ui.morph.place(
             text.code("ui.event.moved")
             " commit carries, in the frame's parent's coordinates: chrome reads it straight in as "
             text.code("ui.morph.position")
-            ", board morphs likewise -- parent-relative in both). One commit per gesture, the browser having painted the drag provisionally; the chrome grip's handler executes the same command in-language."
+            ", board morphs likewise -- parent-relative in both). One commit per gesture, the browser having painted the drag provisionally; the machinery window bar's move commit executes the same command in-language."
         ])
         text.para([
             "Unchanged values write nothing: the same-EAV retract/assert pair nets to absence, so a press-release (a zero-delta commit the compositor suppresses anyway) stays inert. Constraint-one discipline: the previous position retracts explicitly before the new one asserts. One command, one transaction."
@@ -7028,7 +7013,7 @@ ui.morph.spawn(
             text.link("adr/0180-the-standard-create-writer.md", ["ADR-0180"])
             "): the same five asserts, widened to "
             text.link(ui.morph.parent())
-            "'s whole union and to a params list, plus the selection and the mode handoff a create carries. Spawn keeps neither because a tear-off is not a create -- the release lands a copy on a plane, select mode standing, the new morph content rather than a subject to be edited."
+            "'s whole union and to a params list, plus the selection a create carries. Spawn keeps neither because a tear-off is not a create -- the release lands a copy on a plane, select mode standing, the new morph content rather than a subject to be edited."
         ])
     ])
     db.schema(db.command())
@@ -7594,9 +7579,7 @@ ui.picker.mount(
             text.link(ui.picker.rows())
             " config assert plus every extra "
             text.code("[attr, value]")
-            " pair in config, the selection of the picker (retract-carried), and the "
-            text.link(ui.screen.mode())
-            " retraction handoff. Per-consumer: the subject value (what the picker is about), the width, the rows query box, and the config pairs (select, label, mark). One stamped command applies the expansion; the picker is a regular morph, no palette exemption."
+            " pair in config, and the selection of the picker (retract-carried). Per-consumer: the subject value (what the picker is about), the width, the rows query box, and the config pairs (select, label, mark). One stamped command applies the expansion; the picker is a regular screen window and its rows stay interactive in every mode, so no selection handoff is needed."
         ])
     ])
     db.schema(predicate())
@@ -7633,13 +7616,7 @@ ui.picker.mount(
         else
             list.append(sel_moves, all, [[db.op.assert(), screen, ui.screen.selected(), picker]])
         end
-        try
-            db.datom(ui.screen.mode(screen, old_mode))
-        then
-            list.append(batch, sel_moves, [[db.op.retract(), screen, ui.screen.mode(), old_mode]])
-        else
-            batch = sel_moves
-        end
+        batch = sel_moves
     end
 
     // lint:allow splat-idiom
@@ -7673,7 +7650,7 @@ ui.picker.mount(
         test.ok(db.datom(ui.picker.label(m1, example.pick_label())))
         test.ok(db.datom(ui.picker.select(m1, example.pick())))
         test.ok(db.datom(ui.screen.selected(s, m1)))
-        test.fail(db.datom(ui.screen.mode(s, _)))
+        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
         // a second mount cascades and coexists
         db.command.commit(
             _
@@ -8544,6 +8521,59 @@ ui.route.at(
     end
 )
 
+// Refs: adr/0250-window-bar-and-ring.md (ADR-0250)
+ui.route.bar_for_frame(
+    db.id("0abe4c6c-9cb0-4420-9a81-9e83e3a51f01")
+    db.doc([
+        text.para([
+            "The bar→frame pairing ("
+            text.link(ui.route.ring_for_frame())
+            "'s mirror, ADR-0250): "
+            text.code("ui.route.bar_for_frame(out, tree, frame_path)")
+            " binds "
+            text.code("out")
+            " to the path of the frame's immediately-preceding sibling when that sibling captures "
+            text.code("ui.event.moved()")
+            " and "
+            text.code("ui.event.pointer.down()")
+            " directly -- the machinery window bar the assembly interleaves before every windowed morph's frame. A frame without a paired bar fails. The compositor's "
+            text.code("bar_for_frame")
+            " query restates the same structural relation; the differential corpus pins the agreement."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, tree, frame_path]::
+        ui.route.parent(frame_path, parent, idx)
+        ui.section(_, children) = @ui.route.at(tree, parent)
+        idx > 0
+        list.at(bar_tree, children, idx - 1)
+        ui.route.hit.captures.direct(bar_tree, ui.event.moved())
+        ui.route.hit.captures.direct(bar_tree, ui.event.pointer.down())
+        list.append(out, parent, [idx - 1])
+    end
+
+    test()::
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(200.0, 100.0)
+        }, [
+            ui.section({
+                ui.section.position() => point(10.0, 20.0)
+                ui.section.size() => size(60.0, 16.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.moved()})
+            }, [])
+            ui.section({
+                ui.section.position() => point(10.0, 36.0)
+                ui.section.size() => size(60.0, 40.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down()})
+            }, [])
+        ])
+        test.eq([0], @ui.route.bar_for_frame(tree, [1]))
+        test.fail(ui.route.bar_for_frame(_, tree, [0]))
+    end
+)
+
 // Refs: adr/0061-pure-local-move-gesture.md (ADR-0061)
 ui.route.frame(
     db.id("01a23c30-d48b-7542-afd7-1a7cbe620901")
@@ -8615,7 +8645,11 @@ ui.route.hit(
             text.link(ui.route.hit.inside())
             ", "
             text.link(ui.route.hit.children())
-            "."
+            ". A resize ring paired with a window bar ("
+            text.link(ui.route.bar_for_frame())
+            ") falls through at its top-middle span ("
+            text.link(ui.route.press.gate())
+            "): the bar replaces the ring's top border there, and the compositor's press scan honors the same gap."
         ])
     ])
     db.schema(predicate())
@@ -8625,7 +8659,10 @@ ui.route.hit(
             path
             @list.reverse(
                 @list.collect(
-                    [rp]:: ui.route.hit.walk(rp, tree, point(0.0, 0.0), [], point, kind) end
+                    [rp]::
+                        ui.route.hit.walk(rp, tree, point(0.0, 0.0), [], point, kind)
+                        ui.route.press.gate(tree, rp, point)
+                    end
                 )
             )
         )
@@ -8746,6 +8783,41 @@ ui.route.hit.captures(
         ui.section(props, _) = tree
         map.get(ok(ui.capture(set)), props, ui.section.capture())
         try map.member(kind, set) then ok() else map.member(ui.event.any(), set) end
+    end
+)
+
+// Refs: adr-0250-window-bar-and-ring.md (ADR-0250)
+ui.route.hit.captures.direct(
+    db.id("0abe4c6c-9cb0-4420-9a81-9e83e3a51f05")
+    db.doc([
+        text.para([
+            "The direct capture gate ("
+            text.link(ui.route.hit.captures())
+            " without the wildcard reading): "
+            text.code("ui.route.hit.captures.direct(tree, kind)")
+            " holds iff the section's capture set names "
+            text.code("kind")
+            " itself -- "
+            text.link(ui.event.any())
+            " does not inherit a band or a pairing semantics by accident. The bar/ring pairing queries and the ring press gate key on direct membership, the compositor's own reading."
+        ])
+    ])
+    db.schema(predicate())
+
+    [tree, kind]::
+        ui.section(props, _) = tree
+        map.get(ok(ui.capture(set)), props, ui.section.capture())
+        map.member(kind, set)
+    end
+
+    test()::
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(10.0, 10.0)
+            ui.section.capture() => ui.capture({ui.event.any()})
+        }, [])
+        test.ok(ui.route.hit.captures.direct(tree, ui.event.any()))
+        test.fail(ui.route.hit.captures.direct(tree, ui.event.resized()))
     end
 )
 
@@ -9138,6 +9210,41 @@ ui.route.origin.at(
     end
 )
 
+// Refs: adr/0250-window-bar-and-ring.md (ADR-0250)
+ui.route.parent(
+    db.id("0abe4c6c-9cb0-4420-9a81-9e83e3a51f02")
+    db.doc([
+        text.para([
+            "The path splitter: "
+            text.code("ui.route.parent(path, parent, idx)")
+            " binds "
+            text.code("parent")
+            " to the path's prefix without its last child index and "
+            text.code("idx")
+            " to that index. A root path (the empty list) fails -- the root has no parent."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [path, parent, idx]::
+        list.cons(path, _head, _tail)
+        list.reverse(rpath, path)
+        list.cons(rpath, idx, rrest)
+        list.reverse(parent, rrest)
+    end
+
+    test()::
+        ui.route.parent([0, 2, 1], p, i)
+        test.eq([0, 2], p)
+        test.eq(1, i)
+        ui.route.parent([4], p1, i1)
+        test.eq([], p1)
+        test.eq(4, i1)
+        test.fail(ui.route.parent(_, [], _))
+    end
+)
+
 // Refs: adr/0067-routing-publication.md (ADR-0067); adr/0059-typed-commands.md (ADR-0059 wave 2); adr/0111-delivered-event-coordinate-space.md (ADR-0111)
 ui.route.press(
     db.id("01a23c30-d48b-7542-afd7-1a7385db4aef")
@@ -9188,6 +9295,124 @@ ui.route.press(
         test.eq(ok([0, 0]), g1)
         test.eq([], @ui.route.press(g2, board_tree, point(210.0, 160.0)))
         test.eq(fail(), g2)
+    end
+)
+
+// Refs: adr/0250-window-bar-and-ring.md (ADR-0250)
+ui.route.press.gate(
+    db.id("0abe4c6c-9cb0-4420-9a81-9e83e3a51f03")
+    db.doc([
+        text.para([
+            "The ring band's press gate ("
+            text.link(ui.route.hit())
+            "): "
+            text.code("ui.route.press.gate(tree, path, point)")
+            " holds for every candidate except a resize ring paired with a window bar ("
+            text.link(ui.route.bar_for_frame())
+            ") whose press lands in the ring's top-middle span -- the gap the machinery bar replaces. The bar-paired ring paints and routes only its corners and sides; the top-middle falls through to what is beneath (the plane). A view's grabber-exact resized opt-in without a paired bar keeps the full four-band ring."
+        ])
+    ])
+    db.schema(predicate())
+
+    [tree, path, point]::
+        ring_sec = @ui.route.at(tree, path)
+        try
+            ui.route.hit.captures.direct(ring_sec, ui.event.resized())
+        then
+            point(ox, oy) = @ui.route.origin(tree, path)
+            ui.section(rprops, _) = ring_sec
+            map.get(ok(size(w, h)), rprops, ui.section.size())
+            point(px, py) = point
+            // Band-only routing (ADR-0074): a resized-capturing section
+            // wins only on its edge bands; the interior falls through.
+            try
+                ui.route.parent(path, parent, idx)
+                ui.section(_, children) = @ui.route.at(tree, parent)
+                idx > 1
+                list.at(bar_tree, children, idx - 2)
+                ui.route.hit.captures.direct(bar_tree, ui.event.moved())
+                ui.route.hit.captures.direct(bar_tree, ui.event.pointer.down())
+            then
+                // bar-paired ring: left/right sides (including the top
+                // corner nubs) and the bottom band; the top-middle gap
+                // falls through.
+                try
+                    px < ox + 4.0
+                then
+                    ok()
+                or
+                    px >= ox + w - 4.0
+                then
+                    ok()
+                or
+                    py >= oy + h - 4.0
+                then
+                    ok()
+                else
+                    fail()
+                end
+            // an unpaired resized opt-in keeps the four bands
+            or
+                px < ox + 4.0
+            then
+                ok()
+            or
+                px >= ox + w - 4.0
+            then
+                ok()
+            or
+                py < oy + 4.0
+            then
+                ok()
+            or
+                py >= oy + h - 4.0
+            then
+                ok()
+            else
+                fail()
+            end
+        else
+            ok()
+        end
+    end
+
+    test()::
+        bar_tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(200.0, 120.0)
+        }, [
+            ui.section({
+                ui.section.position() => point(10.0, 20.0)
+                ui.section.size() => size(60.0, 16.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.moved()})
+            }, [])
+            ui.section({
+                ui.section.position() => point(14.0, 40.0)
+                ui.section.size() => size(52.0, 40.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down()})
+            }, [])
+            ui.section({
+                ui.section.position() => point(10.0, 36.0)
+                ui.section.size() => size(60.0, 48.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.resized()})
+            }, [])
+        ])
+        test.fail(ui.route.press.gate(bar_tree, [2], point(40.0, 38.0)))
+        test.ok(ui.route.press.gate(bar_tree, [2], point(12.0, 38.0)))
+        test.fail(ui.route.press.gate(bar_tree, [2], point(40.0, 50.0)))
+        test.ok(ui.route.press.gate(bar_tree, [2], point(40.0, 80.0)))
+        // an unpaired resized section keeps the four-band semantics
+        lone = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(100.0, 100.0)
+        }, [
+            ui.section({
+                ui.section.position() => point(20.0, 20.0)
+                ui.section.size() => size(50.0, 50.0)
+                ui.section.capture() => ui.capture({ui.event.resized()})
+            }, [])
+        ])
+        test.ok(ui.route.press.gate(lone, [0], point(45.0, 20.0)))
     end
 )
 
@@ -9476,6 +9701,52 @@ ui.route.release.moved(
         ui.section(fprops, _) = frame
         map.get(ok(point(fx, fy)), fprops, ui.section.position())
         out = [[gpath, ui.event.moved(point(fx + dx, fy + dy))]]
+    end
+)
+
+// Refs: adr/0250-window-bar-and-ring.md (ADR-0250)
+ui.route.ring_for_frame(
+    db.id("0abe4c6c-9cb0-4420-9a81-9e83e3a51f04")
+    db.doc([
+        text.para([
+            "The frame→ring pairing (ADR-0074/0250): "
+            text.code("ui.route.ring_for_frame(out, tree, frame_path)")
+            " binds "
+            text.code("out")
+            " to the path of the frame's immediately-following sibling when that sibling captures "
+            text.code("ui.event.resized()")
+            " -- the machinery resize ring the assembly interleaves after every windowed morph's frame. A frame without a paired ring (a board morph in browse) fails. The compositor's "
+            text.code("ring_for_frame")
+            " query restates the same structural relation."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, tree, frame_path]::
+        ui.route.parent(frame_path, parent, idx)
+        ui.section(_, children) = @ui.route.at(tree, parent)
+        ui.route.hit.captures.direct(@list.at(children, idx + 1), ui.event.resized())
+        list.append(out, parent, [idx + 1])
+    end
+
+    test()::
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(200.0, 100.0)
+        }, [
+            ui.section({
+                ui.section.position() => point(10.0, 20.0)
+                ui.section.size() => size(60.0, 40.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down()})
+            }, [])
+            ui.section({
+                ui.section.position() => point(6.0, 16.0)
+                ui.section.size() => size(68.0, 48.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.resized()})
+            }, [])
+        ])
+        test.eq([1], @ui.route.ring_for_frame(tree, [0]))
+        test.fail(ui.route.ring_for_frame(_, tree, [1]))
     end
 )
 
@@ -10082,13 +10353,13 @@ ui.screen.mode(
     db.id("01a2400a-0000-7000-8000-0000000000a1")
     db.doc([
         text.para([
-            "The screen's interaction mode: which half of the modal palette's contract the presentation is in. The value is one of the two mode boxes, "
+            "The screen's board-layer interaction tool (ADR-0251): which posture the presented board's morphs are in. The value is one of the two mode boxes, "
             text.code("ui.screen.mode.browse()")
             " or "
             text.code("ui.screen.mode.select()")
             ", written by "
             text.code("ui.screen.mode.set")
-            ". Browse: clicks interact with views under the standing rules -- buttons fire, fields take the caret. Select: a press on a board morph selects it, a drag moves it, and the display machinery implements both -- views never read the mode."
+            ". Screen-parented chrome is always windowed and unaffected by the mode; the mode narrows to the board tool. Browse: board morphs are view-interactive under the standing rules -- buttons fire, fields take the caret. Select: board morphs gain the windowed posture (bar, gapped ring, machinery select/move/resize) while their views stay interactive, and the display machinery implements it -- views never read the mode."
         ])
         text.para([
             "Absent is browse -- the ordinary-signal convention, so a session predating the attr boots unchanged. Database state, not display state: the mode survives reload, replays to every window through the ordinary message log, and rides the same undo story as every command."
@@ -10104,9 +10375,9 @@ ui.screen.mode.browse(
     db.id("01a2400a-0000-7000-8000-0000000000a2")
     db.doc([
         text.para([
-            "The browse mode: the default interaction mode ("
+            "The browse mode (the board tool off): the default ("
             text.link(ui.screen.mode())
-            " -- absent reads as this box). Clicks interact with views; the machinery implements nothing modal. The palette's mode row executes "
+            " -- absent reads as this box). Board morphs stay view-interactive and carry no window chrome; screen chrome is windowed regardless. The palette's mode row executes "
             text.code("ui.screen.mode.set")
             " with it."
         ])
@@ -10119,15 +10390,17 @@ ui.screen.mode.select(
     db.id("01a2400a-0000-7000-8000-0000000000a3")
     db.doc([
         text.para([
-            "The select mode: the modal palette's editing mode ("
+            "The select mode: the board layer's editing tool ("
             text.link(ui.screen.mode())
-            "). A press on a board morph selects it -- the machinery executing "
-            text.code("ui.screen.select")
-            " at the press -- a drag moves it (the "
+            "). Board morphs enter the windowed posture -- a machinery window bar moves them (the "
             text.code("ui.event.moved")
             " commit executing "
             text.link(ui.morph.place())
-            "), and view-bound delivery to plane children is masked: no view handler runs, so buttons do not fire and fields take no caret. Chrome is exempt -- the palette keeps its grip and dispatch, the plane keeps pan-on-empty."
+            "), the gapped resize ring resizes them (the "
+            text.code("ui.event.resized")
+            " commit executing "
+            text.link(ui.morph.resize())
+            "), and their bodies stay view-interactive: clicks, pointer streams, keys, focus pairs, and slide commits all deliver, with selection split between chrome (bar and ring presses select at press) and body (release-inside selects at release). Screen-parented chrome is always windowed and unaffected; the plane keeps pan-on-empty."
         ])
     ])
     db.schema(value())
@@ -10926,9 +11199,9 @@ ui.screen.spring(
             text.code("ui.screen.spring.hold")
             " / "
             text.code("ui.screen.spring.release")
-            " -- the chord posture: the browser holds no state, the stamped transaction is the state, and every window converges through the ordinary delta broadcast. The select-mode machinery never reads this attr -- it reads "
+            " -- the chord posture: the browser holds no state, the stamped transaction is the state, and every window converges through the ordinary delta broadcast. The machinery never reads this attr -- it reads "
             text.link(ui.screen.mode())
-            " -- so the spring is pure vocabulary over the existing mode half; the assembly, the delivery mask, and the rings are untouched."
+            " -- so the spring is pure vocabulary over the existing mode half; it arms the board layer only (ADR-0251), and screen chrome is unaffected by the chord."
         ])
     ])
     db.schema(db.attr())
@@ -11331,7 +11604,7 @@ ui.section.slider(
             text.link(ui.slider.range())
             " value. Presence marks the section the compositor's slide gesture owns -- the assembly arms it for "
             text.code("pointer.down")
-            " in browse mode, the press jumps the thumb, moves ghost it through the gesture-rect channel, and the release commits one "
+            " in every mode (slider arming follows interactivity, ADR-0251), the press jumps the thumb, moves ghost it through the gesture-rect channel, and the release commits one "
             text.link(ui.event.slid())
             " when the value differs from the thumb's press value. The prop is the component's; no view authors it by hand, and a section without it is not a slider."
         ])
@@ -11862,6 +12135,72 @@ ui.style.background(
     ui.style.fill_color(color.background())
 )
 
+// Refs: adr/0250-window-bar-and-ring.md (ADR-0250)
+ui.style.bar.label.tint(
+    db.id("0c3bd14d-3900-4e9a-8938-ed437ac3c79c")
+    db.doc([
+        text.para([
+            "The unselected window bar's label style: the headline face at 1x (16px), the theme's "
+            text.code("color.foreground()")
+            " slot, paired with "
+            text.link(ui.style.bar.tint())
+            " -- the machinery bar reads the morph's db.doc (or view ident fallback) in this style when the bar is not selected. The theme resolves at draw time."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face(font.headline.regular())
+    ui.style.font_size(16.0)
+    ui.style.text_color(color.foreground())
+)
+
+// Refs: adr/0250-window-bar-and-ring.md (ADR-0250)
+ui.style.bar.label.tone(
+    db.id("3a78aeb4-31df-4dda-9b6b-3a233425f952")
+    db.doc([
+        text.para([
+            "The selected window bar's label style: the headline face at 1x (16px), the theme's "
+            text.code("color.background()")
+            " slot, paired with "
+            text.link(ui.style.bar.tone())
+            " -- the inverted label reading over the selected bar's tone fill (the toggle label's recipe). The theme resolves at draw time."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face(font.headline.regular())
+    ui.style.font_size(16.0)
+    ui.style.text_color(color.background())
+)
+
+// Refs: adr/0250-window-bar-and-ring.md (ADR-0250)
+ui.style.bar.tint(
+    db.id("25ecca16-3a0a-49c6-832a-b3b09b0bc66a")
+    db.doc([
+        text.para([
+            "The unselected window bar's fill style: a solid fill in the theme's "
+            text.code("color.tint()")
+            " slot, no stroke -- the machinery bar that replaces the top resize border around every windowed morph. The selected morph's bar upgrades to "
+            text.link(ui.style.bar.tone())
+            ". The theme resolves at draw time."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.tint())
+)
+
+// Refs: adr-0250-window-bar-and-ring.md (ADR-0250)
+ui.style.bar.tone(
+    db.id("9ac71725-f773-4485-81e0-afaa8edf1f12")
+    db.doc([
+        text.para([
+            "The selected morph's window bar fill style: a solid fill in the theme's "
+            text.code("color.tone()")
+            " slot, no stroke -- the tone upgrade the ambient tint bar takes when its morph is selected (the ring's keying). The theme resolves at draw time."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.tone())
+)
+
 // Refs: adr/0057-screen-chrome-drop-shadow.md (ADR-0057)
 //   adr/0002-color-and-patterns.md (ADR-0002)
 ui.style.card(
@@ -12068,7 +12407,7 @@ ui.style.ring.tint(
         text.para([
             "The ambient resize-ring style: a 4px stroke in the theme's "
             text.code("color.tint()")
-            " slot, no fill, square corners -- select mode's ring around every machinery-managed morph, the resize gesture's hit zone and provisional ghost"
+            " slot, no fill, square corners -- the windowed posture's ring around every machinery-managed morph (screen chrome in every mode; board morphs in select mode only), the resize gesture's hit zone and provisional ghost. The machinery ring paints five band rects with the top-middle gap where the window bar sits"
             ". The tint reads as available-but-inactive; the selected morph's ring upgrades to "
             text.link(ui.style.ring.tone())
             ". The theme resolves at draw time, so a theme switch recolors every ring."
@@ -12086,7 +12425,7 @@ ui.style.ring.tone(
         text.para([
             "The selected morph's resize-ring style: a 4px stroke in the theme's "
             text.code("color.tone()")
-            " slot, no fill, square corners -- the tone upgrade select mode's ambient tint ring takes when its morph is the selected one"
+            " slot, no fill, square corners -- the tone upgrade the ambient tint ring takes when its morph is the selected one, in either mode (screen chrome is windowed in browse too)"
             ". The theme resolves at draw time, so a theme switch recolors every ring."
         ])
     ])
@@ -12942,15 +13281,11 @@ ui.view.palette(
     db.id("01a2400a-0000-7000-8000-0000000000e4")
     db.doc([
         text.para([
-            "The palette marker: a "
+            "The palette marker (ADR-0251): a "
             text.code("ui.view()")
             "-carried attr whose presence declares the view a mode palette -- the modal interaction's own surface ("
             text.code("ui.screen.mode")
-            "'s rows and actions;"
-            ", decision 8 as amended). The select-mode machinery exempts morphs presenting a palette-carrying view: their presses stay view-bound, so the palette's rows keep dispatching (a masked click could never switch back to browse) and the palette never selects itself, while every other morph -- board and screen alike -- is machinery-managed (selectable at the press, draggable by the move commit, ringed). The value is the attr's own 0-item box; present is the signal."
-        ])
-        text.para([
-            "Data, not machinery hardcoding: the driver's policy reads the marker like any attr, so a future palette is a view that carries it, and non-demo sessions are unaffected."
+            "'s rows and actions). Since the layered posture made screen chrome always windowed and interactive, the marker's ONLY remaining job is selection skip: morphs presenting a palette-carrying view skip the machinery select write on both arms (bar/ring press and body release-inside), so the palette never selects itself. Its bar, ring, move, resize, and view-bound dispatch are ordinary screen-window behavior. The value is the attr's own 0-item box; present is the signal."
         ])
     ])
     db.schema(db.attr())

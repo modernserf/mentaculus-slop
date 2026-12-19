@@ -43,3 +43,7 @@ Four picker mount commands restated the same posture — parent the screen, casc
 ## Amendments
 
 Supersedes ADR-0136's two-stamp close-then-execute posture and generalizes ADR-0150's one-batch pick posture to every pick. Append-only pointers are recorded on ADR-0086, ADR-0135, ADR-0136, ADR-0150, ADR-0157, ADR-0172, ADR-0186, ADR-0187, and the mint/create/label lineage records.
+
+## Amendment (2026-12-19, no mode handoff)
+
+Under [ADR-0251](0251-layered-posture.md) pickers are ordinary screen windows whose rows stay interactive in every mode, so `ui.picker.mount` no longer retracts `ui.screen.mode`; the selection retract-carried handoff and one-stamp pick/close discipline stand.
