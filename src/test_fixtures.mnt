@@ -118,14 +118,12 @@ fixture.editor.state(
             db.datom(state, attr, value)
         then
             batch = []
+        or
+            db.datom(state, attr, old)
+        then
+            batch = [[db.op.retract(), state, attr, old], [db.op.assert(), state, attr, value]]
         else
-            try
-                db.datom(state, attr, old)
-            then
-                batch = [[db.op.retract(), state, attr, old], [db.op.assert(), state, attr, value]]
-            else
-                batch = [[db.op.assert(), state, attr, value]]
-            end
+            batch = [[db.op.assert(), state, attr, value]]
         end
     end
 )
@@ -211,20 +209,16 @@ fixture.editor.deliver(
             ev = ui.event.pointer.down(pt)
         then
             fixture.editor.down(state, pt)
+        or
+            ev = ui.event.pointer.move(pt)
+        then
+            fixture.editor.drag(state, pt)
+        or
+            ev = ui.event.key(text, mods)
+        then
+            fixture.editor.key(state, text, mods)
         else
-            try
-                ev = ui.event.pointer.move(pt)
-            then
-                fixture.editor.drag(state, pt)
-            else
-                try
-                    ev = ui.event.key(text, mods)
-                then
-                    fixture.editor.key(state, text, mods)
-                else
-                    ok()
-                end
-            end
+            ok()
         end
     end
 )
@@ -319,15 +313,13 @@ fixture.chrome(
         then
             ui.screen.of(s, morph)
             db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
+        or
+            event = ui.event.click(_, "browse")
+        then
+            ui.screen.of(s, morph)
+            db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.browse()))
         else
-            try
-                event = ui.event.click(_, "browse")
-            then
-                ui.screen.of(s, morph)
-                db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.browse()))
-            else
-                ok()
-            end
+            ok()
         end
     end
 )
@@ -367,92 +359,84 @@ fixture.surface(
                 ui.section.position() => point(0.0, 0.0)
                 ui.section.size() => size(w, h)
             }, [inner])
+        or
+            mode = "rounded"
+        then
+            tree = ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => fixture.style.round()
+                    ui.rect.surface() => ok()
+                })
+            ])
+        or
+            mode = "inline_round"
+        then
+            tree = ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => {
+                        ui.style.fill_color() => color.background()
+                        ui.style.corner_radius() => [6.0, 6.0]
+                    }
+                    ui.rect.surface() => ok()
+                })
+            ])
+        or
+            mode = "multi"
+        then
+            tree = ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(20.0, 20.0)
+                    ui.rect.style() => ui.style.panel()
+                    ui.rect.surface() => ok()
+                })
+                ui.rect({
+                    ui.rect.position() => point(20.0, 0.0)
+                    ui.rect.size() => size(20.0, 20.0)
+                    ui.rect.style() => ui.style.panel()
+                    ui.rect.surface() => ok()
+                })
+            ])
+        or
+            mode = "malformed"
+        then
+            tree = ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => ui.style.panel()
+                    ui.rect.surface() => "yes"
+                })
+            ])
         else
-            try
-                mode = "rounded"
-            then
-                tree = ui.section({
-                    ui.section.position() => point(0.0, 0.0)
-                    ui.section.size() => size(w, h)
-                }, [
-                    ui.rect({
-                        ui.rect.position() => point(0.0, 0.0)
-                        ui.rect.size() => size(w, h)
-                        ui.rect.style() => fixture.style.round()
-                        ui.rect.surface() => ok()
-                    })
-                ])
-            else
-                try
-                    mode = "inline_round"
-                then
-                    tree = ui.section({
-                        ui.section.position() => point(0.0, 0.0)
-                        ui.section.size() => size(w, h)
-                    }, [
-                        ui.rect({
-                            ui.rect.position() => point(0.0, 0.0)
-                            ui.rect.size() => size(w, h)
-                            ui.rect.style() => {
-                                ui.style.fill_color() => color.background()
-                                ui.style.corner_radius() => [6.0, 6.0]
-                            }
-                            ui.rect.surface() => ok()
-                        })
-                    ])
-                else
-                    try
-                        mode = "multi"
-                    then
-                        tree = ui.section({
-                            ui.section.position() => point(0.0, 0.0)
-                            ui.section.size() => size(w, h)
-                        }, [
-                            ui.rect({
-                                ui.rect.position() => point(0.0, 0.0)
-                                ui.rect.size() => size(20.0, 20.0)
-                                ui.rect.style() => ui.style.panel()
-                                ui.rect.surface() => ok()
-                            })
-                            ui.rect({
-                                ui.rect.position() => point(20.0, 0.0)
-                                ui.rect.size() => size(20.0, 20.0)
-                                ui.rect.style() => ui.style.panel()
-                                ui.rect.surface() => ok()
-                            })
-                        ])
-                    else
-                        try
-                            mode = "malformed"
-                        then
-                            tree = ui.section({
-                                ui.section.position() => point(0.0, 0.0)
-                                ui.section.size() => size(w, h)
-                            }, [
-                                ui.rect({
-                                    ui.rect.position() => point(0.0, 0.0)
-                                    ui.rect.size() => size(w, h)
-                                    ui.rect.style() => ui.style.panel()
-                                    ui.rect.surface() => "yes"
-                                })
-                            ])
-                        else
-                            // "inset": the marked surface inset in the frame
-                            tree = ui.section({
-                                ui.section.position() => point(0.0, 0.0)
-                                ui.section.size() => size(w, h)
-                            }, [
-                                ui.rect({
-                                    ui.rect.position() => point(4.0, 6.0)
-                                    ui.rect.size() => size(w - 8.0, h - 12.0)
-                                    ui.rect.style() => ui.style.panel()
-                                    ui.rect.surface() => ok()
-                                })
-                            ])
-                        end
-                    end
-                end
-            end
+            // "inset": the marked surface inset in the frame
+            tree = ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(4.0, 6.0)
+                    ui.rect.size() => size(w - 8.0, h - 12.0)
+                    ui.rect.style() => ui.style.panel()
+                    ui.rect.surface() => ok()
+                })
+            ])
         end
     end
 )

@@ -155,8 +155,8 @@
       "name": "constant.numeric.integer.mentaculus"
     },
     "keyword": {
-      "comment": "The closed hard-keyword set (ADR-0030(5)): end, for, try, then, else, and. Guarded by src/lexer.rs KEYWORDS via the Rust drift test; the lookahead keeps `end.foo` and `try_one` ordinary identifiers.",
-      "match": "\\b(?:end|for|try|then|else|and)(?![\\w.])",
+      "comment": "The hard-keyword set (ADR-0030(5), amended to seven by ADR-0245): end, for, try, then, else, and, or. Guarded by src/lexer.rs KEYWORDS via the Rust drift test; the lookahead keeps `end.foo` and `try_one` ordinary identifiers.",
+      "match": "\\b(?:end|for|try|then|else|and|or)(?![\\w.])",
       "name": "keyword.control.mentaculus"
     },
     "placeholder": {

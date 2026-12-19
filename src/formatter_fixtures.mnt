@@ -142,4 +142,51 @@ entry.head(
     a
     b
 )
+
+// ADR-0245 try/or chain fixtures: canonical flat chain, broken chain with
+// comments around arm boundaries, else-less chain, an else with extra items
+// plus a nested try (stays nested), and untouched try/and.
+chain.fixture(
+    db.doc([text.para(["ADR-0245 try/or chain fixture."])])
+
+    [out]::
+        try a then b or c then d else e end
+        try a then b or c then d end
+        try
+            first_long_predicate_name_that_forces_the_chain_to_break(one, two, three)
+        then
+            // comment before or
+            second_long_predicate_name_that_forces_the_chain_to_break(four, five, six)
+        or // trailing comment on or
+            third_long_predicate_name_that_forces_the_chain_to_break(seven, eight, nine)
+        then
+            fourth_long_predicate_name_that_forces_the_chain_to_break(ten, eleven, twelve)
+        // comment before else
+        else
+            fifth_long_predicate_name_that_forces_the_chain_to_break(thirteen)
+        end
+        try
+            first_long_predicate_name_that_forces_the_chain_to_break(one, two, three)
+        then
+            second_long_predicate_name_that_forces_the_chain_to_break(four, five, six)
+        or
+            third_long_predicate_name_that_forces_the_chain_to_break(seven, eight, nine)
+        then
+            fourth_long_predicate_name_that_forces_the_chain_to_break(ten, eleven, twelve)
+        end
+        try
+            first_long_predicate_name_that_forces_the_chain_to_break(one, two, three)
+        then
+            second_long_predicate_name_that_forces_the_chain_to_break(four, five, six)
+        else
+            extra_item_one()
+            try still_nested(one) then still_nested_two(two) end
+        end
+        try
+            first_long_predicate_name_that_forces_the_try_and_block_to_break(one)
+        and
+            second_long_predicate_name_that_forces_the_try_and_block_to_break(two)
+        end
+    end
+)
 // trailing EOF comment

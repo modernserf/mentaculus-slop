@@ -306,35 +306,29 @@ db.command(
         then
             db.datom(db.command.edit_buffer(morph, [buf, _, _]))
             cmd = db.command.submit(morph, buf)
+        or
+            event = ui.event.click(_, tag)
+        then
+            db.datom(preset, db.ident(), tag)
+            db.datom(db.schema(preset, ui.button.preset()))
+            cmd = ui.view.param.set(morph, db.command.button_style(), preset)
+        or
+            db.datom(db.command.edit_buffer(morph, [buf, c, a]))
+        then
+            ui.field.edit([nb, nc, na], buf, c, a, event, ui.input.body.text())
+            cmd = db.command.edit(morph, nb, nc, na)
+        or
+            event = ui.event.pointer.down(point(x, y))
+        then
+            y >= 22.0
+            y < 42.0
+            x >= 12.0
+            x < 124.0
+            db.command.label_of(label, morph)
+            ui.field.index.at(i, x - 16.0, ui.input.body.text(), label)
+            cmd = db.command.edit(morph, label, i, i)
         else
-            try
-                event = ui.event.click(_, tag)
-            then
-                db.datom(preset, db.ident(), tag)
-                db.datom(db.schema(preset, ui.button.preset()))
-                cmd = ui.view.param.set(morph, db.command.button_style(), preset)
-            else
-                try
-                    db.datom(db.command.edit_buffer(morph, [buf, c, a]))
-                then
-                    ui.field.edit([nb, nc, na], buf, c, a, event, ui.input.body.text())
-                    cmd = db.command.edit(morph, nb, nc, na)
-                else
-                    try
-                        event = ui.event.pointer.down(point(x, y))
-                    then
-                        y >= 22.0
-                        y < 42.0
-                        x >= 12.0
-                        x < 124.0
-                        db.command.label_of(label, morph)
-                        ui.field.index.at(i, x - 16.0, ui.input.body.text(), label)
-                        cmd = db.command.edit(morph, label, i, i)
-                    else
-                        fail()
-                    end
-                end
-            end
+            fail()
         end
     end
 
@@ -637,14 +631,12 @@ db.command.execute(
             n = 0
         then
             fail()
+        or
+            n = 1
+        then
+            batches = [batch]
         else
-            try
-                n = 1
-            then
-                batches = [batch]
-            else
-                throw(db.error.type_mismatch("one batch", batches))
-            end
+            throw(db.error.type_mismatch("one batch", batches))
         end
         db.command.commit(tx, cmd, batch)
     end
@@ -2081,61 +2073,51 @@ db.entity.editor(
             event = ui.event.click(_, "add")
         then
             db.command.execute(_, db.entity.editor.add(morph))
-        else
+        or
+            event = ui.event.click(_, "save")
+        then
+            catch(
+                db.error(err):: db.command.execute(_, db.entity.editor.reject(morph, err)) end
+                [db.command.execute(_, db.entity.editor.submit(morph))]
+            )
+        or
+            event = ui.event.click(_, "reset")
+        then
+            db.command.execute(_, db.entity.editor.reset(morph))
+        or
+            event = ui.event.pointer.down(pt)
+        then
+            ui.focus(morph)
+            db.entity.editor.rows.of(rows0, morph)
+            point(px, _) = pt
             try
-                event = ui.event.click(_, "save")
+                db.entity.editor.press([rows, focus], rows0, pt, px)
             then
-                catch(
-                    db.error(err):: db.command.execute(_, db.entity.editor.reject(morph, err)) end
-                    [db.command.execute(_, db.entity.editor.submit(morph))]
-                )
+                db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
             else
-                try
-                    event = ui.event.click(_, "reset")
-                then
-                    db.command.execute(_, db.entity.editor.reset(morph))
-                else
-                    try
-                        event = ui.event.pointer.down(pt)
-                    then
-                        ui.focus(morph)
-                        db.entity.editor.rows.of(rows0, morph)
-                        point(px, _) = pt
-                        try
-                            db.entity.editor.press([rows, focus], rows0, pt, px)
-                        then
-                            db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
-                        else
-                            ok()
-                        end
-                    else
-                        try
-                            event = ui.event.pointer.move(pt)
-                        then
-                            db.entity.editor.rows.of(rows0, morph)
-                            point(px2, _) = pt
-                            try
-                                db.entity.editor.drag([rows, focus], rows0, pt, px2)
-                            then
-                                db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
-                            else
-                                ok()
-                            end
-                        else
-                            try
-                                event = ui.event.key(text, mods)
-                            then
-                                ui.view.param.of(f0, morph, db.entity.editor.focus())
-                                db.entity.editor.rows.of(rows0, morph)
-                                db.entity.editor.key([rows, focus], rows0, f0, text, mods)
-                                db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
-                            else
-                                ok()
-                            end
-                        end
-                    end
-                end
+                ok()
             end
+        or
+            event = ui.event.pointer.move(pt)
+        then
+            db.entity.editor.rows.of(rows0, morph)
+            point(px2, _) = pt
+            try
+                db.entity.editor.drag([rows, focus], rows0, pt, px2)
+            then
+                db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
+            else
+                ok()
+            end
+        or
+            event = ui.event.key(text, mods)
+        then
+            ui.view.param.of(f0, morph, db.entity.editor.focus())
+            db.entity.editor.rows.of(rows0, morph)
+            db.entity.editor.key([rows, focus], rows0, f0, text, mods)
+            db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
+        else
+            ok()
         end
     end
 )
@@ -4287,8 +4269,12 @@ db.label_of(
             db.datom(e, db.label(), s)
         then
             ok()
+        or
+            db.datom(e, db.ident(), s)
+        then
+            ok()
         else
-            try db.datom(e, db.ident(), s) then ok() else string.render(s, e) end
+            string.render(s, e)
         end
     end
 
@@ -4512,8 +4498,12 @@ db.qualified_label(
                     l = i
                 then
                     s = l
+                or
+                    l = ""
+                then
+                    s = i
                 else
-                    try l = "" then s = i else string.concat(s, l, @string.concat(" - ", i)) end
+                    string.concat(s, l, @string.concat(" - ", i))
                 end
             else
                 s = l
@@ -4879,14 +4869,12 @@ db.query.label_of(
             db.datom(db.query.label(morph, lf))
         then
             apply([s, row], lf)
+        or
+            db.datom(db.doc(row, d))
+        then
+            try string(d) then s = d else s = "" end
         else
-            try
-                db.datom(db.doc(row, d))
-            then
-                try string(d) then s = d else s = "" end
-            else
-                s = ""
-            end
+            s = ""
         end
     end
 
@@ -5510,8 +5498,12 @@ db.tx.compensation(
                     c_live = 1
                 then
                     try u_live = 0 then op = [db.op.retract(), e, a, v] else fail() end
+                or
+                    u_live = 1
+                then
+                    op = [db.op.assert(), e, a, v]
                 else
-                    try u_live = 1 then op = [db.op.assert(), e, a, v] else fail() end
+                    fail()
                 end
             end
         )

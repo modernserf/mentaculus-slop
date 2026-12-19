@@ -43,3 +43,5 @@ Commit: `try-or: the or guard-chain syntax and corpus reformat`
 - `src/lexer.rs`, `src/parser.rs`, `src/formatter.rs`, `src/formatter_fixtures.mnt`, `src/test_fixtures.mnt`; `mnt/stdlib/*.mnt`, `mnt/demo.mnt` (the one-time reformat); `docs/language.md`, `.agents/skills/mentaculus-code/references/syntax-cheatsheet.md`, `editors/vscode/syntaxes/mentaculus.tmLanguage.json`.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 - The `mnt/` corpus edits are formatter churn plus no semantic change; the usual caveat applies if another workstream is mid-flight on `mnt/` edits.
+
+Status: merged into main on 2026-12-19.

@@ -1786,15 +1786,13 @@ ui.element.size(
             map.get(ok(out), props, ui.section.size())
         then
             ok()
+        or
+            el = ui.rect(rprops)
+            map.get(ok(out), rprops, ui.rect.size())
+        then
+            ok()
         else
-            try
-                el = ui.rect(rprops)
-                map.get(ok(out), rprops, ui.rect.size())
-            then
-                ok()
-            else
-                throw(db.error.type_mismatch("a size-carrying element", el))
-            end
+            throw(db.error.type_mismatch("a size-carrying element", el))
         end
     end
 
@@ -2255,16 +2253,14 @@ ui.field.backspace(
         then
             ui.field.splice(spliced, s, lo, hi, "")
             caret = lo
+        or
+            lo > 0
+        then
+            ui.field.splice(spliced, s, lo - 1, lo, "")
+            caret = lo - 1
         else
-            try
-                lo > 0
-            then
-                ui.field.splice(spliced, s, lo - 1, lo, "")
-                caret = lo - 1
-            else
-                spliced = s
-                caret = lo
-            end
+            spliced = s
+            caret = lo
         end
         out = [spliced, caret, caret]
     end
@@ -2302,8 +2298,12 @@ ui.field.delete(
             hi > lo
         then
             ui.field.splice(spliced, s, lo, hi, "")
+        or
+            c < n
+        then
+            ui.field.splice(spliced, s, c, c + 1, "")
         else
-            try c < n then ui.field.splice(spliced, s, c, c + 1, "") else spliced = s end
+            spliced = s
         end
         out = [spliced, lo, lo]
     end
@@ -2359,48 +2359,36 @@ ui.field.edit(
                 text = "backspace"
             then
                 ui.field.backspace(out, s, c, a)
-            else
-                try
-                    text = "delete"
-                then
-                    ui.field.delete(out, s, c, a)
-                else
-                    try
-                        text = "arrow_left"
-                    then
-                        ui.field.move(out, s, c, a, -1)
-                    else
-                        try
-                            text = "arrow_right"
-                        then
-                            ui.field.move(out, s, c, a, 1)
-                        else
-                            try
-                                ui.field.insertable(text, mods)
-                            then
-                                ui.field.insert(out, s, c, a, text)
-                            else
-                                out = [s, c, a]
-                            end
-                        end
-                    end
-                end
-            end
-        else
-            try
-                ev = ui.event.pointer.down(point(px, _))
+            or
+                text = "delete"
             then
-                ui.field.index.at(i, px, style, s)
-                out = [s, i, i]
+                ui.field.delete(out, s, c, a)
+            or
+                text = "arrow_left"
+            then
+                ui.field.move(out, s, c, a, -1)
+            or
+                text = "arrow_right"
+            then
+                ui.field.move(out, s, c, a, 1)
+            or
+                ui.field.insertable(text, mods)
+            then
+                ui.field.insert(out, s, c, a, text)
             else
-                try
-                    ev = ui.event.pointer.move(point(mx, _))
-                then
-                    out = [s, @ui.field.index.at(mx, style, s), a]
-                else
-                    out = [s, c, a]
-                end
+                out = [s, c, a]
             end
+        or
+            ev = ui.event.pointer.down(point(px, _))
+        then
+            ui.field.index.at(i, px, style, s)
+            out = [s, i, i]
+        or
+            ev = ui.event.pointer.move(point(mx, _))
+        then
+            out = [s, @ui.field.index.at(mx, style, s), a]
+        else
+            out = [s, c, a]
         end
     end
 
@@ -2599,7 +2587,7 @@ ui.field.move(
     [out, s, c, _a, delta]::
         string.length(n, s)
         moved = c + delta
-        try moved < 0 then caret = 0 else try moved > n then caret = n else caret = moved end end
+        try moved < 0 then caret = 0 or moved > n then caret = n else caret = moved end
         out = [s, caret, caret]
     end
 
@@ -3003,17 +2991,15 @@ ui.font.character.set.offset(
             db.datom(ui.font.character.offset(ch, offset))
         then
             batch = []
+        or
+            db.datom(ui.font.character.offset(ch, old))
+        then
+            batch = [
+                [db.op.retract(), ch, ui.font.character.offset(), old]
+                [db.op.assert(), ch, ui.font.character.offset(), offset]
+            ]
         else
-            try
-                db.datom(ui.font.character.offset(ch, old))
-            then
-                batch = [
-                    [db.op.retract(), ch, ui.font.character.offset(), old]
-                    [db.op.assert(), ch, ui.font.character.offset(), offset]
-                ]
-            else
-                batch = [[db.op.assert(), ch, ui.font.character.offset(), offset]]
-            end
+            batch = [[db.op.assert(), ch, ui.font.character.offset(), offset]]
         end
     end
 
@@ -3067,17 +3053,15 @@ ui.font.character.set.width(
             db.datom(ui.font.character.width(ch, width))
         then
             batch = []
+        or
+            db.datom(ui.font.character.width(ch, old))
+        then
+            batch = [
+                [db.op.retract(), ch, ui.font.character.width(), old]
+                [db.op.assert(), ch, ui.font.character.width(), width]
+            ]
         else
-            try
-                db.datom(ui.font.character.width(ch, old))
-            then
-                batch = [
-                    [db.op.retract(), ch, ui.font.character.width(), old]
-                    [db.op.assert(), ch, ui.font.character.width(), width]
-                ]
-            else
-                batch = [[db.op.assert(), ch, ui.font.character.width(), width]]
-            end
+            batch = [[db.op.assert(), ch, ui.font.character.width(), width]]
         end
     end
 
@@ -3573,8 +3557,12 @@ ui.font.spec(
             list.first(st, native)
         then
             spec = [label, ok(st)]
+        or
+            list.first(st, styles)
+        then
+            spec = [label, ok(st)]
         else
-            try list.first(st, styles) then spec = [label, ok(st)] else spec = [label, fail()] end
+            spec = [label, fail()]
         end
     end
 
@@ -3826,14 +3814,12 @@ ui.input.body(
             focused_read = ok(ok())
         then
             fprops = fprops0
+        or
+            focused_read = ok(fail())
+        then
+            map.remove(fprops, fprops0, ui.section.caret())
         else
-            try
-                focused_read = ok(fail())
-            then
-                map.remove(fprops, fprops0, ui.section.caret())
-            else
-                fprops = fprops0
-            end
+            fprops = fprops0
         end
         // the tag (ADR-0159): stamped on the field section -- the capture
         // and caret carrier -- absent = untagged, delivery-neutral
@@ -4059,14 +4045,12 @@ ui.input.headline(
             focused_read = ok(ok())
         then
             fprops = fprops0
+        or
+            focused_read = ok(fail())
+        then
+            map.remove(fprops, fprops0, ui.section.caret())
         else
-            try
-                focused_read = ok(fail())
-            then
-                map.remove(fprops, fprops0, ui.section.caret())
-            else
-                fprops = fprops0
-            end
+            fprops = fprops0
         end
         // the tag (ADR-0159): stamped on the field section -- the capture
         // and caret carrier -- absent = untagged, delivery-neutral
@@ -4620,14 +4604,12 @@ ui.layout(
             then
                 spread = extent_main - total
                 leading = spread / 2.0
+            or
+                j_hit = ok(ui.justify.end())
+            then
+                leading = extent_main - total
             else
-                try
-                    j_hit = ok(ui.justify.end())
-                then
-                    leading = extent_main - total
-                else
-                    leading = 0.0
-                end
+                leading = 0.0
             end
         else
             extent_main = total
@@ -4650,15 +4632,13 @@ ui.layout(
                 then
                     map.put(cp2, cp, ui.section.position(), at)
                     kid = ui.section(cp2, ckids)
+                or
+                    c = ui.rect(rp)
+                then
+                    map.put(rp2, rp, ui.rect.position(), at)
+                    kid = ui.rect(rp2)
                 else
-                    try
-                        c = ui.rect(rp)
-                    then
-                        map.put(rp2, rp, ui.rect.position(), at)
-                        kid = ui.rect(rp2)
-                    else
-                        throw(db.error.type_mismatch("a size-carrying element", c))
-                    end
+                    throw(db.error.type_mismatch("a size-carrying element", c))
                 end
                 st2 = [cur + main_len + gap, rest2]
             end
@@ -5601,34 +5581,28 @@ ui.morph.presenting(
         then
             db.datom(ui.screen.origin(screen, point(ox, oy)))
             offset = point(-ox, -oy)
+        or
+            db.datom(ui.screen.board(entity, _))
+        then
+            screen = entity
+            offset = point(0.0, 0.0)
+        or
+            list.member(entity, seen)
+        then
+            fail()
+        or
+            db.datom(ui.morph.parent(entity, parent))
+        then
+            ui.morph.presenting(screen, offset, parent, seen)
         else
-            try
-                db.datom(ui.screen.board(entity, _))
-            then
-                screen = entity
-                offset = point(0.0, 0.0)
-            else
-                try
-                    list.member(entity, seen)
-                then
-                    fail()
-                else
-                    try
-                        db.datom(ui.morph.parent(entity, parent))
-                    then
-                        ui.morph.presenting(screen, offset, parent, seen)
-                    else
-                        list.cons(seen2, entity, seen)
-                        db.datom(e, ui.morph.view(), ui.board())
-                        db.datom(e, ui.morph.value(), entity)
-                        db.datom(ui.morph.parent(e, container))
-                        db.datom(ui.morph.position(e, point(ex, ey)))
-                        ui.view.param.of(point(vx, vy), e, ui.board.viewport())
-                        ui.morph.presenting(screen, point(cx, cy), container, seen2)
-                        offset = point(cx + ex + 1.0 - vx, cy + ey + 1.0 - vy)
-                    end
-                end
-            end
+            list.cons(seen2, entity, seen)
+            db.datom(e, ui.morph.view(), ui.board())
+            db.datom(e, ui.morph.value(), entity)
+            db.datom(ui.morph.parent(e, container))
+            db.datom(ui.morph.position(e, point(ex, ey)))
+            ui.view.param.of(point(vx, vy), e, ui.board.viewport())
+            ui.morph.presenting(screen, point(cx, cy), container, seen2)
+            offset = point(cx + ex + 1.0 - vx, cy + ey + 1.0 - vy)
         end
     end
 
@@ -6547,14 +6521,12 @@ ui.picker.query(
             np = ni + 1
         then
             out = q
+        or
+            np = ni + 2
+        then
+            box(out, head, @list.append([subject], items))
         else
-            try
-                np = ni + 2
-            then
-                box(out, head, @list.append([subject], items))
-            else
-                throw(db.error.type_mismatch("the query's full item list", q))
-            end
+            throw(db.error.type_mismatch("the query's full item list", q))
         end
     end
 
@@ -6701,8 +6673,12 @@ ui.picker.row_label(
             ui.view.param.of(lf, morph, ui.picker.label())
         then
             apply([s, row], lf)
+        or
+            db.datom(db.label(row, s))
+        then
+            ok()
         else
-            try db.datom(db.label(row, s)) then ok() else s = "?" end
+            s = "?"
         end
     end
 
@@ -6970,14 +6946,12 @@ ui.picker.run(
             n = 0
         then
             fail()
+        or
+            n = 1
+        then
+            batches = [inner]
         else
-            try
-                n = 1
-            then
-                batches = [inner]
-            else
-                throw(db.error.type_mismatch("one batch", batches))
-            end
+            throw(db.error.type_mismatch("one batch", batches))
         end
         ui.picker.fresh(clean_close, @ui.morph.close_batch(picker), inner)
         db.command.commit(_, cmd, @list.append(clean_close, inner))
@@ -8061,14 +8035,12 @@ ui.route.release(
                     [dx, dy] = [0.0, 0.0]
                 then
                     moved = []
+                or
+                    ui.route.release.moved(moved0, tree, gpath, dx, dy)
+                then
+                    moved = moved0
                 else
-                    try
-                        ui.route.release.moved(moved0, tree, gpath, dx, dy)
-                    then
-                        moved = moved0
-                    else
-                        moved = []
-                    end
+                    moved = []
                 end
                 ui.section(gprops, _) = grabber
                 map.get(ok(size(gw, gh)), gprops, ui.section.size())
@@ -8102,15 +8074,13 @@ ui.route.release(
             else
                 deliveries = []
             end
+        or
+            ui.route.hit(path, tree, point, ui.event.pointer.up())
+        then
+            ui.route.local(local, tree, path, point)
+            deliveries = [[path, ui.event.pointer.up(local)]]
         else
-            try
-                ui.route.hit(path, tree, point, ui.event.pointer.up())
-            then
-                ui.route.local(local, tree, path, point)
-                deliveries = [[path, ui.event.pointer.up(local)]]
-            else
-                deliveries = []
-            end
+            deliveries = []
         end
     end
 
@@ -8337,20 +8307,16 @@ ui.route.scroll(
             else
                 deliveries = []
             end
+        or
+            ui.route.hit(path, tree, point, ui.event.scrolled())
+        then
+            deliveries = [[path, ui.event.scrolled(origin)]]
+        or
+            fallback = ok(fpath)
+        then
+            deliveries = [[fpath, ui.event.scrolled(origin)]]
         else
-            try
-                ui.route.hit(path, tree, point, ui.event.scrolled())
-            then
-                deliveries = [[path, ui.event.scrolled(origin)]]
-            else
-                try
-                    fallback = ok(fpath)
-                then
-                    deliveries = [[fpath, ui.event.scrolled(origin)]]
-                else
-                    deliveries = []
-                end
-            end
+            deliveries = []
         end
     end
 
@@ -8453,19 +8419,17 @@ ui.screen.advance(
                 front = [b for range.to(i, 0, np1), list.at(b, H, i)]
                 out = [@list.append(front, [board]), np1]
             end
+        or
+            kind = ui.screen.back()
+        then
+            p > 0
+            i = p - 1
+            out = [H, i]
         else
-            try
-                kind = ui.screen.back()
-            then
-                p > 0
-                i = p - 1
-                out = [H, i]
-            else
-                kind = ui.screen.forward()
-                p + 1 < @list.length(H)
-                i = p + 1
-                out = [H, i]
-            end
+            kind = ui.screen.forward()
+            p + 1 < @list.length(H)
+            i = p + 1
+            out = [H, i]
         end
     end
 
@@ -8983,17 +8947,15 @@ ui.screen.mode.set(
             db.datom(ui.screen.mode(scr, mode))
         then
             batch = []
+        or
+            db.datom(ui.screen.mode(scr, old))
+        then
+            batch = [
+                [db.op.retract(), scr, ui.screen.mode(), old]
+                [db.op.assert(), scr, ui.screen.mode(), mode]
+            ]
         else
-            try
-                db.datom(ui.screen.mode(scr, old))
-            then
-                batch = [
-                    [db.op.retract(), scr, ui.screen.mode(), old]
-                    [db.op.assert(), scr, ui.screen.mode(), mode]
-                ]
-            else
-                batch = [[db.op.assert(), scr, ui.screen.mode(), mode]]
-            end
+            batch = [[db.op.assert(), scr, ui.screen.mode(), mode]]
         end
     end
 
@@ -9113,14 +9075,12 @@ ui.screen.move(
             else
                 hist_moves = []
             end
+        or
+            ui.screen.advance(new, [[], 0], kind, board)
+        then
+            hist_moves = [[db.op.assert(), screen, ui.screen.history(), new]]
         else
-            try
-                ui.screen.advance(new, [[], 0], kind, board)
-            then
-                hist_moves = [[db.op.assert(), screen, ui.screen.history(), new]]
-            else
-                hist_moves = []
-            end
+            hist_moves = []
         end
         list.append(batch, @list.append(board_moves, origin_moves), hist_moves)
     end
@@ -9387,20 +9347,16 @@ ui.screen.presenting(
             db.datom(ui.screen.board(out, entity))
         then
             ok()
+        or
+            db.datom(ui.screen.board(entity, _))
+        then
+            out = entity
+        or
+            db.datom(ui.morph.parent(entity, parent))
+        then
+            ui.screen.presenting(out, parent)
         else
-            try
-                db.datom(ui.screen.board(entity, _))
-            then
-                out = entity
-            else
-                try
-                    db.datom(ui.morph.parent(entity, parent))
-                then
-                    ui.screen.presenting(out, parent)
-                else
-                    fail()
-                end
-            end
+            fail()
         end
     end
 
@@ -9537,17 +9493,15 @@ ui.screen.set_theme(
             db.datom(ui.screen.theme(scr, theme))
         then
             batch = []
+        or
+            db.datom(ui.screen.theme(scr, old))
+        then
+            batch = [
+                [db.op.retract(), scr, ui.screen.theme(), old]
+                [db.op.assert(), scr, ui.screen.theme(), theme]
+            ]
         else
-            try
-                db.datom(ui.screen.theme(scr, old))
-            then
-                batch = [
-                    [db.op.retract(), scr, ui.screen.theme(), old]
-                    [db.op.assert(), scr, ui.screen.theme(), theme]
-                ]
-            else
-                batch = [[db.op.assert(), scr, ui.screen.theme(), theme]]
-            end
+            batch = [[db.op.assert(), scr, ui.screen.theme(), theme]]
         end
     end
 
@@ -9599,17 +9553,15 @@ ui.screen.set_volume(
                 db.datom(ui.screen.volume(scr, v))
             then
                 batch = []
+            or
+                db.datom(ui.screen.volume(scr, old))
+            then
+                batch = [
+                    [db.op.retract(), scr, ui.screen.volume(), old]
+                    [db.op.assert(), scr, ui.screen.volume(), v]
+                ]
             else
-                try
-                    db.datom(ui.screen.volume(scr, old))
-                then
-                    batch = [
-                        [db.op.retract(), scr, ui.screen.volume(), old]
-                        [db.op.assert(), scr, ui.screen.volume(), v]
-                    ]
-                else
-                    batch = [[db.op.assert(), scr, ui.screen.volume(), v]]
-                end
+                batch = [[db.op.assert(), scr, ui.screen.volume(), v]]
             end
         else
             fail()
@@ -9805,21 +9757,19 @@ ui.screen.spring.hold(
             db.datom(ui.screen.mode(scr, ui.screen.mode.select()))
         then
             batch = []
+        or
+            db.datom(ui.screen.mode(scr, old))
+        then
+            batch = [
+                [db.op.assert(), scr, ui.screen.spring(), ui.screen.spring()]
+                [db.op.retract(), scr, ui.screen.mode(), old]
+                [db.op.assert(), scr, ui.screen.mode(), ui.screen.mode.select()]
+            ]
         else
-            try
-                db.datom(ui.screen.mode(scr, old))
-            then
-                batch = [
-                    [db.op.assert(), scr, ui.screen.spring(), ui.screen.spring()]
-                    [db.op.retract(), scr, ui.screen.mode(), old]
-                    [db.op.assert(), scr, ui.screen.mode(), ui.screen.mode.select()]
-                ]
-            else
-                batch = [
-                    [db.op.assert(), scr, ui.screen.spring(), ui.screen.spring()]
-                    [db.op.assert(), scr, ui.screen.mode(), ui.screen.mode.select()]
-                ]
-            end
+            batch = [
+                [db.op.assert(), scr, ui.screen.spring(), ui.screen.spring()]
+                [db.op.assert(), scr, ui.screen.mode(), ui.screen.mode.select()]
+            ]
         end
     end
 
@@ -10527,7 +10477,7 @@ ui.slider.thumb_x(
         then
             x = 0.0
         else
-            try v < mn then cv = mn else try v > last then cv = last else cv = v end end
+            try v < mn then cv = mn or v > last then cv = last else cv = v end
             x = (cv - mn) * (width - 8.0) / (last - mn)
         end
     end
@@ -11520,15 +11470,13 @@ ui.view.complete(
             n_params = n_items + 1
         then
             out = value
+        or
+            n_params = n_items + 2
+        then
+            list.append(with_subject, [@ui.screen.of(morph)], items)
+            box(out, head, with_subject)
         else
-            try
-                n_params = n_items + 2
-            then
-                list.append(with_subject, [@ui.screen.of(morph)], items)
-                box(out, head, with_subject)
-            else
-                throw(db.error.type_mismatch("the value's full item list", value))
-            end
+            throw(db.error.type_mismatch("the value's full item list", value))
         end
     end
 

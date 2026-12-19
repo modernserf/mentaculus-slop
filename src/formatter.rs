@@ -578,11 +578,18 @@ impl<'a> Formatter<'a> {
                 then_block,
                 else_block,
             } => {
+                let (arms, final_else) =
+                    flatten_try_chain(try_block, then_block, else_block.as_deref());
                 let mut s = String::from("try");
-                s.push_str(&self.flat_try_body(try_block));
-                s.push_str(" then");
-                s.push_str(&self.flat_try_body(then_block));
-                if let Some(eb) = else_block {
+                for (i, (tb, nb)) in arms.iter().enumerate() {
+                    if i > 0 {
+                        s.push_str(" or");
+                    }
+                    s.push_str(&self.flat_try_body(tb));
+                    s.push_str(" then");
+                    s.push_str(&self.flat_try_body(nb));
+                }
+                if let Some(eb) = final_else {
                     s.push_str(" else");
                     s.push_str(&self.flat_try_body(eb));
                 }
@@ -923,13 +930,9 @@ impl<'a> Formatter<'a> {
                 then_block,
                 else_block,
             } => {
-                self.format_try_broken(
-                    lo,
-                    hi,
-                    std::slice::from_ref(try_block),
-                    Some((then_block.as_slice(), else_block.as_deref())),
-                    indent,
-                );
+                let (arms, final_else) =
+                    flatten_try_chain(try_block, then_block, else_block.as_deref());
+                self.format_try_chain_broken(lo, hi, &arms, final_else, indent);
             }
         }
     }
@@ -1119,6 +1122,151 @@ impl<'a> Formatter<'a> {
         None
     }
 
+    fn block_bounds(&self, block: &[Spanned<Ast>]) -> Option<(usize, usize)> {
+        let first = block.first()?;
+        let last = block.last()?;
+        Some((self.range(first.span).0, self.range(last.span).1))
+    }
+
+    fn emit_skipped_leading(&mut self, skipped: &[usize], indent: usize) {
+        for &idx in skipped {
+            self.emit_leading(idx, indent);
+        }
+    }
+
+    fn write_skipped_trailing(&mut self, skipped: &[usize], indent: usize, follow_indent: usize) {
+        for &idx in skipped {
+            if let Some(c) = self.trailing[idx].clone() {
+                if !self.printer.line_comment && self.printer.line_open {
+                    self.printer.write_text(" ", indent);
+                    self.printer.write_text(&c, indent);
+                } else {
+                    self.printer.break_to(follow_indent);
+                    self.printer.write_text(&c, follow_indent);
+                }
+                self.printer.line_comment = true;
+            }
+        }
+    }
+
+    /// Emit a canonical chain keyword that has no source token (the `or` that
+    /// replaces a nested `else try` boundary, or a keyword whose source
+    /// spelling was dropped), re-homing the comments attached to the dropped
+    /// tokens around it (ADR-0235 attachment, ADR-0245 canonicalization).
+    fn write_synthesized_keyword(&mut self, text: &str, skipped: &[usize], indent: usize) {
+        self.emit_skipped_leading(skipped, indent);
+        self.printer.break_to(indent);
+        self.printer.write_text(text, indent);
+        // Any trailing comment beyond the first lands on the next body line
+        // (one level deeper), matching where a re-attached forward comment
+        // prints on the next format pass.
+        self.write_skipped_trailing(skipped, indent, indent + INDENT);
+    }
+
+    /// Write an original keyword token while re-homing comments attached to
+    /// dropped sibling tokens that surrounded it.
+    fn write_keyword_with_skipped(
+        &mut self,
+        idx: usize,
+        skipped_before: &[usize],
+        skipped_after: &[usize],
+        indent: usize,
+    ) {
+        self.emit_skipped_leading(skipped_before, indent);
+        self.write_token(idx, indent);
+        self.write_skipped_trailing(skipped_before, indent, indent + INDENT);
+        self.emit_skipped_leading(skipped_after, indent);
+        self.write_skipped_trailing(skipped_after, indent, indent + INDENT);
+    }
+
+    /// Render a canonical try/then/or/else chain, flattened from any nested
+    /// single-`TryThenElse` else branches (ADR-0245(4)), keyword-anchored at
+    /// `indent` with bodies one level deeper.
+    fn format_try_chain_broken(
+        &mut self,
+        lo: usize,
+        hi: usize,
+        arms: &[(&[Spanned<Ast>], &[Spanned<Ast>])],
+        final_else: Option<&[Spanned<Ast>]>,
+        indent: usize,
+    ) {
+        let body_indent = indent + INDENT;
+        self.printer.break_to(indent);
+        self.write_token(lo, indent);
+        for (i, (try_block, then_block)) in arms.iter().enumerate() {
+            self.format_stray_block(try_block, body_indent, indent);
+            let try_end = self
+                .block_bounds(try_block)
+                .map(|(_, e)| e)
+                .unwrap_or(lo + 1);
+            let then_start = self
+                .block_bounds(then_block)
+                .map(|(s, _)| s)
+                .unwrap_or(hi - 1);
+            let gap: Vec<usize> = (try_end..then_start).collect();
+            let then_idx = gap
+                .iter()
+                .copied()
+                .find(|&j| self.tokens[j].ty == TokType::Then);
+            self.printer.break_to(indent);
+            if let Some(ti) = then_idx {
+                let before: Vec<usize> = gap.iter().copied().filter(|&j| j < ti).collect();
+                let after: Vec<usize> = gap.iter().copied().filter(|&j| j > ti).collect();
+                self.write_keyword_with_skipped(ti, &before, &after, indent);
+            } else {
+                self.write_synthesized_keyword("then", &gap, indent);
+            }
+            self.format_stray_block(then_block, body_indent, indent);
+            let then_end = self
+                .block_bounds(then_block)
+                .map(|(_, e)| e)
+                .unwrap_or(then_start);
+            if let Some((next_try, _)) = arms.get(i + 1) {
+                let next_start = self
+                    .block_bounds(next_try)
+                    .map(|(s, _)| s)
+                    .unwrap_or(hi - 1);
+                let gap: Vec<usize> = (then_end..next_start).collect();
+                self.printer.break_to(indent);
+                if let Some(oi) = gap
+                    .iter()
+                    .copied()
+                    .find(|&j| self.tokens[j].ty == TokType::Or)
+                {
+                    let before: Vec<usize> = gap.iter().copied().filter(|&j| j < oi).collect();
+                    let after: Vec<usize> = gap.iter().copied().filter(|&j| j > oi).collect();
+                    self.write_keyword_with_skipped(oi, &before, &after, indent);
+                } else {
+                    self.write_synthesized_keyword("or", &gap, indent);
+                }
+            } else if let Some(eb) = final_else {
+                let else_start = self.block_bounds(eb).map(|(s, _)| s).unwrap_or(hi - 1);
+                let gap: Vec<usize> = (then_end..else_start).collect();
+                self.printer.break_to(indent);
+                if let Some(ei) = gap
+                    .iter()
+                    .copied()
+                    .find(|&j| self.tokens[j].ty == TokType::Else)
+                {
+                    let before: Vec<usize> = gap.iter().copied().filter(|&j| j < ei).collect();
+                    let after: Vec<usize> = gap.iter().copied().filter(|&j| j > ei).collect();
+                    self.write_keyword_with_skipped(ei, &before, &after, indent);
+                } else {
+                    self.write_synthesized_keyword("else", &gap, indent);
+                }
+                self.format_stray_block(eb, body_indent, indent);
+                let eb_end = self.block_bounds(eb).map(|(_, e)| e).unwrap_or(else_start);
+                let skipped: Vec<usize> = (eb_end..hi - 1).collect();
+                self.printer.break_to(indent);
+                self.write_keyword_with_skipped(hi - 1, &skipped, &[], indent);
+            } else {
+                let skipped: Vec<usize> = (then_end..hi - 1).collect();
+                self.printer.break_to(indent);
+                self.write_keyword_with_skipped(hi - 1, &skipped, &[], indent);
+            }
+        }
+    }
+
     fn format_try_broken(
         &mut self,
         lo: usize,
@@ -1251,6 +1399,38 @@ impl<'a> Formatter<'a> {
             self.format_node(operand, indent, false);
         }
     }
+}
+
+/// Linearize a try/then chain: every else block that is exactly one
+/// `TryThenElse` flattens into an `or` arm, recursively (ADR-0245(4)). Returns
+/// the arms in order plus the remaining terminal else block (if any).
+fn flatten_try_chain<'n>(
+    try_block: &'n [Spanned<Ast>],
+    then_block: &'n [Spanned<Ast>],
+    else_block: Option<&'n [Spanned<Ast>]>,
+) -> (
+    Vec<(&'n [Spanned<Ast>], &'n [Spanned<Ast>])>,
+    Option<&'n [Spanned<Ast>]>,
+) {
+    let mut arms = vec![(try_block, then_block)];
+    let mut terminal = else_block;
+    while let Some(block) = terminal {
+        if block.len() != 1 {
+            break;
+        }
+        if let Ast::TryThenElse {
+            try_block: tb,
+            then_block: nb,
+            else_block: eb,
+        } = &block[0].node
+        {
+            arms.push((tb.as_slice(), nb.as_slice()));
+            terminal = eb.as_deref();
+        } else {
+            break;
+        }
+    }
+    (arms, terminal)
 }
 
 fn op_precedence(op: &str) -> u8 {
@@ -1596,8 +1776,70 @@ mod tests {
         assert!(out.contains("            fifth_long_element_name,\n            -1\n"));
         // Entry head is the operator token itself.
         assert!(out.contains("+(\n    sum\n    a\n    b\n)\n"));
+        // ADR-0245: canonical flat chains, keyword-anchored broken chains
+        // with comments around arm boundaries, else-less chains, and the
+        // nested-non-single else staying nested.
+        assert!(out.contains("        try a then b or c then d else e end\n"));
+        assert!(out.contains("        try a then b or c then d end\n"));
+        assert!(out.contains("            // comment before or\n"));
+        assert!(out.contains("        or // trailing comment on or\n"));
+        assert!(out.contains("        // comment before else\n        else\n"));
+        assert!(out.contains("            extra_item_one()\n            try still_nested(one) then still_nested_two(two) end\n"));
+        assert!(out.contains("            first_long_predicate_name_that_forces_the_try_and_block_to_break(one)\n        and\n"));
         // Trailing EOF comment is preserved.
         assert!(out.trim_end().ends_with("// trailing EOF comment"));
+    }
+
+    #[test]
+    fn try_or_chain_canonicalizes_nested_and_preserves_comments() {
+        // ADR-0245(4): a single-TryThenElse else branch flattens recursively
+        // into `or` arms; the nested spelling is legal but non-canonical.
+        let flat = |src: &str| format_source(src).unwrap_or_else(|e| panic!("{src}: {e}"));
+        assert_eq!(
+            flat("try a then b or c then d else e end"),
+            "try a then b or c then d else e end\n"
+        );
+        assert_eq!(
+            flat("try a then b else try c then d else e end end"),
+            "try a then b or c then d else e end\n"
+        );
+        assert_eq!(
+            flat("try a then b or c then d or e then f end"),
+            "try a then b or c then d or e then f end\n"
+        );
+        assert_eq!(
+            flat("try a then b else try c then d or e then f end end"),
+            "try a then b or c then d or e then f end\n"
+        );
+        // Value equality (parse_top key) and idempotence for the nested
+        // canonicalization; token equality is intentionally not preserved
+        // when the canonical spelling drops nested `else`/`try`/`end`.
+        let nested = "try a then b else try c then d else e end end";
+        let formatted = flat(nested);
+        assert_eq!(top_key(nested), top_key(&formatted), "nested value changed");
+        assert_eq!(flat(&formatted), formatted, "not idempotent");
+
+        // Comments around arm boundaries survive canonicalization.
+        let commented = "try a then b else // outer sideways\n // before inner try\n try c then d else e end end";
+        let once = flat(commented);
+        assert_eq!(
+            flat(&once),
+            once,
+            "comment canonicalization not idempotent:\n{once}"
+        );
+        assert!(once.contains("// outer sideways"));
+        assert!(once.contains("// before inner try"));
+
+        // An else with extra items plus a try stays nested (not flattened).
+        let mixed = flat("try a then b else extra() try c then d end end");
+        assert!(mixed.contains("else"));
+        assert!(mixed.contains("extra()"));
+        assert!(mixed.contains("try c then d end"));
+        assert_eq!(
+            top_key("try a then b else extra() try c then d end end"),
+            top_key(&mixed)
+        );
+        assert_eq!(flat(&mixed), mixed);
     }
 
     #[test]

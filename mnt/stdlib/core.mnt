@@ -405,8 +405,12 @@ boolean(
             n > 1
         then
             throw(db.error.multiple_solutions(n))
+        or
+            n = 1
+        then
+            out = ok()
         else
-            try n = 1 then out = ok() else out = fail() end
+            out = fail()
         end
     end
 
@@ -2852,8 +2856,13 @@ option(
             n > 1
         then
             throw(db.error.multiple_solutions(n))
+        or
+            n = 1
+        then
+            apply([value], predicate)
+            out = ok(value)
         else
-            try n = 1 then apply([value], predicate), out = ok(value) else out = fail() end
+            out = fail()
         end
     end
 
@@ -3762,22 +3771,24 @@ range(
             lt = "int"
         then
             ok()
+        or
+            lt = "var"
+        then
+            throw(db.error.type_mismatch("number", "var"))
         else
-            try
-                lt = "var"
-            then
-                throw(db.error.type_mismatch("number", "var"))
-            else
-                throw(db.error.type_mismatch("range", t))
-            end
+            throw(db.error.type_mismatch("range", t))
         end
         value.type_name(ht, hi)
         try
             ht = "int"
         then
             ok()
+        or
+            ht = "var"
+        then
+            ok()
         else
-            try ht = "var" then ok() else throw(db.error.type_mismatch("range", t)) end
+            throw(db.error.type_mismatch("range", t))
         end
         range.to(out, lo, hi)
     end
@@ -3896,8 +3907,13 @@ result(
                     n > 1
                 then
                     throw(db.error.multiple_solutions(n))
+                or
+                    n = 1
+                then
+                    apply([value], predicate)
+                    out = ok(value)
                 else
-                    try n = 1 then apply([value], predicate), out = ok(value) else out = fail() end
+                    out = fail()
                 end
             ]
         )
@@ -4940,16 +4956,14 @@ string.split(
                         pos = -1
                     then
                         fail()
+                    or
+                        string.find(idx, s, sep, pos)
+                    then
+                        string.slice(piece, s, pos, idx)
+                        next = idx + plen
                     else
-                        try
-                            string.find(idx, s, sep, pos)
-                        then
-                            string.slice(piece, s, pos, idx)
-                            next = idx + plen
-                        else
-                            string.slice(piece, s, pos, slen)
-                            next = -1
-                        end
+                        string.slice(piece, s, pos, slen)
+                        next = -1
                     end
                 end
             )
@@ -6022,13 +6036,7 @@ text.of(
     db.schema(predicate())
 
     [out, doc]::
-        try
-            string(doc)
-        then
-            out = [text.para([doc])]
-        else
-            try list(doc) then out = doc else fail() end
-        end
+        try string(doc) then out = [text.para([doc])] or list(doc) then out = doc else fail() end
     end
 
     test()::
@@ -6208,26 +6216,28 @@ type.check(
         then
             box(expr, head, parts)
             type.check.expr(head, parts, v)
+        or
+            int(expr)
+        then
+            fail()
+        or
+            float(expr)
+        then
+            fail()
+        or
+            string(expr)
+        then
+            fail()
+        or
+            bytes(expr)
+        then
+            fail()
+        or
+            map(expr)
+        then
+            fail()
         else
-            try
-                int(expr)
-            then
-                fail()
-            else
-                try
-                    float(expr)
-                then
-                    fail()
-                else
-                    try
-                        string(expr)
-                    then
-                        fail()
-                    else
-                        try bytes(expr) then fail() else try map(expr) then fail() else ok() end end
-                    end
-                end
-            end
+            ok()
         end
     end
 
@@ -6316,26 +6326,28 @@ type.check.expr(
             box(v)
         then
             ok()
+        or
+            int(v)
+        then
+            ok()
+        or
+            float(v)
+        then
+            ok()
+        or
+            string(v)
+        then
+            ok()
+        or
+            bytes(v)
+        then
+            ok()
+        or
+            map(v)
+        then
+            ok()
         else
-            try
-                int(v)
-            then
-                ok()
-            else
-                try
-                    float(v)
-                then
-                    ok()
-                else
-                    try
-                        string(v)
-                    then
-                        ok()
-                    else
-                        try bytes(v) then ok() else try map(v) then ok() else fail() end end
-                    end
-                end
-            end
+            fail()
         end
     end
 

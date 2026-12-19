@@ -471,20 +471,16 @@ demo.editor.deliver(
             ev = ui.event.pointer.down(pt)
         then
             demo.editor.down(state, pt)
+        or
+            ev = ui.event.pointer.move(pt)
+        then
+            demo.editor.drag(state, pt)
+        or
+            ev = ui.event.key(text, mods)
+        then
+            demo.editor.key(state, text, mods)
         else
-            try
-                ev = ui.event.pointer.move(pt)
-            then
-                demo.editor.drag(state, pt)
-            else
-                try
-                    ev = ui.event.key(text, mods)
-                then
-                    demo.editor.key(state, text, mods)
-                else
-                    ok()
-                end
-            end
+            ok()
         end
     end
 
@@ -834,36 +830,28 @@ demo.inspector.extension.local(
         then
             point(px, py) = pt
             le = ui.event.click(point(px, py - 208.0), tag)
+        or
+            ev = ui.event.click(pt)
+        then
+            point(px, py) = pt
+            le = ui.event.click(point(px, py - 208.0))
+        or
+            ev = ui.event.pointer.down(pt)
+        then
+            point(px, py) = pt
+            le = ui.event.pointer.down(point(px, py - 208.0))
+        or
+            ev = ui.event.pointer.move(pt)
+        then
+            point(px, py) = pt
+            le = ui.event.pointer.move(point(px, py - 208.0))
+        or
+            ev = ui.event.pointer.up(pt)
+        then
+            point(px, py) = pt
+            le = ui.event.pointer.up(point(px, py - 208.0))
         else
-            try
-                ev = ui.event.click(pt)
-            then
-                point(px, py) = pt
-                le = ui.event.click(point(px, py - 208.0))
-            else
-                try
-                    ev = ui.event.pointer.down(pt)
-                then
-                    point(px, py) = pt
-                    le = ui.event.pointer.down(point(px, py - 208.0))
-                else
-                    try
-                        ev = ui.event.pointer.move(pt)
-                    then
-                        point(px, py) = pt
-                        le = ui.event.pointer.move(point(px, py - 208.0))
-                    else
-                        try
-                            ev = ui.event.pointer.up(pt)
-                        then
-                            point(px, py) = pt
-                            le = ui.event.pointer.up(point(px, py - 208.0))
-                        else
-                            le = ev
-                        end
-                    end
-                end
-            end
+            le = ev
         end
     end
 
@@ -2688,8 +2676,12 @@ demo.form.bitmap(
             enc = bitmap.encoding.mono1()
         then
             ename = "mono1"
+        or
+            enc = bitmap.encoding.theme2()
+        then
+            ename = "theme2"
         else
-            try enc = bitmap.encoding.theme2() then ename = "theme2" else ename = "rgba8" end
+            ename = "rgba8"
         end
         ui.button.mini(
             enc_sec
@@ -2786,43 +2778,33 @@ demo.form.bitmap(
         then
             box(cmd, demo.form.bitmap.encoding.open(), [morph, @uuid.now()])
             db.command.execute(_, cmd)
+        or
+            event = ui.event.click(_, "create")
+        then
+            box(cmd, demo.morph.new.bitmap.commit(), [morph, @uuid.now()])
+            db.command.execute(_, cmd)
+        or
+            event = ui.event.click(_, "cancel")
+        then
+            db.command.execute(_, demo.morph.close(morph))
+        or
+            event = ui.event.pointer.down(pt)
+        then
+            ui.focus(morph)
+            demo.form.bitmap.press([w2, h2, f2], morph, pt)
+            db.command.execute(_, demo.form.bitmap.edit(morph, w2, h2, f2))
+        or
+            event = ui.event.pointer.move(pt)
+        then
+            demo.form.bitmap.drag([w2, h2, f2], morph, pt)
+            db.command.execute(_, demo.form.bitmap.edit(morph, w2, h2, f2))
+        or
+            event = ui.event.key(text, mods)
+        then
+            demo.form.bitmap.key([w2, h2, f2], morph, text, mods)
+            db.command.execute(_, demo.form.bitmap.edit(morph, w2, h2, f2))
         else
-            try
-                event = ui.event.click(_, "create")
-            then
-                box(cmd, demo.morph.new.bitmap.commit(), [morph, @uuid.now()])
-                db.command.execute(_, cmd)
-            else
-                try
-                    event = ui.event.click(_, "cancel")
-                then
-                    db.command.execute(_, demo.morph.close(morph))
-                else
-                    try
-                        event = ui.event.pointer.down(pt)
-                    then
-                        ui.focus(morph)
-                        demo.form.bitmap.press([w2, h2, f2], morph, pt)
-                        db.command.execute(_, demo.form.bitmap.edit(morph, w2, h2, f2))
-                    else
-                        try
-                            event = ui.event.pointer.move(pt)
-                        then
-                            demo.form.bitmap.drag([w2, h2, f2], morph, pt)
-                            db.command.execute(_, demo.form.bitmap.edit(morph, w2, h2, f2))
-                        else
-                            try
-                                event = ui.event.key(text, mods)
-                            then
-                                demo.form.bitmap.key([w2, h2, f2], morph, text, mods)
-                                db.command.execute(_, demo.form.bitmap.edit(morph, w2, h2, f2))
-                            else
-                                ok()
-                            end
-                        end
-                    end
-                end
-            end
+            ok()
         end
     end
 
@@ -3192,19 +3174,17 @@ demo.form.bitmap.press(
             w2 = [b, ci, ci]
             ui.view.param.of(h2, morph, demo.form.bitmap.height())
             f2 = 0
+        or
+            py >= 26.0
+            py < 46.0
+        then
+            ui.view.param.of([b, _, _], morph, demo.form.bitmap.height())
+            ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
+            h2 = [b, ci, ci]
+            ui.view.param.of(w2, morph, demo.form.bitmap.width())
+            f2 = 1
         else
-            try
-                py >= 26.0
-                py < 46.0
-            then
-                ui.view.param.of([b, _, _], morph, demo.form.bitmap.height())
-                ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
-                h2 = [b, ci, ci]
-                ui.view.param.of(w2, morph, demo.form.bitmap.width())
-                f2 = 1
-            else
-                fail()
-            end
+            fail()
         end
     end
 
@@ -3251,19 +3231,17 @@ demo.form.bitmap.drag(
             w2 = [b, ci, anchor]
             ui.view.param.of(h2, morph, demo.form.bitmap.height())
             f2 = 0
+        or
+            py >= 26.0
+            py < 46.0
+        then
+            ui.view.param.of([b, _, anchor], morph, demo.form.bitmap.height())
+            ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
+            h2 = [b, ci, anchor]
+            ui.view.param.of(w2, morph, demo.form.bitmap.width())
+            f2 = 1
         else
-            try
-                py >= 26.0
-                py < 46.0
-            then
-                ui.view.param.of([b, _, anchor], morph, demo.form.bitmap.height())
-                ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
-                h2 = [b, ci, anchor]
-                ui.view.param.of(w2, morph, demo.form.bitmap.width())
-                f2 = 1
-            else
-                fail()
-            end
+            fail()
         end
     end
 
@@ -3993,36 +3971,28 @@ demo.form.pattern(
         then
             box(cmd, demo.morph.new.pattern.commit(), [morph, @uuid.now()])
             db.command.execute(_, cmd)
+        or
+            event = ui.event.click(_, "cancel")
+        then
+            db.command.execute(_, demo.morph.close(morph))
+        or
+            event = ui.event.pointer.down(pt)
+        then
+            ui.focus(morph)
+            demo.form.pattern.press([w2, h2, f2], morph, pt)
+            db.command.execute(_, demo.form.pattern.edit(morph, w2, h2, f2))
+        or
+            event = ui.event.pointer.move(pt)
+        then
+            demo.form.pattern.drag([w2, h2, f2], morph, pt)
+            db.command.execute(_, demo.form.pattern.edit(morph, w2, h2, f2))
+        or
+            event = ui.event.key(text, mods)
+        then
+            demo.form.pattern.key([w2, h2, f2], morph, text, mods)
+            db.command.execute(_, demo.form.pattern.edit(morph, w2, h2, f2))
         else
-            try
-                event = ui.event.click(_, "cancel")
-            then
-                db.command.execute(_, demo.morph.close(morph))
-            else
-                try
-                    event = ui.event.pointer.down(pt)
-                then
-                    ui.focus(morph)
-                    demo.form.pattern.press([w2, h2, f2], morph, pt)
-                    db.command.execute(_, demo.form.pattern.edit(morph, w2, h2, f2))
-                else
-                    try
-                        event = ui.event.pointer.move(pt)
-                    then
-                        demo.form.pattern.drag([w2, h2, f2], morph, pt)
-                        db.command.execute(_, demo.form.pattern.edit(morph, w2, h2, f2))
-                    else
-                        try
-                            event = ui.event.key(text, mods)
-                        then
-                            demo.form.pattern.key([w2, h2, f2], morph, text, mods)
-                            db.command.execute(_, demo.form.pattern.edit(morph, w2, h2, f2))
-                        else
-                            ok()
-                        end
-                    end
-                end
-            end
+            ok()
         end
     end
 
@@ -4308,19 +4278,17 @@ demo.form.pattern.press(
             w2 = [b, ci, ci]
             ui.view.param.of(h2, morph, demo.form.pattern.height())
             f2 = 0
+        or
+            py >= 26.0
+            py < 46.0
+        then
+            ui.view.param.of([b, _, _], morph, demo.form.pattern.height())
+            ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
+            h2 = [b, ci, ci]
+            ui.view.param.of(w2, morph, demo.form.pattern.width())
+            f2 = 1
         else
-            try
-                py >= 26.0
-                py < 46.0
-            then
-                ui.view.param.of([b, _, _], morph, demo.form.pattern.height())
-                ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
-                h2 = [b, ci, ci]
-                ui.view.param.of(w2, morph, demo.form.pattern.width())
-                f2 = 1
-            else
-                fail()
-            end
+            fail()
         end
     end
 
@@ -4365,19 +4333,17 @@ demo.form.pattern.drag(
             w2 = [b, ci, anchor]
             ui.view.param.of(h2, morph, demo.form.pattern.height())
             f2 = 0
+        or
+            py >= 26.0
+            py < 46.0
+        then
+            ui.view.param.of([b, _, anchor], morph, demo.form.pattern.height())
+            ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
+            h2 = [b, ci, anchor]
+            ui.view.param.of(w2, morph, demo.form.pattern.width())
+            f2 = 1
         else
-            try
-                py >= 26.0
-                py < 46.0
-            then
-                ui.view.param.of([b, _, anchor], morph, demo.form.pattern.height())
-                ui.field.index.at(ci, px - 68.0, ui.input.body.text(), b)
-                h2 = [b, ci, anchor]
-                ui.view.param.of(w2, morph, demo.form.pattern.width())
-                f2 = 1
-            else
-                fail()
-            end
+            fail()
         end
     end
 
@@ -5041,8 +5007,12 @@ demo.morph.kept(
             attr = ui.morph.position()
         then
             fail()
+        or
+            attr = ui.morph.parent()
+        then
+            fail()
         else
-            try attr = ui.morph.parent() then fail() else ok() end
+            ok()
         end
     end
 
@@ -5456,43 +5426,41 @@ demo.morph.pickup(
             end
             db.datom(db.command.batch(ui.morph.mount(), mclause))
             apply([batch, morph, tx, point(nx, ny)], mclause)
-        else
-            // PICK: the presenting plane through the outward walk
-            // (ADR-0133). The chain offset converts the stored position to
-            // root coordinates: a base-board source converts exactly as
-            // the ui.screen.of walk did (offset -origin), a sub-board
-            // source lifts through the embed chain without jumping. An
-            // entity on no presented plane declines: the walk fails, the
-            // command fails, absence never a throw.
+        // PICK: the presenting plane through the outward walk
+        // (ADR-0133). The chain offset converts the stored position to
+        // root coordinates: a base-board source converts exactly as
+        // the ui.screen.of walk did (offset -origin), a sub-board
+        // source lifts through the embed chain without jumping. An
+        // entity on no presented plane declines: the walk fails, the
+        // command fails, absence never a throw.
+        or
+            list.first([s, off], [[s, off] for ui.morph.presenting(s, off, parent, [])])
+        then
+            point(dx, dy) = off
+            list.append(
+                rep
+                [
+                    [db.op.retract(), morph, ui.morph.parent(), parent]
+                    [db.op.assert(), morph, ui.morph.parent(), s]
+                ]
+                []
+            )
             try
-                list.first([s, off], [[s, off] for ui.morph.presenting(s, off, parent, [])])
+                db.datom(ui.morph.position(morph, point(x + dx, y + dy)))
             then
-                point(dx, dy) = off
+                batch = rep
+            else
                 list.append(
+                    batch
                     rep
                     [
-                        [db.op.retract(), morph, ui.morph.parent(), parent]
-                        [db.op.assert(), morph, ui.morph.parent(), s]
+                        [db.op.retract(), morph, ui.morph.position(), point(x, y)]
+                        [db.op.assert(), morph, ui.morph.position(), point(x + dx, y + dy)]
                     ]
-                    []
                 )
-                try
-                    db.datom(ui.morph.position(morph, point(x + dx, y + dy)))
-                then
-                    batch = rep
-                else
-                    list.append(
-                        batch
-                        rep
-                        [
-                            [db.op.retract(), morph, ui.morph.position(), point(x, y)]
-                            [db.op.assert(), morph, ui.morph.position(), point(x + dx, y + dy)]
-                        ]
-                    )
-                end
-            else
-                fail()
             end
+        else
+            fail()
         end
     end
 
@@ -6863,11 +6831,15 @@ demo.inspector(
                 event = ui.event.click(_p, tag)
             then
                 demo.inspector.dispatch(morph, s, tag, event)
+            // the extension walk or the delivered no-op: an untagged
+            // click, key, or move the extension declines changes
+            // nothing -- the catch-all posture (a title-bar click)
+            or
+                demo.inspector.extension(morph, s, event)
+            then
+                ok()
             else
-                // the extension walk or the delivered no-op: an untagged
-                // click, key, or move the extension declines changes
-                // nothing -- the catch-all posture (a title-bar click)
-                try demo.inspector.extension(morph, s, event) then ok() else ok() end
+                ok()
             end
         end
     end
@@ -8312,17 +8284,15 @@ demo.view.as.apply(
                 old = target
             then
                 sel_writes = []
+            or
+                old = picker
+            then
+                sel_writes = [[db.op.assert(), screen, ui.screen.selected(), target]]
             else
-                try
-                    old = picker
-                then
-                    sel_writes = [[db.op.assert(), screen, ui.screen.selected(), target]]
-                else
-                    sel_writes = [
-                        [db.op.retract(), screen, ui.screen.selected(), old]
-                        [db.op.assert(), screen, ui.screen.selected(), target]
-                    ]
-                end
+                sel_writes = [
+                    [db.op.retract(), screen, ui.screen.selected(), old]
+                    [db.op.assert(), screen, ui.screen.selected(), target]
+                ]
             end
         else
             sel_writes = [[db.op.assert(), screen, ui.screen.selected(), target]]
@@ -10246,26 +10216,23 @@ demo.bitmap.editor.paint.value(
                 enc = bitmap.encoding.mono1()
             then
                 v = 1
-            else
-                try
-                    enc = bitmap.encoding.theme2()
-                then
-                    v = @ui.view.param.of(morph, demo.bitmap.editor.slot())
-                else
-                    demo.bitmap.editor.channels(
-                        v
-                        @ui.view.param.of(morph, demo.bitmap.editor.color())
-                    )
-                end
-            end
-        else
-            try
-                enc = bitmap.encoding.mono1()
+            or
+                enc = bitmap.encoding.theme2()
             then
-                v = 0
+                v = @ui.view.param.of(morph, demo.bitmap.editor.slot())
             else
-                try enc = bitmap.encoding.theme2() then v = 0 else v = [0, 0, 0, 0] end
+                demo.bitmap.editor.channels(v, @ui.view.param.of(morph, demo.bitmap.editor.color()))
             end
+        or
+            enc = bitmap.encoding.mono1()
+        then
+            v = 0
+        or
+            enc = bitmap.encoding.theme2()
+        then
+            v = 0
+        else
+            v = [0, 0, 0, 0]
         end
     end
 
@@ -10575,17 +10542,15 @@ demo.bitmap.editor.stroke(
             db.datom(demo.bitmap.editor.last(morph, cell))
         then
             batch = []
+        or
+            db.datom(demo.bitmap.editor.last(morph, old))
+        then
+            batch = [
+                [db.op.retract(), morph, demo.bitmap.editor.last(), old]
+                [db.op.assert(), morph, demo.bitmap.editor.last(), cell]
+            ]
         else
-            try
-                db.datom(demo.bitmap.editor.last(morph, old))
-            then
-                batch = [
-                    [db.op.retract(), morph, demo.bitmap.editor.last(), old]
-                    [db.op.assert(), morph, demo.bitmap.editor.last(), cell]
-                ]
-            else
-                batch = [[db.op.assert(), morph, demo.bitmap.editor.last(), cell]]
-            end
+            batch = [[db.op.assert(), morph, demo.bitmap.editor.last(), cell]]
         end
     end
 
@@ -10795,20 +10760,16 @@ demo.editor.bitmap.deliver(
             ev = ui.event.pointer.down(point(px, py))
         then
             demo.editor.bitmap.paint.at(morph, bmp, point(px - cx, py - cy), s, v)
+        or
+            ev = ui.event.pointer.move(point(px, py))
+        then
+            demo.editor.bitmap.paint.at(morph, bmp, point(px - cx, py - cy), s, v)
+        or
+            ev = ui.event.pointer.up(_)
+        then
+            db.command.execute(_, demo.bitmap.editor.stroke.end(morph))
         else
-            try
-                ev = ui.event.pointer.move(point(px, py))
-            then
-                demo.editor.bitmap.paint.at(morph, bmp, point(px - cx, py - cy), s, v)
-            else
-                try
-                    ev = ui.event.pointer.up(_)
-                then
-                    db.command.execute(_, demo.bitmap.editor.stroke.end(morph))
-                else
-                    ok()
-                end
-            end
+            ok()
         end
     end
 
@@ -11050,60 +11011,50 @@ demo.editor.bitmap(
             zc = 62.0
             ty = 82.0
             tr = 98.0
-        else
-            try
-                enc = bitmap.encoding.rgba8()
-            then
-                swatch = ui.rect({
-                    ui.rect.position() => point(12.0, 20.0)
-                    ui.rect.size() => size(24.0, 24.0)
-                    ui.rect.style() => {
-                        ui.style.fill_color() => @ui.view.param.of(
-                            morph
-                            demo.bitmap.editor.color()
-                        )
-                        ui.style.stroke_color() => color.foreground()
-                        ui.style.stroke_width() => 1.0
-                    }
-                })
-                cap = ui.section({
-                    ui.section.position() => point(12.0, 6.0)
-                    ui.section.size() => size(112.0, 14.0)
-                }, [
-                    ui.text(
-                        {
-                            ui.text.position() => point(0.0, 0.0)
-                            ui.text.style() => ui.doc.style.body()
-                        }
-                        "color"
-                    )
-                ])
-                ui.button.mini(
-                    btn
-                    {
-                        ui.button.position() => point(40.0, 23.0)
-                        ui.button.width() => 84.0
-                        ui.button.events() => ui.capture(
-                            {ui.event.pointer.down(), ui.event.click()}
-                        )
-                        ui.button.tag() => "palette"
-                    }
-                    "palette"
+        or
+            enc = bitmap.encoding.rgba8()
+        then
+            swatch = ui.rect({
+                ui.rect.position() => point(12.0, 20.0)
+                ui.rect.size() => size(24.0, 24.0)
+                ui.rect.style() => {
+                    ui.style.fill_color() => @ui.view.param.of(morph, demo.bitmap.editor.color())
+                    ui.style.stroke_color() => color.foreground()
+                    ui.style.stroke_width() => 1.0
+                }
+            })
+            cap = ui.section({
+                ui.section.position() => point(12.0, 6.0)
+                ui.section.size() => size(112.0, 14.0)
+            }, [
+                ui.text(
+                    {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
+                    "color"
                 )
-                extra_prims = [swatch]
-                color_secs = [cap, btn]
-                zy = 48.0
-                zc = 62.0
-                ty = 82.0
-                tr = 98.0
-            else
-                extra_prims = []
-                color_secs = []
-                zy = 10.0
-                zc = 22.0
-                ty = 48.0
-                tr = 60.0
-            end
+            ])
+            ui.button.mini(
+                btn
+                {
+                    ui.button.position() => point(40.0, 23.0)
+                    ui.button.width() => 84.0
+                    ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                    ui.button.tag() => "palette"
+                }
+                "palette"
+            )
+            extra_prims = [swatch]
+            color_secs = [cap, btn]
+            zy = 48.0
+            zc = 62.0
+            ty = 82.0
+            tr = 98.0
+        else
+            extra_prims = []
+            color_secs = []
+            zy = 10.0
+            zc = 22.0
+            ty = 48.0
+            tr = 60.0
         end
         string.concat(zlabel, @string.render(z), "x")
         zcap = ui.section({
@@ -11172,45 +11123,37 @@ demo.editor.bitmap(
             ui.view.param.of(z, morph, demo.bitmap.editor.scale())
             demo.bitmap.editor.zoom_down(z2, z)
             cmd = ui.view.param.set(morph, demo.bitmap.editor.scale(), z2)
+        or
+            event = ui.event.click(_, "zoom in")
+        then
+            ui.view.param.of(z, morph, demo.bitmap.editor.scale())
+            demo.bitmap.editor.zoom_up(z2, z)
+            cmd = ui.view.param.set(morph, demo.bitmap.editor.scale(), z2)
+        or
+            event = ui.event.click(_, "palette")
+        then
+            enc = bitmap.encoding.rgba8()
+            uuid.now(menu)
+            cmd = demo.palette.open(morph, menu)
+        or
+            event = ui.event.click(_, tag)
+        then
+            db.datom(tool, db.ident(), tag)
+            db.datom(db.schema(tool, demo.bitmap.editor.tool()))
+            cmd = ui.view.param.set(morph, demo.bitmap.editor.tool(), tool)
+        or
+            event = ui.event.click(point(px, py))
+        then
+            enc = bitmap.encoding.theme2()
+            ui.view.param.of(_current, morph, demo.bitmap.editor.slot())
+            list.member([slot, _, x, y], @demo.bitmap.editor.strip())
+            px >= x
+            px < x + 24.0
+            py >= y
+            py < y + 24.0
+            cmd = ui.view.param.set(morph, demo.bitmap.editor.slot(), slot)
         else
-            try
-                event = ui.event.click(_, "zoom in")
-            then
-                ui.view.param.of(z, morph, demo.bitmap.editor.scale())
-                demo.bitmap.editor.zoom_up(z2, z)
-                cmd = ui.view.param.set(morph, demo.bitmap.editor.scale(), z2)
-            else
-                try
-                    event = ui.event.click(_, "palette")
-                then
-                    enc = bitmap.encoding.rgba8()
-                    uuid.now(menu)
-                    cmd = demo.palette.open(morph, menu)
-                else
-                    try
-                        event = ui.event.click(_, tag)
-                    then
-                        db.datom(tool, db.ident(), tag)
-                        db.datom(db.schema(tool, demo.bitmap.editor.tool()))
-                        cmd = ui.view.param.set(morph, demo.bitmap.editor.tool(), tool)
-                    else
-                        try
-                            event = ui.event.click(point(px, py))
-                        then
-                            enc = bitmap.encoding.theme2()
-                            ui.view.param.of(_current, morph, demo.bitmap.editor.slot())
-                            list.member([slot, _, x, y], @demo.bitmap.editor.strip())
-                            px >= x
-                            px < x + 24.0
-                            py >= y
-                            py < y + 24.0
-                            cmd = ui.view.param.set(morph, demo.bitmap.editor.slot(), slot)
-                        else
-                            fail()
-                        end
-                    end
-                end
-            end
+            fail()
         end
     end
 
@@ -12333,45 +12276,39 @@ demo.editor.pattern.deliver(
             bitmap.position(x, y) = cell
             next = 1 - @pattern.get(p, x, y)
             db.command.execute(_, demo.pattern.editor.stroke(morph, cell, next))
-        else
+        or
+            ev = ui.event.pointer.up(point(px, py))
+        then
             try
-                ev = ui.event.pointer.up(point(px, py))
+                demo.editor.pattern.cell.at(cell, p, point(px - cx, py - cy), s)
             then
                 try
-                    demo.editor.pattern.cell.at(cell, p, point(px - cx, py - cy), s)
+                    db.datom(demo.pattern.editor.last(morph, start))
                 then
                     try
-                        db.datom(demo.pattern.editor.last(morph, start))
+                        start = cell
                     then
-                        try
-                            start = cell
-                        then
-                            db.command.execute(_, demo.pattern.editor.toggle(morph, cell))
-                        else
-                            db.command.execute(_, demo.pattern.editor.stroke.end(morph, cell))
-                        end
+                        db.command.execute(_, demo.pattern.editor.toggle(morph, cell))
                     else
-                        ok()
+                        db.command.execute(_, demo.pattern.editor.stroke.end(morph, cell))
                     end
-                else
-                    try
-                        db.datom(demo.pattern.editor.last(morph, start))
-                    then
-                        db.command.execute(_, demo.pattern.editor.stroke.end(morph, start))
-                    else
-                        ok()
-                    end
-                end
-            else
-                try
-                    ev = ui.event.click(point(px, py))
-                then
-                    demo.editor.pattern.cell.at(cell, p, point(px - cx, py - cy), s)
-                    db.command.execute(_, demo.pattern.editor.toggle(morph, cell))
                 else
                     ok()
                 end
+            or
+                db.datom(demo.pattern.editor.last(morph, start))
+            then
+                db.command.execute(_, demo.pattern.editor.stroke.end(morph, start))
+            else
+                ok()
             end
+        or
+            ev = ui.event.click(point(px, py))
+        then
+            demo.editor.pattern.cell.at(cell, p, point(px - cx, py - cy), s)
+            db.command.execute(_, demo.pattern.editor.toggle(morph, cell))
+        else
+            ok()
         end
     end
 
@@ -13258,17 +13195,15 @@ demo.character.editor.drag.set(
             db.datom(demo.character.editor.drag(morph, caret))
         then
             batch = []
+        or
+            db.datom(demo.character.editor.drag(morph, old))
+        then
+            batch = [
+                [db.op.retract(), morph, demo.character.editor.drag(), old]
+                [db.op.assert(), morph, demo.character.editor.drag(), caret]
+            ]
         else
-            try
-                db.datom(demo.character.editor.drag(morph, old))
-            then
-                batch = [
-                    [db.op.retract(), morph, demo.character.editor.drag(), old]
-                    [db.op.assert(), morph, demo.character.editor.drag(), caret]
-                ]
-            else
-                batch = [[db.op.assert(), morph, demo.character.editor.drag(), caret]]
-            end
+            batch = [[db.op.assert(), morph, demo.character.editor.drag(), caret]]
         end
     end
 
@@ -13371,23 +13306,21 @@ demo.character.editor.caret.at(
             px <= hi
         then
             caret = demo.character.editor.caret.width()
+        or
+            lo = ox * s * 1.0 - s / 2.0
+            hi = ox * s * 1.0 + s / 2.0
+            px >= lo
+            px <= hi
+        then
+            caret = demo.character.editor.caret.bearing()
         else
-            try
-                lo = ox * s * 1.0 - s / 2.0
-                hi = ox * s * 1.0 + s / 2.0
-                px >= lo
-                px <= hi
-            then
-                caret = demo.character.editor.caret.bearing()
-            else
-                top = a - oy
-                topf = top * s * 1.0
-                lo = topf - s / 2.0
-                hi = topf + s / 2.0
-                py >= lo
-                py <= hi
-                caret = demo.character.editor.caret.baseline()
-            end
+            top = a - oy
+            topf = top * s * 1.0
+            lo = topf - s / 2.0
+            hi = topf + s / 2.0
+            py >= lo
+            py <= hi
+            caret = demo.character.editor.caret.baseline()
         end
     end
 
@@ -13462,19 +13395,17 @@ demo.character.editor.drag.move(
             caret = demo.character.editor.caret.width()
         then
             apply([batch, ch, @float.floor(px / s + 0.5)], wclause)
+        or
+            caret = demo.character.editor.caret.bearing()
+        then
+            db.datom(ui.font.character.offset(ch, [oldx, oldy]))
+            apply([batch, ch, [@float.floor(px / s + 0.5), oldy]], oclause)
         else
-            try
-                caret = demo.character.editor.caret.bearing()
-            then
-                db.datom(ui.font.character.offset(ch, [oldx, oldy]))
-                apply([batch, ch, [@float.floor(px / s + 0.5), oldy]], oclause)
-            else
-                db.datom(ui.font.instance.ascent(inst, a))
-                float.floor(snap, py / s + 0.5)
-                try a - snap >= 0 then ny = a - snap else ny = 0 end
-                db.datom(ui.font.character.offset(ch, [oldx, oldy]))
-                apply([batch, ch, [oldx, ny]], oclause)
-            end
+            db.datom(ui.font.instance.ascent(inst, a))
+            float.floor(snap, py / s + 0.5)
+            try a - snap >= 0 then ny = a - snap else ny = 0 end
+            db.datom(ui.font.character.offset(ch, [oldx, oldy]))
+            apply([batch, ch, [oldx, ny]], oclause)
         end
     end
 
@@ -13834,20 +13765,16 @@ demo.editor.character.deliver(
         then
             db.command.execute(_, demo.bitmap.editor.stroke.end(morph))
             db.command.execute(_, demo.character.editor.drag.clear(morph))
+        or
+            ev = ui.event.pointer.down(point(px, py))
+        then
+            demo.editor.character.press(morph, ch, inst, point(px - cx, py - cy), s)
+        or
+            ev = ui.event.pointer.move(point(px, py))
+        then
+            demo.editor.character.move(morph, ch, inst, point(px - cx, py - cy), s)
         else
-            try
-                ev = ui.event.pointer.down(point(px, py))
-            then
-                demo.editor.character.press(morph, ch, inst, point(px - cx, py - cy), s)
-            else
-                try
-                    ev = ui.event.pointer.move(point(px, py))
-                then
-                    demo.editor.character.move(morph, ch, inst, point(px - cx, py - cy), s)
-                else
-                    ok()
-                end
-            end
+            ok()
         end
     end
 
@@ -14992,14 +14919,12 @@ demo.slideshow.take_slide(
             i < c
         then
             c2 = c - 1
+        or
+            i = c
+        then
+            try n2 = 0 then c2 = 0 or c < n2 then c2 = c else c2 = n2 - 1 end
         else
-            try
-                i = c
-            then
-                try n2 = 0 then c2 = 0 else try c < n2 then c2 = c else c2 = n2 - 1 end end
-            else
-                c2 = c
-            end
+            c2 = c
         end
         demo.slideshow.set_slides(sm, show, new)
         list.append(batch, sm, @demo.slideshow.set_cursor(show, c2))
@@ -15841,62 +15766,52 @@ demo.slideshow.editor(
             ui.screen.of(screen, morph)
             uuid.now(remote)
             db.command.execute(_, demo.slideshow.remote.open(screen, show, remote))
-        else
+        or
+            event = ui.event.click(_, "add")
+        then
+            db.datom(ui.morph.value(morph, show))
+            uuid.now(menu)
+            db.command.execute(_, demo.slideshow.picker.open(morph, show, menu))
+        or
+            event = ui.event.click(_, "new")
+        then
+            db.datom(ui.morph.value(morph, show))
+            uuid.now(b)
+            db.command.execute(_, demo.slideshow.new.board(show, b))
+        or
+            event = ui.event.click(point(px, py))
+        then
+            db.datom(ui.morph.value(morph, show))
+            db.datom(ui.morph.size(morph, size(w, _)))
+            demo.slideshow.status(_c, n, show)
             try
-                event = ui.event.click(_, "add")
+                py < 30.0
             then
-                db.datom(ui.morph.value(morph, show))
-                uuid.now(menu)
-                db.command.execute(_, demo.slideshow.picker.open(morph, show, menu))
+                ok()
             else
+                float.floor(k, (py - 30.0) / 24.0)
+                k < n
                 try
-                    event = ui.event.click(_, "new")
+                    px >= w - 96.0
+                    px < w - 68.0
                 then
-                    db.datom(ui.morph.value(morph, show))
-                    uuid.now(b)
-                    db.command.execute(_, demo.slideshow.new.board(show, b))
+                    db.command.execute(_, demo.slideshow.move(show, k, k - 1))
+                or
+                    px >= w - 64.0
+                    px < w - 36.0
+                then
+                    db.command.execute(_, demo.slideshow.move(show, k, k + 1))
+                or
+                    px >= w - 32.0
+                    px < w - 4.0
+                then
+                    db.command.execute(_, demo.slideshow.remove(show, k))
                 else
-                    try
-                        event = ui.event.click(point(px, py))
-                    then
-                        db.datom(ui.morph.value(morph, show))
-                        db.datom(ui.morph.size(morph, size(w, _)))
-                        demo.slideshow.status(_c, n, show)
-                        try
-                            py < 30.0
-                        then
-                            ok()
-                        else
-                            float.floor(k, (py - 30.0) / 24.0)
-                            k < n
-                            try
-                                px >= w - 96.0
-                                px < w - 68.0
-                            then
-                                db.command.execute(_, demo.slideshow.move(show, k, k - 1))
-                            else
-                                try
-                                    px >= w - 64.0
-                                    px < w - 36.0
-                                then
-                                    db.command.execute(_, demo.slideshow.move(show, k, k + 1))
-                                else
-                                    try
-                                        px >= w - 32.0
-                                        px < w - 4.0
-                                    then
-                                        db.command.execute(_, demo.slideshow.remove(show, k))
-                                    else
-                                        db.command.execute(_, demo.slideshow.select(show, k))
-                                    end
-                                end
-                            end
-                        end
-                    else
-                        ok()
-                    end
+                    db.command.execute(_, demo.slideshow.select(show, k))
                 end
             end
+        else
+            ok()
         end
     end
 
@@ -16141,13 +16056,7 @@ demo.slideshow.remote(
                 "next"
             )
         end
-        try
-            n = 0
-        then
-            mid_on = fail()
-        else
-            try ond = ok() then mid_on = fail() else mid_on = ok() end
-        end
+        try n = 0 then mid_on = fail() or ond = ok() then mid_on = fail() else mid_on = ok() end
         try
             mid_on = ok()
         then
@@ -16193,24 +16102,20 @@ demo.slideshow.remote(
             db.datom(ui.morph.value(morph, show))
             ui.screen.of(s, morph)
             db.command.execute(_, demo.slideshow.prev(s, show))
+        or
+            event = ui.event.click(_, "next")
+        then
+            db.datom(ui.morph.value(morph, show))
+            ui.screen.of(s, morph)
+            db.command.execute(_, demo.slideshow.next(s, show))
+        or
+            event = ui.event.click(_, "resume")
+        then
+            db.datom(ui.morph.value(morph, show))
+            ui.screen.of(s, morph)
+            db.command.execute(_, demo.slideshow.resume(s, show))
         else
-            try
-                event = ui.event.click(_, "next")
-            then
-                db.datom(ui.morph.value(morph, show))
-                ui.screen.of(s, morph)
-                db.command.execute(_, demo.slideshow.next(s, show))
-            else
-                try
-                    event = ui.event.click(_, "resume")
-                then
-                    db.datom(ui.morph.value(morph, show))
-                    ui.screen.of(s, morph)
-                    db.command.execute(_, demo.slideshow.resume(s, show))
-                else
-                    ok()
-                end
-            end
+            ok()
         end
     end
 
@@ -17364,22 +17269,20 @@ demo.match3(
                     else
                         ok()
                     end
-                else
+                or
+                    demo.match3.gap_at(pair, geo, point(px, py))
+                then
+                    [x1, y1, x2, y2] = pair
                     try
-                        demo.match3.gap_at(pair, geo, point(px, py))
+                        use(random.in_range(seed, range.to(0, 1000000)))
+                        db.command.execute(_, demo.match3.swap(game, seed, x1, y1, x2, y2))
                     then
-                        [x1, y1, x2, y2] = pair
-                        try
-                            use(random.in_range(seed, range.to(0, 1000000)))
-                            db.command.execute(_, demo.match3.swap(game, seed, x1, y1, x2, y2))
-                        then
-                            ok()
-                        else
-                            ok()
-                        end
+                        ok()
                     else
                         ok()
                     end
+                else
+                    ok()
                 end
             else
                 ok()
@@ -17865,37 +17768,29 @@ demo.match3.matched(
             @demo.match3.cell(size, data, x - 2, y) = v
         then
             ok()
+        or
+            @demo.match3.cell(size, data, x - 1, y) = v
+            @demo.match3.cell(size, data, x + 1, y) = v
+        then
+            ok()
+        or
+            @demo.match3.cell(size, data, x + 1, y) = v
+            @demo.match3.cell(size, data, x + 2, y) = v
+        then
+            ok()
+        or
+            @demo.match3.cell(size, data, x, y - 1) = v
+            @demo.match3.cell(size, data, x, y - 2) = v
+        then
+            ok()
+        or
+            @demo.match3.cell(size, data, x, y - 1) = v
+            @demo.match3.cell(size, data, x, y + 1) = v
+        then
+            ok()
         else
-            try
-                @demo.match3.cell(size, data, x - 1, y) = v
-                @demo.match3.cell(size, data, x + 1, y) = v
-            then
-                ok()
-            else
-                try
-                    @demo.match3.cell(size, data, x + 1, y) = v
-                    @demo.match3.cell(size, data, x + 2, y) = v
-                then
-                    ok()
-                else
-                    try
-                        @demo.match3.cell(size, data, x, y - 1) = v
-                        @demo.match3.cell(size, data, x, y - 2) = v
-                    then
-                        ok()
-                    else
-                        try
-                            @demo.match3.cell(size, data, x, y - 1) = v
-                            @demo.match3.cell(size, data, x, y + 1) = v
-                        then
-                            ok()
-                        else
-                            @demo.match3.cell(size, data, x, y + 1) = v
-                            @demo.match3.cell(size, data, x, y + 2) = v
-                        end
-                    end
-                end
-            end
+            @demo.match3.cell(size, data, x, y + 1) = v
+            @demo.match3.cell(size, data, x, y + 2) = v
         end
     end
 )
@@ -18060,7 +17955,7 @@ demo.match3.swapped(
             [nv]::
                 range.to(i, 0, n)
                 list.at(v, data, i)
-                try i = i1 then nv = v2 else try i = i2 then nv = v1 else nv = v end end
+                try i = i1 then nv = v2 or i = i2 then nv = v1 else nv = v end
             end
         )
     end
@@ -18471,16 +18366,14 @@ demo.match3.repair(
             y = h
         then
             out = acc
+        or
+            demo.match3.pick(v, size, k, seed, base, x, y, acc, 0)
+        then
+            list.append(acc2, acc, [v])
+            try x + 1 = w then nx = 0, ny = y + 1 else nx = x + 1, ny = y end
+            demo.match3.repair(out, size, k, seed, base, nx, ny, acc2)
         else
-            try
-                demo.match3.pick(v, size, k, seed, base, x, y, acc, 0)
-            then
-                list.append(acc2, acc, [v])
-                try x + 1 = w then nx = 0, ny = y + 1 else nx = x + 1, ny = y end
-                demo.match3.repair(out, size, k, seed, base, nx, ny, acc2)
-            else
-                throw(demo.match3.deal_exhausted(size, k, seed))
-            end
+            throw(demo.match3.deal_exhausted(size, k, seed))
         end
     end
 )

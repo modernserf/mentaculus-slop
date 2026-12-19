@@ -1624,77 +1624,60 @@ color.editor(
             event = ui.event.slid(pos, channel)
         then
             db.command.execute(_, color.editor.channel.set(morph, channel, pos))
-        else
+        or
+            event = ui.event.slid(_)
+        then
+            ok()
+        or
+            event = ui.event.key("enter", _)
+        then
+            ui.view.param.of(f0, morph, color.editor.focus())
+            list.at(channel_row, @color.editor.channels(), f0)
+            [_, channel, _] = channel_row
+            db.command.execute(_, color.editor.submit(morph, channel))
+        or
+            event = ui.event.key(text, mods)
+        then
+            ui.view.param.of(f0, morph, color.editor.focus())
+            color.editor.rows.of(rows0, morph)
+            [buf, c, a] = @list.at(rows0, f0)
+            ui.field.edit([nb, nc, na], buf, c, a, ui.event.key(text, mods), ui.input.body.text())
+            rows2 = [
+                nrow
+                for
+                    range.to(k, 0, 4)
+                    list.at(r1, rows0, k)
+                    try k = f0 then nrow = [nb, nc, na] else nrow = r1 end
+            ]
+            db.command.execute(_, color.editor.edit(morph, rows2, f0))
+        or
+            event = ui.event.pointer.down(pt)
+        then
+            db.datom(ui.morph.size(morph, size(w, _)))
+            color.editor.rows.of(rows0, morph)
             try
-                event = ui.event.slid(_)
+                color.editor.press([rows, focus], rows0, w, pt)
             then
-                ok()
+                ui.focus(morph)
+                db.command.execute(_, color.editor.edit(morph, rows, focus))
             else
-                try
-                    event = ui.event.key("enter", _)
-                then
-                    ui.view.param.of(f0, morph, color.editor.focus())
-                    list.at(channel_row, @color.editor.channels(), f0)
-                    [_, channel, _] = channel_row
-                    db.command.execute(_, color.editor.submit(morph, channel))
-                else
-                    try
-                        event = ui.event.key(text, mods)
-                    then
-                        ui.view.param.of(f0, morph, color.editor.focus())
-                        color.editor.rows.of(rows0, morph)
-                        [buf, c, a] = @list.at(rows0, f0)
-                        ui.field.edit(
-                            [nb, nc, na]
-                            buf
-                            c
-                            a
-                            ui.event.key(text, mods)
-                            ui.input.body.text()
-                        )
-                        rows2 = [
-                            nrow
-                            for
-                                range.to(k, 0, 4)
-                                list.at(r1, rows0, k)
-                                try k = f0 then nrow = [nb, nc, na] else nrow = r1 end
-                        ]
-                        db.command.execute(_, color.editor.edit(morph, rows2, f0))
-                    else
-                        try
-                            event = ui.event.pointer.down(pt)
-                        then
-                            db.datom(ui.morph.size(morph, size(w, _)))
-                            color.editor.rows.of(rows0, morph)
-                            try
-                                color.editor.press([rows, focus], rows0, w, pt)
-                            then
-                                ui.focus(morph)
-                                db.command.execute(_, color.editor.edit(morph, rows, focus))
-                            else
-                                ok()
-                            end
-                        else
-                            try
-                                event = ui.event.pointer.move(pt)
-                            then
-                                ui.view.param.of(f0, morph, color.editor.focus())
-                                db.datom(ui.morph.size(morph, size(w, _)))
-                                color.editor.rows.of(rows0, morph)
-                                try
-                                    color.editor.drag([rows, focus], rows0, w, f0, pt)
-                                then
-                                    db.command.execute(_, color.editor.edit(morph, rows, focus))
-                                else
-                                    ok()
-                                end
-                            else
-                                ok()
-                            end
-                        end
-                    end
-                end
+                ok()
             end
+        or
+            event = ui.event.pointer.move(pt)
+        then
+            ui.view.param.of(f0, morph, color.editor.focus())
+            db.datom(ui.morph.size(morph, size(w, _)))
+            color.editor.rows.of(rows0, morph)
+            try
+                color.editor.drag([rows, focus], rows0, w, f0, pt)
+            then
+                db.command.execute(_, color.editor.edit(morph, rows, focus))
+            else
+                ok()
+            end
+        else
+            ok()
         end
     end
 
@@ -3902,28 +3885,24 @@ song(
             db.datom(ui.morph.value(morph, sng))
             ui.screen.of(screen, morph)
             db.command.execute(_, song.play(screen, sng))
-        else
+        or
+            ev = ui.event.click(_, "stop")
+        then
+            ui.screen.of(screen, morph)
+            db.command.execute(_, song.stop(screen))
+        or
+            ev = ui.event.click(_, "loop")
+        then
+            ui.screen.of(screen, morph)
             try
-                ev = ui.event.click(_, "stop")
+                db.datom(ui.screen.song_loop(screen, _))
             then
-                ui.screen.of(screen, morph)
-                db.command.execute(_, song.stop(screen))
+                db.command.execute(_, song.unloop(screen))
             else
-                try
-                    ev = ui.event.click(_, "loop")
-                then
-                    ui.screen.of(screen, morph)
-                    try
-                        db.datom(ui.screen.song_loop(screen, _))
-                    then
-                        db.command.execute(_, song.unloop(screen))
-                    else
-                        db.command.execute(_, song.loop(screen))
-                    end
-                else
-                    ok()
-                end
+                db.command.execute(_, song.loop(screen))
             end
+        else
+            ok()
         end
     end
 
@@ -4801,26 +4780,22 @@ song.seek(
                 old = at
             then
                 batch = []
-            else
-                try
-                    at = 0
-                then
-                    batch = [[db.op.retract(), scr, ui.screen.song_start(), old]]
-                else
-                    batch = [
-                        [db.op.retract(), scr, ui.screen.song_start(), old]
-                        [db.op.assert(), scr, ui.screen.song_start(), at]
-                    ]
-                end
-            end
-        else
-            try
+            or
                 at = 0
             then
-                batch = []
+                batch = [[db.op.retract(), scr, ui.screen.song_start(), old]]
             else
-                batch = [[db.op.assert(), scr, ui.screen.song_start(), at]]
+                batch = [
+                    [db.op.retract(), scr, ui.screen.song_start(), old]
+                    [db.op.assert(), scr, ui.screen.song_start(), at]
+                ]
             end
+        or
+            at = 0
+        then
+            batch = []
+        else
+            batch = [[db.op.assert(), scr, ui.screen.song_start(), at]]
         end
     end
 
@@ -4895,26 +4870,22 @@ song.set_gain(
                 old = g
             then
                 batch = []
-            else
-                try
-                    g = 1.0
-                then
-                    batch = [[db.op.retract(), scr, ui.screen.song_gain(), old]]
-                else
-                    batch = [
-                        [db.op.retract(), scr, ui.screen.song_gain(), old]
-                        [db.op.assert(), scr, ui.screen.song_gain(), g]
-                    ]
-                end
-            end
-        else
-            try
+            or
                 g = 1.0
             then
-                batch = []
+                batch = [[db.op.retract(), scr, ui.screen.song_gain(), old]]
             else
-                batch = [[db.op.assert(), scr, ui.screen.song_gain(), g]]
+                batch = [
+                    [db.op.retract(), scr, ui.screen.song_gain(), old]
+                    [db.op.assert(), scr, ui.screen.song_gain(), g]
+                ]
             end
+        or
+            g = 1.0
+        then
+            batch = []
+        else
+            batch = [[db.op.assert(), scr, ui.screen.song_gain(), g]]
         end
     end
 
@@ -5080,8 +5051,12 @@ sound(
             enc = sound.encoding.pcm8u()
         then
             enc_label = "pcm8u"
+        or
+            enc = sound.encoding.pcm16le()
+        then
+            enc_label = "pcm16le"
         else
-            try enc = sound.encoding.pcm16le() then enc_label = "pcm16le" else fail() end
+            fail()
         end
         try channels >= 2 then layout = "stereo" else layout = "mono" end
         string.display(frames_s, frames)

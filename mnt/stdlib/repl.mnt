@@ -410,16 +410,14 @@ repl.session.backspace(
         then
             repl.session.splice(spliced, s, lo, hi, "")
             caret = lo
+        or
+            lo > 0
+        then
+            repl.session.splice(spliced, s, lo - 1, lo, "")
+            caret = lo - 1
         else
-            try
-                lo > 0
-            then
-                repl.session.splice(spliced, s, lo - 1, lo, "")
-                caret = lo - 1
-            else
-                spliced = s
-                caret = lo
-            end
+            spliced = s
+            caret = lo
         end
         repl.session.write(session, spliced, caret, caret)
     end
@@ -610,8 +608,12 @@ repl.session.delete(
             hi > lo
         then
             repl.session.splice(spliced, s, lo, hi, "")
+        or
+            c < n
+        then
+            repl.session.splice(spliced, s, c, c + 1, "")
         else
-            try c < n then repl.session.splice(spliced, s, c, c + 1, "") else spliced = s end
+            spliced = s
         end
         repl.session.write(session, spliced, lo, lo)
     end
@@ -645,20 +647,16 @@ repl.session.deliver(
             ev = ui.event.pointer.down(pt)
         then
             repl.session.down(morph, session, pt)
+        or
+            ev = ui.event.pointer.move(pt)
+        then
+            repl.session.drag(morph, session, pt)
+        or
+            ev = ui.event.key(text, mods)
+        then
+            repl.session.key(session, text, mods)
         else
-            try
-                ev = ui.event.pointer.move(pt)
-            then
-                repl.session.drag(morph, session, pt)
-            else
-                try
-                    ev = ui.event.key(text, mods)
-                then
-                    repl.session.key(session, text, mods)
-                else
-                    ok()
-                end
-            end
+            ok()
         end
     end
 
@@ -898,22 +896,18 @@ repl.session.enter(
                 uuid.now(entry)
                 uuid.now(error_entry)
                 db.command.execute(_, repl.session.submit(session, entry, error_entry))
+            or
+                ok(string.parse.definition(name, definition)) = r
+            then
+                db.command.execute(_, repl.session.define(session, name, definition))
+            or
+                fail(db.error.parse.incomplete(_, _)) = r
+            then
+                repl.session.insert(session, "\n")
             else
-                try
-                    ok(string.parse.definition(name, definition)) = r
-                then
-                    db.command.execute(_, repl.session.define(session, name, definition))
-                else
-                    try
-                        fail(db.error.parse.incomplete(_, _)) = r
-                    then
-                        repl.session.insert(session, "\n")
-                    else
-                        uuid.now(entry)
-                        uuid.now(error_entry)
-                        db.command.execute(_, repl.session.submit(session, entry, error_entry))
-                    end
-                end
+                uuid.now(entry)
+                uuid.now(error_entry)
+                db.command.execute(_, repl.session.submit(session, entry, error_entry))
             end
         end
     end
@@ -970,27 +964,23 @@ repl.session.entry.lines(
         then
             string.concat(line, "> ", v)
             out = [line]
+        or
+            k = repl.entry.error()
+        then
+            repl.session.error.line(line, v)
+            out = [line]
+        or
+            map(v)
+        then
+            out = [
+                line2
+                for
+                    map.item(bk, bv, v)
+                    string.render(bvs, bv)
+                    string.concat(line2, @string.concat(bk, " = "), bvs)
+            ]
         else
-            try
-                k = repl.entry.error()
-            then
-                repl.session.error.line(line, v)
-                out = [line]
-            else
-                try
-                    map(v)
-                then
-                    out = [
-                        line2
-                        for
-                            map.item(bk, bv, v)
-                            string.render(bvs, bv)
-                            string.concat(line2, @string.concat(bk, " = "), bvs)
-                    ]
-                else
-                    out = [@string.render(v)]
-                end
-            end
+            out = [@string.render(v)]
         end
     end
 
@@ -1249,38 +1239,28 @@ repl.session.key(
             text = "enter"
         then
             repl.session.enter(session)
+        or
+            text = "backspace"
+        then
+            repl.session.backspace(session)
+        or
+            text = "delete"
+        then
+            repl.session.delete(session)
+        or
+            text = "arrow_left"
+        then
+            repl.session.move(session, -1)
+        or
+            text = "arrow_right"
+        then
+            repl.session.move(session, 1)
+        or
+            repl.session.insertable(text, mods)
+        then
+            repl.session.insert(session, text)
         else
-            try
-                text = "backspace"
-            then
-                repl.session.backspace(session)
-            else
-                try
-                    text = "delete"
-                then
-                    repl.session.delete(session)
-                else
-                    try
-                        text = "arrow_left"
-                    then
-                        repl.session.move(session, -1)
-                    else
-                        try
-                            text = "arrow_right"
-                        then
-                            repl.session.move(session, 1)
-                        else
-                            try
-                                repl.session.insertable(text, mods)
-                            then
-                                repl.session.insert(session, text)
-                            else
-                                ok()
-                            end
-                        end
-                    end
-                end
-            end
+            ok()
         end
     end
 
@@ -1389,7 +1369,7 @@ repl.session.move(
         db.pull(session, [repl.session.caret(c), repl.session.input(s)])
         string.length(n, s)
         moved = c + delta
-        try moved < 0 then caret = 0 else try moved > n then caret = n else caret = moved end end
+        try moved < 0 then caret = 0 or moved > n then caret = n else caret = moved end
         repl.session.write(session, s, caret, caret)
     end
 

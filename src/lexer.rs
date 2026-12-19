@@ -55,6 +55,8 @@ pub enum TokType {
     Else,
     /// `and` — try/and conjunction mid-keyword.
     And,
+    /// `or` — try/then chain arm mid-keyword (ADR-0245).
+    Or,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -95,10 +97,11 @@ fn is_separator_byte(c: u8) -> bool {
     c == b',' || c.is_ascii_whitespace()
 }
 
-/// The closed hard-keyword set (ADR-0030(5)): `end`, `for`, `try`, `then`,
-/// `else`, `and`. No new hard keyword without a notation ADR. A name in this
-/// set is unwritable as a bare identifier — stropping (`` `try` ``) reaches it.
-pub const KEYWORDS: [&str; 6] = ["end", "for", "try", "then", "else", "and"];
+/// The hard-keyword set (ADR-0030(5), amended to seven by ADR-0245): `end`,
+/// `for`, `try`, `then`, `else`, `and`, `or`. No new hard keyword without a
+/// notation ADR. A name in this set is unwritable as a bare identifier —
+/// stropping (`` `try` ``) reaches it.
+pub const KEYWORDS: [&str; 7] = ["end", "for", "try", "then", "else", "and", "or"];
 
 /// True if `name` can be written as a bare identifier: full ident charset,
 /// not a hard keyword, not a reserved numeric literal (`inf`/`nan` are
@@ -230,12 +233,13 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, LexError> {
                 "for" => TokType::For,
                 // ADR-0030(5): the control-construct block keywords —
                 // `try` opens a block; `and`/`then`/`else` are its
-                // mid-keywords. The set is closed; stropping reaches these
-                // names as ordinary idents.
+                // mid-keywords, and `or` (ADR-0245) chains try/then arms.
+                // Stropping reaches these names as ordinary idents.
                 "try" => TokType::Try,
                 "then" => TokType::Then,
                 "else" => TokType::Else,
                 "and" => TokType::And,
+                "or" => TokType::Or,
                 // ADR-0026(2): reserved numeric literals — TokType::Float so
                 // unary minus folds (`-inf` is a literal, the `-2` fold) and
                 // the parser's float path takes them (Rust's f64 parse
@@ -701,7 +705,7 @@ mod tests {
         // ADR-0030(5)/(7): the closed keyword set, and stropping reaching
         // every name the bare charset cannot write
         assert_eq!(
-            types("try then else and"),
+            types("try then else and or"),
             vec![
                 TokType::Try,
                 TokType::Separator,
@@ -710,8 +714,21 @@ mod tests {
                 TokType::Else,
                 TokType::Separator,
                 TokType::And,
+                TokType::Separator,
+                TokType::Or,
             ]
         );
+        // ADR-0245: `or` is a hard keyword, but stropped `or` and dotted
+        // names like `int.or` are ordinary identifiers.
+        let toks: Vec<Tok> = lex("`or` int.or")
+            .unwrap()
+            .into_iter()
+            .filter(|t| t.ty != TokType::Separator)
+            .collect();
+        assert_eq!(toks[0].ty, TokType::Ident);
+        assert_eq!(toks[0].text, "or");
+        assert_eq!(toks[1].ty, TokType::Ident);
+        assert_eq!(toks[1].text, "int.or");
         // stropped idents are ordinary Ident tokens with the inner text
         let toks: Vec<Tok> = lex("`end` `try` `foo-bar` `+`")
             .unwrap()
@@ -741,6 +758,7 @@ b`")
         assert!(crate::lexer::bare_ident_eligible("_x9"));
         assert!(!crate::lexer::bare_ident_eligible("end"));
         assert!(!crate::lexer::bare_ident_eligible("try"));
+        assert!(!crate::lexer::bare_ident_eligible("or"));
         assert!(!crate::lexer::bare_ident_eligible("inf"));
         assert!(!crate::lexer::bare_ident_eligible("nan"));
         assert!(!crate::lexer::bare_ident_eligible("foo-bar"));

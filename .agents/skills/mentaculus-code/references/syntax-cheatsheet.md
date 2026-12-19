@@ -5,7 +5,7 @@ Distilled from `docs/language.md` (authoritative), `docs/database.md`, `docs/std
 ## Lexical rules
 
 - Identifiers: a letter or `_` first, then letters, digits, `_`, or `.` — snake_case, dots name namespaces (`list.collect`, `string.concat`). `a-b` lexes as subtraction, never a name.
-- Six hard keywords, closed set: `end`, `for`, `try`, `then`, `else`, `and`. Mid-keywords and `end` are hard separators — operator lookahead never crosses them. `and` is try's mid-keyword only — `try B1 and B2 end` is the try/and conjunction block, never an infix connective; a try body's conjunction is a predicate sequence (`try p1 p2 then … end`) or one structural unification (`try [dx, dy] = [0.0, 0.0] then … end`).
+- Seven hard keywords, closed set: `end`, `for`, `try`, `then`, `else`, `and`, `or`. Mid-keywords and `end` are hard separators — operator lookahead never crosses them. `and` is try's mid-keyword only — `try B1 and B2 end` is the try/and conjunction block, never an infix connective; a try body's conjunction is a predicate sequence (`try p1 p2 then … end`) or one structural unification (`try [dx, dy] = [0.0, 0.0] then … end`). `or` is the try/then guard-chain arm keyword only — legal after a then-block in a chain, never after `try … and … end` and never a general disjunction connective (ADR-0245); bare `or` is reserved (strop `` `or` `` for a name named `or`; dotted names like `int.or` are unaffected).
 - Stropping: a backtick-quoted name (`` `foo-bar` ``, `` `=` ``, `` `end` ``) is legal anywhere an ident is — the canonical form for names the bare charset cannot write.
 - `_` is the anonymous placeholder, fresh per occurrence.
 - Comments: `//` line comments only.
@@ -56,7 +56,7 @@ Distilled from `docs/language.md` (authoritative), `docs/database.md`, `docs/std
 ## Control flow
 
 - Predicates may have multiple solutions; backtracking; solutions are computed concurrently; collecting them joins the spawned tasks.
-- `try B1 and B2 end` — conjunction (sequential in the prototype). `try B1 then B2 [else B3] end` — the soft cut: every try solution flows through then; else runs only on zero solutions; else-less try failure yields zero solutions. A bare `try B1 end` is a parse error; try blocks are predicate-position constructs only.
+- `try B1 and B2 end` — conjunction (sequential in the prototype). `try B1 then B2 [else B3] end` — the soft cut: every try solution flows through then; else runs only on zero solutions; else-less try failure yields zero solutions. `try B1 then B2 (or B3 then B4)* [else B5] end` — the flat guard chain (ADR-0245), exactly right-nested `try B1 then B2 else try B3 then B4 else B5 end end`; one `end` closes the chain, `or` announces each fallback arm, `else` stays the terminal fallback. The parser desugars chains into nested `TryThenElse` nodes; the nested `else try` spelling remains legal input but the flat chain is canonical (the formatter flattens single-`TryThenElse` else branches into `or` arms). A bare `try B1 end` is a parse error; try blocks are predicate-position constructs only.
 - The retired call heads `try_and`/`try_then_else` survive only as stored-clause serialization shapes — never call them.
 - **Comprehensions** (expression position, pure desugaring): `[x for preds]` ≡ `@list.collect([x]:: preds end)`; map forms `{k => v for preds}` and bare `{x for preds}`. Every binding slot is exactly a clause-head parameter slot (full expressions allowed, e.g. `[n * n for range.to(n, 1, 3)]`). Free names capture lexically: `[x for list.member(x, ys)]` iterates an enclosing `ys`. A comprehension has exactly one solution.
 - **Collection**: `list.collect(out, pred)` collects in input order (deterministic); `map.collect` likewise (maps are sorted, so order does not apply); `collect_while(result, final_state, init_state, pred)` collects in production order over a `[state0, item, state]` producer clause (state0 receives the accumulated state, item is appended, state carries), and stops via `collect.stop(final_state)` — an abortive escape, not failure; producer exhaustion also completes. `collect.take(result, final_state, init_state, n, pred)` takes the first n items and binds final_state to the rest (ADR-0046: producers are the stream story — no first-class stream value). Collection is the join and cancellation point.
@@ -154,7 +154,7 @@ House style in `mnt/stdlib/*.mnt`: 4-space indentation for items; blank lines be
 - `=>` only inside braces; a comma always ends an item; `a = b = c` is a parse error.
 - `nan = nan` succeeds but `nan == nan` fails; `1` never matches `1.0` in a pattern.
 - Map keys must be ground at insertion; box keys compare by entity id, not structure.
-- No cut exists — the soft cut is `try/then/else`; every try solution flows through then.
+- No cut exists — the soft cut is `try/then/else` (or its flat `or` guard chain `try … then … or … then … else … end`); every try solution flows through then.
 - An operator followed by `(` is the box-head form, even after a complete expression.
 - A splat over a non-call fails the load; a bare `try B1 end` is a parse error.
 - A splat's producer must bind through its head slot — `@db.datom(m, a)` puts the fresh var in the entity slot (value-last producer), throwing confusingly while the text looks plausible.

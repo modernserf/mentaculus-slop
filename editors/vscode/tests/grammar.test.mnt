@@ -110,6 +110,10 @@ entity_name(
 //  ^^^^ keyword.control.mentaculus
         fail()
 //      ^^^^ entity.name.function.mentaculus
+    or
+//  ^^ keyword.control.mentaculus
+        alternate()
+//      ^^^^^^^^^ entity.name.function.mentaculus
     end
 //  ^^^ keyword.control.mentaculus
 

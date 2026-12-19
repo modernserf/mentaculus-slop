@@ -640,10 +640,6 @@ impl Parser {
     /// rejects them outside predicate position — the retired call forms'
     /// inert-box expression reading is gone with the forms themselves.
     fn parse_try_block(&mut self, try_tok: Tok) -> Option<Spanned<Ast>> {
-        let end_span = |p: &Self| Span {
-            start: try_tok.span.start,
-            end: p.last_span_end(),
-        };
         let first = self.parse_seq(&[TokType::And, TokType::Then, TokType::End]);
         self.skip_separators();
         match self.peek().map(|t| t.ty) {
@@ -655,53 +651,109 @@ impl Parser {
                     node: Ast::TryAnd {
                         blocks: vec![first, second],
                     },
-                    span: end_span(self),
+                    span: Span {
+                        start: try_tok.span.start,
+                        end: self.last_span_end(),
+                    },
                 })
             }
             Some(TokType::Then) => {
+                // ADR-0245: the flat guard chain `try B1 then B2 (or B3 then
+                // B4)* [else B5] end`, desugared into right-nested
+                // `TryThenElse` nodes (one per arm, the later arms living in
+                // the previous arm's else block). The last arm's span extends
+                // through the chain's single `end`; nested `else try` input
+                // produces ordinary nested nodes and stays legal.
                 self.bump();
-                let then_block = self.parse_seq(&[TokType::Else, TokType::End]);
-                self.skip_separators();
-                match self.peek().map(|t| t.ty) {
-                    Some(TokType::Else) => {
-                        self.bump();
-                        let else_block = self.parse_seq(&[TokType::End]);
-                        self.expect(TokType::End, "'end' (closing the try/then/else block)")?;
-                        Some(Spanned {
-                            node: Ast::TryThenElse {
-                                try_block: first,
-                                then_block,
-                                else_block: Some(else_block),
-                            },
-                            span: end_span(self),
-                        })
-                    }
-                    Some(TokType::End) => {
-                        self.bump();
-                        Some(Spanned {
-                            node: Ast::TryThenElse {
-                                try_block: first,
-                                then_block,
-                                else_block: None,
-                            },
-                            span: end_span(self),
-                        })
-                    }
-                    _ => {
-                        match self.peek() {
-                            // Exhaustion: the block ended the input — more
-                            // input could still bring `else` or `end`
-                            // (ADR-0063 decision 4's classification).
-                            None => self.error_eof(
-                                "expected 'else' or 'end' in try/then block, found end of input",
-                            ),
-                            Some(t) => {
-                                self.error(t.span, "expected 'else' or 'end' in try/then block")
+                let mut arms: Vec<(usize, Vec<Spanned<Ast>>, Vec<Spanned<Ast>>)> = Vec::new();
+                let mut arm_start = try_tok.span.start;
+                let mut arm_try = first;
+                let mut arm_then = self.parse_seq(&[TokType::Else, TokType::End, TokType::Or]);
+                let final_else: Option<Vec<Spanned<Ast>>> = loop {
+                    arms.push((arm_start, arm_try, arm_then));
+                    self.skip_separators();
+                    match self.peek().map(|t| t.ty) {
+                        Some(TokType::Or) => {
+                            let or_tok = self.bump().unwrap();
+                            let next_try = self.parse_seq(&[TokType::Then, TokType::End]);
+                            self.skip_separators();
+                            match self.peek().map(|t| t.ty) {
+                                Some(TokType::Then) => {
+                                    self.bump();
+                                    arm_start = or_tok.span.start;
+                                    arm_try = next_try;
+                                    arm_then =
+                                        self.parse_seq(&[TokType::Else, TokType::End, TokType::Or]);
+                                }
+                                None => {
+                                    self.error_eof(
+                                        "expected 'then' after 'or' arm, found end of input",
+                                    );
+                                    return None;
+                                }
+                                Some(t) => {
+                                    let span = self.peek().unwrap().span;
+                                    let text = self.peek().unwrap().text.clone();
+                                    self.error(
+                                        span,
+                                        format!("expected 'then' after 'or' arm, found {:?}", text),
+                                    );
+                                    let _ = t;
+                                    return None;
+                                }
                             }
                         }
-                        None
+                        Some(TokType::Else) => {
+                            self.bump();
+                            let else_block = self.parse_seq(&[TokType::End]);
+                            self.expect(TokType::End, "'end' (closing the try/then/or chain)")?;
+                            break Some(else_block);
+                        }
+                        Some(TokType::End) => {
+                            self.bump();
+                            break None;
+                        }
+                        None => {
+                            self.error_eof(
+                                "expected 'else', 'or', or 'end' in try/then chain, found end of input",
+                            );
+                            return None;
+                        }
+                        Some(_) => {
+                            let span = self.peek().unwrap().span;
+                            let text = self.peek().unwrap().text.clone();
+                            self.error(
+                                span,
+                                format!(
+                                    "expected 'else', 'or', or 'end' in try/then chain, found {:?}",
+                                    text
+                                ),
+                            );
+                            return None;
+                        }
                     }
+                };
+                let end_end = self.last_span_end();
+                let mut built: Option<Spanned<Ast>> = None;
+                for (start, try_block, then_block) in arms.into_iter().rev() {
+                    let else_block = if let Some(child) = built.take() {
+                        Some(vec![child])
+                    } else {
+                        final_else.clone()
+                    };
+                    built = Some(Spanned {
+                        node: Ast::TryThenElse {
+                            try_block,
+                            then_block,
+                            else_block,
+                        },
+                        span: Span {
+                            start,
+                            end: end_end,
+                        },
+                    });
                 }
+                built
             }
             _ => {
                 // Bare `try ... end`, or a mid-keyword mismatch (`try ... else`).
@@ -1427,6 +1479,140 @@ mod tests {
         assert!(matches!(blocks[0][0].node, Ast::TryAnd { .. }));
         // a bare try block is not a construct
         assert!(err("try a end")[0].message.contains("try block needs"));
+    }
+
+    fn ident_list(block: &[Spanned<Ast>]) -> Vec<String> {
+        block
+            .iter()
+            .map(|e| match &e.node {
+                Ast::Ident(s) => s.clone(),
+                other => panic!("expected Ident, got {other:?}"),
+            })
+            .collect()
+    }
+
+    fn chain_shape(node: &Spanned<Ast>) -> (Vec<(Vec<String>, Vec<String>)>, Option<Vec<String>>) {
+        let Ast::TryThenElse {
+            try_block,
+            then_block,
+            else_block,
+        } = &node.node
+        else {
+            panic!("expected TryThenElse")
+        };
+        let mut arms = vec![(ident_list(try_block), ident_list(then_block))];
+        let mut terminal = else_block.as_deref();
+        while let Some(block) = terminal {
+            if block.len() == 1
+                && let Ast::TryThenElse {
+                    try_block,
+                    then_block,
+                    else_block,
+                } = &block[0].node
+            {
+                arms.push((ident_list(try_block), ident_list(then_block)));
+                terminal = else_block.as_deref();
+                continue;
+            }
+            break;
+        }
+        (arms, terminal.map(ident_list))
+    }
+
+    #[test]
+    fn parses_try_or_chains_by_desugaring() {
+        // ADR-0245(2): a chain with and without the terminal else desugars
+        // into right-nested TryThenElse nodes.
+        let with_else = ok("try a then b or c then d else e end");
+        let (arms, terminal) = chain_shape(&with_else[0]);
+        assert_eq!(
+            arms,
+            vec![
+                (vec!["a".into()], vec!["b".into()]),
+                (vec!["c".into()], vec!["d".into()]),
+            ]
+        );
+        assert_eq!(terminal, Some(vec!["e".into()]));
+        // right-nested node shape: the outer else holds the innermost node
+        let Ast::TryThenElse {
+            else_block: Some(outer_else),
+            ..
+        } = &with_else[0].node
+        else {
+            panic!("expected outer TryThenElse with else")
+        };
+        assert_eq!(outer_else.len(), 1);
+        assert!(matches!(outer_else[0].node, Ast::TryThenElse { .. }));
+        let Ast::TryThenElse {
+            else_block: inner_else,
+            ..
+        } = &outer_else[0].node
+        else {
+            panic!("expected inner TryThenElse")
+        };
+        assert_eq!(inner_else.as_ref().map(|b| b.len()), Some(1));
+
+        let without_else = ok("try a then b or c then d end");
+        let (arms, terminal) = chain_shape(&without_else[0]);
+        assert_eq!(arms.len(), 2);
+        assert_eq!(terminal, None);
+
+        // flat and nested spellings parse to the same chain shape
+        let nested = ok("try a then b else try c then d else e end end");
+        assert_eq!(chain_shape(&with_else[0]), chain_shape(&nested[0]));
+
+        // a longer chain, flat and nested, is right-associated
+        let flat3 = ok("try a then b or c then d or e then f else g end");
+        let nested3 = ok("try a then b else try c then d else try e then f else g end end end");
+        assert_eq!(chain_shape(&flat3[0]), chain_shape(&nested3[0]));
+        assert_eq!(chain_shape(&flat3[0]).0.len(), 3);
+
+        // or only after a then block: outside a chain, after try/and, after a
+        // bare try block, and after else all error
+        assert!(!err("a or b").is_empty());
+        assert!(!err("or").is_empty());
+        assert!(!err("try a and b or c then d end").is_empty());
+        assert!(!err("try a or b then c end").is_empty());
+        assert!(!err("try a then b else c or d then e end").is_empty());
+        assert!(!err("try a then b or c and d then e end").is_empty());
+
+        // stropping reaches the keyword; dotted names are ordinary idents
+        let stropped = ok("`or` = 5");
+        assert!(matches!(
+            &stropped[0].node,
+            Ast::BinaryOp { lhs, .. }
+                if matches!(&lhs.node, Ast::Ident(s) if s == "or")
+        ));
+        let dotted = ok("int.or = 5");
+        assert!(matches!(
+            &dotted[0].node,
+            Ast::BinaryOp { lhs, .. }
+                if matches!(&lhs.node, Ast::Ident(s) if s == "int.or")
+        ));
+
+        // operator lookahead never crosses or: infix expressions stop at the
+        // arm keyword and the next arm parses independently
+        for src in [
+            "try a then b\n+ 1\nor\nc then d = 2 end",
+            "try a then b + 1 or c then d = 2 end",
+        ] {
+            let ast = ok(src);
+            let Ast::TryThenElse {
+                then_block,
+                else_block: Some(outer_else),
+                ..
+            } = &ast[0].node
+            else {
+                panic!("expected chain TryThenElse")
+            };
+            assert_eq!(then_block.len(), 1);
+            assert!(matches!(then_block[0].node, Ast::BinaryOp { .. }));
+            let Ast::TryThenElse { then_block, .. } = &outer_else[0].node else {
+                panic!("expected inner TryThenElse")
+            };
+            assert_eq!(then_block.len(), 1);
+            assert!(matches!(then_block[0].node, Ast::BinaryOp { .. }));
+        }
     }
 
     #[test]
