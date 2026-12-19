@@ -694,6 +694,10 @@ pub enum EventKind {
         #[cfg_attr(not(test), allow(dead_code))]
         mods: Vec<String>,
     },
+    /// Text that arrives as text rather than as keys (ADR-0249): paste
+    /// ingress through the browser's paste listener, newline-normalized and
+    /// stored verbatim. Routed to the focused capturing section like `Key`.
+    Text(#[cfg_attr(not(test), allow(dead_code))] String),
     FocusGained,
     FocusLost,
     Scrolled(#[cfg_attr(not(test), allow(dead_code))] Point),
@@ -738,6 +742,7 @@ impl EventKind {
             EventKind::PointerUp(_) => "ui.event.pointer.up",
             EventKind::Click { .. } => "ui.event.click",
             EventKind::Key { .. } => "ui.event.key",
+            EventKind::Text(_) => "ui.event.text",
             EventKind::FocusGained => "ui.event.focus.gained",
             EventKind::FocusLost => "ui.event.focus.lost",
             EventKind::Scrolled(_) => "ui.event.scrolled",

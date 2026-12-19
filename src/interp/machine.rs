@@ -2285,6 +2285,8 @@ impl Machine {
             ("ui.doc.view", 4) => builtins::ui_doc_view(self, args, cont),
             ("ui.doc.links", 3) => builtins::ui_doc_links(self, args, cont),
             ("ui.doc.links", 4) => builtins::ui_doc_links(self, args, cont),
+            // The multiline field's wrap/line observation seam (ADR-0247).
+            ("ui.field.wrap", 4) => builtins::ui_field_wrap(self, args, cont),
             ("parser.succeed", 2) => builtins::parser_succeed(self, args, cont),
             ("parser.fail", 2) => builtins::parser_fail(self, args, cont),
             ("parser.literal", 2) => builtins::parser_literal(self, args, cont),

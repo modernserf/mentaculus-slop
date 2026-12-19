@@ -298,6 +298,13 @@
           x.ment_compositor_key(c, p, l, modsMask);
           x.ment_free(p, l);
         },
+        // Paste/text ingress (ADR-0249): the browser's paste listener hands
+        // normalized plain text to the focused capturing section.
+        text: (text) => {
+          const [p, l] = this.writeStr(text);
+          x.ment_compositor_text(c, p, l);
+          x.ment_free(p, l);
+        },
         takeEvents: () => {
           const n = x.ment_compositor_take_events(c);
           return this.takeStagedStr(n);

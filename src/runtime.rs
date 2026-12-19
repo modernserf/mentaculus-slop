@@ -217,6 +217,11 @@ pub fn load_vocabulary_sources(
         // ADR-0226's theme2 encoding case: a log predating it re-lands so
         // the third encoding case resolves in vocabulary and rendering.
         && id(m, "bitmap.encoding.theme2").is_ok()
+        // ADR-0247/0248's multiline vocabulary: the wrap seam, multiline
+        // input preset, and string editor re-land so old logs resolve them.
+        && id(m, "ui.field.wrap").is_ok()
+        && id(m, "ui.input.multiline").is_ok()
+        && id(m, "string.editor").is_ok()
     {
         return Ok(false);
     }
@@ -401,6 +406,11 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
     // path re-lands, which is also the honest answer for a log the probe
     // cannot understand.
     if id(m, "demo.gallery.pressed").is_err() {
+        return false;
+    }
+    // ADR-0248's string editor gallery exhibit: a log seeded before it
+    // re-lands the demo definitions once so the editors board carries it.
+    if id(m, "demo.morph.gallery.editors.string").is_err() {
         return false;
     }
     // ADR-0189's label migration: the stored demo boards must carry db.label
@@ -1495,6 +1505,9 @@ impl Driver {
                     id(m, "ui.event.key")?,
                     vec![Value::string(text.clone()), Value::map(set)],
                 )
+            }
+            EventKind::Text(text) => {
+                Value::box_(id(m, "ui.event.text")?, vec![Value::string(text.clone())])
             }
             EventKind::FocusGained => Value::box_(id(m, "ui.event.focus.gained")?, Vec::new()),
             EventKind::FocusLost => Value::box_(id(m, "ui.event.focus.lost")?, Vec::new()),

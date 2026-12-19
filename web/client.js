@@ -1367,6 +1367,8 @@ const KEY_NAMES = {
   Escape: 'escape',
   Enter: 'enter',
   Tab: 'tab',
+  Home: 'home',
+  End: 'end',
 };
 
 document.addEventListener('keydown', (e) => {
@@ -1410,6 +1412,21 @@ document.addEventListener('keydown', (e) => {
   const mask =
     (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
   comp.key(text, mask);
+  flushEvents();
+});
+
+// Paste ingress (ADR-0249): plain text only, preventDefault, no hidden
+// editable target and no composition binding (IME is deferred until a face
+// carries glyphs beyond ASCII). Line endings normalize CRLF/CR to LF before
+// the text event enters the compositor; the field stores whatever arrives.
+document.addEventListener('paste', (e) => {
+  if (!comp) return;
+  const data = e.clipboardData;
+  if (!data) return;
+  const text = data.getData('text/plain');
+  if (!text) return;
+  e.preventDefault();
+  comp.text(text.replace(/\r\n?/g, '\n'));
   flushEvents();
 });
 

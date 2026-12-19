@@ -564,6 +564,7 @@ fn event_use_source(ev: &crate::render::Event) -> String {
                 format!("use(ui.event.key({text:?}, {{{mods}}}))")
             }
         }
+        EventKind::Text(text) => format!("use(ui.event.text({text:?}))"),
         EventKind::FocusGained => "use(ui.event.focus.gained())".into(),
         EventKind::FocusLost => "use(ui.event.focus.lost())".into(),
         EventKind::Scrolled(p) => format!("use(ui.event.scrolled({}))", point(*p)),
@@ -1390,7 +1391,7 @@ fn glossary_entry_count() {
     // any vocabulary growth.
     assert_eq!(
         entries.len(),
-        768,
+        799,
         "glossary entry count changed; update this test deliberately"
     );
 }

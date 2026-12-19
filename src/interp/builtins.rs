@@ -525,6 +525,12 @@ pub const HEAD_NAMES: &[&str] = &[
     // targets as ui.doc.link records. Reserved for the same reason — it is
     // the same hot run-aware layout, just observed rather than painted.
     "ui.doc.links",
+    // The multiline field's wrap/line observation seam (ADR-0247): the
+    // shared greedy-space walk returning visual lines with source grapheme
+    // ranges, beside ui.doc.view/ui.doc.links. Reserved for the same reason
+    // — hot layout over the published metrics, and the record head is
+    // glossary data.
+    "ui.field.wrap",
     // The test runner's in-language surface (ADR-0071): `test.run` runs one
     // test under ADR-0064's per-run machine rollback — snapshot, enumerate
     // the wrapped predicate, restore — and binds the ok()/fail(detail)
@@ -8850,6 +8856,66 @@ pub fn ui_doc_links(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flo
         return Flow::Fail;
     };
     if unify_values(&mut m.subst, &out, &links) {
+        Flow::Proceed
+    } else {
+        Flow::Fail
+    }
+}
+
+/// `ui.field.wrap(out, buffer, width, style)` (ADR-0247): the multiline
+/// field's wrap/line observation seam, beside `ui.doc.view`. Binds `out` to
+/// the ordered list of `ui.field.line(start, end, text)` records for the
+/// buffer — hard newlines split first, each hard line greedy-wrapped on
+/// spaces against `width` and the style's published metrics, source ranges
+/// half-open grapheme indices, `text` the exact source slice. Empty buffer,
+/// blank lines, and a trailing newline's final line each yield a record.
+/// Shared by the field's render, hit-test, caret, selection, and scroll
+/// walks; parity with the doc paragraph rule is the greedy fit and overlong
+/// token, with editing-faithful spaces and hard-line preservation (the
+/// record's stated extension).
+pub fn ui_field_wrap(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let tv = match materialize(&m.subst, &args[1]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let text = match tv.resolve_string() {
+        Ok(s) => s.to_string(),
+        Err(_) => return Flow::Throw(type_mismatch("string", tv.type_name())),
+    };
+    let wv = match materialize(&m.subst, &args[2]) {
+        Some(v) => deref_value(&m.subst, &v),
+        None => return Flow::Fail,
+    };
+    let ValueData::Float(width) = &*wv.0 else {
+        return Flow::Throw(type_mismatch("float", wv.type_name()));
+    };
+    if !width.is_finite() || *width < 0.0 {
+        return Flow::Throw(type_mismatch("non-negative float width", "out of range"));
+    }
+    let metrics = match style_metrics(m, &args[3]) {
+        Ok(met) => met,
+        Err(f) => return f,
+    };
+    let line_head = match glossary_ident(m, "ui.field.line") {
+        Ok(id) => id,
+        Err(f) => return f,
+    };
+    let lines = crate::render::font::wrap_field(&text, &metrics, *width);
+    let values: Vec<Value> = lines
+        .into_iter()
+        .map(|l| {
+            Value::box_(
+                line_head,
+                vec![
+                    Value::int(l.start as i64),
+                    Value::int(l.end as i64),
+                    Value::string(l.text),
+                ],
+            )
+        })
+        .collect();
+    let listv = Value::list(values);
+    if unify_term_value(&mut m.subst, &args[0], &listv) {
         Flow::Proceed
     } else {
         Flow::Fail

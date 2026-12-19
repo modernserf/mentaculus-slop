@@ -431,6 +431,10 @@ mod tests {
             },
             Event {
                 section: 1,
+                kind: EventKind::Text("pasted\ntext".to_string()),
+            },
+            Event {
+                section: 1,
                 kind: EventKind::FocusGained,
             },
             Event {

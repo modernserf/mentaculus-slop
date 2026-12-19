@@ -2202,11 +2202,14 @@ ui.event.text(
     db.id("01a1f955-a7e0-7678-b8e0-24d6422a4376")
     db.doc([
         text.para([
-            "Text that arrives as text rather than as keys: IME composition commits and paste deliver content the key stream cannot spell -- a composition commit has no KeyboardEvent.key"
-            "."
+            "Text that arrives as text rather than as keys: paste delivers content the key stream cannot spell (newlines and multi-grapheme strings), and IME composition commits will ride the same kind when a face carries non-ASCII glyphs."
         ])
         text.para([
-            "Vocabulary pinned so the event enum stays closed under known needs; the machinery is deferred with the first real browser binding -- no compositor produces the kind yet, and no handler receives it (the moved/resized precedent of pinning the enum before the gesture machinery exists)."
+            "Paste machinery landed (ADR-0249): a browser paste listener emits the event, the compositor routes it to the focused section iff it captures "
+            text.code("ui.event.text")
+            " (or the wildcard), and the runtime delivers the "
+            text.code("ui.event.text(string)")
+            " box. Line endings are normalized CRLF/CR to LF at the paste listener; the field stores the string verbatim. The multiline field's editing capture includes this kind. IME composition remains deferred with ADR-0053; the browser holds no hidden editable target and no composition binding."
         ])
     ])
     db.schema(ui.event())
@@ -2546,6 +2549,33 @@ ui.field.insertable(
     end
 )
 
+// Refs: adr/0247-the-multiline-field.md (ADR-0247)
+ui.field.line(
+    db.id("c7799c09-1dbc-45c3-bde4-8b2533a65b9c")
+    db.doc([
+        text.para([
+            "One visual line record returned by "
+            text.link(ui.field.wrap())
+            ": "
+            text.code("ui.field.line(start, end, text)")
+            " -- the half-open source grapheme range "
+            text.code("[start, end)")
+            " in the wrapped buffer and the exact source slice the line renders. Visual order is the output list's order; hard newline graphemes belong to no line, so a soft-wrap boundary shares one index (the previous line's end and the next line's start) while a hard newline leaves a gap. Layout data, not protocol state."
+        ])
+    ])
+    db.schema(db.schema())
+    db.shape([int(), int(), string()])
+
+    test()::
+        l = ui.field.line(2, 5, "abc")
+        ui.field.line(st, en, tx) = l
+        test.eq(st, 2)
+        test.eq(en, 5)
+        test.eq(tx, "abc")
+        test.fail(ui.field.line(2, 5, "abc") = ui.field.line(2, 6, "abc"))
+    end
+)
+
 // Refs: adr/0053-text-editing-gesture.md (ADR-0053)
 ui.field.mods.plain(
     db.id("01a2487f-be16-7597-b6f0-cde7253523af")
@@ -2600,6 +2630,847 @@ ui.field.move(
         test.eq(0, c0)
         ui.field.move([_bn, cn, _an], "hello", 2, 4, 99)
         test.eq(5, cn)
+    end
+)
+
+// Refs: adr/0247-the-multiline-field.md (ADR-0247)
+ui.field.multiline.at(
+    db.id("a123da21-46f0-44be-b0c7-6c7f234b27eb")
+    db.doc([
+        text.para([
+            "The caret's visual line index: "
+            text.code("ui.field.multiline.at(out, lines, c)")
+            " binds out to the last visual line whose source range contains caret c -- the wrap-boundary affinity rule: at a soft-wrap boundary (the previous line's end equals the next line's start) the caret belongs to the next line's start; a hard newline leaves the caret on the line before it, and a blank or trailing line owns its own index."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, lines, c]::
+        list.length(n, lines)
+        list.collect(
+            idxs
+            [i]::
+                range.to(i, 0, n)
+                list.at(line, lines, i)
+                ui.field.line(st, en, _) = line
+                st <= c
+                c <= en
+            end
+        )
+        list.reverse(rev, idxs)
+        list.first(out, rev)
+    end
+
+    test()::
+        ui.field.wrap(
+            ls
+            "hello world"
+            @font.measure("hello", ui.doc.style.body())
+            ui.doc.style.body()
+        )
+        list.length(2, ls)
+        test.eq(0, @ui.field.multiline.at(ls, 0))
+        test.eq(0, @ui.field.multiline.at(ls, 5))
+        test.eq(1, @ui.field.multiline.at(ls, 6))
+        test.eq(1, @ui.field.multiline.at(ls, 11))
+        ui.field.wrap(mls, "a\n\nb\n", 500.0, ui.doc.style.body())
+        test.eq(0, @ui.field.multiline.at(mls, 1))
+        test.eq(1, @ui.field.multiline.at(mls, 2))
+        test.eq(2, @ui.field.multiline.at(mls, 3))
+        test.eq(3, @ui.field.multiline.at(mls, 5))
+    end
+)
+
+// Refs: adr/0247-the-multiline-field.md (ADR-0247)
+ui.field.multiline.caret(
+    db.id("4181ebf2-cd9f-4495-822b-7ae49cc0cd52")
+    db.doc([
+        text.para([
+            "The caret placement walk: "
+            text.code("ui.field.multiline.caret(out, lines, c, style)")
+            " binds out to "
+            text.code("[line_index, start, end, text, k, x]")
+            " for caret c -- the visual line it lands on (the affinity rule), the line's grapheme range and text, k graphemes into the line, and x the measured prefix width in style's face (text-origin relative; the caller adds the gutter)."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, lines, c, style]::
+        ui.field.multiline.at(li, lines, c)
+        list.at(line, lines, li)
+        ui.field.line(st, en, text) = line
+        k = c - st
+        ui.field.multiline.x(x, text, k, style)
+        out = [li, st, en, text, k, x]
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        ui.field.wrap(ls, "ab\ncd", 500.0, ui.doc.style.body())
+        ui.field.multiline.caret(hard, ls, 1, ui.doc.style.body())
+        hard = [0, _, _, "ab", 1, _]
+        ui.field.multiline.caret(next, ls, 3, ui.doc.style.body())
+        next = [1, _, _, "cd", 0, _]
+        ui.field.wrap(
+            soft
+            "hello world"
+            @font.measure("hello", ui.doc.style.body())
+            ui.doc.style.body()
+        )
+        ui.field.multiline.caret(edge, soft, 6, ui.doc.style.body())
+        edge = [1, _, _, "world", 0, _]
+    end
+)
+
+// Refs: adr/0247-the-multiline-field.md (ADR-0247)
+ui.field.multiline.clamp_scroll(
+    db.id("d28fee5c-6526-457f-a3e0-7da26b17b893")
+    db.doc([
+        text.para([
+            "The scroll clamp: "
+            text.code("ui.field.multiline.clamp_scroll(out, scroll, lines, rows)")
+            " binds out to scroll clamped to [0, max(0, lines - rows)] -- scroll counts visual lines from the top, the first visible line leading."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, scroll, lines, rows]::
+        raw = lines - rows
+        try raw < 0 then maxs = 0 else maxs = raw end
+        try scroll < 0 then out = 0 or scroll > maxs then out = maxs else out = scroll end
+    end
+
+    test()::
+        test.eq(0, @ui.field.multiline.clamp_scroll(-2, 10, 3))
+        test.eq(7, @ui.field.multiline.clamp_scroll(9, 10, 3))
+        test.eq(0, @ui.field.multiline.clamp_scroll(4, 2, 3))
+        test.eq(2, @ui.field.multiline.clamp_scroll(2, 10, 3))
+    end
+)
+
+// Refs: adr/0247-the-multiline-field.md (ADR-0247)
+ui.field.multiline.edit(
+    db.id("10ed0523-205a-4cb0-b4b4-e2e324a1168c")
+    db.doc([
+        text.para([
+            "The multiline field's whole dispatch, computed: "
+            text.code(
+                "ui.field.multiline.edit(out, s, c, a, event, style, width, height, lh, scroll, column)"
+            )
+            " unifies event against the multiline editing vocabulary -- "
+            text.code("ui.event.key")
+            " (backspace/delete, enter inserts a newline, arrows with shift-extension, visual-line up/down with the preferred-x column, Home/End on the visual line, printable grapheme inserts, tab a no-op), "
+            text.code("ui.event.text")
+            " (newline-normalized multi-grapheme insertion), "
+            text.code("ui.event.pointer.down")
+            " (hit-tested caret and collapsed anchor), "
+            text.code("ui.event.pointer.move")
+            " (hit-tested caret, anchor kept) -- with the catch-all no-op. Out is "
+            text.code("[buffer, caret, anchor, scroll, column]")
+            " with column as "
+            text.code("ok(x)")
+            " for a remembered preferred x or "
+            text.code("fail()")
+            " when absent. The scroll is caret-followed over the same wrap walk; pure, the caller's handler executes its edit command."
+        ])
+        text.para([
+            "One clause, on purpose: the dispatch is a single-solution try chain (the single-line "
+            text.link(ui.field.edit())
+            " discipline)."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, s, c, a, event, style, width, height, lh, scroll, column]::
+        raw_w = width - 8.0
+        try raw_w < 0.0 then ww = 0.0 else ww = raw_w end
+        ui.field.wrap(lines, s, ww, style)
+        string.length(len, s)
+        try
+            event = ui.event.key(text, mods)
+        then
+            try
+                text = "backspace"
+            then
+                ui.field.backspace([nb, nc, na], s, c, a)
+                ncol = fail()
+            or
+                text = "delete"
+            then
+                ui.field.delete([nb, nc, na], s, c, a)
+                ncol = fail()
+            or
+                text = "enter"
+            then
+                ui.field.insert([nb, nc, na], s, c, a, "\n")
+                ncol = fail()
+            or
+                text = "tab"
+            then
+                nb = s
+                nc = c
+                na = a
+                ncol = fail()
+            or
+                text = "arrow_left"
+            then
+                nb = s
+                ncol = fail()
+                try
+                    map.member(ui.event.mod.shift(), mods)
+                then
+                    rawl = c - 1
+                    try rawl < 0 then nc = 0 else nc = rawl end
+                    na = a
+                or
+                    a != c
+                then
+                    nc = @ord.min(a, c)
+                    na = nc
+                else
+                    rawl2 = c - 1
+                    try rawl2 < 0 then nc = 0 else nc = rawl2 end
+                    na = nc
+                end
+            or
+                text = "arrow_right"
+            then
+                nb = s
+                ncol = fail()
+                try
+                    map.member(ui.event.mod.shift(), mods)
+                then
+                    rawr = c + 1
+                    try rawr > len then nc = len else nc = rawr end
+                    na = a
+                or
+                    a != c
+                then
+                    nc = @ord.max(a, c)
+                    na = nc
+                else
+                    rawr2 = c + 1
+                    try rawr2 > len then nc = len else nc = rawr2 end
+                    na = nc
+                end
+            or
+                text = "arrow_up"
+            then
+                nb = s
+                ui.field.multiline.vertical([nc, na, ncol], lines, c, a, -1, mods, style, column)
+            or
+                text = "arrow_down"
+            then
+                nb = s
+                ui.field.multiline.vertical([nc, na, ncol], lines, c, a, 1, mods, style, column)
+            or
+                text = "home"
+            then
+                nb = s
+                ncol = fail()
+                ui.field.multiline.caret(here, lines, c, style)
+                here = [_, lst, _, _, _, _]
+                nc = lst
+                try map.member(ui.event.mod.shift(), mods) then na = a else na = nc end
+            or
+                text = "end"
+            then
+                nb = s
+                ncol = fail()
+                ui.field.multiline.caret(here, lines, c, style)
+                here = [_, _, lenst, _, _, _]
+                nc = lenst
+                try map.member(ui.event.mod.shift(), mods) then na = a else na = nc end
+            or
+                ui.field.insertable(text, mods)
+            then
+                ui.field.insert([nb, nc, na], s, c, a, text)
+                ncol = fail()
+            else
+                nb = s
+                nc = c
+                na = a
+                ncol = fail()
+            end
+        or
+            event = ui.event.text(raw)
+        then
+            ui.field.multiline.normalize(norm, raw)
+            ui.field.insert([nb, nc, na], s, c, a, norm)
+            ncol = fail()
+        or
+            event = ui.event.pointer.down(point(px, py))
+        then
+            nb = s
+            ui.field.multiline.hit(nc, lines, px, py, scroll, lh, style)
+            na = nc
+            ncol = fail()
+        or
+            event = ui.event.pointer.move(point(px, py))
+        then
+            nb = s
+            ui.field.multiline.hit(nc, lines, px, py, scroll, lh, style)
+            na = a
+            ncol = fail()
+        else
+            nb = s
+            nc = c
+            na = a
+            ncol = fail()
+        end
+        ui.field.wrap(final_lines, nb, ww, style)
+        ui.field.multiline.follow(nscroll, scroll, final_lines, nc, style, height, lh)
+        out = [nb, nc, na, nscroll, ncol]
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        style = ui.doc.style.body()
+        // printable insert, enter newline, backspace
+        ui.field.multiline.edit(
+            [b1, c1, a1, _s1, col1]
+            "hi"
+            2
+            2
+            ui.event.key("!", {})
+            style
+            200.0
+            48.0
+            14.0
+            0
+            fail()
+        )
+        test.eq("hi!", b1)
+        test.eq(3, c1)
+        test.eq(3, a1)
+        test.eq(fail(), col1)
+        ui.field.multiline.edit(
+            [b2, c2, a2, _, _]
+            "hi"
+            2
+            2
+            ui.event.key("enter", {})
+            style
+            200.0
+            48.0
+            14.0
+            0
+            fail()
+        )
+        test.eq("hi\n", b2)
+        test.eq(3, c2)
+        test.eq(3, a2)
+        ui.field.multiline.edit(
+            [b3, c3, _a3, _, _]
+            "hi\n"
+            3
+            3
+            ui.event.key("backspace", {})
+            style
+            200.0
+            48.0
+            14.0
+            0
+            fail()
+        )
+        test.eq("hi", b3)
+        test.eq(2, c3)
+        // paste normalizes CRLF and inserts multi-grapheme
+        ui.field.multiline.edit(
+            [b4, c4, _a4, _, _]
+            "hi"
+            2
+            2
+            ui.event.text("a\u{d}\u{a}b")
+            style
+            200.0
+            48.0
+            14.0
+            0
+            fail()
+        )
+        test.eq("hia\nb", b4)
+        test.eq(5, c4)
+        // shift selection extends left and printable replaces the selection
+        ui.field.multiline.edit(
+            [_b5, c5, a5, _, _]
+            "abc"
+            2
+            2
+            ui.event.key("arrow_left", {ui.event.mod.shift()})
+            style
+            200.0
+            48.0
+            14.0
+            0
+            fail()
+        )
+        test.eq(1, c5)
+        test.eq(2, a5)
+        ui.field.multiline.edit(
+            [b6, c6, _a6, _, _]
+            "abc"
+            1
+            2
+            ui.event.key("x", {})
+            style
+            200.0
+            48.0
+            14.0
+            0
+            fail()
+        )
+        test.eq("axc", b6)
+        test.eq(2, c6)
+        // press places the caret by hit test
+        ui.field.multiline.edit(
+            [b7, c7, a7, _, _]
+            "hello\nworld"
+            0
+            0
+            ui.event.pointer.down(point(4.0, 20.0))
+            style
+            200.0
+            48.0
+            14.0
+            0
+            fail()
+        )
+        test.eq("hello\nworld", b7)
+        test.eq(6, c7)
+        test.eq(6, a7)
+        // drag extends
+        ui.field.multiline.edit(
+            [_b8, c8, a8, _, _]
+            "hello\nworld"
+            6
+            6
+            ui.event.pointer.move(point(9999.0, 20.0))
+            style
+            200.0
+            48.0
+            14.0
+            0
+            fail()
+        )
+        test.eq(11, c8)
+        test.eq(6, a8)
+        // tab is a no-op
+        ui.field.multiline.edit(
+            [b9, c9, _a9, _, _]
+            "ab"
+            1
+            1
+            ui.event.key("tab", {})
+            style
+            200.0
+            48.0
+            14.0
+            0
+            fail()
+        )
+        test.eq("ab", b9)
+        test.eq(1, c9)
+    end
+)
+
+// Refs: adr/0247-the-multiline-field.md (ADR-0247)
+ui.field.multiline.follow(
+    db.id("17ecab75-104d-4155-b8a8-01c8bc502226")
+    db.doc([
+        text.para([
+            "Caret-follow scroll: "
+            text.code("ui.field.multiline.follow(out, scroll, lines, c, style, height, lh)")
+            " clamps the standing scroll and then shifts it minimally so caret c's visual line is inside the visible rows -- the pure edit command's scroll arithmetic over the same wrap walk. A caret already visible leaves the clamped scroll unchanged."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, scroll, lines, c, style, height, lh]::
+        list.length(n, lines)
+        ui.field.multiline.rows(rows, height, lh)
+        ui.field.multiline.clamp_scroll(sc, scroll, n, rows)
+        ui.field.multiline.caret(caret, lines, c, style)
+        caret = [li, _, _, _, _, _]
+        try li < sc then raw = li or li >= sc + rows then raw = li - rows + 1 else raw = sc end
+        ui.field.multiline.clamp_scroll(out, raw, n, rows)
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        ui.field.wrap(ls, "one two three four five", 35.0, ui.doc.style.body())
+        list.length(nl, ls)
+        test.ok(nl >= 3)
+        string.length(nc, "one two three four five")
+        s0 = @ui.field.multiline.follow(0, ls, 0, ui.doc.style.body(), 34.0, 14.0)
+        test.eq(s0, 0)
+        ui.field.multiline.follow(sc, 0, ls, nc, ui.doc.style.body(), 34.0, 14.0)
+        ui.field.multiline.caret(ci, ls, nc, ui.doc.style.body())
+        ci = [li, _, _, _, _, _]
+        test.eq(li - 1, sc)
+    end
+)
+
+// Refs: adr/0247-the-multiline-field.md (ADR-0247)
+ui.field.multiline.hit(
+    db.id("1deb21c1-2de0-400a-972f-b82d64cacd3c")
+    db.doc([
+        text.para([
+            "The pointer-to-caret inversion: "
+            text.code("ui.field.multiline.hit(out, lines, px, py, scroll, lh, style)")
+            " binds out to the source grapheme index nearest the field-local point (px, py) over the visual lines scrolled by scroll at line height lh -- the row is the floor of py over lh (clamped to the line list), the column reuses "
+            text.link(ui.field.index.at())
+            " over that line's text after the 4-pixel gutter. Shared by press and drag."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, lines, px, py, scroll, lh, style]::
+        list.length(n, lines)
+        raw = @float.floor(py / lh) + scroll
+        try raw < 0 then idx = 0 or raw >= n then idx = n - 1 else idx = raw end
+        list.at(line, lines, idx)
+        ui.field.line(st, _, text) = line
+        ui.field.index.at(k, px - 4.0, style, text)
+        out = st + k
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        ui.field.wrap(ls, "hello\nworld", 500.0, ui.doc.style.body())
+        test.eq(0, @ui.field.multiline.hit(ls, 4.0, 3.0, 0, 14.0, ui.doc.style.body()))
+        font.measure(mh, "hello", ui.doc.style.body())
+        test.eq(5, @ui.field.multiline.hit(ls, 4.0 + mh, 3.0, 0, 14.0, ui.doc.style.body()))
+        test.eq(6, @ui.field.multiline.hit(ls, 4.0, 20.0, 0, 14.0, ui.doc.style.body()))
+        test.eq(11, @ui.field.multiline.hit(ls, 9999.0, 20.0, 0, 14.0, ui.doc.style.body()))
+    end
+)
+
+// Refs: adr/0247-the-multiline-field.md (ADR-0247)
+ui.field.multiline.normalize(
+    db.id("280af2e2-b863-4fc8-94bf-fd5591e963b8")
+    db.doc([
+        text.para([
+            "Newline normalization for paste and text ingress: "
+            text.code("ui.field.multiline.normalize(out, s)")
+            " binds out to s with every CRLF and lone CR line ending replaced by LF ("
+            text.code("\\r\\n")
+            " and "
+            text.code("\\r")
+            " to "
+            text.code("\\n")
+            "). Non-string inputs fail through the string family's strictness."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, s]::
+        string.split(crlf, s, "\u{d}\u{a}")
+        string.join(joined, crlf, "\n")
+        string.split(cr, joined, "\u{d}")
+        string.join(out, cr, "\n")
+    end
+
+    test()::
+        test.eq("a\nb", @ui.field.multiline.normalize("a\u{d}\u{a}b"))
+        test.eq("a\nb", @ui.field.multiline.normalize("a\u{d}b"))
+        test.eq("a\n\nb", @ui.field.multiline.normalize("a\u{d}\u{a}\u{d}\u{a}b"))
+        test.eq("plain", @ui.field.multiline.normalize("plain"))
+    end
+)
+
+// Refs: adr/0247-the-multiline-field.md (ADR-0247)
+ui.field.multiline.rows(
+    db.id("0b3ebbfc-165a-44cb-b090-83cf6f99f65c")
+    db.doc([
+        text.para([
+            "The visible row count of a multiline field: "
+            text.code("ui.field.multiline.rows(out, height, line_height)")
+            " -- the field box height less its two 3-pixel vertical pads, divided by the line height and floored, at least one row."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, height, line_height]::
+        raw = @float.floor((height - 6.0) / line_height)
+        try raw < 1 then out = 1 else out = raw end
+    end
+
+    test()::
+        test.eq(3, @ui.field.multiline.rows(48.0, 14.0))
+        test.eq(4, @ui.field.multiline.rows(62.0, 14.0))
+        test.eq(1, @ui.field.multiline.rows(10.0, 14.0))
+    end
+)
+
+// Refs: adr/0247-the-multiline-field.md (ADR-0247)
+ui.field.multiline.vertical(
+    db.id("4d30885b-f46b-446d-8ef0-319e546aafd7")
+    db.doc([
+        text.para([
+            "The vertical caret move: "
+            text.code("ui.field.multiline.vertical(out, lines, c, a, dir, mods, style, column)")
+            " moves one visual line by dir (up -1, down 1), preserving the preferred x -- column's ok(float) when present, else the caret's current measured x -- and placing the caret at the target line's nearest boundary (clamped at the ends). Shift-extended moves keep the anchor; plain moves collapse it to the caret. Out is [new_caret, new_anchor, new_column] where new_column is ok(preferred_x)."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, lines, c, a, dir, mods, style, column]::
+        try
+            column = ok(pref)
+        then
+            ok()
+        else
+            ui.field.multiline.caret(here, lines, c, style)
+            here = [_, _, _, _, _, cx]
+            pref = cx
+        end
+        ui.field.multiline.caret(here2, lines, c, style)
+        here2 = [li, _, _, _, _, _]
+        list.length(n, lines)
+        raw = li + dir
+        try raw < 0 then tli = 0 or raw >= n then tli = n - 1 else tli = raw end
+        list.at(tline, lines, tli)
+        ui.field.line(tst, _, ttext) = tline
+        k = @ui.field.index.at(pref, style, ttext)
+        nc = tst + k
+        try map.member(ui.event.mod.shift(), mods) then na = a else na = nc end
+        out = [nc, na, ok(pref)]
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        ui.field.wrap(ls, "ab\ncdef\ng", 500.0, ui.doc.style.body())
+        // down preserves the preferred x across shorter lines
+        ui.field.multiline.vertical([c1, a1, col1], ls, 1, 1, 1, {}, ui.doc.style.body(), fail())
+        ui.field.multiline.caret(ci1, ls, c1, ui.doc.style.body())
+        ci1 = [1, _, _, _, _, _]
+        ui.field.multiline.vertical([c2, a2, _col2], ls, c1, a1, 1, {}, ui.doc.style.body(), col1)
+        ui.field.multiline.caret(ci2, ls, c2, ui.doc.style.body())
+        ci2 = [2, _, _, _, _, _]
+        test.eq(a2, c2)
+        // shift-down keeps the anchor
+        ui.field.multiline.vertical(
+            [c3, a3, _]
+            ls
+            1
+            3
+            1
+            {ui.event.mod.shift()}
+            ui.doc.style.body()
+            fail()
+        )
+        test.eq(a3, 3)
+        test.ok(c3 != 3)
+        // clamp at first line
+        ui.field.multiline.vertical([c4, _, _], ls, 2, 2, -1, {}, ui.doc.style.body(), fail())
+        ui.field.multiline.caret(ci4, ls, c4, ui.doc.style.body())
+        ci4 = [0, _, _, _, _, _]
+    end
+)
+
+// Refs: adr/0247-the-multiline-field.md (ADR-0247); adr-0053-text-editing-gesture.md (ADR-0053)
+ui.field.multiline.view(
+    db.id("072f8bd4-8f22-467d-93ea-be56693a7544")
+    db.doc([
+        text.para([
+            "The multiline field's element tree, computed: "
+            text.code(
+                "ui.field.multiline.view(out, s, c, a, w, h, lh, scroll, text_style, sel_style)"
+            )
+            " lays the buffer through "
+            text.link(ui.field.wrap())
+            " at the content column (width less the 4-pixel side gutters), renders the visible rows scrolled by scroll at line height lh with the 3-pixel vertical pads, draws one selection rectangle per visual line fragment in "
+            text.code("sel_style")
+            " when anchor and caret differ, and stamps one "
+            text.link(ui.section.caret())
+            " at the caret's visual line and measured x when that line is visible. The section captures the multiline editing set "
+            text.code("{pointer.down, pointer.move, key, text}")
+            " and sizes to (w, h); pure, all geometry over "
+            text.link(font.measure())
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, s, c, a, w, h, lh, scroll, text_style, sel_style]::
+        raw_w = w - 8.0
+        try raw_w < 0.0 then ww = 0.0 else ww = raw_w end
+        ui.field.wrap(lines, s, ww, text_style)
+        list.length(nlines, lines)
+        ui.field.multiline.rows(rows, h, lh)
+        ui.field.multiline.clamp_scroll(sc, scroll, nlines, rows)
+        tend = sc + rows
+        try tend > nlines then vis_end = nlines else vis_end = tend end
+        ord.min(lo, a, c)
+        ord.max(hi, a, c)
+        sel_rects = [
+            ui.rect({
+                ui.rect.position() => point(4.0 + x0, 3.0 + (i - sc) * lh)
+                ui.rect.size() => size(x1 - x0, lh)
+                ui.rect.style() => sel_style
+            })
+            for
+                range.to(i, sc, vis_end)
+                list.at(vline, lines, i)
+                ui.field.line(st, en, ltext) = vline
+                hi > lo
+                try lo > st then a0 = lo else a0 = st end
+                try hi < en then b0 = hi else b0 = en end
+                b0 > a0
+                ui.field.multiline.x(x0, ltext, a0 - st, text_style)
+                ui.field.multiline.x(x1, ltext, b0 - st, text_style)
+                x1 > x0
+        ]
+        text_els = [
+            ui.text(
+                {
+                    ui.text.position() => point(4.0, 3.0 + (i - sc) * lh)
+                    ui.text.style() => text_style
+                }
+                ltext
+            )
+            for
+                range.to(i, sc, vis_end)
+                list.at(eline, lines, i)
+                ui.field.line(_, _, ltext) = eline
+        ]
+        list.append(kids, sel_rects, text_els)
+        ui.field.multiline.caret(here, lines, c, text_style)
+        here = [li, _, _, _, _, cx]
+        base_props = {
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+            ui.section.capture() => ui.capture(
+                {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key(), ui.event.text()}
+            )
+        }
+        try
+            li >= sc
+            li < vis_end
+        then
+            map.put(
+                props
+                base_props
+                ui.section.caret()
+                ui.caret(point(4.0 + cx, 3.0 + (li - sc) * lh), lh)
+            )
+        else
+            props = base_props
+        end
+        out = ui.section(props, kids)
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        // wrap at width-8, lines stacked at lh, caret placed and selection
+        // fragments per visual line
+        w1 = 200.0
+        ui.field.multiline.view(
+            tree
+            "hello world"
+            1
+            7
+            w1
+            48.0
+            14.0
+            0
+            ui.doc.style.body()
+            ui.style.field.select()
+        )
+        ui.section(props, kids) = tree
+        map.get(ok(ui.capture(kinds)), props, ui.section.capture())
+        test.eq(
+            {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key(), ui.event.text()}
+            kinds
+        )
+        map.get(ok(ui.caret(cp, 14.0)), props, ui.section.caret())
+        font.measure(m1, "h", ui.doc.style.body())
+        test.eq(cp, point(4.0 + m1, 3.0))
+        kids = [sel, txt]
+        ui.rect(rprops) = sel
+        font.measure(mh, "h", ui.doc.style.body())
+        map.get(ok(point(4.0 + mh, 3.0)), rprops, ui.rect.position())
+        map.get(
+            ok(size(@font.measure("hello w", ui.doc.style.body()) - mh, 14.0))
+            rprops
+            ui.rect.size()
+        )
+        ui.text(_, "hello world") = txt
+        // scrolled: scroll=1 hides the first line and moves the caret line
+        ui.field.multiline.view(
+            tree2
+            "a\nb\nc\nd\ne"
+            7
+            7
+            w1
+            34.0
+            14.0
+            2
+            ui.doc.style.body()
+            ui.style.field.select()
+        )
+        ui.section(_, kids2) = tree2
+        list.length(2, kids2)
+        ui.text(tp2, "c") = @list.first(kids2)
+        map.get(ok(point(4.0, 3.0)), tp2, ui.text.position())
+        ui.text(tp3, "d") = @list.at(kids2, 1)
+        map.get(ok(point(4.0, 17.0)), tp3, ui.text.position())
+        // line record selection across a soft wrap yields one rect per line
+        ui.field.multiline.view(
+            tree3
+            "aa bb cc"
+            0
+            8
+            30.0
+            48.0
+            14.0
+            0
+            ui.doc.style.body()
+            ui.style.field.select()
+        )
+        ui.section(_, kids3) = tree3
+        list.length(6, kids3)
+    end
+)
+
+// Refs: adr/0247-the-multiline-field.md (ADR-0247)
+ui.field.multiline.x(
+    db.id("c6c299ce-9020-4a3f-bda7-70a6fbca37f7")
+    db.doc([
+        text.para([
+            "The prefix width: "
+            text.code("ui.field.multiline.x(out, text, k, style)")
+            " binds out to the measured width of the first k graphemes of text in style's face -- the caret and selection fragment arithmetic over a visual line's text."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, text, k, style]::
+        string.length(n, text)
+        ui.field.splice(pre, text, k, n, "")
+        font.measure(out, pre, style)
+    end
+
+    test()::
+        test.eq(0.0, @ui.field.multiline.x("hello", 0, ui.doc.style.body()))
+        test.eq(
+            @font.measure("he", ui.doc.style.body())
+            @ui.field.multiline.x("hello", 2, ui.doc.style.body())
+        )
+        test.eq(
+            @font.measure("hello", ui.doc.style.body())
+            @ui.field.multiline.x("hello", 5, ui.doc.style.body())
+        )
     end
 )
 
@@ -2735,6 +3606,81 @@ ui.field.view(
         ui.text(tprops, ts) = txt
         test.eq("hello", ts)
         map.get(ok(point(4.0, 3.0)), tprops, ui.text.position())
+    end
+)
+
+// Refs: adr/0247-the-multiline-field.md (ADR-0247); adr/0010-ui-protocol.md (ADR-0010)
+ui.field.wrap(
+    db.doc([
+        text.para([
+            "The multiline field's wrap/line observation seam, beside "
+            text.link(ui.doc.view())
+            ": "
+            text.code("ui.field.wrap(out, buffer, width, style)")
+            " binds "
+            text.code("out")
+            " to the ordered list of "
+            text.link(ui.field.line())
+            " records the buffer lays out into at "
+            text.code("width")
+            " logical pixels in "
+            text.code("style")
+            "'s published face metrics ("
+            text.link(font.measure())
+            "). The walk splits the buffer on hard newlines, then applies the protocol's greedy space rule within each hard line: a word joins the current line iff the line's measured width is at most the column, an overlong token stays atomic and overflows, and spaces are preserved verbatim so every stored grapheme is addressable and renders. Empty buffers, blank hard lines, and a trailing newline's final empty line each yield an empty record. The wrap rule and metrics are shared by the field's render, hit-test, caret, selection, and scroll walks; the doc paragraph rule's space-run collapsing is the deliberate difference for a field that must show what it stores."
+        ])
+    ])
+    db.schema(predicate.builtin())
+
+    // lint:allow splat-idiom
+    test()::
+        // greedy fit on the published boundary
+        whole = @font.measure("aa bb", ui.doc.style.body())
+        ui.field.wrap(one, "aa bb", whole, ui.doc.style.body())
+        list.length(1, one)
+        ui.field.line(st1, en1, tx1) = @list.first(one)
+        test.eq(0, st1)
+        test.eq(5, en1)
+        test.eq("aa bb", tx1)
+        ui.field.wrap(two, "aa bb", whole - 1.0, ui.doc.style.body())
+        list.length(2, two)
+        ui.field.wrap(split, "aa bb", whole - 1.0, ui.doc.style.body())
+        ui.field.line(s2, e2, t2) = @list.first(split)
+        test.eq("aa ", t2)
+        test.eq(s2, 0)
+        test.eq(e2, 3)
+        // hard newlines, blank lines, trailing empty line
+        ui.field.wrap(ml, "a\n\nb\n", 500.0, ui.doc.style.body())
+        list.length(4, ml)
+        ui.field.line(_, _, t3) = @list.at(ml, 0)
+        test.eq("a", t3)
+        // overlong token stays atomic
+        long = @font.measure("abcdefghij", ui.doc.style.body())
+        ui.field.wrap(over, "x abcdefghij", long - 1.0, ui.doc.style.body())
+        list.length(2, over)
+        ui.field.line(_, _, last) = @list.at(over, 1)
+        test.eq("abcdefghij", last)
+        // empty buffer is one blank line
+        ui.field.wrap(empty, "", 500.0, ui.doc.style.body())
+        list.length(1, empty)
+        ui.field.line(es, ee, et) = @list.first(empty)
+        test.eq(es, 0)
+        test.eq(ee, 0)
+        test.eq(et, "")
+        // spaces are preserved and every range's text equals its source slice
+        ui.field.wrap(spaces, "a  b", 500.0, ui.doc.style.body())
+        ui.field.line(sp, ep, tp) = @list.first(spaces)
+        test.eq("a  b", tp)
+        test.eq(sp, 0)
+        test.eq(ep, 4)
+        // style metrics drive the boundary
+        ui.field.wrap(
+            narrow
+            "ii MM"
+            @font.measure("ii", ui.doc.style.body())
+            ui.doc.style.body()
+        )
+        list.length(2, narrow)
     end
 )
 
@@ -4168,6 +5114,242 @@ ui.input.headline.text(
     ui.style.text_color(color.foreground())
 )
 
+// Refs: adr/0248-the-string-editor.md (ADR-0248)
+ui.input.height(
+    db.id("051775fa-ea90-4d26-89ea-b3521bda4b1f")
+    db.doc([
+        text.para([
+            "The multiline input preset's height: the field box's height in logical pixels, an optional "
+            text.code("ui.input.*")
+            " params key. Absent takes the preset's default three-row band (48 logical pixels: 3 rows of the body face's native 14 line height plus the two 3-pixel vertical pads). The preset owns the face and pad arithmetic; the caller sizes the field's row budget here."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(float())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr-0248-the-string-editor.md (ADR-0248); adr-0103-input-presets.md (ADR-0103)
+ui.input.multiline(
+    db.id("7baf42b3-5d65-4702-a965-6597b187d0c8")
+    db.doc([
+        text.para([
+            "The multiline input preset: a soft-wrapped multiline plain-text field carrying the buffer at "
+            text.link(ui.input.multiline.text())
+            " (the body face at 1x, line height 14, 4-pixel side gutters, 3-pixel vertical pads) over the "
+            text.link(ui.input.multiline.style())
+            " chrome -- the component contract's multiline variant "
+            text.link(ui.input.preset())
+            ". The clause is the same "
+            text.code("[sec, params, state]")
+            " shape and the same "
+            text.code("[buffer, caret, anchor]")
+            " state triple; the params keys are "
+            text.link(ui.input.position())
+            " and "
+            text.link(ui.input.width())
+            " (required), "
+            text.link(ui.input.height())
+            " (optional, default three rows / 48 pixels), "
+            text.link(ui.input.scroll())
+            " (optional, first visible visual line, default 0), "
+            text.link(ui.input.events())
+            " (optional -- absent spells captureless-disabled through "
+            text.link(ui.input.multiline.style.disabled())
+            "), "
+            text.link(ui.input.focused())
+            ", and "
+            text.link(ui.input.tag())
+            ". The wrapped walk's own capture set is "
+            text.code("{pointer.down, pointer.move, key, text}")
+            " -- this variant's editing set includes "
+            text.link(ui.event.text())
+            " for paste ingress; the preset strips the walk's capture and stamps "
+            text.code("ui.input.events()")
+            " on the outer section exactly as the one-line variants do. Height bands are owned by the caller's height key (default 48 = rows x line height + pads); the test attr pins the variant's tree and bands."
+        ])
+    ])
+    db.schema(ui.input.preset())
+
+    [sec, params, state]::
+        map.get(ok(w), params, ui.input.width())
+        map.get(ok(pos), params, ui.input.position())
+        try map.get(ok(h), params, ui.input.height()) then ok() else h = 48.0 end
+        try map.get(ok(scroll), params, ui.input.scroll()) then ok() else scroll = 0 end
+        state = [s, c, a]
+        ui.section(walk_props, walk_kids)
+        = @ui.field.multiline.view(
+            s
+            c
+            a
+            w
+            h
+            14.0
+            scroll
+            ui.input.multiline.text()
+            ui.style.field.select()
+        )
+        map.remove(fprops0, walk_props, ui.section.capture())
+        map.get(focused_read, params, ui.input.focused())
+        try
+            focused_read = ok(ok())
+        then
+            fprops = fprops0
+        or
+            focused_read = ok(fail())
+        then
+            map.remove(fprops, fprops0, ui.section.caret())
+        else
+            fprops = fprops0
+        end
+        try
+            map.get(ok(tag), params, ui.input.tag())
+        then
+            map.put(tprops, fprops, ui.section.tag(), tag)
+        else
+            tprops = fprops
+        end
+        try
+            map.get(ok(events), params, ui.input.events())
+        then
+            props = {
+                ui.section.position() => pos
+                ui.section.size() => size(w, h)
+                ui.section.capture() => events
+            }
+            st = ui.input.multiline.style()
+        else
+            props = {ui.section.position() => pos, ui.section.size() => size(w, h)}
+            st = ui.input.multiline.style.disabled()
+        end
+        sec = ui.section(
+            props
+            [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => st
+                })
+                ui.section(tprops, walk_kids)
+            ]
+        )
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        ui.input.multiline(
+            inp
+            {
+                ui.input.position() => point(2.0, 4.0)
+                ui.input.width() => 96.0
+                ui.input.events() => ui.capture({
+                    ui.event.pointer.down()
+                    ui.event.pointer.move()
+                    ui.event.key()
+                    ui.event.text()
+                })
+            }
+            ["hi there", 2, 1]
+        )
+        ui.section(iprops, ikids) = inp
+        map.get(ok(point(2.0, 4.0)), iprops, ui.section.position())
+        map.get(ok(size(96.0, 48.0)), iprops, ui.section.size())
+        ikids = [bg, fld]
+        ui.rect(bprops) = bg
+        map.get(ok(ui.input.multiline.style()), bprops, ui.rect.style())
+        ui.section(fprops2, _fkids2) = fld
+        map.get(ok(ui.caret(_, 14.0)), fprops2, ui.section.caret())
+        map.get(ok(ui.capture(kinds)), iprops, ui.section.capture())
+        test.eq(
+            {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key(), ui.event.text()}
+            kinds
+        )
+        test.fail(map.get(ok(_nocap), fprops2, ui.section.capture()))
+        // the height key overrides the default band; scroll offsets the visible rows
+        ui.input.multiline(
+            tall
+            {
+                ui.input.position() => point(0.0, 0.0)
+                ui.input.width() => 120.0
+                ui.input.height() => 62.0
+                ui.input.scroll() => 1
+                ui.input.events() => ui.capture({ui.event.key()})
+            }
+            ["a\nb\nc\nd\ne", 0, 0]
+        )
+        ui.section(tprops2, _) = tall
+        map.get(ok(size(120.0, 62.0)), tprops2, ui.section.size())
+        // disabled spelling: absent events -> captureless, disabled chrome
+        ui.input.multiline(
+            off
+            {ui.input.position() => point(0.0, 0.0), ui.input.width() => 120.0}
+            ["x", 1, 1]
+        )
+        ui.section(oprops, [ochrome, ofield]) = off
+        test.fail(map.get(ok(_c), oprops, ui.section.capture()))
+        ui.rect(orprops) = ochrome
+        map.get(ok(ost), orprops, ui.rect.style())
+        test.eq(ost, ui.input.multiline.style.disabled())
+        ui.section(ofprops, _) = ofield
+        test.fail(map.get(ok(_c2), ofprops, ui.section.capture()))
+    end
+)
+
+// Refs: adr-0248-the-string-editor.md (ADR-0248); adr-0090-quantized-corner-rounding.md (ADR-0090)
+ui.input.multiline.style(
+    db.id("27036440-c089-4ba9-87f1-d4f5d83b8a85")
+    db.doc([
+        text.para([
+            "The multiline input preset's chrome: background fill, 1px rectangular foreground stroke -- square corners, radius 0 on the quantized grid ("
+            text.link(ui.input.body.style())
+            "'s recipe for the multiline band). Restyling the multiline input means editing this entity; the disabled card is "
+            text.link(ui.input.multiline.style.disabled())
+            "."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(1.0)
+    ui.style.fill_color(color.background())
+)
+
+// Refs: adr-0248-the-string-editor.md (ADR-0248)
+ui.input.multiline.style.disabled(
+    db.id("d2beee7d-922d-4415-853a-7924250f71f7")
+    db.doc([
+        text.para([
+            "The multiline input preset's disabled chrome: the enabled card with a doubled, dithered stroke -- the absent-"
+            text.code("events")
+            " convention's visual cue ("
+            text.link(ui.input.body.style.disabled())
+            "'s sibling)."
+        ])
+    ])
+    db.schema(ui.rect.style())
+    ui.style.stroke_color(color.foreground())
+    ui.style.stroke_width(2.0)
+    ui.style.fill_color(color.background())
+    ui.style.stroke_pattern(ui.pattern.dither50())
+)
+
+// Refs: adr-0248-the-string-editor.md (ADR-0248)
+ui.input.multiline.text(
+    db.id("9e6a892e-473e-45fc-ae8e-922e9124f829")
+    db.doc([
+        text.para([
+            "The multiline input preset's text style: the body face at 1x (14px, its native line height), foreground -- "
+            text.link(ui.input.body.text())
+            "'s recipe carried so the multiline field's face restyles in one place. The handlers' measurement face follows the render face: "
+            text.link(ui.field.multiline.edit())
+            " and the render walk share this entity."
+        ])
+    ])
+    db.schema(ui.text.style())
+    ui.style.font_face(font.body.regular())
+    ui.style.font_size(14.0)
+    ui.style.text_color(color.foreground())
+)
+
 // Refs: adr/0103-input-presets.md (ADR-0103)
 //   adr/0054-view-runtime-morph-presentation.md (ADR-0054)
 ui.input.position(
@@ -4195,8 +5377,10 @@ ui.input.preset(
         text.para([
             "The input component contract: the schema whose members are the standard text-input presets -- "
             text.link(ui.input.body())
-            " and "
+            ", "
             text.link(ui.input.headline())
+            ", and "
+            text.link(ui.input.multiline())
             " ("
             text.link(ui.button.preset())
             "'s posture extended to fields). A member is a clause-carrying entity; stamping the schema is the roster declaration. No assigned-style attr exists yet -- "
@@ -4216,7 +5400,7 @@ ui.input.preset(
             text.link(ui.input.events())
             " optional -- absent spells captureless-disabled, "
             text.link(ui.input.focused())
-            " optional -- absent keeps the walk's caret, fail() strips it, the focused-row key), and the state triple [buffer, caret, anchor] -- "
+            " optional -- absent keeps the walk's caret, fail() strips it, the focused-row key; the multiline variant adds optional height and scroll keys), and the state triple [buffer, caret, anchor] -- "
             text.link(ui.field.edit())
             "'s state shape verbatim, so an owner's handle clause pipes delivered events through the shared walk unchanged. The component is render-only: the preset draws chrome + field, the owning view keeps its handle clause, edit commands, and submit semantics -- the "
             text.link(db.command())
@@ -4235,7 +5419,7 @@ ui.input.preset(
                 db.datom(db.schema(component, ui.input.preset()))
                 db.datom(predicate(component, clause))
         ]
-        list.length(2, members)
+        list.length(3, members)
         enabled = {
             ui.input.position() => point(0.0, 0.0)
             ui.input.width() => 160.0
@@ -4244,7 +5428,7 @@ ui.input.preset(
         bands = [
             band
             for
-                list.member([_, clause], members)
+                list.member([component, clause], members)
                 box(clause, _, [params, _, _])
                 list.length(3, params)
                 apply([tree, enabled, ["hi", 2, 2]], clause)
@@ -4260,18 +5444,25 @@ ui.input.preset(
                 ui.section(fprops, fkids) = field
                 map.get(no_cap, fprops, ui.section.capture())
                 test.eq(no_cap, fail())
-                list.length(2, fkids)
-                fkids = [sel, txt]
-                ui.rect(sprops) = sel
-                map.get(ok(sel_st), sprops, ui.rect.style())
-                test.eq(sel_st, ui.style.field.select())
-                ui.text(tprops, "hi") = txt
+                try
+                    component = ui.input.multiline()
+                then
+                    tst = ui.input.multiline.text()
+                    ui.text(tprops, "hi") = @list.first(fkids)
+                else
+                    list.length(2, fkids)
+                    fkids = [sel, txt]
+                    ui.rect(sprops) = sel
+                    map.get(ok(sel_st), sprops, ui.rect.style())
+                    test.eq(sel_st, ui.style.field.select())
+                    ui.text(tprops, "hi") = txt
+                end
                 map.get(ok(tst), tprops, ui.text.style())
-                try tst = ui.input.body.text() then ok() else tst = ui.input.headline.text() end
         ]
-        list.length(2, bands)
+        list.length(3, bands)
         list.member(20.0, bands)
         list.member(22.0, bands)
+        list.member(48.0, bands)
         // disabled: absent events -- the section captureless (the walk's own
         // capture stripped), the disabled chrome spelling it
         apply([off, {ui.input.position() => point(0.0, 0.0), ui.input.width() => 160.0}, ["", 0, 0]], ui.input.body(
@@ -4341,6 +5532,23 @@ ui.input.preset(
         map.get(no_caret, lost_fprops, ui.section.caret())
         test.eq(no_caret, fail())
     end
+)
+
+// Refs: adr-0248-the-string-editor.md (ADR-0248)
+ui.input.scroll(
+    db.id("1bd6839a-4175-4a4b-ba64-389f9ba6e13c")
+    db.doc([
+        text.para([
+            "The multiline input preset's field-local scroll: the first visible visual line (0-based, absent = top), an optional "
+            text.code("ui.input.*")
+            " params key passed into the multiline layout walk's scroll clamp. The caret-follow arithmetic lives in the owning view's pure edit command over the same walk; no wheel capture, no scrollbar, no generalized inner-scroll vocabulary ("
+            text.link("backlog/18125cab0e0a-inner-scrolling-experience.md", ["#18125cab0e0a"])
+            ")."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
 )
 
 // Refs: adr/0159-the-tag-locator-vocabulary.md (ADR-0159); adr/0126-section-tags.md (ADR-0126)

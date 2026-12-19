@@ -80,6 +80,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - **picker** — The standard row-menu view (`ui.picker()`), configured per morph by its rows query, optional pick command, label clause, and mark query; mounts through `ui.picker.mount` and picks through `ui.picker.run` in one stamped transaction.
 - **inspector** — The pane showing the presented board, the selection ladder, and the selected view's own editor section.
 - **mode** — The screen's interaction mode: browse (views take input) or select (machinery selects, moves, and resizes morphs); views never read it.
+- **Commit** — The editor gesture that promotes a draft buffer into its subject (the draft→subject write, `string.editor.submit`); distinct from a transaction **commit**, the stamped database write every gesture rides.
 
 ## ADR Index
 
@@ -292,6 +293,9 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0241 — K&R hugging for all-composite call arguments — the shared-line comma regime](adr/0241-kr-hugging.md)
 - [0243 — The splat lint rules — `splat-slot` and `splat-idiom`](adr/0243-splat-lint-rules.md)
 - [0245 — The `try`/`or` guard chain — `or` as the seventh hard keyword](adr/0245-try-or-chain.md)
+- [0247 — The soft-wrapped multiline field — the wrap/line observation seam and `ui.field.multiline`](adr/0247-the-multiline-field.md)
+- [0248 — `ui.input.multiline` and `string.editor` — Commit/Reset in the inspector and field-local scroll](adr/0248-the-string-editor.md)
+- [0249 — Text paste ingress — `ui.event.text` and `EventKind::Text`](adr/0249-text-paste-ingress.md)
 
 ## Backlog
 
@@ -376,7 +380,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#8241073ab66c — Off-viewport culling](backlog/8241073ab66c-off-viewport-culling.md)
 - [#148c2cdb64d3 — Playback transport deferrals: per-player, reload continuation, completion](backlog/148c2cdb64d3-playback-transport-deferrals.md)
 - [#bf8f9c7472b1 — Indexed bitmap encodings and PNG codecs](backlog/bf8f9c7472b1-bitmap-indexed-codecs.md)
-- [#dfb8e01863dc — IME and paste text events](backlog/dfb8e01863dc-text-ime-paste.md)
+- [#dfb8e01863dc — IME text events](backlog/dfb8e01863dc-text-ime-paste.md)
 - [#54a86e9ad06d — Per-board theme override](backlog/54a86e9ad06d-per-board-theme.md)
 - [#b60f49d89bcd — Bytes operation remainder](backlog/b60f49d89bcd-bytes-remainder.md)
 - [#bb78b8dcf17b — Markdown injection grammar for the VSCode extension](backlog/bb78b8dcf17b-vscode-markdown-injection.md)

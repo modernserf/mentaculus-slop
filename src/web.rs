@@ -1567,6 +1567,28 @@ pub unsafe extern "C" fn ment_compositor_key(
     with_comp(c, |wc| wc.comp.key(&text, &mods));
 }
 
+/// Text ingress for the focused section (ADR-0249): the browser's paste
+/// listener normalizes line endings and hands the plain text here; the
+/// compositor routes it to the focused section iff it captures
+/// `ui.event.text`.
+///
+/// # Safety
+/// `c` must be a compositor pointer; `[text_ptr, text_ptr + text_len)` readable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_text(
+    c: *mut WebCompositor,
+    text_ptr: *const u8,
+    text_len: u32,
+) {
+    let text = if text_ptr.is_null() || text_len == 0 {
+        String::new()
+    } else {
+        String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(text_ptr, text_len as usize) })
+            .into_owned()
+    };
+    with_comp(c, |wc| wc.comp.text(&text));
+}
+
 /// Drain the routed event queue (JSON array of wire events — the worker
 /// forwards them to the driver). Empty when nothing queued.
 ///

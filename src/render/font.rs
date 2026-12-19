@@ -434,6 +434,109 @@ pub fn wrap(text: &str, metrics: &FontMetrics, max_width: f64) -> Vec<String> {
     lines
 }
 
+/// One visual line of the field wrap seam (ADR-0247): the source grapheme
+/// range `[start, end)` (half-open, in the buffer's grapheme indices) and
+/// the line's rendered text — the exact source slice covering that range.
+/// Hard newlines separate ranges (the newline grapheme belongs to no line);
+/// blank and trailing lines are their own empty records.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WrapLine {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+}
+
+/// The multiline field's shared wrap walk (ADR-0247): split `text` on hard
+/// newlines (`\n`), then apply the protocol's greedy space rule within each
+/// hard line over the published metrics. Unlike [`wrap`] — the doc view's
+/// paragraph rule, which collapses space runs and drops blank lines — the
+/// field walk preserves every stored grapheme so caret and selection indices
+/// remain addressable and the field renders exactly what it stores; blank
+/// hard lines and a trailing newline's final empty line each yield a visual
+/// line. A token wider than `max_width` stays atomic and overflows (rule 3).
+pub fn wrap_field(text: &str, metrics: &FontMetrics, max_width: f64) -> Vec<WrapLine> {
+    let gs: Vec<&str> = text.graphemes(true).collect();
+    let n = gs.len();
+    let width_of =
+        |from: usize, to: usize| -> f64 { gs[from..to].iter().map(|g| advance(metrics, g)).sum() };
+    let slice_text = |from: usize, to: usize| -> String { gs[from..to].concat() };
+    let mut lines: Vec<WrapLine> = Vec::new();
+    let mut hard_start = 0usize;
+    let mut i = 0usize;
+    loop {
+        let at_break = i == n || gs[i] == "\n";
+        if at_break {
+            let hard_end = i;
+            if hard_start == hard_end {
+                lines.push(WrapLine {
+                    start: hard_start,
+                    end: hard_start,
+                    text: String::new(),
+                });
+            } else {
+                // Collect non-space word runs inside the hard line; spaces
+                // (leading, separating, trailing) are preserved as part of
+                // the surrounding line ranges so every grapheme belongs to
+                // exactly one line and renders.
+                let mut words: Vec<(usize, usize)> = Vec::new();
+                let mut p = hard_start;
+                while p < hard_end {
+                    if gs[p] == " " {
+                        p += 1;
+                        continue;
+                    }
+                    let ws = p;
+                    while p < hard_end && gs[p] != " " {
+                        p += 1;
+                    }
+                    words.push((ws, p));
+                }
+                if words.is_empty() {
+                    lines.push(WrapLine {
+                        start: hard_start,
+                        end: hard_end,
+                        text: slice_text(hard_start, hard_end),
+                    });
+                } else {
+                    let mut cur_start = hard_start;
+                    let mut cur_last_end = words[0].1;
+                    for &(ws, we) in &words[1..] {
+                        // The candidate line includes the spaces between the
+                        // previous word and this one, but fit is tested on
+                        // the measured span through this word's end.
+                        if width_of(cur_start, we) <= max_width {
+                            cur_last_end = we;
+                        } else {
+                            // Break before this word; the separating space run
+                            // stays at the end of the flushed line.
+                            lines.push(WrapLine {
+                                start: cur_start,
+                                end: ws,
+                                text: slice_text(cur_start, ws),
+                            });
+                            cur_start = ws;
+                            cur_last_end = we;
+                        }
+                    }
+                    // The final line carries any trailing spaces too.
+                    lines.push(WrapLine {
+                        start: cur_start,
+                        end: hard_end,
+                        text: slice_text(cur_start, hard_end),
+                    });
+                    let _ = cur_last_end;
+                }
+            }
+            if i == n {
+                break;
+            }
+            hard_start = i + 1;
+        }
+        i += 1;
+    }
+    lines
+}
+
 pub fn pack_mono1(g: &Glyph) -> Vec<u8> {
     let stride = (g.width as usize + 7) / 8;
     let mut out = vec![0u8; stride * g.height as usize];
@@ -603,6 +706,48 @@ mod tests {
             assert!(measure(line, &m) >= one);
             let _ = top; // stacked: top = y0 + i * line_height
         }
+    }
+
+    #[test]
+    fn field_wrap_parity_and_multiline_edges() {
+        let mb = m("body", 14.0);
+        // single-space prose: same word breaks and greedy ≤ boundary as the
+        // paragraph rule
+        for text in ["one two three four", "aa bb", "abcdefghij x"] {
+            for width in [0.0, 20.0, 80.0, 200.0] {
+                let para = wrap(text, &mb, width);
+                let field: Vec<String> = wrap_field(text, &mb, width)
+                    .into_iter()
+                    .map(|l| l.text.trim_end_matches(' ').to_string())
+                    .collect();
+                assert_eq!(field, para, "wrap parity for {text:?} at {width}");
+            }
+        }
+        // hard newlines, blank lines, and the trailing empty line
+        let lines = wrap_field("a\n\nb\n", &mb, 500.0);
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[0].text, "a");
+        assert_eq!((lines[0].start, lines[0].end), (0, 1));
+        assert_eq!(lines[1].text, "");
+        assert_eq!((lines[1].start, lines[1].end), (2, 2));
+        assert_eq!(lines[2].text, "b");
+        assert_eq!((lines[2].start, lines[2].end), (3, 4));
+        assert_eq!(lines[3].text, "");
+        assert_eq!((lines[3].start, lines[3].end), (5, 5));
+        // every stored grapheme is preserved, ranges tile each hard line
+        let lines = wrap_field("a  b", &mb, 500.0);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].text, "a  b");
+        assert_eq!((lines[0].start, lines[0].end), (0, 4));
+        // overlong token atomic
+        let long = measure("abcdefghij", &mb);
+        let lines = wrap_field("x abcdefghij", &mb, long - 1.0);
+        let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(texts, vec!["x ", "abcdefghij"]);
+        // empty buffer is one blank line, not none
+        let lines = wrap_field("", &mb, 500.0);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].text, "");
     }
 
     #[test]

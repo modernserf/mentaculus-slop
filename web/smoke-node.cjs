@@ -255,6 +255,25 @@ const MAGIC = Buffer.from([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]);
   comp.stepPhase(1, 1000, 1);
   if (comp.stepping()) throw new Error('reduced motion did not stop the cycle');
   console.log('step/cycle phases: wire, clock latch, clamp/wrap, and reduced motion');
+  // Text ingress (ADR-0249): a focused section capturing ui.event.text
+  // receives the paste text verbatim through the compositor queue.
+  comp.apply(
+    JSON.stringify([
+      JSON.parse(sec(',"capture":["ui.event.text"]')),
+      { SetFocus: 1 },
+    ]),
+  );
+  comp.takeEvents();
+  comp.text('paste\ntext');
+  const textEvents = JSON.parse(comp.takeEvents());
+  if (
+    textEvents.length !== 1 ||
+    !textEvents[0].kind ||
+    textEvents[0].kind.Text !== 'paste\ntext'
+  ) {
+    throw new Error('text ingress did not deliver: ' + JSON.stringify(textEvents));
+  }
+  console.log('text ingress: focused capturing section receives ui.event.text');
   console.log('smoke PASS');
 })().catch((e) => {
   console.error('smoke FAIL:', e.message);

@@ -1,11 +1,11 @@
-# #dfb8e01863dc — IME and paste text events
+# #dfb8e01863dc — IME text events
 
 - **Kind**: decided, dormant
-- **Status**: reopen with the first IME or paste consumer
+- **Status**: IME-only dormant — reopen when a face carries glyphs beyond ASCII
 - **Origin**: ADR-0053
 - **Depends on**: —
 - **Blocks**: composed-text input
 
 ## Task
 
-`ui.event.text(string)` is pinned as vocabulary for IME and paste, with machinery deferred (ADR-0053). The key stream covers printable keys and editing keys; `ui.event.text` is the door for composed text and paste.
+Paste landed through `ui.event.text` / `EventKind::Text` ([ADR-0249](../adr/0249-text-paste-ingress.md)): the browser paste listener normalizes line endings and the focused capturing section receives the text; the multiline field captures it. IME and composition remain deferred with ADR-0053: the key stream covers printable keys and editing keys, and `ui.event.text` stays the door for composed text. Reopen when a face carries glyphs beyond ASCII (the standing missing-glyph rule means composition would commit invisible characters today).

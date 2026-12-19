@@ -9906,6 +9906,18 @@ demo.morph.gallery.editors.value(
     demo.gallery.input.state(["disabled", 0, 0])
 }
 
+demo.morph.gallery.editors.string(
+    db.id("d963744f-fcb6-4895-8bd3-aa9e44ac9bee")
+    db.schema(ui.morph())
+    ui.morph.view(string.editor())
+    ui.morph.position(point(280.0, 456.0))
+    ui.morph.size(size(320.0, 84.0))
+    ui.morph.parent(demo.board.gallery.editors())
+    ui.morph.value(
+        "A soft-wrapped multiline field: type here, press Enter for a newline, paste text through ui.event.text."
+    )
+)
+
 // The values gallery: the universal value view's catalog page -- the value
 // kinds as static variants, and the live specimen (the board's own stored
 // query) walked through its three presentations by the select buttons:

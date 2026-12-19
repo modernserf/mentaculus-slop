@@ -1418,6 +1418,24 @@ impl Compositor {
         }
     }
 
+    /// Delivers a text event to the focused section — iff it captures
+    /// `ui.event.text`; otherwise dropped, the key routing's shape (ADR-0249).
+    /// Paste ingress only in v1; the browser normalizes newlines before
+    /// calling this.
+    #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
+    pub fn text(&mut self, text: &str) {
+        let Some(id) = self.focus else { return };
+        let Some(section) = self.sections.get(&id) else {
+            return;
+        };
+        if section.captures("ui.event.text") {
+            self.events.push(Event {
+                section: id,
+                kind: EventKind::Text(text.to_string()),
+            });
+        }
+    }
+
     /// Delivers a pointer move at `world`. View-mediated gesture input
     /// (ADR-0053 decision 2): under a grab, addressed to the grabber without
     /// re-hit-testing — the grab owns the stream — with the point translated
@@ -4753,6 +4771,30 @@ mod tests {
     // stream, coalesced) and the focused section's caret.
 
     #[test]
+    fn text_addresses_focus_or_drops() {
+        let mut comp = event_scene();
+        // no focus: dropped
+        comp.text("paste");
+        assert!(comp.take_events().is_empty());
+        // A captures key but not text: dropped, no climb
+        comp.apply(&Message::SetFocus(Some(2)));
+        comp.take_events();
+        comp.text("paste");
+        assert!(comp.take_events().is_empty());
+        // B captures any (text included): delivered to the focused section
+        comp.apply(&Message::SetFocus(Some(3)));
+        comp.take_events();
+        comp.text("paste\ntext");
+        assert_eq!(
+            comp.take_events(),
+            vec![Event {
+                section: 3,
+                kind: EventKind::Text("paste\ntext".into()),
+            }]
+        );
+    }
+
+    #[test]
     fn pointer_moves_address_the_grabber_capture_gated() {
         let mut comp = event_scene();
         // no grab: the move drops — hover tracking stays deferred (7.7)
@@ -6425,6 +6467,7 @@ mod route_publication {
         /// delivery from an untagged one.
         TaggedClick(String, f64, f64, String),
         Key(String, Vec<String>),
+        Text(String),
     }
 
     fn shape_of_event(m: &Machine, ev: &Value) -> Shape {
@@ -6479,6 +6522,7 @@ mod route_publication {
                 names.sort();
                 Shape::Key(text, names)
             }
+            "ui.event.text" => Shape::Text(items[0].resolve_string().expect("text").to_string()),
             other => panic!("unexpected event head {other}"),
         }
     }
@@ -6509,6 +6553,7 @@ mod route_publication {
                 names.sort();
                 Shape::Key(text.clone(), names)
             }
+            EventKind::Text(text) => Shape::Text(text.clone()),
             EventKind::FocusGained => Shape::Point("ui.event.focus.gained".into(), 0.0, 0.0),
             EventKind::FocusLost => Shape::Point("ui.event.focus.lost".into(), 0.0, 0.0),
         }

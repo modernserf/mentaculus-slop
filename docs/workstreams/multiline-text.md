@@ -60,3 +60,5 @@ Fonts bear on scope: the bundled faces cover only U+0020–U+007E, and missing g
 - `mnt/demo.mnt` and `docs/screenshots/` — the editors gallery exhibit and any intentionally re-blessed golden.
 - `docs/backlog/f33dfa488972-measure-wrap-doc-view.md` — note the partial wrap-seam delivery; doc-view self-host stays. `docs/backlog/dfb8e01863dc-text-ime-paste.md` — paste machinery landed, item narrowed to IME-only dormant with the ASCII-fonts trigger. Any follow-up items minted during the workstream.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/multiline-text.md` is this charter (status recorded at merge).
+
+Status: merged into main on 2026-12-19.
