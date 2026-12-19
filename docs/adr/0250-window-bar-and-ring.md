@@ -30,3 +30,5 @@ The forces: the frame must keep every frame invariant of ADR-0054; the existing 
 **Harder**: one more machinery section per windowed morph (and a second ghost for moves/resizes); the ring's 5-op paint makes the ghost transform geometric rather than a single-op substitution; a morph at board origin clips its bar (16px clips harder than the old 4px ring), and a chrome bar clips at the viewport's top edge — accepted residuals.
 
 **Follow-up work**: close box, z-order controls, and hover cursor affordances stay in [#1ae114b06ae4](../backlog/1ae114b06ae4-window-chrome-remainder.md); label editing stays in [#0121594caf87](../backlog/0121594caf87-label-disambiguation-and-editing.md).
+
+**Amended 2026-12-21 (ADR-0257)**: decision 1's label source is replaced by the layered name walk — morph `db.label` → value-entity `db.label`/registered `db.ident` via `db.entity`'s subject rule → view `db.ident` → view uuid. `db.doc` leaves the walk entirely; the fit rule (measure plus 4px lead pad, omit outright when it does not fit) and the read-only posture stand unchanged.

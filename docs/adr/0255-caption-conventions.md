@@ -26,3 +26,5 @@ ADR-0253 replaces the hand-authored `demo.doc` caption morphs with `db.doc` on t
 **Harder**: each captioned subject needs a `db.label` to avoid falling back to its ident; morph captions grow entity count and board layout area; the old caption morph ids are retired and not reusable.
 
 **Follow-up work**: none beyond ADR-0253's execution; display-state caption galleries remain the open backlog item #9fa660eba64e.
+
+**Amended 2026-12-21 (ADR-0259)**: caption conventions gain the dedicated header style — `ui.doc.style.caption()` (headline regular at 1×, 16px, foreground) is declared in `ui.mnt` and every `demo.caption.*` morph overrides `db.doc.view.heading.style()` with it as a plain morph datom. The `db.doc.view` default stays `ui.doc.style.heading()`, so non-caption docs and the doc browser remain byte-identical.

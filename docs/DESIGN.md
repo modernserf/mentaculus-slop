@@ -303,6 +303,9 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0254 — The `db.doc.view` parameter contract — card/heading/body style params, derived header band, and ADR-0200/0091 amendments](adr/0254-doc-view-param-contract.md)
 - [0255 — Caption conventions — subject prose, mechanical `demo.caption.*` renderers, labels, and geometry](adr/0255-caption-conventions.md)
 - [0256 — The type-board rename and merge map — board/morph renames, dissolutions, new boards, and golden re-pathing](adr/0256-type-board-rename-and-merge-map.md)
+- [0257 — The window bar label — a layered name walk](adr/0257-window-bar-label-name-walk.md)
+- [0258 — Pan scroll slack — half a viewport of reachable board past the content](adr/0258-pan-scroll-slack.md)
+- [0259 — The caption header style](adr/0259-caption-header-style.md)
 - [0260 — Outset chrome shadows — the ring-bounds L, 4 px visible outset, the chrome-only capture-nothing sibling, and the `ui.rect.surface` retirement](adr/0260-outset-chrome-shadows.md)
 
 ## Backlog

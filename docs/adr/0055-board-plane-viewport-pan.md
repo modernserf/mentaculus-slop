@@ -57,3 +57,5 @@ Forces bearing on the design:
 - T7 7.15 (todo): the browser gesture machinery — wheel/drag provisional pan in the client, the `scrolled` wire event, the driver-side handler.
 - Deferred, named: embeds (morph-parented morphs + recursive presentation), off-viewport culling, inner-scrolling regions, board-title conventions for link labels (v1 labels are link-morph extra data).
 - Doc sync: browser.md's Boards-and-Screen section and the retired inversion paragraph; DESIGN.md's ADR index, summary rows, and open-questions table; WORKPLAN's T7 rows.
+
+**Amended 2026-12-21 (ADR-0258)**: decisions 4 and 5 are amended for the interactive pan path — the board plane and `pan_screen` add half the viewport per axis (the embed plane and `pan_embed` half the frame interior), the clamp ceiling becomes `max(0, (extent + half viewport) − viewport)`, the select ring stroke remains additive, and `presented_extent` stays the pure bounding box. The board-carrier golden path gates the slack off via the driver's `scroll_slack` flag; the screen carriers remain byte-identical through the root clip.
