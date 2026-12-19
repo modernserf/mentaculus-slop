@@ -7469,13 +7469,13 @@ value(
             text.link(string.render.pretty())
             " renders any value -- unbound variables included -- so the view has no out-of-contract case: it is the fallback presentation every value carries, the flip vocabulary's common denominator. The same value reads as its source text here, as its datoms in "
             text.link(db.entity())
-            ", as its vocabulary's own presentation in the schema-specific view -- the demo's values gallery board ("
-            text.code("demo.board.gallery.value")
+            ", as its vocabulary's own presentation in the schema-specific view -- the demo's view board ("
+            text.code("demo.board.view")
             ") walks one specimen through all three with its "
             text.code("demo.view.set")
-            " buttons, and the pretty gallery board ("
-            text.code("demo.board.gallery.pretty")
-            ") shows the break thresholds at graduated widths."
+            " buttons, and the value board ("
+            text.code("demo.board.value")
+            ") shows the kinds and the break thresholds at graduated widths."
         ])
         text.para([
             "The view captures nothing -- no capture set, no "

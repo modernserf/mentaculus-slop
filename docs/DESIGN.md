@@ -233,7 +233,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0166 — The color view — `color` as a swatch, and the render that needed no stored style](adr/0166-the-color-view.md)
 - [0167 — The theme view's render — a card, an identity line in `headline.small`, four 32-pixel swatches over `color.theme.slots`, and the `use` button](adr/0167-the-theme-view-render.md)
 - [0168 — The theme view's interaction — `use` completing `ui.screen.set_theme`, `color.theme.set` as the retract-carried slot command, and the drop clause's accept/decline matrix](adr/0168-the-theme-view-interaction.md)
-- [0169 — The theme gallery — five authored palettes on `demo.board.gallery.theme`, the reach buttons, and the one new golden](adr/0169-the-theme-gallery.md)
+- [0169 — The theme gallery — five authored palettes on `demo.board.theme`, the reach buttons, and the one new golden](adr/0169-the-theme-gallery.md)
 - [0170 — The test-layer split and the demo boundary — `runtime.rs` tests are fixture-driven machinery, feature semantics live in `.mnt` test attrs, demo content is application content, the allowlisted boot suite, the thin e2e-row posture](adr/0170-the-test-layer-split-and-the-demo-boundary.md)
 - [0171 — The fixture machine seam — `src/test_fixtures.mnt` beside the glossary, `fixture_machine()`/`fixture_entities()`, the minimal `fixture.*` vocabulary, the `driver_tests`/`demo_boot_tests` split, the source-scanning guardrail](adr/0171-the-fixture-machine-seam.md)
 - [0172 — View as re-points the target — the pick changes the selected morph's view, closes the menu, and returns the selection (amending ADR-0137/ADR-0086)](adr/0172-view-as-repoints-the-target.md)
@@ -300,6 +300,9 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0251 — The layered posture — select mode as the board tool, screen chrome always windowed](adr/0251-layered-posture.md)
 - [0252 — The interactive delivery — mask inversion, frame press posture, and split selection timing](adr/0252-interactive-delivery.md)
 - [0253 — Type boards and doc captions — the demo re-boarded around its vocabulary, `demo.doc` retired for `db.doc.view` with card/heading/body style params](adr/0253-type-boards-and-doc-captions.md)
+- [0254 — The `db.doc.view` parameter contract — card/heading/body style params, derived header band, and ADR-0200/0091 amendments](adr/0254-doc-view-param-contract.md)
+- [0255 — Caption conventions — subject prose, mechanical `demo.caption.*` renderers, labels, and geometry](adr/0255-caption-conventions.md)
+- [0256 — The type-board rename and merge map — board/morph renames, dissolutions, new boards, and golden re-pathing](adr/0256-type-board-rename-and-merge-map.md)
 
 ## Backlog
 
@@ -374,7 +377,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#a9db5b59d14c — The bitmap resize form and bitmap.blit content transforms](backlog/a9db5b59d14c-bitmap-resize-form.md)
 - [#3a91096fcdc6 — Palette authoring and swappable rgba8 palettes](backlog/3a91096fcdc6-palette-authoring.md)
 - [#1ae114b06ae4 — Window chrome remainder: close box, z-order controls, and cursor affordances](backlog/1ae114b06ae4-window-chrome-remainder.md)
-- [#80ad18a4dffa — Re-board the demo around types](backlog/80ad18a4dffa-demo-type-boards.md)
 
 ### Dormant — reopen on trigger
 

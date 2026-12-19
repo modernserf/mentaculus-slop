@@ -28,15 +28,15 @@ const {
   const state = await start();
   const { page } = state;
   page.on('pageerror', (e) => console.log('  [pageerror]', e.message));
-  const ident = 'demo.morph.gallery.editors.string';
+  const ident = 'demo.morph.text.editor.string';
   try {
     await page.goto(state.url);
     await waitForReady(page);
     await waitForSettled(page);
 
-    // Navigate to the editors gallery via the home board's link.
+    // Navigate to the text board via the home board's link.
     const nav0 = await deltas(page);
-    await clickMorphCenter(page, 'demo.morph.home.link.editors');
+    await clickMorphCenter(page, 'demo.morph.home.link.text');
     await waitForDeltasGE(page, nav0 + 1);
     await sleep(400);
 
@@ -47,7 +47,7 @@ const {
     await waitForReady(peer);
     await waitForSettled(peer);
     const pnav = await deltas(peer);
-    await clickMorphCenter(peer, 'demo.morph.home.link.editors');
+    await clickMorphCenter(peer, 'demo.morph.home.link.text');
     await waitForDeltasGE(peer, pnav + 1);
     await sleep(400);
 

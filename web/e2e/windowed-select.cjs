@@ -91,10 +91,10 @@ const {
     const beforeColors = await deltas(page);
     await clickMorphCenter(page, 'demo.morph.home.link.colors');
     await waitForDeltasGE(page, beforeColors + 1);
-    const opaque = await rectOf(page, 'demo.morph.gallery.color.opaque');
+    const opaque = await rectOf(page, 'demo.morph.color.opaque');
     await waitForSettled(page);
     if (!opaque || opaque.w <= 0) throw new Error('the color editor did not present');
-    const ident = 'demo.morph.gallery.color.opaque';
+    const ident = 'demo.morph.color.opaque';
 
     // Field takes the caret and types in select mode: click the first
     // channel input (tagged by its channel label, scoped to the editor

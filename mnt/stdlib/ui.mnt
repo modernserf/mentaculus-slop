@@ -1709,7 +1709,7 @@ ui.doc.view(
             "'s entity targets synthesize their labels from "
             text.code("db.ident")
             "; unresolved names render inert. Layout derives from the published metrics"
-            ": body roles at the body face's 1× (14px line height), headings at the headline family's large cut's native 1× (32px), block gaps and heading extras one body line, item indent two body lines with a drawn 3/8-line bullet dash -- pinned by the doc gallery's board golden (docs/screenshots/demo.board.gallery.doc.png). Engine-side because run-aware wrapping is hot layout (the Tier-K stance): the measurement/wrap primitives it uses internally are the future in-language surface."
+            ": body roles at the body face's native line height, headings at the headline family's large cut's native 1× (32px), block gaps and heading extras one body line, item indent two body lines with a drawn 3/8-line bullet dash -- pinned by the text board's golden (docs/screenshots/demo.board.text.png). Engine-side because run-aware wrapping is hot layout (the Tier-K stance): the measurement/wrap primitives it uses internally are the future in-language surface."
         ])
     ])
     db.schema(predicate.builtin())

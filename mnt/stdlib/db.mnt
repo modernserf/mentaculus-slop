@@ -1115,9 +1115,11 @@ db.doc.view(
             text.link(db.entity())
             "'s subject rule; a non-box value is out of contract. A rendered document is headed by the subject's "
             text.link(db.label_of())
-            " display name in "
+            " display name in the declared "
+            text.code("db.doc.view.heading.style()")
+            " (default "
             text.link(ui.doc.style.heading())
-            " (the headline family's large cut, 32px line height) at the wrapper's top-left, then the body below (a 40-logical-pixel band: 32px header line plus an 8px gap). The render reads the subject's first "
+            " -- the headline family's large cut, 32px line height) at the wrapper's top-left, then the body below, offset by a band derived from the heading style's line height plus the 8px gap (the 32px default gives the 40-logical-pixel band). The render reads the subject's first "
             text.code("db.doc")
             " datom in "
             text.code("db.datom")
@@ -1130,6 +1132,37 @@ db.doc.view(
             "). An entity with no "
             text.code("db.doc")
             ", a non-entity value, or an out-of-contract doc degrades to the empty card -- the standard-view posture, never a render throw. The morph's value stays the entity reference while the displayed document changes."
+        ])
+        text.para([
+            "Three declared "
+            text.link(ui.view.param())
+            " params theme the render per morph, read through "
+            text.link(ui.view.param.of())
+            " (per-morph overrides ride "
+            text.link(ui.view.param.set())
+            "): "
+            text.code("db.doc.view.card.style()")
+            " (a "
+            text.link(ui.rect.style())
+            ", default "
+            text.link(ui.style.card())
+            " -- the full-bleed card), "
+            text.code("db.doc.view.heading.style()")
+            " (a "
+            text.link(ui.text.style())
+            ", default "
+            text.link(ui.doc.style.heading())
+            " -- the header band's line height is derived from this style's face metrics and size by the zoom rule, plus the 8px gap), and "
+            text.code("db.doc.view.body.style()")
+            " (a "
+            text.link(ui.text.style())
+            ", default "
+            text.link(ui.doc.style.body())
+            " -- passed to "
+            text.link(ui.doc.view())
+            "'s and "
+            text.link(ui.doc.links())
+            "'s 4-arg body-style forms). The defaults render byte-identically to the pre-param view; a generated create writer sets no params, so browsing is unchanged."
         ])
         text.para([
             "Only the entity browser makes entity links live: "
@@ -1150,19 +1183,39 @@ db.doc.view(
             text.code("uuid.now")
             ") mounted on the presenting screen at the source's root-converted position plus (12.0, 12.0) -- the cascade placement -- with the same size as the source, value the link's target entity, view "
             text.code("db.doc.view()")
-            ", and selected by the create writer; the source morph, its value, geometry, and displayed document stay untouched. One stamped transaction, so undo removes the new morph. An unpresented source declines (no-op); the handle recomputes links from the current doc and size before resolving the tag index, so a stale tag no-ops or resolves against what the morph would show now; a click on a missing-doc target still opens a morph carrying that target (it renders the empty card). In select mode the overlay's drag stamp arms the existing tear-off machinery: the link's target entity tears off under "
+            ", and selected by the create writer; the source morph, its value, geometry, and displayed document stay untouched. One stamped transaction, so undo removes the new morph. An unpresented source declines (no-op); the handle recomputes links from the current doc, size, and body-style param before resolving the tag index, so a stale tag no-ops or resolves against what the morph would show now; a click on a missing-doc target still opens a morph carrying that target (it renders the empty card). In select mode the overlay's drag stamp arms the existing tear-off machinery: the link's target entity tears off under "
             text.code("value()")
-            ", spawning a copied value morph at the ghost's size on the resolved board; a zero-delta select click commits nothing. No morph params; the view is listed through "
+            ", spawning a copied value morph at the ghost's size on the resolved board; a zero-delta select click commits nothing. The view is listed through "
             text.code("ui.view.of(value())")
             " (the entity-view declarative posture) so the registry picker offers it."
         ])
     ])
     db.schema(ui.view())
     ui.view.of(value())
+    ui.view.param(ui.view.param(db.doc.view.card.style(), ui.style.card()))
+    ui.view.param(ui.view.param(db.doc.view.heading.style(), ui.doc.style.heading()))
+    ui.view.param(ui.view.param(db.doc.view.body.style(), ui.doc.style.body()))
 
     // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
+        ui.view.param.of(card_style, morph, db.doc.view.card.style())
+        ui.view.param.of(heading_style, morph, db.doc.view.heading.style())
+        ui.view.param.of(body_style, morph, db.doc.view.body.style())
+        db.datom(ui.style.font_face(heading_style, heading_face))
+        db.datom(ui.style.font_size(heading_style, heading_size))
+        db.pull(
+            heading_face
+            [
+                ui.font.instance.ascent(heading_ascent)
+                ui.font.instance.descent(heading_descent)
+                ui.font.instance.line_gap(heading_gap)
+            ]
+        )
+        heading_native = heading_ascent + heading_descent + heading_gap + 0.0
+        heading_zoom0 = @float.floor(heading_size / heading_native + 0.5)
+        try heading_zoom0 < 1 then heading_zoom = 1 else heading_zoom = heading_zoom0 end
+        band = heading_native * heading_zoom + 8.0
         try
             box(val, entity, _)
             docs = [d for db.datom(entity, db.doc(), d)]
@@ -1170,12 +1223,12 @@ db.doc.view(
         then
             db.label_of(label, entity)
             header = ui.text(
-                {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.heading()}
+                {ui.text.position() => point(0.0, 0.0), ui.text.style() => heading_style}
                 label
             )
             dw = w - 16.0
-            ui.doc.view(rendered, doc, dw)
-            ui.doc.links(links, doc, dw)
+            ui.doc.view(rendered, doc, dw, body_style)
+            ui.doc.links(links, doc, dw, body_style)
             live_clicks = [
                 ui.section({
                     ui.section.position() => pt
@@ -1201,7 +1254,7 @@ db.doc.view(
             ]
             ui.section(rprops, rkids) = rendered
             list.append(doc_kids, @list.append(rkids, live_clicks), live_drags)
-            map.put(shifted_props, rprops, ui.section.position(), point(0.0, 40.0))
+            map.put(shifted_props, rprops, ui.section.position(), point(0.0, band))
             doc_tree = ui.section(shifted_props, doc_kids)
             wrapper = ui.section({
                 ui.section.position() => point(8.0, 8.0)
@@ -1210,7 +1263,7 @@ db.doc.view(
             card = ui.rect({
                 ui.rect.position() => point(0.0, 0.0)
                 ui.rect.size() => size(w, h)
-                ui.rect.style() => ui.style.card()
+                ui.rect.style() => card_style
             })
             tree = ui.section({
                 ui.section.position() => point(0.0, 0.0)
@@ -1224,7 +1277,7 @@ db.doc.view(
                 ui.rect({
                     ui.rect.position() => point(0.0, 0.0)
                     ui.rect.size() => size(w, h)
-                    ui.rect.style() => ui.style.card()
+                    ui.rect.style() => card_style
                 })
             ])
         end
@@ -1242,7 +1295,8 @@ db.doc.view(
             box(val, entity, _)
             docs = [d for db.datom(entity, db.doc(), d)]
             text.of(doc, @list.first(docs))
-            ui.doc.links(links, doc, w - 16.0)
+            ui.view.param.of(body_style, morph, db.doc.view.body.style())
+            ui.doc.links(links, doc, w - 16.0, body_style)
             string.parse.value(parsed, tag)
             ok(idx) = parsed
             targets = [
@@ -1435,6 +1489,48 @@ db.doc.view(
         ui.section(_, dk6) = doc6
         ui.section(_, bkids6) = @list.first(dk6)
         ui.text(_, "target body") = @list.first(bkids6)
+        // declared params: defaults byte-identical; per-morph overrides
+        // retheme card and heading style with the derived band, and body
+        // style reaches the doc layout
+        test.ok(db.datom(db.doc.view(), ui.view.param(), ui.view.param(db.doc.view.card.style(), ui.style.card(
+        ))))
+        test.ok(db.datom(db.doc.view(), ui.view.param(), ui.view.param(db.doc.view.heading.style(), ui.doc.style.heading(
+        ))))
+        test.ok(db.datom(db.doc.view(), ui.view.param(), ui.view.param(db.doc.view.body.style(), ui.doc.style.body(
+        ))))
+        test.eq(ui.style.card(), @ui.view.param.of(m, db.doc.view.card.style()))
+        test.eq(ui.doc.style.heading(), @ui.view.param.of(m, db.doc.view.heading.style()))
+        test.eq(ui.doc.style.body(), @ui.view.param.of(m, db.doc.view.body.style()))
+        uuid.now(m7)
+        db.transact(
+            _
+            [
+                [m7, ui.morph.view(), db.doc.view()]
+                [m7, ui.morph.position(), point(10.0, 320.0)]
+                [m7, ui.morph.size(), size(200.0, 100.0)]
+                [m7, ui.morph.parent(), board]
+                [m7, ui.morph.value(), plain]
+                [m7, db.doc.view.card.style(), ui.style.panel()]
+                [m7, db.doc.view.heading.style(), ui.doc.style.body()]
+                [m7, db.doc.view.body.style(), ui.button.label.style()]
+            ]
+        )
+        db.datom(ui.view.render(db.doc.view(), rclause7))
+        apply([tree7, m7], rclause7)
+        ui.section(_, k7) = tree7
+        k7 = [card7, wrapper7]
+        card7 = ui.rect(c7p)
+        map.get(ok(ui.style.panel()), c7p, ui.rect.style())
+        ui.section(_, [header7, doc7]) = wrapper7
+        ui.text(h7p, _) = header7
+        map.get(ok(ui.doc.style.body()), h7p, ui.text.style())
+        ui.section(d7p, d7kids) = doc7
+        map.get(ok(point(0.0, 20.0)), d7p, ui.section.position())
+        test.eq(1, @list.length(d7kids))
+        psec7 = @list.first(d7kids)
+        ui.section(_, [frag7]) = psec7
+        ui.text(f7p, "plain doc") = frag7
+        map.get(ok(ui.button.label.style()), f7p, ui.text.style())
     end
 
     // lint:allow splat-idiom
@@ -1565,6 +1661,63 @@ db.doc.view(
         test.fail(test.deliver(orphan_m, ui.event.click(point(1.0, 1.0), "0")))
         test.ok(db.datom(ui.morph.value(orphan_m, a)))
     end
+)
+
+// Refs: adr-0254-doc-view-param-contract.md (ADR-0254)
+db.doc.view.body.style(
+    db.id("1c76b456-1339-43a4-83d1-adff63527643")
+    db.doc([
+        text.para([
+            "The entity-doc browser's body-style param: the "
+            text.link(ui.text.style())
+            " the subject's document lays out and paints in, default "
+            text.link(ui.doc.style.body())
+            ". Applied through "
+            text.link(ui.doc.view())
+            "'s and "
+            text.link(ui.doc.links())
+            "'s 4-arg body-style forms; the default reconstructs the pre-param render."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.text.style())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr-0254-doc-view-param-contract.md (ADR-0254)
+db.doc.view.card.style(
+    db.id("8c9970ce-6bf0-4104-b70e-e72a1acc1c15")
+    db.doc([
+        text.para([
+            "The entity-doc browser's card-style param: the full-bleed "
+            text.link(ui.rect.style())
+            " behind the header and document, default "
+            text.link(ui.style.card())
+            ". Restyling a single doc morph's card reads this param; the view never mints a style."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.rect.style())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr-0254-doc-view-param-contract.md (ADR-0254)
+db.doc.view.heading.style(
+    db.id("e0828f5c-36a2-49ea-bce5-ea692ef21322")
+    db.doc([
+        text.para([
+            "The entity-doc browser's heading-style param: the "
+            text.link(ui.text.style())
+            " the subject's "
+            text.link(db.label_of())
+            " display name paints in, default "
+            text.link(ui.doc.style.heading())
+            ". The header band below which the document starts derives from this style's line height (face native size times the zoom rule's rounded size ratio, minimum 1x) plus the 8px gap -- the default 32px heading gives the 40px band."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.text.style())
+    db.constraint(db.constraint.one())
 )
 
 // Refs: adr/0077-pretty-printing.md (ADR-0077)

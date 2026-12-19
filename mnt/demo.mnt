@@ -5797,166 +5797,6 @@ demo.morph.view.add(
     end
 )
 
-// Refs: adr/0035-structured-text.md (ADR-0035)
-//   adr/0055-board-plane-viewport-pan.md (ADR-0055)
-demo.doc(
-    db.id("01a20a17-7f8c-7667-8b7c-b5835017d5f7")
-    db.doc([
-        text.para([
-            "The document morph's view: a morph whose "
-            text.code("ui.morph.value")
-            " is a structured-text document -- the "
-            text.code("text.*")
-            " block/inline vocabulary -- laid out by the standard doc view on a card (foreground text is unreadable on the board's background). The view's tree is frame-local and clipped to "
-            text.code("ui.morph.size")
-            ", so a seeded morph carries a generous height and the slack rides the derived extent harmlessly."
-        ])
-    ])
-    db.schema(ui.view())
-
-    ui.view.render(tree, morph)::
-        db.pull(morph, [ui.morph.value(raw_doc), ui.morph.size(size(w, h))])
-        text.of(doc, raw_doc)
-        tree = ui.section({
-            ui.section.position() => point(0.0, 0.0)
-            ui.section.size() => size(w, h)
-        }, [
-            ui.rect({
-                ui.rect.position() => point(0.0, 0.0)
-                ui.rect.size() => size(w, h)
-                ui.rect.style() => demo.style.card()
-            })
-            ui.section({
-                ui.section.position() => point(8.0, 8.0)
-                ui.section.size() => size(w - 16.0, h - 16.0)
-            }, [@ui.doc.view(doc, w - 16.0)])
-        ])
-    end
-
-    test()::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.value(), [text.heading(["Hi"]), text.para(["a body line"])]]
-                [m, ui.morph.size(), size(80.0, 60.0)]
-            ]
-        )
-        db.datom(ui.view.render(demo.doc(), clause))
-        apply([tree, m], clause)
-        ui.section(props, children) = tree
-        map.get(ok(size(w, _)), props, ui.section.size())
-        test.eq(80.0, w)
-        children = [card, wrapper]
-        ui.rect(cprops) = card
-        map.get(ok(size(cw, ch)), cprops, ui.rect.size())
-        test.eq(80.0, cw)
-        test.eq(60.0, ch)
-        ui.section(wprops, wkids) = wrapper
-        map.get(ok(size(ww, wh)), wprops, ui.section.size())
-        test.eq(64.0, ww)
-        test.eq(44.0, wh)
-        wkids = [rendered]
-        ui.section(_, bkids) = rendered
-        bkids = [hsec, _psec]
-        ui.section(_, hels) = hsec
-        hels = [htxt]
-        ui.text(_, "Hi") = htxt
-    end
-
-    test("bare strings normalize through text.of and the passive doc view stays captureless")::
-        uuid.now(m)
-        uuid.now(m2)
-        db.transact(
-            _
-            [
-                [m, ui.morph.value(), "a plain string"]
-                [m, ui.morph.size(), size(80.0, 60.0)]
-                [m2, ui.morph.value(), [text.para([text.link("doc.md", ["doc"])])]]
-                [m2, ui.morph.size(), size(80.0, 60.0)]
-            ]
-        )
-        db.datom(ui.view.render(demo.doc(), clause))
-        apply([tree, m], clause)
-        ui.section(_, [_, wrapper]) = tree
-        ui.section(_, [rendered]) = wrapper
-        ui.section(rprops, rkids) = rendered
-        test.eq(1, @list.length(rkids))
-        test.fail(map.get(ok(_), rprops, ui.section.capture()))
-        // a document with a link renders no overlay/tag: passive, event-transparent
-        apply([tree2, m2], clause)
-        ui.section(_, [_, wrapper2]) = tree2
-        ui.section(_, [rendered2]) = wrapper2
-        ui.section(rprops2, rkids2) = rendered2
-        test.eq(1, @list.length(rkids2))
-        test.fail(map.get(ok(_), rprops2, ui.section.capture()))
-        test.eq([], [t for ui.tree.tagged.walk(_, tree2, t)])
-    end
-)
-
-// The styled variant: demo.doc's render clause with the doc
-// view's 4-arg body-style form -- the gallery depicts the parameter variant
-// the font gallery's specimen rows ride.
-// Refs: adr/0091-doc-view-body-style.md (ADR-0091)
-demo.doc.styled(
-    db.id("01a24ebb-7514-756e-b223-5611449093a1")
-    db.doc([
-        text.para([
-            "The styled document morph's view: "
-            text.link(demo.doc())
-            "'s card with the doc view's body-style parameter -- the body role laid out in "
-            text.link(ui.button.label.style())
-            " (the headline face at its native 1x) instead of the role table's body style. The font gallery specimen's wrap mechanic, depicted where the parameter variants live."
-        ])
-    ])
-    db.schema(ui.view())
-
-    ui.view.render(tree, morph)::
-        db.pull(morph, [ui.morph.value(raw_doc), ui.morph.size(size(w, h))])
-        text.of(doc, raw_doc)
-        tree = ui.section({
-            ui.section.position() => point(0.0, 0.0)
-            ui.section.size() => size(w, h)
-        }, [
-            ui.rect({
-                ui.rect.position() => point(0.0, 0.0)
-                ui.rect.size() => size(w, h)
-                ui.rect.style() => demo.style.card()
-            })
-            ui.section({
-                ui.section.position() => point(8.0, 8.0)
-                ui.section.size() => size(w - 16.0, h - 16.0)
-            }, [@ui.doc.view(doc, w - 16.0, ui.button.label.style())])
-        ])
-    end
-
-    test()::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.value(), [text.para(["hi there"])]]
-                [m, ui.morph.size(), size(80.0, 60.0)]
-            ]
-        )
-        db.datom(ui.view.render(demo.doc.styled(), clause))
-        apply([tree, m], clause)
-        ui.section(_, tkids) = tree
-        tkids = [_card, wrapper]
-        ui.section(wprops, wkids) = wrapper
-        map.get(ok(size(64.0, 44.0)), wprops, ui.section.size())
-        wkids = [rendered]
-        ui.section(bprops, bkids) = rendered
-        map.get(ok(size(64.0, 16.0)), bprops, ui.section.size())
-        bkids = [psec]
-        ui.section(_, els) = psec
-        els = [frag]
-        ui.text(fprops, "hi there") = frag
-        map.get(ok(st), fprops, ui.text.style())
-        test.eq(ui.button.label.style(), st)
-    end
-)
-
 // Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
 //   adr/0055-board-plane-viewport-pan.md (ADR-0055)
 //   adr/0059-typed-commands.md (ADR-0059); adr/0060-stored-queries.md (ADR-0060)
@@ -7624,18 +7464,28 @@ demo.board(
     db.id("01a22e1e-620a-71c2-9aed-134bd913c5d2")
     db.schema(ui.board())
     db.label("home")
+    db.doc(
+        "A home board: a large two-dimensional space the viewport pans over. Everything on it is a morph -- a value plus a view, positioned in the database. The buttons regroup by cluster: language, interface, media, and showcases. The panel at the right is viewport-fixed chrome that survives board switches."
+    )
 )
 
 demo.board.text(
     db.id("01a22e1e-620a-71c2-9aed-134c419dbb07")
     db.schema(ui.board())
     db.label("text")
+    db.doc(
+        "Structured text: documents are values -- a list of blocks whose inline content is plain strings or semantic markup (em, strong, code, links). The topic docs are the vocabulary's own prose; below them, specimens show the markup roles, the wrap rule, and the body-style parameter, beside the reference editor and the string editor."
+    )
+    test.screenshot("docs/screenshots/demo.board.text.png")
 )
 
 demo.board.graphics(
     db.id("01a22e1e-620a-71c2-9aed-134de5f44f62")
     db.schema(ui.board())
     db.label("graphics")
+    db.doc(
+        "The graphics showcase: the static primitives gallery, the selectable shapes, and the card and showcase-size exhibits. The vocabulary's other boards carry the query, bitmap, and pattern editors."
+    )
 )
 
 // Refs: adr/0232-the-clock-view-and-the-constructor.md (ADR-0232)
@@ -7643,32 +7493,17 @@ demo.board.clock(
     db.id("c3c07861-5f02-4808-9a42-0083c8241852")
     db.schema(ui.board())
     db.label("clock")
+    db.doc(
+        "The clock: a punned view over the constant demo.clock() value, rendering the pass-seeded Unix second as UTC HH:MM:SS digits with a 1000 ms wake subscription."
+    )
     test.screenshot("docs/screenshots/demo.board.clock.png")
-)
-
-demo.morph.home.doc(
-    db.id("01a22e1e-620a-71c2-9aed-134edce4a657")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(320.0, 320.0))
-    ui.morph.parent(demo.board())
-    ui.morph.value([
-        text.heading(["Mentaculus"])
-        text.para([
-            "This is a board: a large two-dimensional space the viewport pans over. Everything on it is a morph -- a value plus a view, positioned in the database. The column of buttons navigates -- one per board, showcase first, galleries after."
-        ])
-        text.para([
-            "The panel at the right is viewport-fixed chrome -- back, forward, home. It stays put while the board pans, and it survives board switches."
-        ])
-    ])
 )
 
 demo.morph.home.link.text(
     db.id("01a246a5-0000-7000-8000-0000000000d1")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(368.0, 24.0))
+    ui.morph.position(point(408.0, 24.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.text(), {}))
@@ -7679,7 +7514,7 @@ demo.morph.home.link.graphics(
     db.id("01a246a5-0000-7000-8000-0000000000d2")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(368.0, 68.0))
+    ui.morph.position(point(888.0, 24.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.graphics(), {}))
@@ -7690,32 +7525,21 @@ demo.morph.home.link.buttons(
     db.id("01a246a5-0000-7000-8000-0000000000d3")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(368.0, 112.0))
+    ui.morph.position(point(408.0, 244.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.command(), {}))
     db.label("buttons")
-)
-
-demo.morph.home.link.docs(
-    db.id("01a246a5-0000-7000-8000-0000000000d4")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(368.0, 156.0))
-    ui.morph.size(size(148.0, 30.0))
-    ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.doc(), {}))
-    db.label("docs")
 )
 
 demo.morph.home.link.queries(
     db.id("01a246a5-0000-7000-8000-0000000000d5")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(368.0, 200.0))
+    ui.morph.position(point(408.0, 200.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.query(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.query(), {}))
     db.label("queries")
 )
 
@@ -7723,10 +7547,10 @@ demo.morph.home.link.sources(
     db.id("01a246a5-0000-7000-8000-0000000000d6")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(368.0, 244.0))
+    ui.morph.position(point(408.0, 156.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.source(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.entity(), {}))
     db.label("sources")
 )
 
@@ -7734,10 +7558,10 @@ demo.morph.home.link.repl(
     db.id("01a246a5-0000-7000-8000-0000000000d7")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(368.0, 288.0))
+    ui.morph.position(point(568.0, 24.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.repl(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.repl(), {}))
     db.label("repl")
 )
 
@@ -7745,10 +7569,10 @@ demo.morph.home.link.views(
     db.id("01a246a5-0000-7000-8000-0000000000d8")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(368.0, 332.0))
+    ui.morph.position(point(568.0, 200.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.views(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.view(), {}))
     db.label("views")
 )
 
@@ -7756,32 +7580,21 @@ demo.morph.home.link.tests(
     db.id("01a246a5-0000-7000-8000-0000000000d9")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(368.0, 376.0))
+    ui.morph.position(point(728.0, 332.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.test(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.test(), {}))
     db.label("tests")
-)
-
-demo.morph.home.link.editors(
-    db.id("01a246a5-0000-7000-8000-0000000000da")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(368.0, 420.0))
-    ui.morph.size(size(148.0, 30.0))
-    ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.editors(), {}))
-    db.label("editors")
 )
 
 demo.morph.home.link.values(
     db.id("01a246a5-0000-7000-8000-0000000000db")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(528.0, 24.0))
+    ui.morph.position(point(408.0, 68.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.value(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.value(), {}))
     db.label("values")
 )
 
@@ -7789,32 +7602,21 @@ demo.morph.home.link.bitmaps(
     db.id("01a246a5-0000-7000-8000-0000000000dc")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(528.0, 68.0))
+    ui.morph.position(point(728.0, 24.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.bitmap(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.bitmap(), {}))
     db.label("bitmaps")
-)
-
-demo.morph.home.link.pretty(
-    db.id("01a246a5-0000-7000-8000-0000000000dd")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(528.0, 112.0))
-    ui.morph.size(size(148.0, 30.0))
-    ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.pretty(), {}))
-    db.label("pretty")
 )
 
 demo.morph.home.link.fonts(
     db.id("01a246a5-0000-7000-8000-0000000000de")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(528.0, 156.0))
+    ui.morph.position(point(568.0, 332.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.font(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.font(), {}))
     db.label("fonts")
 )
 
@@ -7822,48 +7624,18 @@ demo.morph.home.link.boards(
     db.id("01a256de-8eb5-77b8-8c41-01307e5b7e96")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(528.0, 200.0))
+    ui.morph.position(point(568.0, 112.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.embeds(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.embeds(), {}))
     db.label("boards")
-)
-
-demo.morph.text.showcase(
-    db.id("01a22e1e-620a-71c2-9aed-13515604e424")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 352.0))
-    ui.morph.parent(demo.board.text())
-    ui.morph.value([
-        text.heading(["Structured text"])
-        text.para([
-            "Documents are values: a list of blocks whose inline content is plain strings or semantic markup -- "
-            text.em(["stress"])
-            ", "
-            text.strong(["weight above em"])
-            ", "
-            text.code("no markup hides in strings")
-            "."
-        ])
-        text.items(
-            [["the em run stresses"], ["the strong run weighs more"], ["the code run is verbatim"]]
-        )
-        text.para([
-            "Links are values too -- this one cites the structured-text decision: "
-            text.link("adr/0035-structured-text.md", ["ADR-0035"])
-            "."
-        ])
-        text.para(["The field below is a live editor morph: click it and type."])
-    ])
 )
 
 demo.editor(
     db.id("01a22e1e-620a-71c2-9aed-135268a9c20b")
     db.schema(ui.morph())
     ui.morph.view(demo.editor.view())
-    ui.morph.position(point(24.0, 400.0))
+    ui.morph.position(point(24.0, 472.0))
     ui.morph.size(size(232.0, 20.0))
     ui.morph.parent(demo.board.text())
     ui.morph.value("morphs!")
@@ -7875,9 +7647,9 @@ demo.morph.text.card(
     db.id("01a22e1e-620a-71c2-9aed-135316ef4e29")
     db.schema(ui.morph())
     ui.morph.view(demo.card())
-    ui.morph.position(point(272.0, 360.0))
+    ui.morph.position(point(600.0, 200.0))
     ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.text())
+    ui.morph.parent(demo.board.graphics())
     ui.morph.value("a morph")
 )
 
@@ -8623,14 +8395,14 @@ demo.morph.graphics.shape.b(
     ui.morph.value("beta")
 )
 
-demo.morph.graphics.query(
+demo.morph.query.specimen(
     db.id("01a23330-5a60-72c6-bdea-c6fd6fe0fd28")
     db.schema(ui.morph())
     ui.morph.view(db.query())
     ui.morph.position(point(240.0, 136.0))
     ui.morph.size(size(240.0, 80.0))
     ui.morph.parent(demo.board.graphics())
-    ui.morph.value(demo.board_morphs.query(demo.board.graphics()))
+    ui.morph.value(demo.board_morphs.query(demo.board.query()))
     db.query.label(demo.query.label_value())
     db.query.filter(demo.query.labeled())
 )
@@ -8643,31 +8415,6 @@ demo.source.specimen(
     db.schema(predicate())
     db.attr.type(string())
 )
-
-{
-    db.id("01a2335b-b101-72f1-b647-74d3d58e5b83")
-    db.schema(ui.morph())
-    ui.morph.view(db.entity())
-    ui.morph.position(point(24.0, 252.0))
-    ui.morph.size(size(240.0, 80.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(demo.source.specimen())
-}
-
-// The toggle: a standard button carrying the view-toggle command complete
-// (no subject slot -- the target is named). Clicking flips the query morph
-// between its listing and its source table; the command stamps the
-// transaction, so the flip is undoable and auditable like any command.
-{
-    db.id("01a2336d-b912-72f5-8d2e-01e6d0084e5b")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(280.0, 228.0))
-    ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(demo.view.toggle(demo.morph.graphics.query(), db.query(), db.entity()))
-    db.label("toggle")
-}
 
 demo.morph.chrome(
     db.id("01a22e1e-620a-71c2-9aed-13594b5eb956")
@@ -8983,46 +8730,15 @@ demo.gallery.input.state(
     db.constraint(db.constraint.one())
 )
 
-demo.board.gallery.button(
+demo.board.command(
     db.id("01a2378e-0000-7000-8000-0000000000a1")
     db.schema(ui.board())
     db.label("buttons")
-    test.screenshot("docs/screenshots/demo.board.gallery.button.png")
+    db.doc(
+        "The standard button and the constructor registry: db.command, ui.button.preset, and db.create. Each button below depicts a parameter variant as stored data, with the preset components, pressed-chrome pictures, and cell exhibits."
+    )
+    test.screenshot("docs/screenshots/demo.board.command.png")
 )
-
-{
-    db.id("01a2378e-0000-7000-8000-0000000000b1")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 296.0))
-    ui.morph.parent(demo.board.gallery.button())
-    ui.morph.value([
-        text.heading(["db.command"])
-        text.para([
-            "The standard button: chrome, a label, and a command ("
-            text.link("adr/0059-typed-commands.md", ["ADR-0059"])
-            "). Each button below depicts one parameter variant as stored data -- the label extra data present or absent, the frame size, the preset style -- and each presents a board when clicked, the first the way back home."
-        ])
-        text.para([
-            "The two static exhibits under the commands are the preset components themselves ("
-            text.link("adr/0102-button-presets.md", ["ADR-0102"])
-            "), applied stored-data by "
-            text.link(demo.gallery.preset())
-            ": the marked "
-            text.code("ui.button.toggle")
-            " -- always live, the mark a parameter -- and the disabled "
-            text.code("ui.button.mini")
-            " -- no "
-            text.code("ui.button.events()")
-            " key, captureless and dithered. The pressed pictures below paint the grab-keyed chrome ("
-            text.link("adr/0139-pressed-chrome.md", ["ADR-0139"])
-            ") -- the look a grabbed button paints, pressed winning outright in both toggle states. Below them the cell exhibits ("
-            text.link("adr/0147-the-cell-preset.md", ["ADR-0147"])
-            "): the roster's who-line component -- a square-cornered bordered card whose label slot carries the dynamic content beside the fixed tag, the enabled cell and the disabled spelling as stored data."
-        ])
-    ])
-}
 
 {
     db.id("01a2378e-0000-7000-8000-0000000000c1")
@@ -9030,7 +8746,7 @@ demo.board.gallery.button(
     ui.morph.view(db.command())
     ui.morph.position(point(300.0, 24.0))
     ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.gallery.button())
+    ui.morph.parent(demo.board.command())
     ui.morph.value(ui.screen.navigate(demo.board.text(), {}))
     db.label("text")
 }
@@ -9041,8 +8757,8 @@ demo.board.gallery.button(
     ui.morph.view(db.command())
     ui.morph.position(point(300.0, 80.0))
     ui.morph.size(size(160.0, 40.0))
-    ui.morph.parent(demo.board.gallery.button())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
+    ui.morph.parent(demo.board.command())
+    ui.morph.value(ui.screen.navigate(demo.board.command(), {}))
 }
 
 {
@@ -9051,8 +8767,8 @@ demo.board.gallery.button(
     ui.morph.view(db.command())
     ui.morph.position(point(300.0, 120.0))
     ui.morph.size(size(208.0, 40.0))
-    ui.morph.parent(demo.board.gallery.button())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
+    ui.morph.parent(demo.board.command())
+    ui.morph.value(ui.screen.navigate(demo.board.command(), {}))
     db.label("a wider button")
 }
 
@@ -9062,8 +8778,8 @@ demo.board.gallery.button(
     ui.morph.view(db.command())
     ui.morph.position(point(300.0, 180.0))
     ui.morph.size(size(80.0, 40.0))
-    ui.morph.parent(demo.board.gallery.button())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.button(), {}))
+    ui.morph.parent(demo.board.command())
+    ui.morph.value(ui.screen.navigate(demo.board.command(), {}))
     db.label("tiny button")
     db.command.button_style(ui.button.mini())
 }
@@ -9073,7 +8789,7 @@ demo.board.gallery.button(
     ui.morph.view(demo.gallery.preset())
     ui.morph.position(point(300.0, 224.0))
     ui.morph.size(size(96.0, 24.0))
-    ui.morph.parent(demo.board.gallery.button())
+    ui.morph.parent(demo.board.command())
     demo.gallery.preset.component(ui.button.toggle())
     demo.gallery.preset.params({
         ui.button.position() => point(0.0, 2.0)
@@ -9088,7 +8804,7 @@ demo.board.gallery.button(
     ui.morph.view(demo.gallery.preset())
     ui.morph.position(point(300.0, 256.0))
     ui.morph.size(size(80.0, 22.0))
-    ui.morph.parent(demo.board.gallery.button())
+    ui.morph.parent(demo.board.command())
     demo.gallery.preset.component(ui.button.mini())
     demo.gallery.preset.params({ui.button.position() => point(0.0, 2.0), ui.button.width() => 80.0})
     demo.gallery.preset.label("disabled")
@@ -9099,7 +8815,7 @@ demo.board.gallery.button(
     ui.morph.view(demo.gallery.pressed())
     ui.morph.position(point(300.0, 288.0))
     ui.morph.size(size(80.0, 22.0))
-    ui.morph.parent(demo.board.gallery.button())
+    ui.morph.parent(demo.board.command())
     demo.gallery.pressed.card(ui.button.mini.style.pressed())
     demo.gallery.pressed.label(ui.button.label.style.pressed())
     demo.gallery.pressed.text("pressed")
@@ -9111,7 +8827,7 @@ demo.board.gallery.button(
     ui.morph.view(demo.gallery.pressed())
     ui.morph.position(point(300.0, 320.0))
     ui.morph.size(size(96.0, 22.0))
-    ui.morph.parent(demo.board.gallery.button())
+    ui.morph.parent(demo.board.command())
     demo.gallery.pressed.card(ui.button.toggle.style.pressed())
     demo.gallery.pressed.label(ui.button.label.style.pressed())
     demo.gallery.pressed.text("select")
@@ -9126,7 +8842,7 @@ demo.board.gallery.button(
     ui.morph.view(demo.gallery.preset())
     ui.morph.position(point(300.0, 352.0))
     ui.morph.size(size(124.0, 22.0))
-    ui.morph.parent(demo.board.gallery.button())
+    ui.morph.parent(demo.board.command())
     demo.gallery.preset.component(ui.button.cell())
     demo.gallery.preset.params({
         ui.button.position() => point(0.0, 2.0)
@@ -9142,7 +8858,7 @@ demo.board.gallery.button(
     ui.morph.view(demo.gallery.preset())
     ui.morph.position(point(300.0, 384.0))
     ui.morph.size(size(124.0, 22.0))
-    ui.morph.parent(demo.board.gallery.button())
+    ui.morph.parent(demo.board.command())
     demo.gallery.preset.component(ui.button.cell())
     demo.gallery.preset.params({
         ui.button.position() => point(0.0, 2.0)
@@ -9172,123 +8888,25 @@ demo.doc.specimen(
     ])
 )
 
-demo.board.gallery.doc(
-    db.id("01a2378f-0000-7000-8000-0000000000a1")
-    db.schema(ui.board())
-    db.label("docs")
-    test.screenshot("docs/screenshots/demo.board.gallery.doc.png")
-)
-
 {
     db.id("fc8f8fe0-57b6-4d5b-a572-07fda153e8c5")
     db.schema(ui.morph())
     ui.morph.view(db.doc.view())
-    ui.morph.position(point(272.0, 24.0))
+    ui.morph.position(point(24.0, 312.0))
     ui.morph.size(size(232.0, 152.0))
-    ui.morph.parent(demo.board.gallery.doc())
+    ui.morph.parent(demo.board.text())
     ui.morph.value(demo.doc.specimen())
 }
 
-{
-    db.id("01a2378f-0000-7000-8000-0000000000b1")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 176.0))
-    ui.morph.parent(demo.board.gallery.doc())
-    ui.morph.value([
-        text.heading(["demo.doc"])
-        text.para([
-            "The standard document view renders an "
-            text.link("adr/0035-structured-text.md", ["ADR-0035"])
-            " block list. Each document beside and below is one stored variant: the markup roles, and one long paragraph at the wrap rule's mercy."
-        ])
-    ])
-}
-
-{
-    db.id("01a2378f-0000-7000-8000-0000000000b2")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(272.0, 184.0))
-    ui.morph.size(size(232.0, 264.0))
-    ui.morph.parent(demo.board.gallery.doc())
-    ui.morph.value([
-        text.heading(["The roles"])
-        text.para([
-            "Inline content is semantic: "
-            text.em(["stress"])
-            ", "
-            text.strong(["weight above em"])
-            ", and "
-            text.code("verbatim code")
-            " -- no markup hides in strings."
-        ])
-        text.items(
-            [["the em run stresses"], ["the strong run weighs more"], ["the code run is verbatim"]]
-        )
-        text.para(
-            ["Links draw underlined: ", text.link("adr/0035-structured-text.md", ["ADR-0035"]), "."]
-        )
-    ])
-}
-
-{
-    db.id("01a2378f-0000-7000-8000-0000000000b3")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 224.0))
-    ui.morph.size(size(232.0, 200.0))
-    ui.morph.parent(demo.board.gallery.doc())
-    ui.morph.value([
-        text.para([
-            "One long paragraph, wrapped: documents lay their blocks out at the morph's measured width, greedy over the concatenated text, re-merging same-role fragments per line -- the same published functions the view code computes layout from, so a golden tests exactly the claim the view relies on."
-        ])
-    ])
-}
-
-{
-    db.id("01a24ebb-7514-756e-b223-5612b4413524")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc.styled())
-    ui.morph.position(point(272.0, 472.0))
-    ui.morph.size(size(232.0, 160.0))
-    ui.morph.parent(demo.board.gallery.doc())
-    ui.morph.value([
-        text.heading(["The styled variant"])
-        text.para([
-            "This document wraps in the button label's style -- the headline face at its native 1x, not the body table's. The body-style parameter ("
-            text.link("adr/0091-doc-view-body-style.md", ["ADR-0091"])
-            ") is the font gallery specimen's wrap mechanic: one "
-            text.code("ui.doc.view")
-            " argument from the default."
-        ])
-    ])
-}
-
-demo.board.gallery.query(
+demo.board.query(
     db.id("01a2378f-0000-7000-8000-0000000000a2")
     db.schema(ui.board())
     db.label("queries")
-    test.screenshot("docs/screenshots/demo.board.gallery.query.png")
+    db.doc(
+        "The standard query view: a stored db.query runs and lists its rows under the morph's label, filter, and limit params. The cards and listings below differ only in stored data."
+    )
+    test.screenshot("docs/screenshots/demo.board.query.png")
 )
-
-{
-    db.id("01a2378f-0000-7000-8000-0000000000b5")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 152.0))
-    ui.morph.parent(demo.board.gallery.query())
-    ui.morph.value([
-        text.heading(["db.query"])
-        text.para([
-            "The standard listing control ("
-            text.link("adr/0060-stored-queries.md", ["ADR-0060"])
-            "). Its rows here are this board's own morphs; the three listings below differ only in their stored params."
-        ])
-    ])
-}
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000b6")
@@ -9297,7 +8915,7 @@ demo.board.gallery.query(
     ui.morph.view(demo.card())
     ui.morph.position(point(24.0, 192.0))
     ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.gallery.query())
+    ui.morph.parent(demo.board.query())
     ui.morph.value("alpha")
 }
 
@@ -9308,7 +8926,7 @@ demo.board.gallery.query(
     ui.morph.view(demo.card())
     ui.morph.position(point(136.0, 192.0))
     ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.gallery.query())
+    ui.morph.parent(demo.board.query())
     ui.morph.value("beta")
 }
 
@@ -9318,8 +8936,8 @@ demo.board.gallery.query(
     ui.morph.view(db.query())
     ui.morph.position(point(24.0, 248.0))
     ui.morph.size(size(240.0, 96.0))
-    ui.morph.parent(demo.board.gallery.query())
-    ui.morph.value(demo.board_morphs.query(demo.board.gallery.query()))
+    ui.morph.parent(demo.board.query())
+    ui.morph.value(demo.board_morphs.query(demo.board.query()))
 }
 
 {
@@ -9328,8 +8946,8 @@ demo.board.gallery.query(
     ui.morph.view(db.query())
     ui.morph.position(point(280.0, 248.0))
     ui.morph.size(size(240.0, 96.0))
-    ui.morph.parent(demo.board.gallery.query())
-    ui.morph.value(demo.board_morphs.query(demo.board.gallery.query()))
+    ui.morph.parent(demo.board.query())
+    ui.morph.value(demo.board_morphs.query(demo.board.query()))
     db.query.label(demo.query.label_value())
     db.query.filter(demo.query.labeled())
 }
@@ -9340,34 +8958,22 @@ demo.board.gallery.query(
     ui.morph.view(db.query())
     ui.morph.position(point(24.0, 360.0))
     ui.morph.size(size(240.0, 96.0))
-    ui.morph.parent(demo.board.gallery.query())
-    ui.morph.value(demo.board_morphs.query(demo.board.gallery.query()))
+    ui.morph.parent(demo.board.query())
+    ui.morph.value(demo.board_morphs.query(demo.board.query()))
     db.query.label(demo.query.label_value())
     db.query.filter(demo.query.labeled())
     db.query.limit(1)
 }
 
-demo.board.gallery.source(
+demo.board.entity(
     db.id("01a2378f-0000-7000-8000-0000000000a3")
     db.schema(ui.board())
     db.label("sources")
-    test.screenshot("docs/screenshots/demo.board.gallery.source.png")
+    db.doc(
+        "The source cluster: db.entity tabulates any entity's datoms as an ident/data table, for both the entity-form and completed-box-form subject rules. The entity editor beside it is the interactive write half."
+    )
+    test.screenshot("docs/screenshots/demo.board.entity.png")
 )
-
-{
-    db.id("01a2378f-0000-7000-8000-0000000000c3")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 152.0))
-    ui.morph.parent(demo.board.gallery.source())
-    ui.morph.value([
-        text.heading(["db.entity"])
-        text.para([
-            "The standard table view. A 0-item box is the entity; a completed box names the vocabulary that produced it -- the two forms side by side below."
-        ])
-    ])
-}
 
 {
     db.id("01a2378f-0000-7000-8000-0000000000c4")
@@ -9375,7 +8981,7 @@ demo.board.gallery.source(
     ui.morph.view(db.entity())
     ui.morph.position(point(24.0, 200.0))
     ui.morph.size(size(240.0, 96.0))
-    ui.morph.parent(demo.board.gallery.source())
+    ui.morph.parent(demo.board.entity())
     ui.morph.value(demo.source.specimen())
 }
 
@@ -9385,69 +8991,19 @@ demo.board.gallery.source(
     ui.morph.view(db.entity())
     ui.morph.position(point(280.0, 200.0))
     ui.morph.size(size(240.0, 96.0))
-    ui.morph.parent(demo.board.gallery.source())
-    ui.morph.value(demo.board_morphs.query(demo.board.gallery.source()))
+    ui.morph.parent(demo.board.entity())
+    ui.morph.value(demo.board_morphs.query(demo.board.entity()))
 }
 
-demo.board.gallery.repl(
+demo.board.repl(
     db.id("01a2378f-0000-7000-8000-0000000000a4")
     db.schema(ui.board())
     db.label("repl")
-    test.screenshot("docs/screenshots/demo.board.gallery.repl.png")
+    db.doc(
+        "The REPL: repl.session, repl.entry, and repl.entry.kind. To the right is a live session a few entries deep; below, the fresh session the shell starts from. Each specimen carries its own caption."
+    )
+    test.screenshot("docs/screenshots/demo.board.repl.png")
 )
-
-{
-    db.id("01a2378f-0000-7000-8000-0000000000c7")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 208.0))
-    ui.morph.parent(demo.board.gallery.repl())
-    ui.morph.value([
-        text.heading(["repl.session"])
-        text.para([
-            "The interactive surface ("
-            text.link("adr/0062-repl-session.md", ["ADR-0062"])
-            "). To the right is a session mid-conversation -- the transcript a few entries deep; below, the fresh session the shell starts from."
-        ])
-    ])
-}
-
-// The galleries' ways in: one button per host board, the components'
-// catalog one click from where each component is used.
-
-{
-    db.id("01a2378f-0000-7000-8000-0000000000d3")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(168.0, 424.0))
-    ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.text())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.doc(), {}))
-    db.label("docs")
-}
-
-{
-    db.id("01a2378f-0000-7000-8000-0000000000d4")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(24.0, 344.0))
-    ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.query(), {}))
-    db.label("queries")
-}
-
-{
-    db.id("01a2378f-0000-7000-8000-0000000000d5")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(136.0, 344.0))
-    ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.source(), {}))
-    db.label("sources")
-}
 
 // The repl gallery's in-progress session: a second session entity whose
 // transcript is seeded seed-once like every demo entry -- the bind-and-query
@@ -9536,52 +9092,28 @@ demo.repl.session.live(
     repl.entry.value(fail())
 }
 
-demo.morph.gallery.repl.fresh(
+demo.morph.repl.fresh(
     db.id("01a2378f-0000-7000-8000-0000000000ca")
     ui.morph.view(repl.session())
+    db.label("fresh")
+    db.doc("a blank session -- the shell's starting point")
     ui.morph.position(point(24.0, 256.0))
     ui.morph.size(size(288.0, 144.0))
-    ui.morph.parent(demo.board.gallery.repl())
+    ui.morph.parent(demo.board.repl())
     ui.morph.value(demo.repl.session())
 )
 
-demo.morph.gallery.repl.live(
+demo.morph.repl.live(
     db.id("01a23790-0000-7000-8000-0000000000c1")
     db.schema(ui.morph())
     ui.morph.view(repl.session())
+    db.label("live")
+    db.doc("a session a few entries deep -- navigate, evaluate, inspect")
     ui.morph.position(point(288.0, 24.0))
     ui.morph.size(size(288.0, 208.0))
-    ui.morph.parent(demo.board.gallery.repl())
+    ui.morph.parent(demo.board.repl())
     ui.morph.value(demo.repl.session.live())
 )
-
-demo.board.gallery.views(
-    db.id("01a23791-0000-7000-8000-0000000000a1")
-    db.schema(ui.board())
-    db.label("views")
-    test.screenshot("docs/screenshots/demo.board.gallery.views.png")
-)
-
-{
-    db.id("01a23791-0000-7000-8000-0000000000b1")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 176.0))
-    ui.morph.parent(demo.board.gallery.views())
-    ui.morph.value([
-        text.heading(["demo views"])
-        text.para([
-            "The demo's own view family: "
-            text.code("demo.gallery")
-            " -- the primitives card -- at three sizes, the labeled card ("
-            text.code("demo.card")
-            "), and the shape ("
-            text.code("demo.shape")
-            "). The live originals are on the board you came from."
-        ])
-    ])
-}
 
 {
     db.id("01a23791-0000-7000-8000-0000000000b2")
@@ -9589,7 +9121,7 @@ demo.board.gallery.views(
     ui.morph.view(demo.gallery())
     ui.morph.position(point(24.0, 224.0))
     ui.morph.size(size(120.0, 160.0))
-    ui.morph.parent(demo.board.gallery.views())
+    ui.morph.parent(demo.board.graphics())
     ui.morph.value("primitives")
 }
 
@@ -9599,7 +9131,7 @@ demo.board.gallery.views(
     ui.morph.view(demo.gallery())
     ui.morph.position(point(160.0, 224.0))
     ui.morph.size(size(200.0, 160.0))
-    ui.morph.parent(demo.board.gallery.views())
+    ui.morph.parent(demo.board.graphics())
     ui.morph.value("primitives")
 }
 
@@ -9609,7 +9141,7 @@ demo.board.gallery.views(
     ui.morph.view(demo.gallery())
     ui.morph.position(point(24.0, 400.0))
     ui.morph.size(size(320.0, 96.0))
-    ui.morph.parent(demo.board.gallery.views())
+    ui.morph.parent(demo.board.graphics())
     ui.morph.value("primitives")
 }
 
@@ -9619,7 +9151,7 @@ demo.board.gallery.views(
     ui.morph.view(demo.card())
     ui.morph.position(point(24.0, 520.0))
     ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.gallery.views())
+    ui.morph.parent(demo.board.graphics())
     ui.morph.value("a morph")
 }
 
@@ -9629,7 +9161,7 @@ demo.board.gallery.views(
     ui.morph.view(demo.card())
     ui.morph.position(point(136.0, 520.0))
     ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.gallery.views())
+    ui.morph.parent(demo.board.graphics())
     ui.morph.value("a rather long label")
 }
 
@@ -9639,7 +9171,7 @@ demo.board.gallery.views(
     ui.morph.view(demo.shape())
     ui.morph.position(point(248.0, 520.0))
     ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.gallery.views())
+    ui.morph.parent(demo.board.graphics())
     ui.morph.value("alpha")
 }
 
@@ -9649,19 +9181,8 @@ demo.board.gallery.views(
     ui.morph.view(demo.shape())
     ui.morph.position(point(360.0, 520.0))
     ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.gallery.views())
-    ui.morph.value("beta")
-}
-
-{
-    db.id("01a23791-0000-7000-8000-0000000000d1")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(248.0, 344.0))
-    ui.morph.size(size(96.0, 40.0))
     ui.morph.parent(demo.board.graphics())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.views(), {}))
-    db.label("views")
+    ui.morph.value("beta")
 }
 
 // ---- The test gallery (ADR-0071): the standard test view's catalog page --
@@ -9697,31 +9218,15 @@ demo.test.specimen(
     end
 )
 
-demo.board.gallery.test(
+demo.board.test(
     db.id("01a23f14-56ac-7537-adc3-d4b05886afbc")
     db.schema(ui.board())
     db.label("tests")
-    test.screenshot("docs/screenshots/demo.board.gallery.test.png")
+    db.doc(
+        "The test view: test.view runs an entity's test() attrs under the machine rollback and paints one row per test. The specimen depicts two passing tests and one deliberately failing test."
+    )
+    test.screenshot("docs/screenshots/demo.board.test.png")
 )
-
-{
-    db.id("01a23f14-56ac-7537-adc3-d4b1be519045")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 152.0))
-    ui.morph.parent(demo.board.gallery.test())
-    ui.morph.value([
-        text.heading(["test.view"])
-        text.para([
-            "The standard test view. The morph names an entity; the rows are its "
-            text.code("test()")
-            " attrs, each run under the runner's rollback ("
-            text.link("adr/0064-test-runner-rollback.md", ["ADR-0064"])
-            ") -- a failing row grows a second band carrying the failure detail."
-        ])
-    ])
-}
 
 {
     db.id("01a23f14-56ac-7537-adc3-d4b2c66c1cd2")
@@ -9729,22 +9234,9 @@ demo.board.gallery.test(
     ui.morph.view(test.view())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(200.0, 96.0))
-    ui.morph.parent(demo.board.gallery.test())
+    ui.morph.parent(demo.board.test())
     ui.morph.value(demo.test.specimen())
 }
-
-// The editors gallery: the same example entity walked through its four
-// presentations -- the value's source text (value), the editable
-// value line (value.editor), the datom table (db.entity, its db.id
-// identity row first), and the editable row table with the add/save/reset
-// bar (db.entity.editor) -- the ADR-0082 editors' living documentation
-// (ADR-0065's catalog-page discipline).
-demo.board.gallery.editors(
-    db.id("01a2400a-0000-7000-8000-0000000000f0")
-    db.schema(ui.board())
-    db.label("editors")
-    test.screenshot("docs/screenshots/demo.board.gallery.editors.png")
-)
 
 demo.editors.specimen(
     db.id("01a2400a-0000-7000-8000-0000000000f1")
@@ -9752,30 +9244,13 @@ demo.editors.specimen(
     ui.morph.view(demo.shape())
 )
 
-{
-    db.id("01a2400a-0000-7000-8000-0000000000f2")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 176.0))
-    ui.morph.parent(demo.board.gallery.editors())
-    ui.morph.value([
-        text.heading(["the editors"])
-        text.para([
-            "The gallery's example entity is "
-            text.code("demo.editors.specimen()")
-            " -- three datoms, shown read-only and editable."
-        ])
-    ])
-}
-
-demo.morph.gallery.editors.value(
+demo.morph.value.specimen(
     db.id("01a2400a-0000-7000-8000-0000000000f3")
     db.schema(ui.morph())
     ui.morph.view(value())
-    ui.morph.position(point(280.0, 24.0))
+    ui.morph.position(point(24.0, 184.0))
     ui.morph.size(size(200.0, 18.0))
-    ui.morph.parent(demo.board.gallery.editors())
+    ui.morph.parent(demo.board.value())
     ui.morph.value(demo.editors.specimen())
 )
 
@@ -9783,9 +9258,9 @@ demo.morph.gallery.editors.value(
     db.id("01a2400a-0000-7000-8000-0000000000f4")
     db.schema(ui.morph())
     ui.morph.view(value.editor())
-    ui.morph.position(point(280.0, 60.0))
+    ui.morph.position(point(24.0, 216.0))
     ui.morph.size(size(200.0, 22.0))
-    ui.morph.parent(demo.board.gallery.editors())
+    ui.morph.parent(demo.board.value())
     ui.morph.value(demo.editors.specimen())
 }
 
@@ -9793,9 +9268,9 @@ demo.morph.gallery.editors.value(
     db.id("01a2400a-0000-7000-8000-0000000000f5")
     db.schema(ui.morph())
     ui.morph.view(db.entity())
-    ui.morph.position(point(280.0, 96.0))
+    ui.morph.position(point(24.0, 312.0))
     ui.morph.size(size(240.0, 92.0))
-    ui.morph.parent(demo.board.gallery.editors())
+    ui.morph.parent(demo.board.entity())
     ui.morph.value(demo.editors.specimen())
 }
 
@@ -9803,18 +9278,18 @@ demo.morph.gallery.editors.value(
     db.id("01a2400a-0000-7000-8000-0000000000f6")
     db.schema(ui.morph())
     ui.morph.view(db.entity.editor())
-    ui.morph.position(point(280.0, 206.0))
+    ui.morph.position(point(280.0, 312.0))
     ui.morph.size(size(320.0, 124.0))
-    ui.morph.parent(demo.board.gallery.editors())
+    ui.morph.parent(demo.board.entity())
     ui.morph.value(demo.editors.specimen())
 }
 
 {
     db.id("01a2400a-0000-7000-8000-0000000000f7")
     ui.morph.view(demo.gallery.input())
-    ui.morph.position(point(280.0, 348.0))
+    ui.morph.position(point(24.0, 220.0))
     ui.morph.size(size(320.0, 22.0))
-    ui.morph.parent(demo.board.gallery.editors())
+    ui.morph.parent(demo.board.frame())
     demo.gallery.input.component(ui.input.headline())
     demo.gallery.input.params({
         ui.input.position() => point(0.0, 0.0)
@@ -9829,9 +9304,9 @@ demo.morph.gallery.editors.value(
 {
     db.id("01a2400a-0000-7000-8000-0000000000f8")
     ui.morph.view(demo.gallery.input())
-    ui.morph.position(point(280.0, 384.0))
+    ui.morph.position(point(24.0, 258.0))
     ui.morph.size(size(320.0, 20.0))
-    ui.morph.parent(demo.board.gallery.editors())
+    ui.morph.parent(demo.board.frame())
     demo.gallery.input.component(ui.input.body())
     demo.gallery.input.params({
         ui.input.position() => point(0.0, 0.0)
@@ -9846,21 +9321,21 @@ demo.morph.gallery.editors.value(
 {
     db.id("01a2400a-0000-7000-8000-0000000000f9")
     ui.morph.view(demo.gallery.input())
-    ui.morph.position(point(280.0, 418.0))
+    ui.morph.position(point(24.0, 292.0))
     ui.morph.size(size(320.0, 20.0))
-    ui.morph.parent(demo.board.gallery.editors())
+    ui.morph.parent(demo.board.frame())
     demo.gallery.input.component(ui.input.body())
     demo.gallery.input.params({ui.input.position() => point(0.0, 0.0), ui.input.width() => 320.0})
     demo.gallery.input.state(["disabled", 0, 0])
 }
 
-demo.morph.gallery.editors.string(
+demo.morph.text.editor.string(
     db.id("d963744f-fcb6-4895-8bd3-aa9e44ac9bee")
     db.schema(ui.morph())
     ui.morph.view(string.editor())
-    ui.morph.position(point(280.0, 456.0))
+    ui.morph.position(point(560.0, 504.0))
     ui.morph.size(size(320.0, 84.0))
-    ui.morph.parent(demo.board.gallery.editors())
+    ui.morph.parent(demo.board.text())
     ui.morph.value(
         "A soft-wrapped multiline field: type here, press Enter for a newline, paste text through ui.event.text."
     )
@@ -9874,28 +9349,15 @@ demo.morph.gallery.editors.string(
 // the listing presentation reads as the page's index (ADR-0060's fallback;
 // ADR-0065's stored-state discipline: the flip is command-driven, one
 // morph per variant).
-demo.board.gallery.value(
+demo.board.value(
     db.id("01a2416c-8708-76d5-9224-13985cdaffbb")
     db.schema(ui.board())
     db.label("values")
-    test.screenshot("docs/screenshots/demo.board.gallery.value.png")
+    db.doc(
+        "The universal value view: any value as canonical source text, the fallback every value carries. The value-kind specimens and the pretty-breaking thresholds sit beside the value editor; the vocabulary's own docs are the topic docs."
+    )
+    test.screenshot("docs/screenshots/demo.board.value.png")
 )
-
-{
-    db.id("01a2416c-8708-76d5-9224-13998cccfc69")
-    db.doc("caption")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 136.0))
-    ui.morph.parent(demo.board.gallery.value())
-    ui.morph.value([
-        text.heading(["value"])
-        text.para([
-            "The universal value view: any value as one line of canonical source text -- the fallback every value carries. The kinds at the right; below, the live specimen and the select that walks it through its three presentations."
-        ])
-    ])
-}
 
 {
     db.id("01a2416c-8708-76d5-9224-139a484a491a")
@@ -9904,7 +9366,7 @@ demo.board.gallery.value(
     ui.morph.view(value())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(240.0, 40.0))
-    ui.morph.parent(demo.board.gallery.value())
+    ui.morph.parent(demo.board.value())
     ui.morph.value("just a string")
 }
 
@@ -9915,7 +9377,7 @@ demo.board.gallery.value(
     ui.morph.view(value())
     ui.morph.position(point(280.0, 80.0))
     ui.morph.size(size(240.0, 40.0))
-    ui.morph.parent(demo.board.gallery.value())
+    ui.morph.parent(demo.board.value())
     ui.morph.value([1, 2, 3])
 }
 
@@ -9926,42 +9388,42 @@ demo.board.gallery.value(
     ui.morph.view(value())
     ui.morph.position(point(280.0, 136.0))
     ui.morph.size(size(240.0, 40.0))
-    ui.morph.parent(demo.board.gallery.value())
+    ui.morph.parent(demo.board.value())
     ui.morph.value({1 => 10, 2 => 20})
 }
 
-demo.morph.gallery.value.specimen(
+demo.morph.view.specimen(
     db.id("01a2416c-8708-76d5-9224-139d633aa836")
     db.doc("the specimen")
     db.schema(ui.morph())
     ui.morph.view(value())
-    ui.morph.position(point(24.0, 184.0))
+    ui.morph.position(point(360.0, 190.0))
     ui.morph.size(size(240.0, 96.0))
-    ui.morph.parent(demo.board.gallery.value())
-    ui.morph.value(demo.board_morphs.query(demo.board.gallery.value()))
+    ui.morph.parent(demo.board.view())
+    ui.morph.value(demo.board_morphs.query(demo.board.value()))
 )
 
-demo.morph.gallery.value.select.value(
+demo.morph.view.select.value(
     db.id("01a2416c-8708-76d5-9224-139e38ef7c93")
     db.doc("value button")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(24.0, 296.0))
+    ui.morph.position(point(360.0, 300.0))
     ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.gallery.value())
-    ui.morph.value(demo.view.set(demo.morph.gallery.value.specimen(), value()))
+    ui.morph.parent(demo.board.view())
+    ui.morph.value(demo.view.set(demo.morph.view.specimen(), value()))
     db.label("value")
 )
 
-demo.morph.gallery.value.select.entity(
+demo.morph.view.select.entity(
     db.id("01a2416c-8708-76d5-9224-139fd31d456c")
     db.doc("entity button")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(136.0, 296.0))
+    ui.morph.position(point(472.0, 300.0))
     ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.gallery.value())
-    ui.morph.value(demo.view.set(demo.morph.gallery.value.specimen(), db.entity()))
+    ui.morph.parent(demo.board.view())
+    ui.morph.value(demo.view.set(demo.morph.view.specimen(), db.entity()))
     db.label("entity")
 )
 
@@ -9970,23 +9432,12 @@ demo.morph.gallery.value.select.entity(
     db.doc("query button")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(248.0, 296.0))
+    ui.morph.position(point(584.0, 300.0))
     ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.gallery.value())
-    ui.morph.value(demo.view.set(demo.morph.gallery.value.specimen(), db.query()))
+    ui.morph.parent(demo.board.view())
+    ui.morph.value(demo.view.set(demo.morph.view.specimen(), db.query()))
     db.label("query")
 }
-
-demo.morph.graphics.gallery.values(
-    db.id("01a2416c-8708-76d5-9224-13a12454878a")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(360.0, 344.0))
-    ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.value(), {}))
-    db.label("values")
-)
 
 // -- The bitmap editor (ADR-0075): the demo's drawing surface. -------------
 //
@@ -11801,39 +11252,16 @@ demo.palette.swatches(
     ])
 )
 
-demo.morph.graphics.bitmap.editor(
-    db.id("01a242ba-0fa9-7197-b59b-61c3d0e7ef39")
-    db.schema(ui.morph())
-    ui.morph.view(demo.editor.bitmap())
-    ui.morph.position(point(360.0, 24.0))
-    ui.morph.size(size(264.0, 284.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(demo.icon())
-    demo.bitmap.editor.scale(8)
-    demo.bitmap.editor.tool(demo.bitmap.editor.tool.ink())
-)
-
-demo.morph.graphics.bitmap(
-    db.id("01a242ba-0fa9-7197-b59b-61c5d153442f")
-    db.schema(ui.morph())
-    ui.morph.view(bitmap())
-    ui.morph.position(point(640.0, 24.0))
-    ui.morph.size(size(72.0, 72.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(demo.icon())
-    bitmap.scale(2)
-)
-
 // The pattern-specimen on the graphics board (ADR-0216): the punned pattern
 // view showing the 50% dither at zoom 4 over its card, with the 8×8 caption.
-demo.morph.graphics.pattern(
+demo.morph.pattern.specimen(
     db.id("fb95f7ce-b575-4e61-9239-8591b7903e8f")
     db.schema(ui.morph())
-    test.screenshot("docs/screenshots/demo.morph.graphics.pattern.png")
+    test.screenshot("docs/screenshots/demo.morph.pattern.specimen.png")
     ui.morph.view(pattern())
-    ui.morph.position(point(768.0, 160.0))
+    ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(80.0, 80.0))
-    ui.morph.parent(demo.board.graphics())
+    ui.morph.parent(demo.board.pattern())
     ui.morph.value(demo.pattern.gray50())
     pattern.scale(4)
 )
@@ -12439,27 +11867,27 @@ demo.editor.pattern(
     end
 )
 
-demo.morph.graphics.pattern.editor(
+demo.morph.pattern.editor(
     db.id("8601ad8a-8781-4b5f-87fb-328ee6a1ec18")
     db.schema(ui.morph())
-    test.screenshot("docs/screenshots/demo.morph.graphics.pattern.editor.png")
+    test.screenshot("docs/screenshots/demo.morph.pattern.editor.png")
     ui.morph.view(demo.editor.pattern())
-    ui.morph.position(point(880.0, 160.0))
+    ui.morph.position(point(392.0, 24.0))
     ui.morph.size(size(72.0, 92.0))
-    ui.morph.parent(demo.board.graphics())
+    ui.morph.parent(demo.board.pattern())
     ui.morph.value(demo.pattern.gray50())
 )
 
 // The pattern form specimen on the graphics board (ADR-0218): the empty
 // form view carrying its declared defaults.
-demo.morph.graphics.pattern.form(
+demo.morph.pattern.form(
     db.id("6903f04e-9ff1-4dde-a1d6-4d8e8a3b8dff")
     db.schema(ui.morph())
-    test.screenshot("docs/screenshots/demo.morph.graphics.pattern.form.png")
+    test.screenshot("docs/screenshots/demo.morph.pattern.form.png")
     ui.morph.view(demo.form.pattern())
-    ui.morph.position(point(768.0, 264.0))
+    ui.morph.position(point(280.0, 160.0))
     ui.morph.size(size(240.0, 80.0))
-    ui.morph.parent(demo.board.graphics())
+    ui.morph.parent(demo.board.pattern())
     ui.morph.value([])
 )
 
@@ -12468,42 +11896,15 @@ demo.morph.graphics.pattern.form(
 // is real content), and the cycle exhibit -- an embed whose value is this
 // very board, the machinery's ancestor walk degrading it to the bordered
 // empty card. Reached from the graphics board's embeds button.
-demo.board.gallery.embeds(
+demo.board.embeds(
     db.id("01a257a1-0000-7000-8000-0000000000e1")
     db.schema(ui.board())
     db.label("embeds")
-    test.screenshot("docs/screenshots/demo.board.gallery.embeds.png")
+    db.doc(
+        "The embed: a board-valued morph presented under ui.board renders a live interactive window onto that board, with a nested viewport. The specimens show the live embed, the self-embed cycle, and a panned embed."
+    )
+    test.screenshot("docs/screenshots/demo.board.embeds.png")
 )
-
-demo.board.gallery.embeds.pan(
-    db.id("01a257a1-0000-7000-8000-0000000000e2")
-    db.schema(ui.board())
-    db.label("embeds pan")
-    test.screenshot("docs/screenshots/demo.board.gallery.embeds.pan.png")
-)
-
-{
-    db.id("01a257a1-0000-7000-8000-0000000000e3")
-    db.doc("caption")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 248.0))
-    ui.morph.parent(demo.board.gallery.embeds())
-    ui.morph.value([
-        text.heading(["ui.board"])
-        text.para([
-            "The embed: a board-valued morph presented under "
-            text.link(ui.board())
-            " renders a live interactive window onto that board ("
-            text.link("adr/0104-the-embed.md", ["ADR-0104"])
-            ") -- the view draws the border chrome, the machinery splices the nested plane and the sub-board's frames."
-        ])
-        text.para([
-            "The sub-board's morphs keep their parent; select mode recurses (rings, press-select, drag), and a drag across the window boundary re-parents with the position converted."
-        ])
-    ])
-}
 
 {
     db.id("01a257a1-0000-7000-8000-0000000000e4")
@@ -12511,8 +11912,8 @@ demo.board.gallery.embeds.pan(
     ui.morph.view(ui.board())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(240.0, 200.0))
-    ui.morph.parent(demo.board.gallery.embeds())
-    ui.morph.value(demo.board.gallery.value())
+    ui.morph.parent(demo.board.embeds())
+    ui.morph.value(demo.board.value())
 }
 
 {
@@ -12521,30 +11922,19 @@ demo.board.gallery.embeds.pan(
     ui.morph.view(ui.board())
     ui.morph.position(point(280.0, 248.0))
     ui.morph.size(size(240.0, 140.0))
-    ui.morph.parent(demo.board.gallery.embeds())
-    ui.morph.value(demo.board.gallery.embeds())
+    ui.morph.parent(demo.board.embeds())
+    ui.morph.value(demo.board.embeds())
 }
 
 {
     db.id("01a257a1-0000-7000-8000-0000000000e6")
     db.schema(ui.morph())
     ui.morph.view(ui.board())
-    ui.morph.position(point(24.0, 24.0))
+    ui.morph.position(point(24.0, 368.0))
     ui.morph.size(size(240.0, 180.0))
-    ui.morph.parent(demo.board.gallery.embeds.pan())
-    ui.morph.value(demo.board.gallery.value())
+    ui.morph.parent(demo.board.embeds())
+    ui.morph.value(demo.board.value())
     ui.board.viewport(point(48.0, 28.0))
-}
-
-{
-    db.id("01a257a1-0000-7000-8000-0000000000e7")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(456.0, 344.0))
-    ui.morph.size(size(96.0, 40.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.embeds(), {}))
-    db.label("embeds")
 }
 
 // The bitmap gallery: the bitmap views' catalog page -- the specimen through
@@ -12552,31 +11942,15 @@ demo.board.gallery.embeds.pan(
 // editor as the live editing surface beside it (ADR-0065's stored-state
 // discipline, ADR-0075 decision 7). Reached from the graphics board's
 // bitmaps button.
-demo.board.gallery.bitmap(
+demo.board.bitmap(
     db.id("01a242d3-9644-7151-9726-f0996a147e82")
     db.schema(ui.board())
     db.label("bitmaps")
-    test.screenshot("docs/screenshots/demo.board.gallery.bitmap.png")
+    db.doc(
+        "The bitmap family: bitmap and bitmap.encoding. The icon specimens show the bitmap view at three sizes beside the pixel editor with its encoding, palette, and tool controls."
+    )
+    test.screenshot("docs/screenshots/demo.board.bitmap.png")
 )
-
-{
-    db.id("01a242d3-9644-7151-9726-f09aa380c4d0")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 128.0))
-    ui.morph.parent(demo.board.gallery.bitmap())
-    ui.morph.value([
-        text.heading(["bitmap"])
-        text.para([
-            "The standard read-only view renders the morph's bitmap at the integer zoom of its "
-            text.code("bitmap.scale")
-            " extra data -- absent = 1. The pixel editor ("
-            text.code("demo.editor.bitmap")
-            ") is the editing surface: pencil strokes paint through the log, one command per newly-inked pixel."
-        ])
-    ])
-}
 
 {
     db.id("01a242d3-9644-7151-9726-f09b38cdf132")
@@ -12584,7 +11958,7 @@ demo.board.gallery.bitmap(
     ui.morph.view(bitmap())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(32.0, 32.0))
-    ui.morph.parent(demo.board.gallery.bitmap())
+    ui.morph.parent(demo.board.bitmap())
     ui.morph.value(demo.icon())
 }
 
@@ -12594,7 +11968,7 @@ demo.board.gallery.bitmap(
     ui.morph.view(bitmap())
     ui.morph.position(point(328.0, 24.0))
     ui.morph.size(size(64.0, 64.0))
-    ui.morph.parent(demo.board.gallery.bitmap())
+    ui.morph.parent(demo.board.bitmap())
     ui.morph.value(demo.icon())
     bitmap.scale(2)
 }
@@ -12605,33 +11979,22 @@ demo.board.gallery.bitmap(
     ui.morph.view(bitmap())
     ui.morph.position(point(408.0, 24.0))
     ui.morph.size(size(128.0, 128.0))
-    ui.morph.parent(demo.board.gallery.bitmap())
+    ui.morph.parent(demo.board.bitmap())
     ui.morph.value(demo.icon())
     bitmap.scale(4)
 }
 
-{
+demo.morph.bitmap.editor(
     db.id("01a242d3-9644-7151-9726-f09eee9323ac")
     db.schema(ui.morph())
     ui.morph.view(demo.editor.bitmap())
     ui.morph.position(point(280.0, 176.0))
     ui.morph.size(size(264.0, 284.0))
-    ui.morph.parent(demo.board.gallery.bitmap())
+    ui.morph.parent(demo.board.bitmap())
     ui.morph.value(demo.icon())
     demo.bitmap.editor.scale(8)
     demo.bitmap.editor.tool(demo.bitmap.editor.tool.ink())
-}
-
-{
-    db.id("01a242d3-9644-7151-9726-f09fbcbf6591")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(640.0, 104.0))
-    ui.morph.size(size(96.0, 24.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.bitmap(), {}))
-    db.label("bitmaps")
-}
+)
 
 demo.sound.blip(
     db.id("01a27130-3e7f-7a9a-ac96-65079b8b0695")
@@ -12689,31 +12052,15 @@ demo.sound.silence(
 // (the waveform, the format/duration readout, and the transport strip;
 // ADR-0065's stored-state discipline, ADR-0173/0175). Reached from the
 // graphics board's sounds button.
-demo.board.gallery.sound(
+demo.board.sound(
     db.id("01a27130-3e7f-719f-96ad-4d97fd49436d")
     db.schema(ui.board())
     db.label("sound")
-    test.screenshot("docs/screenshots/demo.board.gallery.sound.png")
+    db.doc(
+        "Sounds: sampled audio values and their encodings. The waveform view draws the envelope beside the format readout and plays from the transport strip."
+    )
+    test.screenshot("docs/screenshots/demo.board.sound.png")
 )
-
-{
-    db.id("01a27130-3e7f-7f67-affe-42db971bd434")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 200.0))
-    ui.morph.parent(demo.board.gallery.sound())
-    ui.morph.value([
-        text.heading(["sound"])
-        text.para([
-            "A sound is a "
-            text.link(bitmap())
-            " one medium over: an attrs-only entity whose headerless samples sit beside queryable format metadata. The standard view draws the waveform, the format and duration, and a transport strip -- pressing it plays the morph's value through "
-            text.code("sound.play")
-            ", an effect at the host boundary, never scene state."
-        ])
-    ])
-}
 
 {
     db.id("01a27130-3e7f-78d9-8238-157e9ea250d3")
@@ -12721,7 +12068,7 @@ demo.board.gallery.sound(
     ui.morph.view(sound())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(240.0, 120.0))
-    ui.morph.parent(demo.board.gallery.sound())
+    ui.morph.parent(demo.board.sound())
     ui.morph.value(demo.sound.blip())
 }
 
@@ -12731,7 +12078,7 @@ demo.board.gallery.sound(
     ui.morph.view(sound())
     ui.morph.position(point(536.0, 24.0))
     ui.morph.size(size(240.0, 120.0))
-    ui.morph.parent(demo.board.gallery.sound())
+    ui.morph.parent(demo.board.sound())
     ui.morph.value(demo.sound.silence())
 }
 
@@ -12741,19 +12088,8 @@ demo.board.gallery.sound(
     ui.morph.view(sound())
     ui.morph.position(point(280.0, 176.0))
     ui.morph.size(size(240.0, 120.0))
-    ui.morph.parent(demo.board.gallery.sound())
+    ui.morph.parent(demo.board.sound())
     ui.morph.value(demo.sound.stereo())
-}
-
-{
-    db.id("01a27130-3e7f-787a-82f6-d5ae6808e25a")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(640.0, 144.0))
-    ui.morph.size(size(96.0, 24.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.sound(), {}))
-    db.label("sounds")
 }
 
 // The third launch column: a new column rather than column 2's next slot,
@@ -12763,10 +12099,10 @@ demo.morph.home.link.sound(
     db.id("01a271b9-dfd5-7729-9cf0-5ae4dd901a8b")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(688.0, 24.0))
+    ui.morph.position(point(728.0, 200.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.sound(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.sound(), {}))
     db.label("sound")
 )
 
@@ -12792,31 +12128,15 @@ demo.song.cue(
     ])
 )
 
-demo.board.gallery.song(
+demo.board.song(
     db.id("01a27238-3492-73e4-b94f-64d358b7dbae")
     db.schema(ui.board())
     db.label("songs")
-    test.screenshot("docs/screenshots/demo.board.gallery.song.png")
+    db.doc(
+        "Songs: cue-form musical phrases scheduled through the song.plan vocabulary and the playback transport. The song view presents the phrase's cues."
+    )
+    test.screenshot("docs/screenshots/demo.board.song.png")
 )
-
-{
-    db.id("01a27238-3493-7389-9a59-312c33aadeb2")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 232.0))
-    ui.morph.parent(demo.board.gallery.song())
-    ui.morph.value([
-        text.heading(["songs"])
-        text.para([
-            "A song is a timeline: one rate, one length, and an ordered list of "
-            text.code("song.event(sound, at, gain)")
-            " cues. The standard view draws the cue strip (one mark per offset), a readout, and a play/stop/loop transport row -- the declared playhead maps the browser's own audio clock onto the same strip. Playing is a "
-            text.code("use")
-            " effect at the host boundary: the owner asks for a frame window, the machine answers with planned plays and machine-minted voices, and the browser schedules them."
-        ])
-    ])
-}
 
 {
     db.id("01a27238-3494-7c3d-83be-9abb29dd3069")
@@ -12824,50 +12144,17 @@ demo.board.gallery.song(
     ui.morph.view(song())
     ui.morph.position(point(280.0, 24.0))
     ui.morph.size(size(300.0, 96.0))
-    ui.morph.parent(demo.board.gallery.song())
+    ui.morph.parent(demo.board.song())
     ui.morph.value(demo.song.cue())
-}
-
-{
-    db.id("01a27238-3495-7ca8-929b-0e38654b7de3")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(640.0, 176.0))
-    ui.morph.size(size(96.0, 24.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.song(), {}))
-    db.label("cue list")
-}
-
-demo.board.gallery.pretty(
-    db.id("01a243de-bed2-73ee-845e-564c943b25f3")
-    db.schema(ui.board())
-    db.label("pretty")
-    test.screenshot("docs/screenshots/demo.board.gallery.pretty.png")
-)
-
-{
-    db.id("01a243de-bed2-73ee-845e-564dce8fc0a9")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(256.0, 168.0))
-    ui.morph.parent(demo.board.gallery.pretty())
-    ui.morph.value([
-        text.heading(["string.render.pretty"])
-        text.para([
-            "The layout sibling of string.render: the canonical form, flat when it fits the caller-chosen style's measured width, one item per line at two-space indents otherwise. value consumes it at the frame's text width (w - 8.0)."
-        ])
-    ])
 }
 
 {
     db.id("01a243de-bed2-73ee-845e-564e03225713")
     db.schema(ui.morph())
     ui.morph.view(value())
-    ui.morph.position(point(280.0, 24.0))
+    ui.morph.position(point(280.0, 424.0))
     ui.morph.size(size(280.0, 40.0))
-    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.parent(demo.board.value())
     ui.morph.value([string.concat("alpha", "beta"), 42])
 }
 
@@ -12875,9 +12162,9 @@ demo.board.gallery.pretty(
     db.id("01a243de-bed2-73ee-845e-564ff2b8863b")
     db.schema(ui.morph())
     ui.morph.view(value())
-    ui.morph.position(point(280.0, 80.0))
+    ui.morph.position(point(280.0, 480.0))
     ui.morph.size(size(164.0, 56.0))
-    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.parent(demo.board.value())
     ui.morph.value([string.concat("alpha", "beta"), 42])
 }
 
@@ -12885,9 +12172,9 @@ demo.board.gallery.pretty(
     db.id("01a243de-bed2-73ee-845e-56501d2125bf")
     db.schema(ui.morph())
     ui.morph.view(value())
-    ui.morph.position(point(280.0, 152.0))
+    ui.morph.position(point(280.0, 552.0))
     ui.morph.size(size(140.0, 112.0))
-    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.parent(demo.board.value())
     ui.morph.value([string.concat("alpha", "beta"), 42])
 }
 
@@ -12895,9 +12182,9 @@ demo.board.gallery.pretty(
     db.id("01a243de-bed2-73ee-845e-5651f5a5119d")
     db.schema(ui.morph())
     ui.morph.view(value())
-    ui.morph.position(point(280.0, 280.0))
+    ui.morph.position(point(280.0, 680.0))
     ui.morph.size(size(240.0, 40.0))
-    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.parent(demo.board.value())
     ui.morph.value({1 => string.concat("alpha", "beta"), 2 => 20})
 }
 
@@ -12905,9 +12192,9 @@ demo.board.gallery.pretty(
     db.id("01a243de-bed2-73ee-845e-5652726a3938")
     db.schema(ui.morph())
     ui.morph.view(value())
-    ui.morph.position(point(280.0, 336.0))
+    ui.morph.position(point(280.0, 736.0))
     ui.morph.size(size(184.0, 72.0))
-    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.parent(demo.board.value())
     ui.morph.value({1 => string.concat("alpha", "beta"), 2 => 20})
 }
 
@@ -12915,9 +12202,9 @@ demo.board.gallery.pretty(
     db.id("01a243de-bed2-73ee-845e-565399d69d3c")
     db.schema(ui.morph())
     ui.morph.view(value())
-    ui.morph.position(point(280.0, 424.0))
+    ui.morph.position(point(280.0, 824.0))
     ui.morph.size(size(164.0, 112.0))
-    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.parent(demo.board.value())
     ui.morph.value({1 => string.concat("alpha", "beta"), 2 => 20})
 }
 
@@ -12925,9 +12212,9 @@ demo.board.gallery.pretty(
     db.id("01a243de-bed2-73ee-845e-56547d5539f6")
     db.schema(ui.morph())
     ui.morph.view(value())
-    ui.morph.position(point(24.0, 208.0))
+    ui.morph.position(point(24.0, 624.0))
     ui.morph.size(size(240.0, 40.0))
-    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.parent(demo.board.value())
     ui.morph.value("a very long string literal that cannot fit")
 }
 
@@ -12935,9 +12222,9 @@ demo.board.gallery.pretty(
     db.id("01a243de-bed2-73ee-845e-5655cc1e943f")
     db.schema(ui.morph())
     ui.morph.view(value())
-    ui.morph.position(point(24.0, 264.0))
+    ui.morph.position(point(24.0, 680.0))
     ui.morph.size(size(160.0, 40.0))
-    ui.morph.parent(demo.board.gallery.pretty())
+    ui.morph.parent(demo.board.value())
     ui.morph.value("a very long string literal that cannot fit")
 }
 
@@ -12947,42 +12234,17 @@ demo.board.gallery.pretty(
 // 1x) and the headline instance through the character table (one glyph
 // swatch per codepoint, the face table's order -- ADR-0078's views
 // presenting the seeded face set).
-demo.board.gallery.font(
+demo.board.font(
     db.id("01a24661-5df6-72dd-8e0f-90322b7a3c89")
     db.schema(ui.board())
     db.label("fonts")
-    test.screenshot("docs/screenshots/demo.board.gallery.font.png")
+    db.doc(
+        "The font family: ui.font, ui.font.instance, and ui.font.character. The specimens show the family view, the character table, the character editor, and the wrapped sample rows."
+    )
+    test.screenshot("docs/screenshots/demo.board.font.png")
 )
 
-demo.morph.gallery.font.caption(
-    db.id("01a24661-5df6-72dd-8e0f-9033d8b7bfe8")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(320.0, 160.0))
-    ui.morph.parent(demo.board.gallery.font())
-    ui.morph.value([
-        text.heading(["the font views"])
-        text.para([
-            "Faces are database content ("
-            text.link("adr/0078-faces-as-database-content.md", ["ADR-0078"])
-            "). Each specimen below lays its family's pangram -- sphinx of black quartz, judge my vow. PACK MY BOX WITH FIVE DOZEN LIQUOR JUGS?! 1234567890 -- wrapped through "
-            text.link(ui.doc.view())
-            " at the face's native 1x, measured through "
-            text.code("font.measure")
-            "."
-        ])
-        text.para([
-            "The middle column is "
-            text.link(font.headline.regular())
-            "'s character table; the right column edits its "
-            text.code("A")
-            " -- drag the carets, paint the pixels."
-        ])
-    ])
-)
-
-demo.morph.gallery.font.specimen.headline(
+demo.morph.font.specimen.headline(
     db.id("01a24661-5df6-72dd-8e0f-9034284b2cd9")
     db.schema(ui.morph())
     ui.morph.view(ui.font())
@@ -12991,7 +12253,7 @@ demo.morph.gallery.font.specimen.headline(
     // the large row (label + four wrapped 32px lines, 146) -- the large cut
     // reads at its native 1x, the point of the board
     ui.morph.size(size(320.0, 208.0))
-    ui.morph.parent(demo.board.gallery.font())
+    ui.morph.parent(demo.board.font())
     ui.morph.value(font.headline())
 )
 
@@ -13001,27 +12263,27 @@ demo.morph.gallery.font.specimen.headline(
     ui.morph.view(ui.font())
     ui.morph.position(point(24.0, 406.0))
     ui.morph.size(size(320.0, 56.0))
-    ui.morph.parent(demo.board.gallery.font())
+    ui.morph.parent(demo.board.font())
     ui.morph.value(font.body())
 }
 
-demo.morph.gallery.font.table(
+demo.morph.font.table(
     db.id("01a24661-5df6-72dd-8e0f-903553ad9aae")
     db.schema(ui.morph())
     ui.morph.view(ui.font.instance())
     ui.morph.position(point(368.0, 24.0))
     ui.morph.size(size(264.0, 416.0))
-    ui.morph.parent(demo.board.gallery.font())
+    ui.morph.parent(demo.board.font())
     ui.morph.value(font.headline.regular())
 )
 
-demo.morph.gallery.font.editor(
+demo.morph.font.editor(
     db.id("01a246a4-e633-757b-a778-0621ea7ad847")
     db.schema(ui.morph())
     ui.morph.view(demo.editor.character())
     ui.morph.position(point(656.0, 24.0))
     ui.morph.size(size(216.0, 232.0))
-    ui.morph.parent(demo.board.gallery.font())
+    ui.morph.parent(demo.board.font())
     ui.morph.value(font.headline.regular())
     demo.character.editor.scale(8)
     demo.character.editor.codepoint(65)
@@ -14274,34 +13536,15 @@ demo.db.entity.table(
 
 // -- The drops gallery board: the table as a demo surface. ---------------
 
-demo.board.gallery.drops(
+demo.board.drops(
     db.id("01a27214-0000-7000-8000-000000000012")
     db.schema(ui.board())
     db.label("drops")
-    test.screenshot("docs/screenshots/demo.board.gallery.drops.png")
+    db.doc(
+        "The entity table: a demo view of any entity with tear-off cells and per-attr drop acceptance, shown here beside the specimen it edits."
+    )
+    test.screenshot("docs/screenshots/demo.board.drops.png")
 )
-
-{
-    db.id("01a27214-0000-7000-8000-000000000013")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 152.0))
-    ui.morph.parent(demo.board.gallery.drops())
-    ui.morph.value([
-        text.heading(["drops"])
-        text.para([
-            "The entity table ("
-            text.link("adr/0141-the-tear-off-drag-prop.md", ["ADR-0141"])
-            ", "
-            text.link("adr/0142-the-drop-clause-and-the-release-rule.md", ["ADR-0142"])
-            "): in select mode, press a cell and drag -- the value tears off and spawns as a morph on the board; drop a value back onto a cell whose attr's type fits and the attr's whole set is replaced. The identity row tears the entity itself. A drop that does not fit declines silently."
-        ])
-        text.para([
-            "Where a drop lands: the deepest morph frame under the release point -- the tables below sit left of the inspector chrome on purpose, because the chrome is a frame too and accepts nothing: a release over the palette declines outright, it does not fall through to the table beneath or to a spawn. Release over the empty board spawns."
-        ])
-    ])
-}
 
 {
     db.id("01a27214-0000-7000-8000-000000000014")
@@ -14309,7 +13552,7 @@ demo.board.gallery.drops(
     ui.morph.view(demo.db.entity.table())
     ui.morph.position(point(24.0, 190.0))
     ui.morph.size(size(300.0, 130.0))
-    ui.morph.parent(demo.board.gallery.drops())
+    ui.morph.parent(demo.board.drops())
     ui.morph.value(demo.drop.specimen())
 }
 
@@ -14319,7 +13562,7 @@ demo.board.gallery.drops(
     ui.morph.view(demo.db.entity.table())
     ui.morph.position(point(24.0, 340.0))
     ui.morph.size(size(300.0, 130.0))
-    ui.morph.parent(demo.board.gallery.drops())
+    ui.morph.parent(demo.board.drops())
     ui.morph.value(demo.drop.specimen())
     demo.db.entity.table.column(140.0)
 }
@@ -14328,10 +13571,10 @@ demo.morph.home.link.drops(
     db.id("01a27214-0000-7000-8000-000000000016")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(528.0, 244.0))
+    ui.morph.position(point(888.0, 156.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.drops(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.drops(), {}))
     db.label("drops")
 )
 
@@ -16224,7 +15467,7 @@ demo.slideshow.deck(
         ])
     ])
     db.schema(demo.slideshow())
-    demo.slideshow.slides([demo.board.text(), demo.board.graphics(), demo.board.gallery.doc()])
+    demo.slideshow.slides([demo.board.text(), demo.board.graphics(), demo.board.text()])
     demo.slideshow.cursor(0)
 )
 
@@ -16233,6 +15476,9 @@ demo.board.slideshow(
     db.id("01a28000-0000-7000-8000-000000000023")
     db.schema(ui.board())
     db.label("slideshow")
+    db.doc(
+        "The presenter's deck editor and remote: a slideshow is a stored document holding an ordered list of boards and a cursor, never navigation state."
+    )
     test.screenshot("docs/screenshots/demo.board.slideshow.png")
 )
 
@@ -16257,7 +15503,7 @@ demo.morph.home.link.slideshow(
     db.id("01a28000-0000-7000-8000-000000000027")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(528.0, 288.0))
+    ui.morph.position(point(888.0, 200.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.slideshow(), {}))
@@ -16454,525 +15700,341 @@ demo.gallery.style.radii(
     end
 )
 
-demo.board.gallery.style(
+demo.board.style(
     db.id("01a26de4-93df-725b-80d9-807fab884696")
     db.schema(ui.board())
     db.label("styles")
-    test.screenshot("docs/screenshots/demo.board.gallery.style.png")
+    db.doc(
+        "The three style schemas: ui.rect.style, ui.line.style, and ui.text.style. The swatches, specimens, twin exhibit, and radius strip show the style views and the inline-style capability."
+    )
+    test.screenshot("docs/screenshots/demo.board.style.png")
 )
 
-demo.morph.gallery.style.caption(
-    db.id("01a26de4-93e0-727e-839c-54e8d5549e0d")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(232.0, 320.0))
-    ui.morph.parent(demo.board.gallery.style())
-    ui.morph.value([
-        text.heading(["the style views"])
-        text.para([
-            "The three style schemas were the last stored data the UI could not show. Each is now its own default view -- "
-            text.link(ui.rect.style())
-            ", "
-            text.link(ui.line.style())
-            ", "
-            text.link(ui.text.style())
-            " -- the "
-            text.link("adr/0093-view-punning.md", ["ADR-0093"])
-            " pun three roles deep: family schema, primitive style slot, presentation ("
-            text.link("adr/0164-the-style-specimen-views.md", ["ADR-0164"])
-            ")."
-        ])
-        text.para([
-            "The right column is those specimens: rects wearing "
-            text.code("demo.style.card")
-            ", "
-            text.code("demo.style.swatch")
-            " and "
-            text.code("demo.style.grip")
-            "; strokes wearing "
-            text.code("demo.style.example")
-            " and "
-            text.code("demo.style.rule")
-            "; the pangram at two widths wearing "
-            text.code("demo.style.body")
-            ". The strip under this text sweeps "
-            text.code("ui.style.corner_radius")
-            " ("
-            text.link("adr/0090-quantized-corner-rounding.md", ["ADR-0090"])
-            ")."
-        ])
-        text.para([
-            "The swatch row is the "
-            text.link(color())
-            " view ("
-            text.link("adr/0166-the-color-view.md", ["ADR-0166"])
-            "), left to right: transparent, background, tint, tone, a literal "
-            text.code("color.rgba(20, 40, 60, 1.0)")
-            ", foreground. Every swatch carries a one-pixel foreground border so the first two are visible at all -- a swatch that is not there would be indistinguishable from the page."
-        ])
-        text.para([
-            "The twin under the rect specimens draws one stored style twice: the entity on the left, an inline map computed from its own attrs on the right. Same constructor, same pixels -- "
-            text.link("adr/0163-inline-styles.md", ["ADR-0163"])
-            "."
-        ])
-    ])
-)
-
-demo.morph.gallery.style.swatch.transparent(
+demo.morph.style.swatch.transparent(
     db.id("01a26de4-93e1-76d2-85ec-f23e72080266")
     db.schema(ui.morph())
     ui.morph.view(color())
     ui.morph.position(point(24.0, 356.0))
     ui.morph.size(size(40.0, 24.0))
-    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.parent(demo.board.style())
     ui.morph.value(color.transparent())
 )
 
-demo.morph.gallery.style.swatch.background(
+demo.morph.style.swatch.background(
     db.id("01a26de4-93e2-7cd1-8f87-bcd64522dfd3")
     db.schema(ui.morph())
     ui.morph.view(color())
     ui.morph.position(point(72.0, 356.0))
     ui.morph.size(size(40.0, 24.0))
-    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.parent(demo.board.style())
     ui.morph.value(color.background())
 )
 
-demo.morph.gallery.style.swatch.tint(
+demo.morph.style.swatch.tint(
     db.id("01a26de4-93e3-7e08-8ed3-410e84b22b38")
     db.schema(ui.morph())
     ui.morph.view(color())
     ui.morph.position(point(120.0, 356.0))
     ui.morph.size(size(40.0, 24.0))
-    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.parent(demo.board.style())
     ui.morph.value(color.tint())
 )
 
-demo.morph.gallery.style.swatch.tone(
+demo.morph.style.swatch.tone(
     db.id("01a26de4-93e4-7f29-80f2-367cc07a6ae2")
     db.schema(ui.morph())
     ui.morph.view(color())
     ui.morph.position(point(168.0, 356.0))
     ui.morph.size(size(40.0, 24.0))
-    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.parent(demo.board.style())
     ui.morph.value(color.tone())
 )
 
-demo.morph.gallery.style.swatch.literal(
+demo.morph.style.swatch.literal(
     db.id("01a26de4-93e5-7906-864c-3c6307572278")
     db.schema(ui.morph())
     ui.morph.view(color())
     ui.morph.position(point(216.0, 356.0))
     ui.morph.size(size(40.0, 24.0))
-    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.parent(demo.board.style())
     ui.morph.value(color.rgba(20, 40, 60, 1.0))
 )
 
-demo.morph.gallery.style.swatch.foreground(
+demo.morph.style.swatch.foreground(
     db.id("01a26de4-93e6-76b2-8353-cccd1e5710c5")
     db.schema(ui.morph())
     ui.morph.view(color())
     ui.morph.position(point(264.0, 356.0))
     ui.morph.size(size(40.0, 24.0))
-    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.parent(demo.board.style())
     ui.morph.value(color.foreground())
 )
 
-demo.morph.gallery.style.specimen.card(
+demo.morph.style.specimen.card(
     db.id("01a26de4-93e7-749a-85f8-8c3cd182d254")
     db.schema(ui.morph())
     ui.morph.view(ui.rect.style())
     ui.morph.position(point(320.0, 24.0))
     ui.morph.size(size(232.0, 104.0))
-    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.parent(demo.board.style())
     ui.morph.value(demo.style.card())
 )
 
-demo.morph.gallery.style.specimen.swatch(
+demo.morph.style.specimen.swatch(
     db.id("01a26de4-93e8-7162-8bd6-e7fe97dc1c67")
     db.schema(ui.morph())
     ui.morph.view(ui.rect.style())
     ui.morph.position(point(320.0, 144.0))
     ui.morph.size(size(232.0, 104.0))
-    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.parent(demo.board.style())
     ui.morph.value(demo.style.swatch())
 )
 
-demo.morph.gallery.style.specimen.grip(
+demo.morph.style.specimen.grip(
     db.id("01a26de4-93e9-7cac-836c-9707cc1cbaf0")
     db.schema(ui.morph())
     ui.morph.view(ui.rect.style())
     ui.morph.position(point(320.0, 264.0))
     ui.morph.size(size(232.0, 104.0))
-    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.parent(demo.board.style())
     ui.morph.value(demo.style.grip())
 )
 
-demo.morph.gallery.style.twin(
+demo.morph.style.twin(
     db.id("01a26de4-93ea-7217-8ce0-40c4d2fd8aea")
     db.schema(ui.morph())
     ui.morph.view(demo.gallery.style.twin())
     ui.morph.position(point(320.0, 384.0))
     ui.morph.size(size(232.0, 104.0))
-    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.parent(demo.board.style())
     ui.morph.value(demo.style.card())
 )
 
-demo.morph.gallery.style.specimen.example(
+demo.morph.style.specimen.example(
     db.id("01a26de4-93eb-7d92-8407-8cfdef7a690a")
     db.schema(ui.morph())
     ui.morph.view(ui.line.style())
     ui.morph.position(point(568.0, 24.0))
     ui.morph.size(size(336.0, 44.0))
-    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.parent(demo.board.style())
     ui.morph.value(demo.style.example())
 )
 
-demo.morph.gallery.style.specimen.rule(
+demo.morph.style.specimen.rule(
     db.id("01a26de4-93ec-7460-8f6e-c5ab03e4904f")
     db.schema(ui.morph())
     ui.morph.view(ui.line.style())
     ui.morph.position(point(568.0, 76.0))
     ui.morph.size(size(336.0, 44.0))
-    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.parent(demo.board.style())
     ui.morph.value(demo.style.rule())
 )
 
-demo.morph.gallery.style.specimen.body(
+demo.morph.style.specimen.body(
     db.id("01a26de4-93ed-75b1-8332-67dbd6358431")
     db.schema(ui.morph())
     ui.morph.view(ui.text.style())
     ui.morph.position(point(568.0, 132.0))
     ui.morph.size(size(336.0, 120.0))
-    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.parent(demo.board.style())
     ui.morph.value(demo.style.body())
 )
 
-demo.morph.gallery.style.specimen.body.narrow(
+demo.morph.style.specimen.body.narrow(
     db.id("01a26de4-93ee-7794-8e6c-702419a900f5")
     db.schema(ui.morph())
     ui.morph.view(ui.text.style())
     ui.morph.position(point(568.0, 268.0))
     ui.morph.size(size(200.0, 140.0))
-    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.parent(demo.board.style())
     ui.morph.value(demo.style.body())
 )
 
-demo.morph.gallery.style.radii(
+demo.morph.style.radii(
     db.id("01a26de4-93ef-7125-810b-bdc1499c3cf8")
     db.schema(ui.morph())
     ui.morph.view(demo.gallery.style.radii())
     ui.morph.position(point(568.0, 424.0))
     ui.morph.size(size(336.0, 56.0))
-    ui.morph.parent(demo.board.gallery.style())
+    ui.morph.parent(demo.board.style())
     ui.morph.value([0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0])
 )
-
-// The way back: each gallery page opens with a route to its neighborhood, and
-// the styles page is reached from the graphics board.
-
-{
-    db.id("01a26de4-93f0-7ab2-8bb6-313ae115b694")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(568.0, 492.0))
-    ui.morph.size(size(96.0, 24.0))
-    ui.morph.parent(demo.board.gallery.style())
-    ui.morph.value(ui.screen.navigate(demo.board.graphics(), {}))
-    db.label("graphics")
-}
-
-{
-    db.id("01a26de4-93f0-7ab2-8bb6-313ae115b695")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(760.0, 24.0))
-    ui.morph.size(size(96.0, 24.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.style(), {}))
-    db.label("styles")
-}
 
 demo.morph.home.link.styles(
     db.id("01a26de4-93f0-7ab2-8bb6-313ae115b696")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(528.0, 332.0))
+    ui.morph.position(point(568.0, 288.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.style(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.style(), {}))
     db.label("styles")
 )
 
 // -- The theme gallery board: five authored palettes under one view. -----
 
-demo.board.gallery.theme(
+demo.board.theme(
     db.id("9976d01a-a1f5-47e8-9b83-04d8317cfb6d")
     db.schema(ui.board())
     db.label("themes")
-    test.screenshot("docs/screenshots/demo.board.gallery.theme.png")
+    db.doc(
+        "Themes: color.theme palettes holding the four symbolic slots the interface resolves at draw time. Five authored themes sit under the theme view with its use button and swatch row."
+    )
+    test.screenshot("docs/screenshots/demo.board.theme.png")
 )
 
-demo.morph.gallery.theme.caption(
-    db.id("3b0280a7-9a50-4639-bcea-1beb6fb7a68f")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(548.0, 152.0))
-    ui.morph.parent(demo.board.gallery.theme())
-    ui.morph.value([
-        text.heading(["the theme view"])
-        text.para([
-            "A palette is its own default view ("
-            text.link("adr/0167-the-theme-view-render.md", ["ADR-0167"])
-            "): a card carrying the theme's "
-            text.code("db.ident")
-            ", four 32-pixel swatches, and a "
-            text.code("use")
-            " button. The swatches read bg, ti, to, fg -- background, tint, tone, foreground -- and the foreground label inverts so it stays legible."
-        ])
-        text.para([
-            "Click "
-            text.code("use")
-            " in browse mode to wear a palette ("
-            text.link(ui.screen.set_theme())
-            "); in select mode tear a swatch off and drop it on another theme's slot to edit the palette itself ("
-            text.link(color.theme.set())
-            ", "
-            text.link("adr/0168-the-theme-view-interaction.md", ["ADR-0168"])
-            "). Five contrasting palettes: classic, dark, solarized light, solarized dark, and hot dog stand."
-        ])
-    ])
-)
-
-demo.morph.gallery.theme.classic(
+demo.morph.theme.classic(
     db.id("7448fcf0-cf00-4bc7-bb90-fcf8f85d17cb")
     db.schema(ui.morph())
     ui.morph.view(color.theme())
     ui.morph.position(point(24.0, 192.0))
     ui.morph.size(size(260.0, 58.0))
-    ui.morph.parent(demo.board.gallery.theme())
+    ui.morph.parent(demo.board.theme())
     ui.morph.value(demo.theme.classic())
 )
 
-demo.morph.gallery.theme.dark(
+demo.morph.theme.dark(
     db.id("4bdfb683-fbd9-44b8-81f5-1f19602a7004")
     db.schema(ui.morph())
     ui.morph.view(color.theme())
     ui.morph.position(point(312.0, 192.0))
     ui.morph.size(size(260.0, 58.0))
-    ui.morph.parent(demo.board.gallery.theme())
+    ui.morph.parent(demo.board.theme())
     ui.morph.value(demo.theme.dark())
 )
 
-demo.morph.gallery.theme.solarized.light(
+demo.morph.theme.solarized.light(
     db.id("40f6330e-ac06-4fee-a2c4-b3ee114d7182")
     db.schema(ui.morph())
     ui.morph.view(color.theme())
     ui.morph.position(point(24.0, 264.0))
     ui.morph.size(size(260.0, 58.0))
-    ui.morph.parent(demo.board.gallery.theme())
+    ui.morph.parent(demo.board.theme())
     ui.morph.value(demo.theme.solarized.light())
 )
 
-demo.morph.gallery.theme.solarized.dark(
+demo.morph.theme.solarized.dark(
     db.id("c69a7e98-d8a5-4e72-8e5d-5adf5395cc1e")
     db.schema(ui.morph())
     ui.morph.view(color.theme())
     ui.morph.position(point(312.0, 264.0))
     ui.morph.size(size(260.0, 58.0))
-    ui.morph.parent(demo.board.gallery.theme())
+    ui.morph.parent(demo.board.theme())
     ui.morph.value(demo.theme.solarized.dark())
 )
 
-demo.morph.gallery.theme.hot.dog.stand(
+demo.morph.theme.hot.dog.stand(
     db.id("af972cc2-379d-48b6-90cb-a0b50411a81f")
     db.schema(ui.morph())
     ui.morph.view(color.theme())
     ui.morph.position(point(24.0, 336.0))
     ui.morph.size(size(260.0, 58.0))
-    ui.morph.parent(demo.board.gallery.theme())
+    ui.morph.parent(demo.board.theme())
     ui.morph.value(demo.theme.hot.dog.stand())
 )
-
-{
-    db.id("ab646b71-3efb-4a33-8c2e-b7c15975e66c")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(312.0, 336.0))
-    ui.morph.size(size(96.0, 24.0))
-    ui.morph.parent(demo.board.gallery.theme())
-    ui.morph.value(ui.screen.navigate(demo.board.graphics(), {}))
-    db.label("graphics")
-}
-
-{
-    db.id("542014b4-37bb-435f-9276-ba597625e963")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(760.0, 68.0))
-    ui.morph.size(size(96.0, 24.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.theme(), {}))
-    db.label("themes")
-}
 
 demo.morph.home.link.themes(
     db.id("e4bd33d0-19ab-4066-aeae-eee39bfa5544")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(528.0, 376.0))
+    ui.morph.position(point(728.0, 156.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.theme(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.theme(), {}))
     db.label("themes")
 )
 
 // The color editor's gallery (ADR-0179): two editors over a swatch row and a
 // palette partner, so the review surface shows the whole loop -- edit, tear
 // off, drop.
-demo.board.gallery.color(
+demo.board.color(
     db.id("6323e08c-5260-4318-a1b0-9a1ca2852d27")
     db.schema(ui.board())
     db.label("colors")
-    test.screenshot("docs/screenshots/demo.board.gallery.color.png")
+    db.doc(
+        "The color vocabulary: color values (RGBA and symbolic theme slots) and the color editor. The swatches, editors, and palette specimen show the value view and editor states."
+    )
+    test.screenshot("docs/screenshots/demo.board.color.png")
 )
 
-demo.morph.gallery.color.caption(
-    db.id("affdb548-4630-4a2e-bff0-ee2bda4c9eb0")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(548.0, 152.0))
-    ui.morph.parent(demo.board.gallery.color())
-    ui.morph.value([
-        text.heading(["the color editor"])
-        text.para([
-            "The environment's first numeric editor ("
-            text.link("adr/0176-the-slider-and-the-slide-gesture.md", ["ADR-0176"])
-            ", "
-            text.link("adr/0177-the-color-editors-render.md", ["ADR-0177"])
-            "): a "
-            text.link(color.rgba())
-            " value shown as a 32-pixel swatch over four channel rows, each a standard "
-            text.link(ui.slider())
-            " beside a text field. The slider's drag is pure-local -- the thumb follows the cursor with no per-move event and one "
-            text.link(ui.event.slid())
-            " on release -- and the domain rides the component as a "
-            text.link(range.to())
-            " value."
-        ])
-        text.para([
-            "Type in a field and press enter to commit that channel; slide a track to commit on release. In select mode the swatch tears off under the "
-            text.link(color())
-            " view -- drop an RGBA on another editor's swatch or on the palette partner's slot ("
-            text.link("adr/0178-the-color-editors-interaction.md", ["ADR-0178"])
-            "). The value lives in the editor until it is dragged out."
-        ])
-    ])
-)
-
-demo.morph.gallery.color.opaque(
+demo.morph.color.opaque(
     db.id("97528d9f-677a-4793-9874-3af31c62048b")
     db.schema(ui.morph())
     ui.morph.view(color.editor())
     ui.morph.position(point(24.0, 192.0))
     ui.morph.size(size(260.0, 154.0))
-    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.parent(demo.board.color())
     ui.morph.value(color.rgba(64, 128, 192, 1.0))
 )
 
-demo.morph.gallery.color.translucent(
+demo.morph.color.translucent(
     db.id("d8392e8a-ea72-4137-abe6-02b0203a6032")
     db.schema(ui.morph())
     ui.morph.view(color.editor())
     ui.morph.position(point(312.0, 192.0))
     ui.morph.size(size(260.0, 154.0))
-    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.parent(demo.board.color())
     ui.morph.value(color.rgba(220, 80, 40, 0.5))
 )
 
-demo.morph.gallery.color.palette(
+demo.morph.color.palette(
     db.id("5a955db2-3772-494d-b199-f50981a79a76")
     db.schema(ui.morph())
     ui.morph.view(color.theme())
     ui.morph.position(point(600.0, 192.0))
     ui.morph.size(size(148.0, 58.0))
-    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.parent(demo.board.color())
     ui.morph.value(demo.theme.classic())
 )
 
-demo.morph.gallery.color.swatch.red(
+demo.morph.color.swatch.red(
     db.id("79d7c196-7a57-45fe-b11e-09167a7a3f3d")
     db.schema(ui.morph())
     ui.morph.view(color())
     ui.morph.position(point(24.0, 360.0))
     ui.morph.size(size(40.0, 28.0))
-    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.parent(demo.board.color())
     ui.morph.value(color.rgba(200, 60, 40, 1.0))
 )
 
-demo.morph.gallery.color.swatch.blue(
+demo.morph.color.swatch.blue(
     db.id("acb2c458-5068-4144-befd-0e01fe69ac25")
     db.schema(ui.morph())
     ui.morph.view(color())
     ui.morph.position(point(72.0, 360.0))
     ui.morph.size(size(40.0, 28.0))
-    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.parent(demo.board.color())
     ui.morph.value(color.rgba(60, 120, 200, 0.5))
 )
 
-demo.morph.gallery.color.swatch.gold(
+demo.morph.color.swatch.gold(
     db.id("8a527cab-71eb-4b55-81c5-ce337bfdf6fb")
     db.schema(ui.morph())
     ui.morph.view(color())
     ui.morph.position(point(120.0, 360.0))
     ui.morph.size(size(40.0, 28.0))
-    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.parent(demo.board.color())
     ui.morph.value(color.rgba(240, 200, 60, 1.0))
 )
 
-demo.morph.gallery.color.swatch.slot(
+demo.morph.color.swatch.slot(
     db.id("b38e4aec-d968-4320-b071-9476a561dbbb")
     db.schema(ui.morph())
     ui.morph.view(color())
     ui.morph.position(point(168.0, 360.0))
     ui.morph.size(size(40.0, 28.0))
-    ui.morph.parent(demo.board.gallery.color())
+    ui.morph.parent(demo.board.color())
     ui.morph.value(color.tint())
 )
-
-{
-    db.id("c5c9030e-c789-48ab-b0f7-ad3837bd975e")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(600.0, 360.0))
-    ui.morph.size(size(96.0, 24.0))
-    ui.morph.parent(demo.board.gallery.color())
-    ui.morph.value(ui.screen.navigate(demo.board.graphics(), {}))
-    db.label("graphics")
-}
-
-{
-    db.id("1943e0ea-e199-4582-ad1b-818888026d2b")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(760.0, 112.0))
-    ui.morph.size(size(96.0, 24.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.color(), {}))
-    db.label("colors")
-}
 
 demo.morph.home.link.colors(
     db.id("1380c9ec-1b0b-4c06-9244-daa743d593a8")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(528.0, 420.0))
+    ui.morph.position(point(728.0, 112.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.color(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.color(), {}))
     db.label("colors")
 )
 
@@ -19269,6 +18331,9 @@ demo.board.games(
     db.id("ff252c8c-9b41-40a9-b98e-bd5e1dd11e94")
     db.schema(ui.board())
     db.label("games")
+    db.doc(
+        "The match-3 showcase: the live play instance beside its deal button, with the cascade step phase stored on the entity."
+    )
     test.screenshot("docs/screenshots/demo.board.games.png")
 )
 
@@ -19301,7 +18366,7 @@ demo.morph.home.link.games(
     db.id("f462df04-24ed-42d2-8934-6f632fd507e8")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(688.0, 68.0))
+    ui.morph.position(point(888.0, 112.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.games(), {}))
@@ -19313,7 +18378,7 @@ demo.morph.home.link.clock(
     db.id("31ff916b-8d56-4254-89c7-a9392ab578e3")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(688.0, 156.0))
+    ui.morph.position(point(888.0, 68.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.clock(), {}))
@@ -19687,66 +18752,26 @@ demo.animation.mixed(
 )
 
 // Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
-demo.board.gallery.animation(
+demo.board.animation(
     db.id("65301cc1-f3eb-4a4d-b13d-6ee3cb27f317")
     db.schema(ui.board())
     db.label("animation")
-    test.screenshot("docs/screenshots/demo.board.gallery.animation.png")
+    db.doc(
+        "The declared ephemeral phases: ui.step.mode and the looping-step and palette-cycle specimens. Each specimen carries its own caption and runs on the browser's paint clock, settling statically in goldens."
+    )
+    test.screenshot("docs/screenshots/demo.board.animation.png")
 )
 
 // Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
-demo.morph.gallery.animation.caption(
-    db.id("7f4e5933-8921-457b-aada-e24e420d95cb")
-    db.schema(ui.morph())
-    ui.morph.view(demo.doc())
-    ui.morph.position(point(24.0, 24.0))
-    ui.morph.size(size(440.0, 224.0))
-    ui.morph.parent(demo.board.gallery.animation())
-    ui.morph.value([
-        text.heading(["animation"])
-        text.para([
-            "Two declared ephemeral phases paint time within a scene -- browser-computed, never read back, never stamped: the looping step phase ("
-            text.link(ui.section.step())
-            " carrying "
-            text.link(ui.step.wrap())
-            " over stored frame child sections) and the palette cycle phase ("
-            text.link(ui.section.cycle())
-            " carrying "
-            text.link(ui.cycle())
-            " to rotate a theme2 bitmap's slot-to-color mapping at draw time)."
-        ])
-        text.para([
-            "The looping sprite uses "
-            text.link(ui.image.frames())
-            " to turn a stored bitmap list into frame sections; the mixed specimen hand-builds rect and text frames, because the step phase selects among sections and never knows they are bitmaps."
-        ])
-        text.para([
-            "The three cycled specimens below are one stored 2bpp theme2 bitmap each -- flowing water, a pulsing indicator, and a spinning marker -- with different "
-            text.code("period_ms/origin/run")
-            " declarations (the marker's run exceeds the four theme slots to pin the compositor's clamp)."
-        ])
-    ])
-)
-
-// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
-demo.morph.gallery.animation.loop.label(
-    db.id("2a80536b-3211-4826-97d8-47f53c8292b7")
-    db.schema(ui.morph())
-    ui.morph.view(demo.card())
-    ui.morph.position(point(24.0, 256.0))
-    ui.morph.size(size(96.0, 22.0))
-    ui.morph.parent(demo.board.gallery.animation())
-    ui.morph.value("looping sprite")
-)
-
-// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
-demo.morph.gallery.animation.loop(
+demo.morph.animation.loop(
     db.id("d255f0cc-8d80-4e87-8834-95a53d86c357")
     db.schema(ui.morph())
     ui.morph.view(demo.animation.loop())
-    ui.morph.position(point(24.0, 284.0))
+    db.label("looping sprite")
+    db.doc("a looping sprite specimen: frames play through ui.section.step in wrap mode.")
+    ui.morph.position(point(24.0, 256.0))
     ui.morph.size(size(32.0, 32.0))
-    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.parent(demo.board.animation())
     ui.morph.value("sprite")
     demo.animation.frames([
         demo.animation.sprite.0()
@@ -19758,49 +18783,28 @@ demo.morph.gallery.animation.loop(
 )
 
 // Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
-demo.morph.gallery.animation.mixed.label(
-    db.id("67415ab4-b4e9-48fa-acda-f9fb80a47a61")
-    db.schema(ui.morph())
-    ui.morph.view(demo.card())
-    ui.morph.position(point(128.0, 256.0))
-    ui.morph.size(size(120.0, 22.0))
-    ui.morph.parent(demo.board.gallery.animation())
-    ui.morph.value("mixed content")
-)
-
-// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
-demo.morph.gallery.animation.mixed(
+demo.morph.animation.mixed(
     db.id("0074dab6-00a2-4d83-b8dd-e7d339fd0153")
     db.schema(ui.morph())
     ui.morph.view(demo.animation.mixed())
-    ui.morph.position(point(128.0, 284.0))
+    db.label("mixed content")
+    db.doc("a mixed rect-and-text frame sequence stepped on the browser paint clock.")
+    ui.morph.position(point(200.0, 256.0))
     ui.morph.size(size(180.0, 48.0))
-    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.parent(demo.board.animation())
     ui.morph.value("mixed")
     demo.animation.period(200)
 )
-
-// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
-{
-    db.id("8b2f8d84-7ac3-42f0-8cc9-80d6e8ea6c75")
-    db.schema(ui.morph())
-    ui.morph.view(db.command())
-    ui.morph.position(point(640.0, 208.0))
-    ui.morph.size(size(96.0, 24.0))
-    ui.morph.parent(demo.board.graphics())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.animation(), {}))
-    db.label("animation")
-}
 
 // Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
 demo.morph.home.link.animation(
     db.id("16f5d309-fee2-4de0-bb40-dff56e29a26b")
     db.schema(ui.morph())
     ui.morph.view(db.command())
-    ui.morph.position(point(688.0, 112.0))
+    ui.morph.position(point(728.0, 288.0))
     ui.morph.size(size(148.0, 30.0))
     ui.morph.parent(demo.board())
-    ui.morph.value(ui.screen.navigate(demo.board.gallery.animation(), {}))
+    ui.morph.value(ui.screen.navigate(demo.board.animation(), {}))
     db.label("animation")
 )
 
@@ -19968,24 +18972,15 @@ demo.animation.cycle(
 )
 
 // Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
-demo.morph.gallery.animation.cycle.water.label(
-    db.id("33c69fd9-2fb1-4ab2-a42c-52c97a7fbe6b")
-    db.schema(ui.morph())
-    ui.morph.view(demo.card())
-    ui.morph.position(point(24.0, 364.0))
-    ui.morph.size(size(100.0, 22.0))
-    ui.morph.parent(demo.board.gallery.animation())
-    ui.morph.value("flowing water")
-)
-
-// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
-demo.morph.gallery.animation.cycle.water(
+demo.morph.animation.cycle.water(
     db.id("f3264325-f8e0-4f62-a174-5c3ed53a0b68")
     db.schema(ui.morph())
     ui.morph.view(demo.animation.cycle())
-    ui.morph.position(point(24.0, 392.0))
+    db.label("flowing water")
+    db.doc("a theme2 tile whose four slots rotate through the palette cycle phase.")
+    ui.morph.position(point(24.0, 424.0))
     ui.morph.size(size(64.0, 64.0))
-    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.parent(demo.board.animation())
     ui.morph.value(demo.animation.bitmap.water())
     demo.animation.period(200)
     demo.animation.origin(0)
@@ -19993,24 +18988,15 @@ demo.morph.gallery.animation.cycle.water(
 )
 
 // Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
-demo.morph.gallery.animation.cycle.pulse.label(
-    db.id("3ed3d5a0-732a-4255-8f19-3e86e378e39d")
-    db.schema(ui.morph())
-    ui.morph.view(demo.card())
-    ui.morph.position(point(140.0, 364.0))
-    ui.morph.size(size(130.0, 22.0))
-    ui.morph.parent(demo.board.gallery.animation())
-    ui.morph.value("pulsing indicator")
-)
-
-// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
-demo.morph.gallery.animation.cycle.pulse(
+demo.morph.animation.cycle.pulse(
     db.id("a861ea28-0398-42b4-97b9-2703259fc00e")
     db.schema(ui.morph())
     ui.morph.view(demo.animation.cycle())
-    ui.morph.position(point(140.0, 392.0))
+    db.label("pulsing indicator")
+    db.doc("a cycled theme2 specimen resting at phase zero in goldens.")
+    ui.morph.position(point(200.0, 424.0))
     ui.morph.size(size(64.0, 64.0))
-    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.parent(demo.board.animation())
     ui.morph.value(demo.animation.bitmap.pulse())
     demo.animation.period(250)
     demo.animation.origin(1)
@@ -20018,24 +19004,15 @@ demo.morph.gallery.animation.cycle.pulse(
 )
 
 // Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
-demo.morph.gallery.animation.cycle.spin.label(
-    db.id("8284beb3-8782-431c-9371-d5c8f413dc70")
-    db.schema(ui.morph())
-    ui.morph.view(demo.card())
-    ui.morph.position(point(260.0, 364.0))
-    ui.morph.size(size(120.0, 22.0))
-    ui.morph.parent(demo.board.gallery.animation())
-    ui.morph.value("spinning marker")
-)
-
-// Refs: adr/0234-the-palette-cycle-phase.md (ADR-0234)
-demo.morph.gallery.animation.cycle.spin(
+demo.morph.animation.cycle.spin(
     db.id("c0d786e4-4b9a-40cf-a8c6-b619f65ea3ae")
     db.schema(ui.morph())
     ui.morph.view(demo.animation.cycle())
-    ui.morph.position(point(260.0, 392.0))
+    db.label("spinning marker")
+    db.doc("a cycled theme2 specimen composed independently of the step phase.")
+    ui.morph.position(point(376.0, 424.0))
     ui.morph.size(size(64.0, 64.0))
-    ui.morph.parent(demo.board.gallery.animation())
+    ui.morph.parent(demo.board.animation())
     ui.morph.value(demo.animation.bitmap.spin())
     demo.animation.period(160)
     demo.animation.origin(2)
@@ -20115,4 +19092,1436 @@ demo.morph.new.clock(
         test.fail(db.datom(n, ui.morph.view(), _))
         test.fail(db.datom(n, ui.morph.value(), _))
     end
+)
+
+demo.board.schema(
+    db.id("9d657326-705f-4880-9487-bc2ae9c4190f")
+    db.schema(ui.board())
+    db.label("schema")
+    db.doc(
+        "The schema vocabulary: db.schema, db.attr, db.constraint, and db.type -- the entities that define the shape of stored data. The source views show stored schema-family instances read-only; the entity editor edits one in place."
+    )
+    test.screenshot("docs/screenshots/demo.board.schema.png")
+)
+
+demo.board.log(
+    db.id("048a8824-7f8a-40d6-8228-92d33a3c4b96")
+    db.schema(ui.board())
+    db.label("log")
+    db.doc(
+        "The transaction log: db.op, db.commit, db.tx.history, db.index, and db.basis. The history view presents the stamped-command walk, and the source views inspect the log vocabulary entities as data."
+    )
+    test.screenshot("docs/screenshots/demo.board.log.png")
+)
+
+demo.board.branch(
+    db.id("4f8e6f73-ff96-4fcc-af26-a9f88f6665b5")
+    db.schema(ui.board())
+    db.label("branch")
+    db.doc(
+        "Branches and checkouts: db.branch names a commit, and db.checkout is a derived index view over a basis. A docs-plus-source board: the topic docs state the contracts and the source views show the stored entities."
+    )
+    test.screenshot("docs/screenshots/demo.board.branch.png")
+)
+
+demo.board.morph(
+    db.id("a2e60cb0-39fa-4b69-afbb-93919ac5611e")
+    db.schema(ui.board())
+    db.label("morph")
+    db.doc(
+        "A morph is a visible representation of a value -- the value, view, position, size, and parent plus arbitrary extra data. The source view shows a real morph as datoms; the entity editor edits one in place."
+    )
+    test.screenshot("docs/screenshots/demo.board.morph.png")
+)
+
+demo.board.screen(
+    db.id("6d25a91a-dd56-43ee-876a-900d7644bbd6")
+    db.schema(ui.board())
+    db.label("screen")
+    db.doc(
+        "The screen is the viewport: its size, pan origin, presented board, theme, mode, and layer visibility. The source view shows the stored screen singleton, and the layer enum names the board and chrome layers."
+    )
+    test.screenshot("docs/screenshots/demo.board.screen.png")
+)
+
+demo.board.view(
+    db.id("ece76e3c-7a07-4e54-9e4a-c8f6fcf36f35")
+    db.schema(ui.board())
+    db.label("view")
+    db.doc(
+        "A view is code that produces a user interface for values of a particular type; the view registry and ui.view.of bind views to types. Below is db.doc.view's own source and the registry flip exhibit walked through value, db.entity, and db.query."
+    )
+    test.screenshot("docs/screenshots/demo.board.view.png")
+)
+
+demo.board.frame(
+    db.id("27038b51-c8f8-4502-9b81-6b19d967e184")
+    db.schema(ui.board())
+    db.label("frame")
+    db.doc(
+        "The frame and event vocabulary: ui.section, ui.primitive, ui.event, ui.event.mod, ui.drag, ui.field.line, and ui.input.preset. The specimens are rendered through the demo views that emit these values."
+    )
+    test.screenshot("docs/screenshots/demo.board.frame.png")
+)
+
+demo.board.pattern(
+    db.id("d159a119-e227-4044-bb37-1b3eef50037d")
+    db.schema(ui.board())
+    db.label("pattern")
+    db.doc(
+        "Patterns: a 1-bit mask over a square grid, the classic Mac tile. The tile specimen shows the pattern view; the tile editor and form flow edit compacted pattern values."
+    )
+    test.screenshot("docs/screenshots/demo.board.pattern.png")
+)
+
+demo.caption.board(
+    db.id("5565b896-0def-4ec6-a86f-6cf4672951d8")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(360.0, 260.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(demo.board())
+)
+
+demo.caption.board.text(
+    db.id("ba6c93bb-a45d-4e9f-af9f-462b3f3fcbda")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 280.0))
+    ui.morph.parent(demo.board.text())
+    ui.morph.value(demo.board.text())
+)
+
+demo.caption.board.graphics(
+    db.id("1dd0e379-c873-4813-988e-27e90678f617")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(560.0, 24.0))
+    ui.morph.size(size(320.0, 160.0))
+    ui.morph.parent(demo.board.graphics())
+    ui.morph.value(demo.board.graphics())
+)
+
+demo.caption.board.clock(
+    db.id("74e39689-05d6-4295-98e9-26db33f5ec1f")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 56.0))
+    ui.morph.size(size(232.0, 120.0))
+    ui.morph.parent(demo.board.clock())
+    ui.morph.value(demo.board.clock())
+)
+
+demo.caption.board.games(
+    db.id("2916096e-1a21-4cc3-bc55-8fac3a27bec3")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 340.0))
+    ui.morph.size(size(320.0, 120.0))
+    ui.morph.parent(demo.board.games())
+    ui.morph.value(demo.board.games())
+)
+
+demo.caption.board.schema(
+    db.id("76d09162-b591-487f-9af1-8a02cc803677")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 184.0))
+    ui.morph.parent(demo.board.schema())
+    ui.morph.value(demo.board.schema())
+)
+
+demo.caption.board.value(
+    db.id("18a8ed6c-2575-4ed7-8f24-ca21f1508088")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 136.0))
+    ui.morph.parent(demo.board.value())
+    ui.morph.value(demo.board.value())
+)
+
+demo.caption.board.entity(
+    db.id("d4d80f8a-9b86-4bb9-bb55-0b53efa16ecf")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.entity())
+    ui.morph.value(demo.board.entity())
+)
+
+demo.caption.board.query(
+    db.id("cec722ea-87bb-49a8-8eb9-1f4a0d0547a7")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.query())
+    ui.morph.value(demo.board.query())
+)
+
+demo.caption.board.command(
+    db.id("0f854b71-59fd-4908-8605-945711c04d95")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 296.0))
+    ui.morph.parent(demo.board.command())
+    ui.morph.value(demo.board.command())
+)
+
+demo.caption.board.log(
+    db.id("3e614a9a-8a26-49fe-ade7-7bfa6c67b00d")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 160.0))
+    ui.morph.parent(demo.board.log())
+    ui.morph.value(demo.board.log())
+)
+
+demo.caption.board.branch(
+    db.id("387f6547-8db1-4c35-aa2a-888bbb23d347")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.branch())
+    ui.morph.value(demo.board.branch())
+)
+
+demo.caption.board.repl(
+    db.id("36ee9652-1950-4406-a328-82107767b939")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 208.0))
+    ui.morph.parent(demo.board.repl())
+    ui.morph.value(demo.board.repl())
+)
+
+demo.caption.board.morph(
+    db.id("0c3de91e-5f56-46c1-9301-64dde440dbb4")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.morph())
+    ui.morph.value(demo.board.morph())
+)
+
+demo.caption.board.embeds(
+    db.id("43020985-cde6-4e13-b509-3d87e0fd66b6")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 160.0))
+    ui.morph.parent(demo.board.embeds())
+    ui.morph.value(demo.board.embeds())
+)
+
+demo.caption.board.screen(
+    db.id("34afd1d4-e61a-4877-a3eb-947c76691bd0")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.screen())
+    ui.morph.value(demo.board.screen())
+)
+
+demo.caption.board.view(
+    db.id("2a91b9e0-11e4-47c6-b3fb-a3456cf2fa4c")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.view())
+    ui.morph.value(demo.board.view())
+)
+
+demo.caption.board.frame(
+    db.id("65da3a60-6c42-4c3c-b4ef-c93d816c05af")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.frame())
+    ui.morph.value(demo.board.frame())
+)
+
+demo.caption.board.style(
+    db.id("7e88c64f-c421-4fbd-af33-91e538f5ef57")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 320.0))
+    ui.morph.parent(demo.board.style())
+    ui.morph.value(demo.board.style())
+)
+
+demo.caption.board.font(
+    db.id("1998d5b7-4d0e-4968-9774-5edae47d99c3")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(320.0, 160.0))
+    ui.morph.parent(demo.board.font())
+    ui.morph.value(demo.board.font())
+)
+
+demo.caption.board.bitmap(
+    db.id("3937b46a-e2d2-4e26-ac4e-b0df5b9868c6")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 128.0))
+    ui.morph.parent(demo.board.bitmap())
+    ui.morph.value(demo.board.bitmap())
+)
+
+demo.caption.board.pattern(
+    db.id("f24ae022-c04d-45a7-b941-a14969686763")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.pattern())
+    ui.morph.value(demo.board.pattern())
+)
+
+demo.caption.board.color(
+    db.id("833fb3f8-b086-49ae-a88b-cb404394d800")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(548.0, 152.0))
+    ui.morph.parent(demo.board.color())
+    ui.morph.value(demo.board.color())
+)
+
+demo.caption.board.theme(
+    db.id("099b3c98-ede7-4827-aca2-7ee249a3a496")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(548.0, 152.0))
+    ui.morph.parent(demo.board.theme())
+    ui.morph.value(demo.board.theme())
+)
+
+demo.caption.board.sound(
+    db.id("56b09d4b-dbe2-4235-b615-29af4580d14b")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 200.0))
+    ui.morph.parent(demo.board.sound())
+    ui.morph.value(demo.board.sound())
+)
+
+demo.caption.board.song(
+    db.id("a40133b4-ba09-4862-8eb8-f767a4dae768")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 232.0))
+    ui.morph.parent(demo.board.song())
+    ui.morph.value(demo.board.song())
+)
+
+demo.caption.board.animation(
+    db.id("0005daa2-6114-4d9b-bb12-f5508822b9bc")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(440.0, 224.0))
+    ui.morph.parent(demo.board.animation())
+    ui.morph.value(demo.board.animation())
+)
+
+demo.caption.board.test(
+    db.id("be365cc8-45f5-41e0-ae90-231529b6a436")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.test())
+    ui.morph.value(demo.board.test())
+)
+
+demo.caption.board.drops(
+    db.id("23dc68c2-cf62-4a0d-b266-88eea694bced")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.drops())
+    ui.morph.value(demo.board.drops())
+)
+
+demo.caption.board.slideshow(
+    db.id("ab3b9b6b-2e80-465b-9cd4-1594e1e0555d")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(336.0, 16.0))
+    ui.morph.size(size(232.0, 160.0))
+    ui.morph.parent(demo.board.slideshow())
+    ui.morph.value(demo.board.slideshow())
+)
+
+demo.topic.text.text_block(
+    db.id("acf20e18-7f0e-4a15-8e16-99f4587ecbcb")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(560.0, 24.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.text())
+    ui.morph.value(text.block())
+)
+
+demo.topic.text.text_inline(
+    db.id("8b1353c3-d48d-4f83-bb57-69cd5d47cfc0")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(808.0, 24.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.text())
+    ui.morph.value(text.inline())
+)
+
+demo.topic.text.string(
+    db.id("31d2f989-628b-4c3f-a839-2185748dfbdd")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(560.0, 176.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.text())
+    ui.morph.value(string())
+)
+
+demo.topic.text.ui_justify(
+    db.id("7aeebe6d-0a6b-44ed-920e-8dfadc9e0bb0")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(808.0, 176.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.text())
+    ui.morph.value(ui.justify())
+)
+
+demo.topic.text.ui_direction(
+    db.id("030e6627-008a-441f-8078-c67f16a978df")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(560.0, 328.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.text())
+    ui.morph.value(ui.direction())
+)
+
+demo.topic.text.ui_doc_link(
+    db.id("9fad8b20-119a-4c92-a53b-6bad67bab1b5")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(808.0, 328.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.text())
+    ui.morph.value(ui.doc.link())
+)
+
+demo.text.specimen.roles(
+    db.id("4f685f71-1965-43f8-8089-74cb5b451d8e")
+    db.label("Markup roles")
+    db.doc([
+        text.para([
+            "Inline content is semantic: "
+            text.em(["stress"])
+            ", "
+            text.strong(["weight above em"])
+            ", and "
+            text.code("verbatim code")
+            " -- no markup hides in strings."
+        ])
+        text.items(
+            [["the em run stresses"], ["the strong run weighs more"], ["the code run is verbatim"]]
+        )
+        text.para(
+            ["Links draw underlined: ", text.link("adr/0035-structured-text.md", ["ADR-0035"]), "."]
+        )
+    ])
+)
+
+demo.text.specimen.wrap(
+    db.id("c1f82b88-34dd-4983-97c2-6844a9054064")
+    db.label("Long paragraph")
+    db.doc(
+        "One long paragraph, wrapped: documents lay their blocks out at the morph's measured width, greedy over the concatenated text, re-merging same-role fragments per line -- the same published functions the view code computes layout from, so a golden tests exactly the claim the view relies on."
+    )
+)
+
+demo.text.specimen.styled(
+    db.id("b9935f67-3f14-407b-ba63-0a69563260ce")
+    db.label("Body style")
+    db.doc([
+        text.heading(["The styled variant"])
+        text.para([
+            "This document wraps in the body-style parameter's style -- the headline face at its native 1x, not the body table's."
+        ])
+    ])
+)
+
+demo.text.specimen.compact(
+    db.id("9363bd75-ebc0-44cc-bc3f-177ac873fed2")
+    db.label("Compact")
+    db.doc(
+        "A compact caption: the heading-style param shrinks the header band to the body face's line height plus the 8px gap, and a panel card style sets it apart."
+    )
+)
+
+demo.morph.text.specimen.roles(
+    db.id("50fd77df-0cd3-46b5-b85f-818680b74502")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(232.0, 180.0))
+    ui.morph.parent(demo.board.text())
+    ui.morph.value(demo.text.specimen.roles())
+)
+
+demo.morph.text.specimen.wrap(
+    db.id("7680117f-0774-4257-aca9-c3bb0574054d")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 220.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.text())
+    ui.morph.value(demo.text.specimen.wrap())
+)
+
+demo.morph.text.specimen.styled(
+    db.id("7d127033-35a7-4f2d-b289-9d11af43bd5d")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 376.0))
+    ui.morph.size(size(232.0, 180.0))
+    ui.morph.parent(demo.board.text())
+    db.doc.view.body.style(ui.button.label.style())
+    ui.morph.value(demo.text.specimen.styled())
+)
+
+demo.morph.text.specimen.compact(
+    db.id("f37455bf-97c3-4198-99c2-fdcc0f296c57")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 504.0))
+    ui.morph.size(size(232.0, 120.0))
+    ui.morph.parent(demo.board.text())
+    db.doc.view.card.style(ui.style.panel())
+    db.doc.view.heading.style(ui.doc.style.body())
+    ui.morph.value(demo.text.specimen.compact())
+)
+
+demo.topic.value.value(
+    db.id("18b52534-483d-4570-b276-23eb45f29e41")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(560.0, 24.0))
+    ui.morph.size(size(232.0, 120.0))
+    ui.morph.parent(demo.board.value())
+    ui.morph.value(value())
+)
+
+demo.topic.value.range(
+    db.id("3086ae78-683c-4840-ac1e-226d12b22200")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(560.0, 160.0))
+    ui.morph.size(size(232.0, 120.0))
+    ui.morph.parent(demo.board.value())
+    ui.morph.value(range())
+)
+
+demo.topic.value.ord_ordering(
+    db.id("b130188b-76f9-40e7-818f-9fc3f19d9d5a")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(560.0, 296.0))
+    ui.morph.size(size(232.0, 120.0))
+    ui.morph.parent(demo.board.value())
+    ui.morph.value(ord.ordering())
+)
+
+demo.topic.value.db_error(
+    db.id("aba67705-8a91-4f73-9a51-1106d517cba6")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(560.0, 432.0))
+    ui.morph.size(size(232.0, 120.0))
+    ui.morph.parent(demo.board.value())
+    ui.morph.value(db.error())
+)
+
+demo.morph.value.specimen.error(
+    db.id("f3286d63-7583-45b1-9680-2ae762a34991")
+    db.schema(ui.morph())
+    ui.morph.view(value())
+    ui.morph.position(point(24.0, 256.0))
+    ui.morph.size(size(240.0, 40.0))
+    ui.morph.parent(demo.board.value())
+    ui.morph.value(db.error.type_mismatch("string", "int"))
+)
+
+demo.topic.schema.db_schema(
+    db.id("462e58f3-f78c-41e3-86d6-d2976ded8ef4")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(232.0, 128.0))
+    ui.morph.parent(demo.board.schema())
+    ui.morph.value(db.schema())
+)
+
+demo.topic.schema.db_attr(
+    db.id("9c61ddc4-1897-40d0-953f-bd35f856ffc7")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(528.0, 24.0))
+    ui.morph.size(size(232.0, 128.0))
+    ui.morph.parent(demo.board.schema())
+    ui.morph.value(db.attr())
+)
+
+demo.topic.schema.db_constraint(
+    db.id("b27c3df3-f3f1-4f48-8ba5-cbc2c862c5a3")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 164.0))
+    ui.morph.size(size(232.0, 128.0))
+    ui.morph.parent(demo.board.schema())
+    ui.morph.value(db.constraint())
+)
+
+demo.topic.schema.db_type(
+    db.id("3e78a608-18c3-43f7-93c3-d47ffb01d3b7")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(528.0, 164.0))
+    ui.morph.size(size(232.0, 128.0))
+    ui.morph.parent(demo.board.schema())
+    ui.morph.value(db.type())
+)
+
+demo.morph.schema.src.schema(
+    db.id("879d1251-e483-4150-882d-5d90e16e7836")
+    db.schema(ui.morph())
+    ui.morph.view(db.entity())
+    ui.morph.position(point(24.0, 224.0))
+    ui.morph.size(size(240.0, 96.0))
+    ui.morph.parent(demo.board.schema())
+    ui.morph.value(demo.slideshow())
+)
+
+demo.morph.schema.src.attr(
+    db.id("510abe23-564a-4274-bf6f-233d891f06c5")
+    db.schema(ui.morph())
+    ui.morph.view(db.entity())
+    ui.morph.position(point(280.0, 224.0))
+    ui.morph.size(size(240.0, 96.0))
+    ui.morph.parent(demo.board.schema())
+    ui.morph.value(demo.drop.attr.name())
+)
+
+demo.morph.schema.src.constraint(
+    db.id("b804f3b5-7b24-41d0-923d-7d9f7ae77e46")
+    db.schema(ui.morph())
+    ui.morph.view(db.entity())
+    ui.morph.position(point(536.0, 224.0))
+    ui.morph.size(size(240.0, 96.0))
+    ui.morph.parent(demo.board.schema())
+    ui.morph.value(db.constraint.one())
+)
+
+demo.morph.schema.src.type(
+    db.id("8c4b4094-0fdd-4718-8349-380acdb6ee48")
+    db.schema(ui.morph())
+    ui.morph.view(db.entity())
+    ui.morph.position(point(792.0, 224.0))
+    ui.morph.size(size(240.0, 96.0))
+    ui.morph.parent(demo.board.schema())
+    ui.morph.value(ui.style.card())
+)
+
+demo.morph.schema.editor(
+    db.id("db28702f-cdfb-4ab0-bb6b-5fe82e05a3bb")
+    db.schema(ui.morph())
+    ui.morph.view(db.entity.editor())
+    ui.morph.position(point(24.0, 336.0))
+    ui.morph.size(size(320.0, 140.0))
+    ui.morph.parent(demo.board.schema())
+    ui.morph.value(demo.drop.attr.name())
+)
+
+demo.topic.entity.db_entity(
+    db.id("7eb1da1f-1b3b-4d68-b1cf-b1efdddc7d99")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.entity())
+    ui.morph.value(db.entity())
+)
+
+demo.topic.query.db_query(
+    db.id("aa073e1c-b8ae-4df7-bebd-40b116b0a6c8")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(560.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.query())
+    ui.morph.value(db.query())
+)
+
+demo.topic.command.db_command(
+    db.id("6a423d21-a219-42a2-a47a-5235356a7ad8")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(560.0, 24.0))
+    ui.morph.size(size(232.0, 150.0))
+    ui.morph.parent(demo.board.command())
+    ui.morph.value(db.command())
+)
+
+demo.topic.command.ui_button_preset(
+    db.id("9821df19-2082-4ebb-bb14-82c263323c80")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(560.0, 190.0))
+    ui.morph.size(size(232.0, 150.0))
+    ui.morph.parent(demo.board.command())
+    ui.morph.value(ui.button.preset())
+)
+
+demo.topic.command.db_create(
+    db.id("b33451f8-ecbd-4ba3-b407-99305dd1eff0")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(560.0, 356.0))
+    ui.morph.size(size(232.0, 150.0))
+    ui.morph.parent(demo.board.command())
+    ui.morph.value(db.create())
+)
+
+demo.topic.log.db_op(
+    db.id("504c5842-e666-4b39-83e1-cf3dea440bad")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.log())
+    ui.morph.value(db.op())
+)
+
+demo.topic.log.db_commit(
+    db.id("9e258796-5ccb-44c7-8d19-b9d0afbb023e")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(528.0, 24.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.log())
+    ui.morph.value(db.commit())
+)
+
+demo.topic.log.db_tx_history(
+    db.id("b7d0fc64-7ec7-4c76-afb2-089ac2e2240e")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(776.0, 24.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.log())
+    ui.morph.value(db.tx.history())
+)
+
+demo.topic.log.db_index(
+    db.id("1f24499e-c1d8-47ad-9acf-5914f3597c9a")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 180.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.log())
+    ui.morph.value(db.index())
+)
+
+demo.topic.log.db_basis(
+    db.id("79754cb0-fa6c-44d4-afd9-a492162e705f")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(528.0, 180.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.log())
+    ui.morph.value(db.basis())
+)
+
+demo.morph.log.history(
+    db.id("772f056f-22e9-47fd-96ce-fb87e7959c0a")
+    db.schema(ui.morph())
+    ui.morph.view(db.tx.history.view())
+    ui.morph.position(point(24.0, 200.0))
+    ui.morph.size(size(240.0, 140.0))
+    ui.morph.parent(demo.board.log())
+    ui.morph.value(db.tx.history())
+)
+
+demo.morph.log.src.history(
+    db.id("f8a6b5e0-a857-403b-b4be-82955d329bea")
+    db.schema(ui.morph())
+    ui.morph.view(db.entity())
+    ui.morph.position(point(24.0, 360.0))
+    ui.morph.size(size(240.0, 96.0))
+    ui.morph.parent(demo.board.log())
+    ui.morph.value(db.tx.history())
+)
+
+demo.morph.log.src.commit(
+    db.id("4acc1ce6-25fd-44b0-82ad-314def042aea")
+    db.schema(ui.morph())
+    ui.morph.view(db.entity())
+    ui.morph.position(point(280.0, 340.0))
+    ui.morph.size(size(240.0, 96.0))
+    ui.morph.parent(demo.board.log())
+    ui.morph.value(db.commit())
+)
+
+demo.topic.branch.db_branch(
+    db.id("e653a145-0b8b-4f18-998f-158ab2e8fdc0")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.branch())
+    ui.morph.value(db.branch())
+)
+
+demo.topic.branch.db_checkout(
+    db.id("69e3f3aa-5911-492b-8e57-62300de98ddd")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(528.0, 24.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.branch())
+    ui.morph.value(db.checkout())
+)
+
+demo.morph.branch.src.branch(
+    db.id("5093b72f-6d65-49dc-8e66-d726d63280c4")
+    db.schema(ui.morph())
+    ui.morph.view(db.entity())
+    ui.morph.position(point(24.0, 190.0))
+    ui.morph.size(size(240.0, 96.0))
+    ui.morph.parent(demo.board.branch())
+    ui.morph.value(db.branch())
+)
+
+demo.morph.branch.src.checkout(
+    db.id("12aaf7f9-1e72-4609-bf15-37454d947131")
+    db.schema(ui.morph())
+    ui.morph.view(db.entity())
+    ui.morph.position(point(280.0, 190.0))
+    ui.morph.size(size(240.0, 96.0))
+    ui.morph.parent(demo.board.branch())
+    ui.morph.value(db.checkout())
+)
+
+demo.morph.branch.src.basis(
+    db.id("d70294e3-f233-4052-b08b-e1ab3742857d")
+    db.schema(ui.morph())
+    ui.morph.view(db.entity())
+    ui.morph.position(point(536.0, 190.0))
+    ui.morph.size(size(240.0, 96.0))
+    ui.morph.parent(demo.board.branch())
+    ui.morph.value(db.basis())
+)
+
+demo.topic.repl.repl_session(
+    db.id("d0d2773b-8d63-4baf-908e-4fc6c3ef9c5a")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(600.0, 24.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.repl())
+    ui.morph.value(repl.session())
+)
+
+demo.topic.repl.repl_entry(
+    db.id("46657f1d-9347-4e43-8362-f9b17dda9098")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(600.0, 176.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.repl())
+    ui.morph.value(repl.entry())
+)
+
+demo.topic.repl.repl_entry_kind(
+    db.id("fe6d1316-ceb6-4f23-96ea-485727cdb806")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(600.0, 328.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.repl())
+    ui.morph.value(repl.entry.kind())
+)
+
+demo.caption.morph.repl.fresh(
+    db.id("40b522f1-bf33-412c-802a-6820af05d05d")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 408.0))
+    ui.morph.size(size(288.0, 88.0))
+    ui.morph.parent(demo.board.repl())
+    ui.morph.value(demo.morph.repl.fresh())
+)
+
+demo.caption.morph.repl.live(
+    db.id("b09dcdf8-1897-4c1e-bf09-1945cb503ec9")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(288.0, 240.0))
+    ui.morph.size(size(288.0, 88.0))
+    ui.morph.parent(demo.board.repl())
+    ui.morph.value(demo.morph.repl.live())
+)
+
+demo.topic.morph.ui_morph(
+    db.id("1bab26cf-09a5-4c2a-b18a-87088678bf45")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.morph())
+    ui.morph.value(ui.morph())
+)
+
+demo.morph.board.src(
+    db.id("1ad2b27d-e7a9-4eef-afee-1c3209b5ecc0")
+    db.schema(ui.morph())
+    ui.morph.view(db.entity())
+    ui.morph.position(point(24.0, 190.0))
+    ui.morph.size(size(320.0, 180.0))
+    ui.morph.parent(demo.board.morph())
+    ui.morph.value(demo.morph.repl.live())
+)
+
+demo.morph.board.editor(
+    db.id("c1640807-93cd-4728-afed-ff735855093e")
+    db.schema(ui.morph())
+    ui.morph.view(db.entity.editor())
+    ui.morph.position(point(360.0, 190.0))
+    ui.morph.size(size(320.0, 160.0))
+    ui.morph.parent(demo.board.morph())
+    ui.morph.value(demo.morph.repl.live())
+)
+
+demo.topic.embeds.ui_board(
+    db.id("5fd6b6d9-9a3d-459f-b5bf-53d871db29fc")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 200.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.embeds())
+    ui.morph.value(ui.board())
+)
+
+demo.topic.screen.ui_screen(
+    db.id("217deee4-41e8-40ba-bba0-df328b77f7bd")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.screen())
+    ui.morph.value(ui.screen())
+)
+
+demo.topic.screen.ui_screen_layer(
+    db.id("77c1107f-ec33-4555-a871-eb9861c1ada4")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(528.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.screen())
+    ui.morph.value(ui.screen.layer())
+)
+
+demo.morph.screen.root(
+    db.id("aec1aee1-19bb-4d3f-ade8-bf4beb9c113c")
+    db.schema(ui.morph())
+    ui.morph.view(db.entity())
+    ui.morph.position(point(24.0, 190.0))
+    ui.morph.size(size(320.0, 220.0))
+    ui.morph.parent(demo.board.screen())
+    ui.morph.value(ui.screen.root())
+)
+
+demo.topic.view.ui_view(
+    db.id("aa28175d-8552-427b-b7df-3061a16a2214")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.view())
+    ui.morph.value(ui.view())
+)
+
+demo.morph.view.doc(
+    db.id("1e223775-52d7-49c4-9ad0-8718c876825c")
+    db.schema(ui.morph())
+    ui.morph.view(db.entity())
+    ui.morph.position(point(24.0, 190.0))
+    ui.morph.size(size(320.0, 180.0))
+    ui.morph.parent(demo.board.view())
+    ui.morph.value(db.doc.view())
+)
+
+demo.topic.frame.ui_section(
+    db.id("517ed84b-5b61-427c-ba54-4c49ec48628d")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 24.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.frame())
+    ui.morph.value(ui.section())
+)
+
+demo.topic.frame.ui_primitive(
+    db.id("ef8a8053-fc7c-4fab-a0a6-2cc609442368")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(536.0, 24.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.frame())
+    ui.morph.value(ui.primitive())
+)
+
+demo.topic.frame.ui_event(
+    db.id("70784f17-3f3b-4ee4-ad65-f82a9a2afca3")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(792.0, 24.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.frame())
+    ui.morph.value(ui.event())
+)
+
+demo.topic.frame.ui_event_mod(
+    db.id("cc9536b9-14b5-4588-8bbb-eb6b605b7b10")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(1048.0, 24.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.frame())
+    ui.morph.value(ui.event.mod())
+)
+
+demo.topic.frame.ui_drag(
+    db.id("0f836db0-3b01-4a59-ac66-394aab6b2e94")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 176.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.frame())
+    ui.morph.value(ui.drag())
+)
+
+demo.topic.frame.ui_field_line(
+    db.id("efb11bfe-7187-4a4d-89ed-cb16536b6b7d")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(536.0, 176.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.frame())
+    ui.morph.value(ui.field.line())
+)
+
+demo.topic.frame.ui_input_preset(
+    db.id("d6ed6fed-66a5-486c-ad91-c786b7d3ffd8")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(792.0, 176.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.frame())
+    ui.morph.value(ui.input.preset())
+)
+
+demo.morph.frame.shape(
+    db.id("902f5c54-f3ed-41c7-8560-f8752bced92f")
+    db.schema(ui.morph())
+    ui.morph.view(demo.shape())
+    ui.morph.position(point(24.0, 340.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.frame())
+    ui.morph.value("alpha")
+)
+
+demo.morph.frame.card(
+    db.id("760f59e8-61a2-49e8-b55c-fa5e330f256c")
+    db.schema(ui.morph())
+    ui.morph.view(demo.card())
+    ui.morph.position(point(136.0, 340.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(demo.board.frame())
+    ui.morph.value("a card")
+)
+
+demo.morph.frame.editor(
+    db.id("ddfa1d1d-53ed-414d-a93c-07a92d136aa5")
+    db.schema(ui.morph())
+    ui.morph.view(demo.editor.view())
+    ui.morph.position(point(24.0, 400.0))
+    ui.morph.size(size(232.0, 20.0))
+    ui.morph.parent(demo.board.frame())
+    ui.morph.value("field")
+    demo.editor.caret(5)
+    demo.editor.anchor(5)
+)
+
+demo.topic.style.ui_rect_style(
+    db.id("fab5a461-b23a-4c94-bfb2-aa628e513f4a")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 580.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.style())
+    ui.morph.value(ui.rect.style())
+)
+
+demo.topic.style.ui_line_style(
+    db.id("5e32852a-f20e-4d7d-a582-bd1c180b4bcd")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 580.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.style())
+    ui.morph.value(ui.line.style())
+)
+
+demo.topic.style.ui_text_style(
+    db.id("0152e27f-8328-47e4-93d5-291af332fc9d")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(536.0, 580.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.style())
+    ui.morph.value(ui.text.style())
+)
+
+demo.topic.font.ui_font(
+    db.id("549737a9-dd1d-4d7c-9e2f-59b44fdb6ed4")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 480.0))
+    ui.morph.size(size(232.0, 160.0))
+    ui.morph.parent(demo.board.font())
+    ui.morph.value(ui.font())
+)
+
+demo.topic.font.ui_font_instance(
+    db.id("85281f24-f003-4950-b234-3888603314ab")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 480.0))
+    ui.morph.size(size(232.0, 160.0))
+    ui.morph.parent(demo.board.font())
+    ui.morph.value(ui.font.instance())
+)
+
+demo.topic.font.ui_font_character(
+    db.id("5f0c5a53-dc3a-41b1-b948-21b6004e0480")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(536.0, 480.0))
+    ui.morph.size(size(232.0, 160.0))
+    ui.morph.parent(demo.board.font())
+    ui.morph.value(ui.font.character())
+)
+
+demo.topic.bitmap.bitmap(
+    db.id("1cc39014-a47e-4e62-8fc7-761659d4dde7")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(600.0, 24.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.bitmap())
+    ui.morph.value(bitmap())
+)
+
+demo.topic.bitmap.bitmap_encoding(
+    db.id("0929ec0a-0f92-4b7f-87a1-bf04146dec05")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(600.0, 176.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.bitmap())
+    ui.morph.value(bitmap.encoding())
+)
+
+demo.topic.pattern.pattern(
+    db.id("077f7962-c45f-411b-bca4-7c5b4865850e")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 190.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.pattern())
+    ui.morph.value(pattern())
+)
+
+demo.topic.color.color(
+    db.id("cbe42215-ffaa-477c-b6fc-45266743d8ee")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 420.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.color())
+    ui.morph.value(color())
+)
+
+demo.topic.color.color_editor(
+    db.id("5f46dfda-872f-443d-b416-93a99883690d")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 420.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.color())
+    ui.morph.value(color.editor())
+)
+
+demo.topic.theme.color_theme(
+    db.id("e8e929e3-dafa-41d2-ae9d-53cd53190a5e")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 420.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.theme())
+    ui.morph.value(color.theme())
+)
+
+demo.topic.sound.sound(
+    db.id("2a4f103b-eb08-4f1d-a0a5-9aa2d28624a1")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 240.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.sound())
+    ui.morph.value(sound())
+)
+
+demo.topic.sound.sound_encoding(
+    db.id("06e79175-e875-4373-9d87-17c980dd7155")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 390.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.sound())
+    ui.morph.value(sound.encoding())
+)
+
+demo.topic.song.song(
+    db.id("139143c0-2b38-43be-af52-8818cdec2451")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(600.0, 24.0))
+    ui.morph.size(size(232.0, 140.0))
+    ui.morph.parent(demo.board.song())
+    ui.morph.value(song())
+)
+
+demo.topic.animation.ui_step_mode(
+    db.id("cd97f4bb-4558-4244-9c88-43a748b178bc")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(500.0, 24.0))
+    ui.morph.size(size(232.0, 152.0))
+    ui.morph.parent(demo.board.animation())
+    ui.morph.value(ui.step.mode())
+)
+
+demo.caption.morph.animation.loop(
+    db.id("ea66e383-9429-4092-a6cb-e3d962b9632a")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 296.0))
+    ui.morph.size(size(160.0, 88.0))
+    ui.morph.parent(demo.board.animation())
+    ui.morph.value(demo.morph.animation.loop())
+)
+
+demo.caption.morph.animation.mixed(
+    db.id("ea85a712-1b22-4838-afbb-ba08fc609569")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(200.0, 312.0))
+    ui.morph.size(size(180.0, 88.0))
+    ui.morph.parent(demo.board.animation())
+    ui.morph.value(demo.morph.animation.mixed())
+)
+
+demo.caption.morph.animation.cycle.water(
+    db.id("1aab45df-288a-45f6-a720-1e7aef54ce25")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 496.0))
+    ui.morph.size(size(160.0, 88.0))
+    ui.morph.parent(demo.board.animation())
+    ui.morph.value(demo.morph.animation.cycle.water())
+)
+
+demo.caption.morph.animation.cycle.pulse(
+    db.id("8e71c488-62a4-4a37-b25f-9cacef75b074")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(200.0, 496.0))
+    ui.morph.size(size(160.0, 88.0))
+    ui.morph.parent(demo.board.animation())
+    ui.morph.value(demo.morph.animation.cycle.pulse())
+)
+
+demo.caption.morph.animation.cycle.spin(
+    db.id("eaadc3f7-4609-4445-a6ac-ad6982b63023")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(376.0, 496.0))
+    ui.morph.size(size(160.0, 88.0))
+    ui.morph.parent(demo.board.animation())
+    ui.morph.value(demo.morph.animation.cycle.spin())
+)
+
+demo.topic.test.test_view(
+    db.id("179d5f31-2252-4811-a57c-8cea0c389560")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(536.0, 24.0))
+    ui.morph.size(size(232.0, 130.0))
+    ui.morph.parent(demo.board.test())
+    ui.morph.value(test.view())
+)
+
+demo.topic.test.test(
+    db.id("4082de7c-0c81-47e4-b450-ae9d776c81b5")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(280.0, 140.0))
+    ui.morph.size(size(232.0, 130.0))
+    ui.morph.parent(demo.board.test())
+    ui.morph.value(test())
+)
+
+demo.topic.test.test_run(
+    db.id("3964b7dd-5927-450d-910c-40573e9e0184")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(536.0, 170.0))
+    ui.morph.size(size(232.0, 130.0))
+    ui.morph.parent(demo.board.test())
+    ui.morph.value(test.run())
+)
+
+demo.topic.test.test_screenshot(
+    db.id("f0741359-434d-4ce3-a5e8-acdc58b12604")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 190.0))
+    ui.morph.size(size(232.0, 130.0))
+    ui.morph.parent(demo.board.test())
+    ui.morph.value(test.screenshot())
+)
+
+demo.morph.home.link.schema(
+    db.id("6fb627ef-917e-43ff-98e4-282532cbcc1a")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(408.0, 112.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.schema(), {}))
+    db.label("schema")
+)
+
+demo.morph.home.link.log(
+    db.id("e50dd79a-4b94-44c6-8593-022df19b8cb0")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(408.0, 288.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.log(), {}))
+    db.label("log")
+)
+
+demo.morph.home.link.branch(
+    db.id("3632ed5d-0094-4392-9033-272b76350fb5")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(408.0, 332.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.branch(), {}))
+    db.label("branch")
+)
+
+demo.morph.home.link.morph(
+    db.id("d81474b8-752e-454c-92d3-b55e64562812")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(568.0, 68.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.morph(), {}))
+    db.label("morph")
+)
+
+demo.morph.home.link.screen(
+    db.id("bc9ef2fa-0d31-425c-b1be-4fda7ddc9bf3")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(568.0, 156.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.screen(), {}))
+    db.label("screen")
+)
+
+demo.morph.home.link.frame(
+    db.id("7726e555-88df-4ed3-9ced-ea9cd42332d7")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(568.0, 244.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.frame(), {}))
+    db.label("frame")
+)
+
+demo.morph.home.link.pattern(
+    db.id("1f6cd63d-d185-4948-90ef-0564e3aec8b1")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(728.0, 68.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.pattern(), {}))
+    db.label("pattern")
+)
+
+demo.morph.home.link.song(
+    db.id("ca179acd-0860-46aa-a6bd-3048b00ac0d3")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(728.0, 244.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.song(), {}))
+    db.label("song")
 )

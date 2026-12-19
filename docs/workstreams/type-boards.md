@@ -52,3 +52,5 @@ ADR-0253 is the record; its decisions bind the whole workstream:
 - `mnt/stdlib/db.mnt` — the params, the view's rewritten doc, tests. `mnt/demo.mnt` — boards, morphs, captions, home. `docs/screenshots/` — re-blessed goldens.
 - `docs/backlog/80ad18a4dffa-demo-type-boards.md` — owned by this workstream; closed or remaindered at merge.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/type-boards.md` is this charter (status recorded at merge).
+
+Status: merged into main on 2026-12-19.

@@ -47,7 +47,7 @@ const {
     // the selection at the press and the machinery ring paints
     // (ADR-0070/0074).
     const beforeSel = await deltas(page1);
-    await clickMorphCenter(page1, 'demo.morph.home.doc');
+    await clickMorphCenter(page1, 'demo.caption.board');
     await waitForDeltasGE(page1, beforeSel + 1);
     const dataSelected = await waitForCanvasChange(page1, dataSelect);
     check(state, 'select-mode press selects and rings', true);

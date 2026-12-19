@@ -366,7 +366,7 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
     }
     // ADR-0233's looping animation gallery: a log seeded before it re-lands
     // the demo definitions once so the exhibit page and specimens arrive.
-    if id(m, "demo.board.gallery.animation").is_err() || id(m, "demo.animation.cycle").is_err() {
+    if id(m, "demo.board.animation").is_err() || id(m, "demo.animation.cycle").is_err() {
         return false;
     }
     // ADR-0232's clock: a log seeded before it re-lands the demo
@@ -410,7 +410,7 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
     }
     // ADR-0248's string editor gallery exhibit: a log seeded before it
     // re-lands the demo definitions once so the editors board carries it.
-    if id(m, "demo.morph.gallery.editors.string").is_err() {
+    if id(m, "demo.morph.text.editor.string").is_err() {
         return false;
     }
     // ADR-0189's label migration: the stored demo boards must carry db.label
@@ -3566,29 +3566,36 @@ fn subtree_captures(
 /// The home board's launch buttons, in the boards' definition order in
 /// demo.mnt (the labels are the boards' `db.label`s): the showcase
 /// boards first, the gallery boards after.
-const HOME_LINKS: [&str; 22] = [
-    "demo.morph.home.link.text",
-    "demo.morph.home.link.graphics",
-    "demo.morph.home.link.buttons",
-    "demo.morph.home.link.docs",
-    "demo.morph.home.link.queries",
-    "demo.morph.home.link.sources",
-    "demo.morph.home.link.repl",
-    "demo.morph.home.link.views",
-    "demo.morph.home.link.tests",
-    "demo.morph.home.link.editors",
-    "demo.morph.home.link.values",
+const HOME_LINKS: [&str; 29] = [
+    "demo.morph.home.link.animation",
     "demo.morph.home.link.bitmaps",
-    "demo.morph.home.link.pretty",
-    "demo.morph.home.link.fonts",
     "demo.morph.home.link.boards",
-    "demo.morph.home.link.drops",
-    "demo.morph.home.link.slideshow",
-    "demo.morph.home.link.styles",
-    "demo.morph.home.link.themes",
-    "demo.morph.home.link.sound",
-    "demo.morph.home.link.games",
+    "demo.morph.home.link.branch",
+    "demo.morph.home.link.buttons",
     "demo.morph.home.link.clock",
+    "demo.morph.home.link.colors",
+    "demo.morph.home.link.drops",
+    "demo.morph.home.link.fonts",
+    "demo.morph.home.link.frame",
+    "demo.morph.home.link.games",
+    "demo.morph.home.link.graphics",
+    "demo.morph.home.link.log",
+    "demo.morph.home.link.morph",
+    "demo.morph.home.link.pattern",
+    "demo.morph.home.link.queries",
+    "demo.morph.home.link.repl",
+    "demo.morph.home.link.schema",
+    "demo.morph.home.link.screen",
+    "demo.morph.home.link.slideshow",
+    "demo.morph.home.link.song",
+    "demo.morph.home.link.sound",
+    "demo.morph.home.link.sources",
+    "demo.morph.home.link.styles",
+    "demo.morph.home.link.tests",
+    "demo.morph.home.link.text",
+    "demo.morph.home.link.themes",
+    "demo.morph.home.link.values",
+    "demo.morph.home.link.views",
 ];
 
 /// a session whose demo data predates the file has its own entities under
@@ -3600,12 +3607,12 @@ pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
         board: id(m, "demo.board")?,
         text_board: id(m, "demo.board.text")?,
         graphics_board: id(m, "demo.board.graphics")?,
-        home_doc: id(m, "demo.morph.home.doc")?,
+        home_doc: id(m, "demo.caption.board")?,
         home_links: HOME_LINKS
             .iter()
             .map(|name| id(m, name))
             .collect::<Result<Vec<_>, _>>()?,
-        text_doc: id(m, "demo.morph.text.showcase")?,
+        text_doc: id(m, "demo.caption.board.text")?,
         editor: id(m, "demo.editor")?,
         card: id(m, "demo.morph.text.card")?,
         gallery: id(m, "demo.morph.graphics.gallery")?,
@@ -3613,11 +3620,11 @@ pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
         shape_b: id(m, "demo.morph.graphics.shape.b")?,
         inspector: id(m, "demo.morph.chrome")?,
         repl_session: id(m, "demo.repl.session")?,
-        repl: id(m, "demo.morph.gallery.repl.fresh")?,
+        repl: id(m, "demo.morph.repl.fresh")?,
         icon: id(m, "demo.icon")?,
-        bitmap_editor: id(m, "demo.morph.graphics.bitmap.editor")?,
-        font_board: id(m, "demo.board.gallery.font")?,
-        font_editor: id(m, "demo.morph.gallery.font.editor")?,
+        bitmap_editor: id(m, "demo.morph.bitmap.editor")?,
+        font_board: id(m, "demo.board.font")?,
+        font_editor: id(m, "demo.morph.font.editor")?,
         slideshow_deck: id(m, "demo.slideshow.deck")?,
         slideshow_board: id(m, "demo.board.slideshow")?,
         slideshow_editor: id(m, "demo.morph.slideshow.editor")?,
@@ -8834,8 +8841,8 @@ mod demo_boot_tests {
         let mut d = driver();
         let ids = Ids::resolve(&d.machine).expect("ids");
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
-        let graphics = id(&d.machine, "demo.board.graphics").expect("graphics board");
-        let editor = id(&d.machine, "demo.morph.graphics.bitmap.editor").expect("editor morph");
+        let graphics = id(&d.machine, "demo.board.bitmap").expect("bitmap board");
+        let editor = id(&d.machine, "demo.morph.bitmap.editor").expect("editor morph");
         present_board(&mut d, &ids, screen, graphics, "bitmap editor driver test")
             .expect("present the graphics board");
         let selected_attr = id(&d.machine, "ui.screen.selected").expect("ui.screen.selected");
@@ -9184,7 +9191,7 @@ fn bench_move_render_font_gallery() {
     let mut driver = Driver::new(crate::glossary::load_disk_machine());
     let ids = Ids::resolve(&driver.machine).unwrap();
     let screen = id(&driver.machine, "ui.screen.root").unwrap();
-    let gallery = id(&driver.machine, "demo.board.gallery.font").unwrap();
+    let gallery = id(&driver.machine, "demo.board.font").unwrap();
     present_board(&mut driver, &ids, screen, gallery, "perf probe").unwrap();
 
     let t0 = std::time::Instant::now();
@@ -9212,7 +9219,7 @@ fn bench_move_render_font_gallery() {
 
     // A drag commit: move one morph, then the quiescent re-render — the
     // cost a user waits on after dropping the font editor morph.
-    let morph = id(&driver.machine, "demo.morph.gallery.font.caption").unwrap();
+    let morph = id(&driver.machine, "demo.caption.board.font").unwrap();
     let old = driver
         .machine
         .checkout
@@ -9310,13 +9317,13 @@ fn bench_move_render_log_scaling() {
     let mut driver = Driver::new(crate::glossary::load_disk_machine());
     let ids = Ids::resolve(&driver.machine).unwrap();
     let screen = id(&driver.machine, "ui.screen.root").unwrap();
-    let gallery = id(&driver.machine, "demo.board.gallery.font").unwrap();
+    let gallery = id(&driver.machine, "demo.board.font").unwrap();
     present_board(&mut driver, &ids, screen, gallery, "perf probe").unwrap();
     driver.render().unwrap();
 
     // The drag subject: the caption morph, flipped between two positions —
     // every measured commit is the same two datoms.
-    let morph = id(&driver.machine, "demo.morph.gallery.font.caption").unwrap();
+    let morph = id(&driver.machine, "demo.caption.board.font").unwrap();
     let original = driver
         .machine
         .checkout
@@ -9428,7 +9435,7 @@ fn bench_move_render_log_scaling() {
 fn bench_char_table_row_anatomy() {
     let mut driver = Driver::new(crate::glossary::load_disk_machine());
     let ids = Ids::resolve(&driver.machine).unwrap();
-    let table = id(&driver.machine, "demo.morph.gallery.font.table").unwrap();
+    let table = id(&driver.machine, "demo.morph.font.table").unwrap();
     let inst = {
         let m = &driver.machine;
         let inst_attr = id(m, "ui.morph.value").unwrap();

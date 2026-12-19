@@ -2762,7 +2762,7 @@ mod tests {
         // gallery's — one reconciler, wholesale churn, identical paint
         let mut m = demo_machine();
         let demo = crate::emit::ident_of(&m, "demo.morph.graphics.gallery").expect("defined");
-        let doc = crate::emit::ident_of(&m, "demo.morph.text.showcase").expect("defined");
+        let doc = crate::emit::ident_of(&m, "demo.morph.text.specimen.roles").expect("defined");
         let mut rec = Reconciler::new();
         let first = rec.reconcile_view(&mut m, demo).expect("first emission");
         rec.reconcile_view(&mut m, doc).expect("replacement");

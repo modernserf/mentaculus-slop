@@ -173,8 +173,8 @@ const MAGIC = Buffer.from([0x4d, 0x4e, 0x54, 0x4c, 0x4f, 0x47, 0x01, 0x00]);
     .find(
       (s) =>
         s &&
-        s.position.x === 688 &&
-        s.position.y === 156 &&
+        s.position.x === 888 &&
+        s.position.y === 68 &&
         s.size.w === 148 &&
         s.size.h === 30,
     );

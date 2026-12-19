@@ -30,3 +30,5 @@ The engine-side implementation threads the body metrics and style entity through
 - **Easier**: any caller can wrap text in any style through the standard doc view — the specimen row is one `ui.doc.view/4` call; the demo gallery depicts the variant (`demo.doc.styled`), keeping "parameter variants are depicted on the demo's doc gallery board" true.
 - **Harder**: the 4-arg form throws where the 3-arg form would silently render — intentional (the caller chose the style); a dangle is contained per-morph by the ADR-0054 failure containment.
 - **Not decided here**: a heading-style parameter (the specimen's heading needs are zero today); the in-language wrap surface (8.7, out of scope).
+
+**Amended 2026-12-21 (ADR-0253/ADR-0254)**: the arity-4 body-style overload is promoted into `db.doc.view.body.style()` (default `ui.doc.style.body()`), and the styled-variant depiction (`demo.doc.styled`) moves to a `db.doc.view` specimen on the text board using that declared param. The `ui.doc.view`/`ui.doc.links` 3/4-arg contract itself is unchanged.

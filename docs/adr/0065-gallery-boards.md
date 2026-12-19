@@ -33,3 +33,5 @@ Two pieces of machinery make this cheap:
 - The first gallery boards — button, doc, query, source, repl are the candidates that retire the existing morph goldens once covered.
 - The rects hook through the wasm ABI and `client.js`; retarget the browser probe's geometry clicks onto it.
 - Revisit per-morph golden retirement after the galleries land.
+
+**Amended 2026-12-21 (ADR-0253/ADR-0256)**: the `demo.board.gallery.*` tier retires in favor of type-first boards (`demo.board.<topic>`, board entities keeping their pinned `db.id`s across renames) and new boards for previously viewless types; board goldens re-path with the carrier ident and re-bless wholesale. Gallery-board prose is no longer hand-authored documents: board and specimen captions are `db.doc` on the subject rendered by sibling `db.doc.view` morphs (ADR-0255).

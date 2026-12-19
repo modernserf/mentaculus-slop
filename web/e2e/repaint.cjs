@@ -112,7 +112,7 @@ async function dragMorph(page, ident, dxLogical, dyLogical, steps = 5) {
     // the visible caption morph and the timeline reads identically for
     // the machine half; the editor's drag differs only in the ghost's
     // rect.
-    const editor = 'demo.morph.gallery.font.caption';
+    const editor = 'demo.caption.board.font';
     const rows = [];
     for (let i = 0; i < 6; i++) {
       const dir = i % 2 === 0 ? 1 : -1;

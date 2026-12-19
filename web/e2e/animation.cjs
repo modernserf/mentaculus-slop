@@ -75,12 +75,12 @@ async function waitForQuietDeltas(page, quietMs = 300, timeoutMs = 8000) {
     await waitForReady(page);
     await waitForSettled(page);
 
-    // Home's animation link navigates to the gallery page.
+    // Home's animation link navigates to the animation board.
     const beforeNav = await deltas(page);
     await clickMorphCenter(page, 'demo.morph.home.link.animation');
     await waitForDeltasGE(page, beforeNav + 1);
-    const spriteIdent = 'demo.morph.gallery.animation.loop';
-    const waterIdent = 'demo.morph.gallery.animation.cycle.water';
+    const spriteIdent = 'demo.morph.animation.loop';
+    const waterIdent = 'demo.morph.animation.cycle.water';
     const spriteRect = await rectOf(page, spriteIdent);
     const waterRect = await rectOf(page, waterIdent);
     const d0 = await waitForQuietDeltas(page);
