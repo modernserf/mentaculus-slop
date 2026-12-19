@@ -5,6 +5,7 @@
 - **Origin**: [ADR-0253](../adr/0253-type-boards-and-doc-captions.md) — type boards and doc captions
 - **Depends on**: —
 - **Blocks**: —
+- **Executed by**: the type-boards workstream (charter: [docs/workstreams/type-boards.md](../workstreams/type-boards.md))
 
 ## Task
 
