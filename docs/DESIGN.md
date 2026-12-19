@@ -299,6 +299,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0250 — The machinery window bar and the gapped resize ring](adr/0250-window-bar-and-ring.md)
 - [0251 — The layered posture — select mode as the board tool, screen chrome always windowed](adr/0251-layered-posture.md)
 - [0252 — The interactive delivery — mask inversion, frame press posture, and split selection timing](adr/0252-interactive-delivery.md)
+- [0253 — Type boards and doc captions — the demo re-boarded around its vocabulary, `demo.doc` retired for `db.doc.view` with card/heading/body style params](adr/0253-type-boards-and-doc-captions.md)
 
 ## Backlog
 
@@ -373,6 +374,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#a9db5b59d14c — The bitmap resize form and bitmap.blit content transforms](backlog/a9db5b59d14c-bitmap-resize-form.md)
 - [#3a91096fcdc6 — Palette authoring and swappable rgba8 palettes](backlog/3a91096fcdc6-palette-authoring.md)
 - [#1ae114b06ae4 — Window chrome remainder: close box, z-order controls, and cursor affordances](backlog/1ae114b06ae4-window-chrome-remainder.md)
+- [#80ad18a4dffa — Re-board the demo around types](backlog/80ad18a4dffa-demo-type-boards.md)
 
 ### Dormant — reopen on trigger
 
