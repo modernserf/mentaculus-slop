@@ -68,3 +68,4 @@ reserve numbers.
 | 0247-0249 | multiline-text | 2026-12-19 |
 | 0250-0252 | windowed-select | 2026-12-19 |
 | 0254-0256 | type-boards | 2026-12-19 |
+| 0257-0259 | ui-revisions | 2026-12-19 |
