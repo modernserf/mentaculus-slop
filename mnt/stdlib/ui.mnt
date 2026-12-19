@@ -8275,7 +8275,7 @@ ui.primitive(
     db.schema(db.schema())
 )
 
-// Refs: adr/0190-surface-derived-chrome-shadows.md (ADR-0190)
+// Refs: browser.md
 ui.rect(
     db.id("01a1f02b-1fe5-7088-a294-e292e79b093d")
     db.doc([
@@ -8285,9 +8285,7 @@ ui.rect(
         text.para([
             "The element-value form: "
             text.code("ui.rect(props)")
-            " -- position, size, and styling all ride the props map (a rect's geometry is its border-box). A rect may carry the "
-            text.link(ui.rect.surface())
-            " presence prop declaring it a screen chrome morph's visual surface (ADR-0190): paint-neutral, machinery-read."
+            " -- position, size, and styling all ride the props map (a rect's geometry is its border-box)."
         ])
     ])
     db.schema(ui.primitive())
@@ -8329,7 +8327,6 @@ ui.rect.size(
 )
 
 // Refs: adr/0163-inline-styles.md (ADR-0163)
-//   adr/0190-surface-derived-chrome-shadows.md (ADR-0190)
 ui.rect.style(
     db.id("01a1f02b-1fe5-7088-a294-e2a34f0dddc5")
     db.doc([
@@ -8453,43 +8450,6 @@ ui.rect.style(
         backdrop = ui.rect(bp)
         map.get(ok(backdrop_style), bp, ui.rect.style())
         test.eq(ui.style.background(), backdrop_style)
-    end
-)
-
-// Refs: adr/0190-surface-derived-chrome-shadows.md (ADR-0190)
-ui.rect.surface(
-    db.id("3c91396e-665c-4445-9063-de46e2c7f54b")
-    db.doc([
-        text.para([
-            "The surface marker of a "
-            text.code("ui.rect")
-            ": a presence prop -- "
-            text.code("ui.rect.surface() => ok()")
-            " -- declaring the rect the view's visual body, the geometry the assembly mirrors into the screen chrome's machinery shadow ("
-            text.link("adr/0190-surface-derived-chrome-shadows.md", ["ADR-0190"])
-            "). The marked rect still paints in the view as always; the marker is paint-neutral and machinery-read only -- the reconciler ignores it and no protocol prop carries it. A screen-parented morph with exactly one marked rect casts its shadow from that rect's frame-local origin and size (accumulated through nested section offsets) and inherits its style's "
-            text.link(ui.style.corner_radius())
-            "; zero or several marked rects fall back to "
-            text.code("ui.morph.size")
-            " (several with a containment diagnostic), and board-parented morphs ignore the marker. The marker value is the boolean "
-            text.code("ok()")
-            "; any other value is malformed and degrades the shadow to the morph fallback with a containment diagnostic."
-        ])
-    ])
-    db.schema(db.attr())
-    db.attr.type(value())
-    db.constraint(db.constraint.one())
-
-    test()::
-        r = ui.rect({
-            ui.rect.position() => point(0.0, 0.0)
-            ui.rect.size() => size(10.0, 10.0)
-            ui.rect.style() => ui.style.panel()
-            ui.rect.surface() => ok()
-        })
-        ui.rect(props) = r
-        map.get(ok(mark), props, ui.rect.surface())
-        test.eq(ok(), mark)
     end
 )
 
@@ -9834,13 +9794,13 @@ ui.screen(
         text.para([
             "The screen is a boot-seeded singleton (db.ident ui.screen.root) whose attrs are the viewport size (ui.screen.size), the pan position (ui.screen.origin), and the presented board (ui.screen.board); the display driver renders it as the scene root"
             ". Morphs parented to the screen are viewport-fixed chrome -- they render at screen coordinates and survive pan and board switches"
-            ". Chrome renders with a machinery-drawn drop shadow -- a sibling section under each chrome morph's frame, offset 3 logical pixels down-right and filled with the 50% dither in the theme's foreground, capturing nothing. Its geometry follows the view's marked "
-            text.link(ui.rect.surface())
-            " rect when exactly one is present (translated through section offsets) and falls back to "
-            text.code("ui.morph.size")
-            " otherwise; a surface's "
-            text.link(ui.style.corner_radius())
-            " is inherited by the shadow (ADR-0190)"
+            ". Chrome renders with a machinery-drawn drop shadow -- one capture-nothing sibling section immediately before each chrome morph's bar and frame, holding two band rects filled with the 50% dither in the theme's foreground: a 4 px outset L outside the ring's bottom and right edges, derived from the ring bounds alone ("
+            text.code("CHROME_SHADOW_OUTSET")
+            " independent of "
+            text.code("RESIZE_RING_STROKE")
+            "), with the bar excluded from the silhouette; it never paints behind the frame interior, and board-parented morphs never receive a shadow in any mode ("
+            text.link("adr/0260-outset-chrome-shadows.md", ["ADR-0260"])
+            ")"
             "."
         ])
     ])
@@ -12370,9 +12330,7 @@ ui.style.panel(
             text.link(db.command())
             " inspector card's chrome, one entity so the editor card reads as a pane of the same surface and restyling the border means editing this entity, not the view ("
             text.link(ui.doc.style.body())
-            "'s precedent). Resolved against the screen's theme at draw time like every style. Square-cornered (no radius key): a pane's corners are the frame's. The inspector pane's background rect carries the "
-            text.link(ui.rect.surface())
-            " marker, so its shadow follows the fixed pane's height rather than the tall morph frame (ADR-0190)."
+            "'s precedent). Resolved against the screen's theme at draw time like every style. Square-cornered (no radius key): a pane's corners are the frame's."
         ])
     ])
     db.schema(ui.rect.style())
@@ -12453,6 +12411,7 @@ ui.style.selected(
 )
 
 // Refs: adr/0057-screen-chrome-drop-shadow.md (ADR-0057)
+//   adr/0260-outset-chrome-shadows.md (ADR-0260)
 ui.style.shadow(
     db.id("01a20b17-7f8c-779b-b487-35d5362a0002")
     db.doc([
@@ -12462,11 +12421,9 @@ ui.style.shadow(
             " slot, no stroke, square corners -- the display driver's chrome-shadow resource for the screen chrome's drop shadow"
             ". A "
             text.code("ui.rect.style")
-            " instance the driver's shadow rect references; the theme resolves at draw time, so a theme switch recolors every shadow. Its geometry and corner radius come from the view's marked "
-            text.link(ui.rect.surface())
-            " rect when one is present (ADR-0190): the driver composes an inline style from this style's fill attrs plus the surface's "
-            text.link(ui.style.corner_radius())
-            " when the surface carries one, so the dither stays machinery-owned and surface fill and stroke never leak into the shadow."
+            " instance the driver's two shadow band rects reference; the theme resolves at draw time, so a theme switch recolors every shadow. Its geometry is the ring-bounds outset L outside the ring's bottom and right edges ("
+            text.link("adr/0260-outset-chrome-shadows.md", ["ADR-0260"])
+            "), never a view-declared surface: the shadow section captures nothing and paints nothing behind the frame interior."
         ])
     ])
     db.schema(ui.rect.style())

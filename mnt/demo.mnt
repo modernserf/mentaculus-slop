@@ -6530,9 +6530,7 @@ demo.inspector(
         text.para([
             "The pane morph is tall beyond its painted background: the seed grew it once to the fixed pane's height plus the fixed-and-generous extension ("
             text.code("size(136.0, 318.0)")
-            " -- fixed 190, EXT 128; ADR-0145 grown once, ADR-0148's re-flow re-deriving the fixed height and the seed with it, the migration's one number exercised), the background rect staying at the fixed height and carrying the "
-            text.code("ui.rect.surface")
-            " marker so the chrome shadow follows the painted pane, not the tall frame (ADR-0190) -- the unpainted band below shows the screen's themed backdrop, no shadow dither -- no selection, or a selection whose view carries no "
+            " -- fixed 190, EXT 128; ADR-0145 grown once, ADR-0148's re-flow re-deriving the fixed height and the seed with it, the migration's one number exercised), the background rect staying at the fixed height -- the unpainted band below shows the screen's themed backdrop, no shadow dither (the chrome shadow is the outset L outside the ring, ADR-0260) -- no selection, or a selection whose view carries no "
             text.code("ui.view.inspector")
             " clause, leaves the band as plain backdrop ("
             text.code("demo.inspector.morph_half")
@@ -6568,9 +6566,6 @@ demo.inspector(
             ui.rect.position() => point(0.0, 0.0)
             ui.rect.size() => size(w, 190.0)
             ui.rect.style() => ui.style.panel()
-            // the painted pane is the chrome's visual surface (ADR-0190):
-            // the machinery shadow follows this rect, not the tall frame
-            ui.rect.surface() => ok()
         })
         rule_mid = ui.line({ui.line.style() => demo.style.rule()}, point(8.0, 72.0), point(
             w - 12.0
@@ -6643,12 +6638,6 @@ demo.inspector(
         demo.test.inspector.world(_screen, _home, _elsewhere, _shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
         apply([tree, insp], rclause)
-        // the pane's painted background declares itself the visual surface
-        // (ADR-0190), so the chrome shadow follows the fixed pane height
-        ui.section(_, rootkids) = tree
-        ui.rect(bgprops) = @list.first(rootkids)
-        map.get(ok(surface_mark), bgprops, ui.rect.surface())
-        test.eq(ok(), surface_mark)
         // the fixed roster (ADR-0159): the pane presents exactly these
         // tagged controls -- the shape claim as a set, re-layout-proof
         test.eq(
