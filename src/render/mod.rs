@@ -56,6 +56,14 @@ pub use scene::{
 /// offset's precedent: a machinery constant, pinned by tests on both ends).
 pub const RESIZE_RING_STROKE: f64 = 4.0;
 
+/// The chrome shadow's visible outset beyond the ring, in logical pixels
+/// (ADR-0260): the ring rect translated down-right by this much minus the
+/// ring rect leaves an L-shaped right/bottom band this wide. Independent of
+/// `RESIZE_RING_STROKE` so tuning the ring stroke does not change the
+/// visible shadow width. The runtime's assembly mirrors it (the ADR-0057/
+/// ADR-0250 constant precedent; pinned by tests on both ends).
+pub const CHROME_SHADOW_OUTSET: f64 = 4.0;
+
 /// The machinery window bar's height, in logical pixels (ADR-0250): the
 /// outside-the-frame sibling immediately before every windowed morph's
 /// frame, spanning `y − 16 .. y`. The runtime's assembly mirrors it (the
@@ -2102,13 +2110,6 @@ impl Compositor {
     }
 
     #[cfg(test)]
-    /// A resolved style resource by protocol id, for the runtime tests'
-    /// style assertions (ADR-0190's shadow radius composition).
-    pub fn style(&self, id: Id) -> Option<&Style> {
-        self.resources.style(id)
-    }
-
-    #[cfg(test)]
     /// The current theme (the global selection mechanism is DESIGN.md #28).
     pub fn theme(&self) -> Option<Theme> {
         self.theme
@@ -3251,6 +3252,14 @@ mod tests {
         assert_eq!(comp.gesture_pans().len(), 1, "replaced, not duplicated");
         comp.set_gesture_pan(BADGE, Point::new(4.0, 0.0));
         assert_eq!(comp.gesture_pans().len(), 2, "frame and shadow together");
+    }
+
+    #[test]
+    fn the_chrome_shadow_outset_is_four_pixels() {
+        // ADR-0260: the visible outset is 4 logical pixels, independent of
+        // the ring stroke's value (the runtime mirrors both constants).
+        assert_eq!(CHROME_SHADOW_OUTSET, 4.0);
+        assert_eq!(RESIZE_RING_STROKE, 4.0);
     }
 
     #[test]

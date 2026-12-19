@@ -17,11 +17,11 @@
 //! capturing nothing — with the view invocation's tree spliced as its
 //! child. The screen's own morphs follow as root children at screen
 //! coordinates (viewport-fixed chrome), each with a machinery-made
-//! **chrome shadow section** interleaved immediately before its frame —
-//! offset 3 logical pixels down-right, sized `ui.morph.size`, one full-bleed
-//! rect in the shadow style, capturing nothing — so painter's order stacks
-//! overlapping chrome and the elevation cue is uniform with zero view code
-//! (ADR-0057). Views render
+//! **chrome shadow section** interleaved immediately before its bar and
+//! frame — two band rects in the shadow style forming an outset L outside
+//! the ring's bottom and right edges (ADR-0057, amended by ADR-0260),
+//! capturing nothing — so painter's order stacks overlapping chrome and the
+//! elevation cue is uniform with zero view code. Views render
 //! frame-local: content coordinates are relative to the frame's top-left,
 //! clipped to `ui.morph.size`.
 //!
@@ -163,7 +163,6 @@ pub fn load_vocabulary_sources(
         && id(m, "ui.section").is_ok()
         && id(m, "ui.screen.origin").is_ok()
         && id(m, "ui.style.shadow").is_ok()
-        && id(m, "ui.rect.surface").is_ok()
         && id(m, "ui.screen.navigate").is_ok()
         && id(m, "db.command").is_ok()
         && id(m, "ui.screen.mode").is_ok()
@@ -2025,14 +2024,10 @@ pub(crate) struct Ids {
     rect_position: uuid::Uuid,
     rect_size: uuid::Uuid,
     rect_style: uuid::Uuid,
-    rect_surface: uuid::Uuid,
     ui_text: uuid::Uuid,
     text_position: uuid::Uuid,
     text_style: uuid::Uuid,
     shadow_style: uuid::Uuid,
-    style_fill_color: uuid::Uuid,
-    style_fill_pattern: uuid::Uuid,
-    style_corner_radius: uuid::Uuid,
     style_font_face: uuid::Uuid,
     style_font_size: uuid::Uuid,
     ring_tint: uuid::Uuid,
@@ -2094,14 +2089,10 @@ impl Ids {
             rect_position: id(m, "ui.rect.position")?,
             rect_size: id(m, "ui.rect.size")?,
             rect_style: id(m, "ui.rect.style")?,
-            rect_surface: id(m, "ui.rect.surface")?,
             ui_text: id(m, "ui.text")?,
             text_position: id(m, "ui.text.position")?,
             text_style: id(m, "ui.text.style")?,
             shadow_style: id(m, "ui.style.shadow")?,
-            style_fill_color: id(m, "ui.style.fill_color")?,
-            style_fill_pattern: id(m, "ui.style.fill_pattern")?,
-            style_corner_radius: id(m, "ui.style.corner_radius")?,
             style_font_face: id(m, "ui.style.font_face")?,
             style_font_size: id(m, "ui.style.font_size")?,
             ring_tint: id(m, "ui.style.ring.tint")?,
@@ -2709,29 +2700,16 @@ fn assemble_morph_frame(
         Some(stamped) => stamped,
         None => tree,
     };
-    // The chrome shadow (ADR-0057): a machinery sibling section immediately
-    // before the frame — shadow and frame rise and fall together (the
-    // shadow of nothing renders nothing); a chrome embed's plane splices
-    // beside the shadowed frame exactly as a plane embed's does. The shadow
-    // follows the view's marked surface rect when exactly one is present
-    // (ADR-0190); a malformed or multiple marker degrades to the morph
-    // frame with a containment diagnostic, never a dropped frame.
+    // The chrome shadow (ADR-0057, amended by ADR-0260): a machinery
+    // sibling section immediately before the frame — shadow and frame rise
+    // and fall together (the shadow of nothing renders nothing); a chrome
+    // embed's plane splices beside the shadowed frame exactly as a plane
+    // embed's does. Chrome-only: board morphs get no shadow in any mode.
+    // The section holds the two capture-nothing band rects of the outset L
+    // outside the ring's bottom and right edges.
     let shadow = ctx.ancestors.is_empty();
-    let surface = if shadow {
-        match surface_of(m, ids, &tree) {
-            Ok(surface) => surface,
-            Err(why) => {
-                ctx.containment.push(format!(
-                    "view runtime: morph {morph} {why}; the shadow falls back to ui.morph.size"
-                ));
-                None
-            }
-        }
-    } else {
-        None
-    };
     if shadow {
-        children.push(shadow_section(m, ids, morph, surface.as_ref())?);
+        children.push(shadow_section(m, ids, morph)?);
         table.push(None, false, None);
     }
     // The machinery window bar (ADR-0250/0251): immediately before the
@@ -3036,25 +3014,6 @@ fn stored_point(ids: &Ids, stored: &Value) -> Result<(f64, f64), String> {
     Ok((out[0], out[1]))
 }
 
-/// A `size` slot → `(w, h)`, the surface walk's strict read.
-fn stored_size(ids: &Ids, stored: &Value) -> Result<(f64, f64), String> {
-    let (head, items) = stored
-        .resolve_box()
-        .map_err(|_| "a size slot is not a box".to_string())?;
-    if head != ids.size || items.len() != 2 {
-        return Err("a size slot is not a size".into());
-    }
-    let mut out = [0.0f64; 2];
-    for (i, item) in items.iter().enumerate() {
-        out[i] = match &*item.0 {
-            ValueData::Float(f) => *f,
-            ValueData::Int(v) => *v as f64,
-            _ => return Err("a size slot carries a non-numeric extent".into()),
-        };
-    }
-    Ok((out[0], out[1]))
-}
-
 /// The machinery window bar (ADR-0250/0251): a 16px sibling immediately
 /// before the frame, outside the morph, frame-width wide, spanning y−16..y,
 /// capturing `pointer.down` + `moved` directly (the move gesture's
@@ -3271,203 +3230,41 @@ pub(crate) fn render_isolated(m: &mut Machine, morph: uuid::Uuid) -> Result<Valu
     ))
 }
 
-/// The view-declared visual surface found by the assembly's walk (ADR-0190):
-/// the marked rect's frame-local origin (section offsets accumulated, the
-/// `caret_walk` precedent), its size, and the corner radius its style
-/// carries (None = square). v1 casts one surface; the rect is unclipped even
-/// when it lies outside the frame.
-struct Surface {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    radius: Option<(f64, f64)>,
-}
-
-/// The unique marked surface in a chrome view's tree, or `None` when no rect
-/// carries `ui.rect.surface`. More than one marked rect returns an error so
-/// the assembly falls back to the morph frame and records the containment
-/// diagnostic — never an arbitrary first/last winner.
-fn surface_of(m: &Machine, ids: &Ids, tree: &Value) -> Result<Option<Surface>, String> {
-    let mut found = Vec::new();
-    surface_walk(m, ids, tree, 0.0, 0.0, &mut found)?;
-    match found.len() {
-        0 => Ok(None),
-        1 => Ok(Some(found.remove(0))),
-        n => Err(format!(
-            "carries {n} ui.rect.surface rects (v1 casts one shadow)"
-        )),
-    }
-}
-
-/// The surface walk: every `ui.section` accumulates its position offset
-/// (absent = zero); a `ui.rect` carrying `ui.rect.surface() => ok()` records
-/// its offset origin, size, and style radius. Any malformed marker or
-/// surface geometry returns an error for the containment fallback.
-fn surface_walk(
-    m: &Machine,
-    ids: &Ids,
-    tree: &Value,
-    ox: f64,
-    oy: f64,
-    found: &mut Vec<Surface>,
-) -> Result<(), String> {
-    let (head, items) = tree
-        .resolve_box()
-        .map_err(|_| "element tree node is not a box".to_string())?;
-    if head == ids.ui_section {
-        let props = items
-            .get(0)
-            .ok_or("ui.section value is missing its props map")?
-            .resolve_map()
-            .map_err(|_| "ui.section props must be a map".to_string())?;
-        let children = items
-            .get(1)
-            .ok_or("ui.section value is missing its children")?;
-        let (sx, sy) = match crate::emit::prop(m, &props, "ui.section.position")? {
-            Some(v) => stored_point(ids, &v)?,
-            None => (0.0, 0.0),
-        };
-        let (_, kids) = children
-            .resolve_box()
-            .map_err(|_| "ui.section children is not a list box".to_string())?;
-        for child in kids.iter() {
-            surface_walk(m, ids, child, ox + sx, oy + sy, found)?;
-        }
-    } else if head == ids.ui_rect {
-        let props = items
-            .get(0)
-            .ok_or("ui.rect value is missing its props map")?
-            .resolve_map()
-            .map_err(|_| "ui.rect props must be a map".to_string())?;
-        let Some(slot) = props.get(&Value::box_(ids.rect_surface, Vec::new())) else {
-            return Ok(());
-        };
-        let marker = slot
-            .as_ref()
-            .ok_or("ui.rect.surface: prop key without a value — write ui.rect.surface() => ok()")?;
-        let marked = marker
-            .resolve_box()
-            .is_ok_and(|(h, items)| h == crate::idents::OK && items.is_empty());
-        if !marked {
-            return Err("malformed ui.rect.surface (expected ok())".to_string());
-        }
-        let position = crate::emit::prop(m, &props, "ui.rect.position")?
-            .ok_or("a ui.rect.surface rect carries no ui.rect.position")?;
-        let (rx, ry) = stored_point(ids, &position)?;
-        let size = crate::emit::prop(m, &props, "ui.rect.size")?
-            .ok_or("a ui.rect.surface rect carries no ui.rect.size")?;
-        let (w, h) = stored_size(ids, &size)?;
-        let radius = match crate::emit::prop(m, &props, "ui.rect.style")? {
-            Some(style) => surface_radius(m, ids, &style)?,
-            None => None,
-        };
-        found.push(Surface {
-            x: ox + rx,
-            y: oy + ry,
-            w,
-            h,
-            radius,
-        });
-    }
-    Ok(())
-}
-
-/// The surface style's `ui.style.corner_radius`: stored style entity ref or
-/// inline props map (ADR-0163), absent = square. Surface fill and stroke are
-/// never read — the shadow's own machinery fill stays the shadow's.
-fn surface_radius(m: &Machine, ids: &Ids, style: &Value) -> Result<Option<(f64, f64)>, String> {
-    match style.resolve_map() {
-        Ok(map) => match crate::emit::prop(m, &map, "ui.style.corner_radius")? {
-            Some(v) => {
-                let [rx, ry] = crate::emit::floats2(&v, "ui.style.corner_radius")?;
-                Ok(Some((rx, ry)))
-            }
-            None => Ok(None),
-        },
-        Err(_) => {
-            let entity = ref_of(style);
-            match m
-                .checkout
-                .attr_values(entity, ids.style_corner_radius)
-                .into_iter()
-                .next()
-            {
-                Some(v) => {
-                    let [rx, ry] = crate::emit::floats2(&v, "ui.style.corner_radius")?;
-                    Ok(Some((rx, ry)))
-                }
-                None => Ok(None),
-            }
-        }
-    }
-}
-
-/// The chrome shadow's machinery section (ADR-0057, amended by ADR-0190):
-/// offset 3 logical pixels down and right of the surface's frame-local
-/// origin (the morph's origin when no surface is marked), sized to the
-/// surface (fallback `ui.morph.size`), one full-bleed rect in the shadow
-/// style, capturing nothing. A surface carrying a corner radius composes the
-/// shadow style as an inline style — the machinery-owned shadow fill/dither
-/// plus that radius — so rounded chrome casts a rounded shadow without
-/// leaking the surface's own fill or stroke. The frame paints over the
-/// overlap; the exposed right/bottom margins carry the dither; the section
-/// routes nothing (strict capture-or-nothing).
-fn shadow_section(
-    m: &Machine,
-    ids: &Ids,
-    morph: uuid::Uuid,
-    surface: Option<&Surface>,
-) -> Result<Value, String> {
-    const OFFSET: f64 = 3.0;
+/// The chrome shadow's machinery section (ADR-0057, amended by ADR-0260):
+/// the ring rect translated by `CHROME_SHADOW_OUTSET` down-right minus the
+/// ring rect — two band rects forming an outset L outside the ring's bottom
+/// and right edges, in the shadow style, capturing nothing. The section's
+/// bounds are the translated ring rect; the bands sit in section-local
+/// coordinates (right band then bottom band). The shadow never paints behind
+/// the frame interior; the frame, bar, and ring paint after it (ADR-0057/
+/// ADR-0250). The section routes nothing (strict capture-or-nothing).
+fn shadow_section(m: &Machine, ids: &Ids, morph: uuid::Uuid) -> Result<Value, String> {
+    let s = render::RESIZE_RING_STROKE;
+    let d = render::CHROME_SHADOW_OUTSET;
     let position = one_attr(m, morph, ids.morph_position, "ui.morph.position")?;
-    let (px, py) = stored_pair(ids, &position).ok_or("ui.morph.position is not a point")?;
-    let (x, y, w, h, radius) = match surface {
-        Some(s) => (px + s.x, py + s.y, s.w, s.h, s.radius),
-        None => {
-            let size = one_attr(m, morph, ids.morph_size, "ui.morph.size")?;
-            let (w, h) = stored_pair(ids, &size).ok_or("ui.morph.size is not a size")?;
-            (px, py, w, h, None)
-        }
-    };
+    let size = one_attr(m, morph, ids.morph_size, "ui.morph.size")?;
+    let (x, y) = stored_pair(ids, &position).ok_or("ui.morph.position is not a point")?;
+    let (w, h) = stored_pair(ids, &size).ok_or("ui.morph.size is not a size")?;
+    let rw = w + 2.0 * s;
+    let rh = h + 2.0 * s;
     let mut props = PropBuilder::new();
-    props.set(
-        ids.sec_position,
-        geometry(ids.point, x + OFFSET, y + OFFSET),
-    );
-    props.set(ids.sec_size, geometry(ids.size, w, h));
-    let mut rect = PropBuilder::new();
-    rect.set(ids.rect_position, geometry(ids.point, 0.0, 0.0));
-    rect.set(ids.rect_size, geometry(ids.size, w, h));
-    let style = if let Some((rx, ry)) = radius {
-        let fill_color = one_attr(
-            m,
-            ids.shadow_style,
-            ids.style_fill_color,
-            "ui.style.shadow fill_color",
-        )?;
-        let fill_pattern = one_attr(
-            m,
-            ids.shadow_style,
-            ids.style_fill_pattern,
-            "ui.style.shadow fill_pattern",
-        )?;
-        let mut inline = PropBuilder::new();
-        inline.set(ids.style_fill_color, fill_color);
-        inline.set(ids.style_fill_pattern, fill_pattern);
-        inline.set(
-            ids.style_corner_radius,
-            Value::list(vec![Value::float(rx), Value::float(ry)]),
-        );
-        inline.into_map()
-    } else {
-        Value::box_(ids.shadow_style, Vec::new())
-    };
-    rect.set(ids.rect_style, style);
-    let rect = Value::box_(ids.ui_rect, vec![rect.into_map()]);
+    props.set(ids.sec_position, geometry(ids.point, x - s + d, y - s + d));
+    props.set(ids.sec_size, geometry(ids.size, rw, rh));
+    let bands = [
+        (rw - d, 0.0, d, rh), // right band
+        (0.0, rh - d, rw, d), // bottom band
+    ];
+    let mut kids = Vec::with_capacity(bands.len());
+    for (bx, by, bw, bh) in bands {
+        let mut rect = PropBuilder::new();
+        rect.set(ids.rect_position, geometry(ids.point, bx, by));
+        rect.set(ids.rect_size, geometry(ids.size, bw, bh));
+        rect.set(ids.rect_style, Value::box_(ids.shadow_style, Vec::new()));
+        kids.push(Value::box_(ids.ui_rect, vec![rect.into_map()]));
+    }
     Ok(Value::box_(
         ids.ui_section,
-        vec![props.into_map(), Value::list(vec![rect])],
+        vec![props.into_map(), Value::list(kids)],
     ))
 }
 
@@ -4729,7 +4526,7 @@ mod driver_tests {
     }
 
     /// The shadow sibling immediately before a screen morph's frame in the
-    /// root's children (ADR-0057's interleaved emission).
+    /// root's children (ADR-0057/ADR-0260's interleaved emission).
     fn shadow_before(comp: &Compositor, d: &Driver, frame: render::Id) -> render::Id {
         let root = d.root_id().expect("root");
         let kids = &comp.section(root).expect("root").children;
@@ -4742,14 +4539,6 @@ mod driver_tests {
             "the frame has a shadow then a window bar before it"
         );
         kids[idx - 2]
-    }
-
-    /// The draw-op style id a shadow section's sole rect carries.
-    fn shadow_rect_style(comp: &Compositor, shadow: render::Id) -> render::Id {
-        match comp.section_ops(shadow).expect("the shadow's draw op") {
-            [render::DrawOp::Rect { style, .. }] => *style,
-            ops => panic!("the shadow carries one full-bounds rect op, got {ops:?}"),
-        }
     }
 
     /// Finds a tagged section in the compositor tree, returning its id and
@@ -5533,15 +5322,16 @@ mod driver_tests {
     }
 
     #[test]
-    fn chrome_carries_the_driver_shadow() {
-        // ADR-0057: each screen-parented morph's frame has a machinery
-        // sibling shadow — interleaved immediately before it in the root's
-        // children, offset 3px down-right, sized ui.morph.size, capturing
-        // nothing — and board morphs have none. The home board's extent
-        // (the launch hub's button column) covers the inspector and its
-        // shadow's bottom margin, so no widening is needed.
+    fn chrome_carries_the_outset_driver_shadow() {
+        // ADR-0260: each screen-parented morph's frame has one machinery
+        // sibling shadow section — interleaved immediately before the bar
+        // and frame in the root's children, its bounds the translated ring
+        // rect, carrying two capture-nothing band rects that form the outset
+        // L outside the ring's bottom and right edges. Board morphs have no
+        // shadow sections in the plane.
         let mut d = driver();
         let seed = fixture_entities(&d.machine).expect("fixture entities");
+        let ids = Ids::resolve(&d.machine).expect("ids");
         d.render().expect("warm render");
 
         let mut comp = Compositor::new();
@@ -5556,22 +5346,30 @@ mod driver_tests {
         );
         assert_eq!(kids[0], plane, "the plane paints first");
         let shadow = kids[1];
+        let bar = kids[2];
         let frame = kids[3];
+        let ring = kids[4];
         assert_eq!(
             frame, d.frame_of[&seed.chrome],
-            "the frame follows its shadow"
+            "the frame follows its shadow and bar"
         );
         let shadow_sec = comp.section(shadow).expect("shadow section");
-        // the shadow's geometry derives from the chrome's stored morph
-        // attrs — position + (3, 3), sized ui.morph.size — never transcribed
+        let s = render::RESIZE_RING_STROKE;
+        let outset = render::CHROME_SHADOW_OUTSET;
+        // the shadow's geometry derives from the chrome's stored morph attrs
+        // and the ring bounds — never transcribed demo numbers
         let (px, py) = expect::morph_geometry(&d.machine, seed.chrome, "ui.morph.position");
         let (mw, mh) = expect::morph_geometry(&d.machine, seed.chrome, "ui.morph.size");
         assert_eq!(
             shadow_sec.position,
-            render::Point::new(px + 3.0, py + 3.0),
-            "ui.morph.position + (3, 3)"
+            render::Point::new(px - s + outset, py - s + outset),
+            "the translated ring rect: morph position - stroke + outset"
         );
-        assert_eq!(shadow_sec.size, render::Size::new(mw, mh), "ui.morph.size");
+        assert_eq!(
+            shadow_sec.size,
+            render::Size::new(mw + 2.0 * s, mh + 2.0 * s),
+            "the ring's bounds, not ui.morph.size"
+        );
         assert!(shadow_sec.capture.is_empty(), "the shadow captures nothing");
         assert!(shadow_sec.children.is_empty(), "no child sections");
         assert!(!d.owners.contains_key(&shadow), "the shadow is machinery's");
@@ -5583,6 +5381,53 @@ mod driver_tests {
             d.owners[&frame], seed.chrome,
             "the frame owns to the chrome"
         );
+        assert!(comp.captures(bar, "ui.event.moved"), "the bar moves");
+        assert!(comp.captures(ring, "ui.event.resized"), "the ring resizes");
+
+        // The two band ops inside the one section: right band then bottom
+        // band, both the shadow style, both outside the frame interior.
+        let shadow_style = d
+            .reconciler
+            .resource_id(ids.shadow_style)
+            .expect("the shadow style uploaded");
+        let ops = comp.section_ops(shadow).expect("the shadow's draw ops");
+        let [
+            render::DrawOp::Rect {
+                position: right_pos,
+                size: right_size,
+                style: right_style,
+            },
+            render::DrawOp::Rect {
+                position: bottom_pos,
+                size: bottom_size,
+                style: bottom_style,
+            },
+        ] = ops
+        else {
+            panic!("the shadow carries two band rect ops, got {ops:?}");
+        };
+        assert_eq!(
+            *right_pos,
+            render::Point::new(mw + 2.0 * s - outset, 0.0),
+            "the right band's local origin"
+        );
+        assert_eq!(
+            *right_size,
+            render::Size::new(outset, mh + 2.0 * s),
+            "the right band extends past the ring's right edge"
+        );
+        assert_eq!(
+            *bottom_pos,
+            render::Point::new(0.0, mh + 2.0 * s - outset),
+            "the bottom band's local origin"
+        );
+        assert_eq!(
+            *bottom_size,
+            render::Size::new(mw + 2.0 * s, outset),
+            "the bottom band extends past the ring's bottom edge"
+        );
+        assert_eq!(*right_style, shadow_style, "the right band's style");
+        assert_eq!(*bottom_style, shadow_style, "the bottom band's style");
 
         // Board frames keep plain plane children — no interleaved shadows.
         let plane_kids = comp.section(plane).expect("plane").children.clone();
@@ -5598,24 +5443,22 @@ mod driver_tests {
             );
         }
 
-        // Routing (the compositor's half): the exposed bottom margin is
+        // Routing (the compositor's half): the exposed shadow strip is
         // click-through — the press falls through the shadow to the plane —
-        // while the frame itself routes to the chrome. The palette grew
-        // taller for the mode-specific half (ADR-0070), so the frame probe
-        // rides the RIGHT shadow strip; the fall-through probe rides the
-        // bottom strip over clear board — between the doc column and the
-        // button column, clear of every morph's frame.
+        // while the frame itself routes to the chrome. The fall-through
+        // probe rides the bottom strip over clear board (between the doc
+        // column and the button column, clear of every morph's frame).
         let (fx, fy, fw, fh) = {
             let f = comp.section(frame).expect("frame");
             (f.position.x, f.position.y, f.size.w, f.size.h)
         };
-        let hit = comp.pointer_down(render::Point::new(fx + 24.0, fy + fh + 5.0));
+        let hit = comp.pointer_down(render::Point::new(fx + 24.0, fy + fh + s + outset / 2.0));
         assert_eq!(
             hit,
             Some(plane),
-            "the margin outside the ring falls through to the plane"
+            "the shadow strip outside the ring falls through to the plane"
         );
-        comp.pointer_up(render::Point::new(fx + 24.0, fy + fh + 5.0));
+        comp.pointer_up(render::Point::new(fx + 24.0, fy + fh + s + outset / 2.0));
         let hit = comp.pointer_down(render::Point::new(fx + fw - 8.0, fy + 52.0));
         assert_eq!(hit, Some(frame), "the frame routes to the chrome");
         comp.pointer_up(render::Point::new(fx + fw - 8.0, fy + 52.0));
@@ -5627,48 +5470,17 @@ mod driver_tests {
     }
 
     #[test]
-    fn chrome_shadow_without_surface_falls_back_to_morph_frame() {
-        // ADR-0190: no marked surface rect — the shadow is exactly ADR-0057's
-        // morph-frame fallback, with no diagnostic.
-        let mut d = driver();
-        let seed = fixture_entities(&d.machine).expect("fixture entities");
-        d.render().expect("warm render");
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let frame = d.frame_of[&seed.chrome];
-        let shadow = shadow_before(&comp, &d, frame);
-        let sec = comp.section(shadow).expect("shadow section");
-        let (px, py) = expect::morph_geometry(&d.machine, seed.chrome, "ui.morph.position");
-        let (mw, mh) = expect::morph_geometry(&d.machine, seed.chrome, "ui.morph.size");
-        assert_eq!(
-            sec.position,
-            render::Point::new(px + 3.0, py + 3.0),
-            "fallback derives from ui.morph.position + (3, 3)"
-        );
-        assert_eq!(
-            sec.size,
-            render::Size::new(mw, mh),
-            "fallback ui.morph.size"
-        );
-        assert!(sec.capture.is_empty(), "the shadow captures nothing");
-        let emitted = d.machine.drain_emitted();
-        assert!(
-            !emitted.iter().any(|l| l.contains("surface")),
-            "no surface marker — no diagnostic: {emitted:?}"
-        );
-    }
-
-    #[test]
-    fn chrome_surface_rect_sets_the_shadow_geometry() {
-        // ADR-0190: a screen morph's marked surface rect becomes the shadow's
-        // geometry, translated to frame coordinates and offset (3, 3).
+    fn chrome_shadow_strips_are_click_through_on_both_axes() {
+        // ADR-0260: both exposed strips of the outset L (right and bottom)
+        // capture nothing — presses there fall through to the board plane,
+        // not the shadow and not the chrome frame.
         let mut d = driver();
         let _seed = fixture_entities(&d.machine).expect("fixture entities");
         let morph = add_morph(
             &mut d,
             "ui.screen.root",
-            "fixture.surface",
-            "inset",
+            "fixture.chrome",
+            "chrome",
             40.0,
             50.0,
             100.0,
@@ -5677,125 +5489,46 @@ mod driver_tests {
         d.render().expect("render");
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
+        let plane = d.board_plane_id().expect("plane");
         let frame = d.frame_of[&morph];
         let shadow = shadow_before(&comp, &d, frame);
-        let sec = comp.section(shadow).expect("shadow section");
-        assert_eq!(
-            sec.position,
-            render::Point::new(40.0 + 4.0 + 3.0, 50.0 + 6.0 + 3.0),
-            "morph position + surface frame-local origin + (3, 3)"
-        );
-        assert_eq!(
-            sec.size,
-            render::Size::new(92.0, 68.0),
-            "the surface rect's size, not ui.morph.size"
-        );
-        assert!(sec.capture.is_empty(), "the shadow captures nothing");
-        let canvas = comp.section(d.root_id().expect("root")).expect("root").size;
-        comp.paint(canvas, 2);
-        assert!(comp.take_warnings().is_empty(), "no compositor warnings");
-        let _ = d.machine.drain_emitted();
-    }
-
-    #[test]
-    fn chrome_surface_accumulates_nested_section_offsets() {
-        // ADR-0190: the surface walk accumulates section positions like the
-        // caret hoist — child section (10, 20) + rect (2, 3) = frame-local
-        // (12, 23), then morph position + (3, 3).
-        let mut d = driver();
-        let _seed = fixture_entities(&d.machine).expect("fixture entities");
-        let morph = add_morph(
-            &mut d,
-            "ui.screen.root",
-            "fixture.surface",
-            "nested",
-            100.0,
-            120.0,
-            60.0,
-            60.0,
-        );
-        d.render().expect("render");
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let frame = d.frame_of[&morph];
-        let shadow = shadow_before(&comp, &d, frame);
-        let sec = comp.section(shadow).expect("shadow section");
-        assert_eq!(
-            sec.position,
-            render::Point::new(100.0 + 10.0 + 2.0 + 3.0, 120.0 + 20.0 + 3.0 + 3.0),
-            "nested section offsets accumulate into the shadow origin"
-        );
-        assert_eq!(sec.size, render::Size::new(20.0, 30.0));
-        let _ = d.machine.drain_emitted();
-    }
-
-    #[test]
-    fn chrome_surface_inherits_corner_radius_through_inline_shadow_style() {
-        // ADR-0190: the shadow composes the machinery fill/dither with the
-        // surface's corner_radius — from a stored style ref or an inline map
-        // — and never leaks the surface's fill or stroke.
-        for (mode, expected_radius) in [("rounded", (4.0, 4.0)), ("inline_round", (6.0, 6.0))] {
-            let mut d = driver();
-            let _seed = fixture_entities(&d.machine).expect("fixture entities");
-            let morph = add_morph(
-                &mut d,
-                "ui.screen.root",
-                "fixture.surface",
-                mode,
-                60.0,
-                70.0,
-                100.0,
-                80.0,
-            );
-            d.render().expect("render");
-            let mut comp = Compositor::new();
-            comp.apply_log(d.log());
-            let frame = d.frame_of[&morph];
-            let shadow = shadow_before(&comp, &d, frame);
-            let sec = comp.section(shadow).expect("shadow section");
-            assert_eq!(
-                sec.position,
-                render::Point::new(60.0 + 3.0, 70.0 + 3.0),
-                "{mode}: full-frame surface geometry"
-            );
-            assert_eq!(sec.size, render::Size::new(100.0, 80.0));
-            let style_id = shadow_rect_style(&comp, shadow);
-            match comp.style(style_id).expect("the shadow style uploads") {
-                render::Style::Rect(rs) => {
-                    assert_eq!(
-                        rs.corner_radius,
-                        Some(expected_radius),
-                        "{mode}: the surface radius is inherited"
-                    );
-                    assert_eq!(
-                        rs.fill_color,
-                        Some(render::Color::Foreground),
-                        "{mode}: the shadow fill stays machinery-owned"
-                    );
-                    assert_eq!(rs.stroke_color, None, "{mode}: no surface stroke leaks");
-                    assert!(
-                        rs.fill_pattern.is_some(),
-                        "{mode}: the dither stays mounted"
-                    );
-                }
-                other => panic!("{mode}: a shadow rect style, got {other:?}"),
-            }
-            let _ = d.machine.drain_emitted();
+        let (fx, fy, fw, fh) = {
+            let f = comp.section(frame).expect("frame");
+            (f.position.x, f.position.y, f.size.w, f.size.h)
+        };
+        let s = render::RESIZE_RING_STROKE;
+        let outset = render::CHROME_SHADOW_OUTSET;
+        for (name, pt) in [
+            (
+                "right strip",
+                render::Point::new(fx + fw + s + outset / 2.0, fy + fh / 2.0),
+            ),
+            (
+                "bottom strip",
+                render::Point::new(fx + fw / 2.0, fy + fh + s + outset / 2.0),
+            ),
+        ] {
+            let hit = comp.pointer_down(pt);
+            assert_ne!(hit, Some(shadow), "{name}: the shadow never captures");
+            assert_ne!(hit, Some(frame), "{name}: the strip is outside the frame");
+            assert_eq!(hit, Some(plane), "{name}: the press falls to the plane");
+            comp.pointer_up(pt);
+            comp.take_events();
         }
     }
 
     #[test]
-    fn chrome_multiple_surfaces_fall_back_with_a_diagnostic() {
-        // ADR-0190: more than one marked rect casts neither winner — the
-        // shadow falls back to ui.morph.size and the containment channel
-        // records why.
+    fn chrome_shadow_never_paints_behind_the_frame() {
+        // ADR-0260: the band rects lie outside the frame interior, so an
+        // unpainted view region (the fixture slider draws no background)
+        // shows the themed backdrop — no dither stripe bleeds through.
         let mut d = driver();
         let _seed = fixture_entities(&d.machine).expect("fixture entities");
         let morph = add_morph(
             &mut d,
             "ui.screen.root",
-            "fixture.surface",
-            "multi",
+            "fixture.slider",
+            "slider",
             40.0,
             50.0,
             100.0,
@@ -5806,103 +5539,87 @@ mod driver_tests {
         comp.apply_log(d.log());
         let frame = d.frame_of[&morph];
         let shadow = shadow_before(&comp, &d, frame);
+        let (fx, fy, fw, fh) = {
+            let f = comp.section(frame).expect("frame");
+            (f.position.x, f.position.y, f.size.w, f.size.h)
+        };
+        // No band overlaps the frame's half-open interior.
+        let ops = comp.section_ops(shadow).expect("shadow ops");
         let sec = comp.section(shadow).expect("shadow section");
-        assert_eq!(
-            sec.position,
-            render::Point::new(40.0 + 3.0, 50.0 + 3.0),
-            "multi-surface degrades to the morph frame"
+        for op in ops {
+            let render::DrawOp::Rect { position, size, .. } = op else {
+                panic!("a shadow band is a rect op, got {op:?}");
+            };
+            // Both are root children: the band's absolute bounds are the
+            // section's offset plus the band's section-local position.
+            let bx0 = sec.position.x + position.x;
+            let by0 = sec.position.y + position.y;
+            let overlaps_x = bx0 < fx + fw && bx0 + size.w > fx;
+            let overlaps_y = by0 < fy + fh && by0 + size.h > fy;
+            assert!(
+                !(overlaps_x && overlaps_y),
+                "a shadow band overlaps the frame interior: {op:?} at ({bx0}, {by0})"
+            );
+        }
+        // Paint: the unpainted interior is all backdrop, no dither.
+        let canvas = comp.section(d.root_id().expect("root")).expect("root").size;
+        let fb = comp.paint(canvas, 1);
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let slot = expect::theme_slot(
+            &d.machine,
+            expect::screen_theme(&d.machine, screen),
+            "color.background",
         );
-        assert_eq!(sec.size, render::Size::new(100.0, 80.0));
-        let emitted = d.machine.drain_emitted();
-        assert!(
-            emitted
-                .iter()
-                .any(|l| l.contains("2 ui.rect.surface rects")),
-            "the count names the degradation: {emitted:?}"
-        );
-        assert!(
-            emitted
-                .iter()
-                .any(|l| l.contains("falls back to ui.morph.size")),
-            "the fallback is stated: {emitted:?}"
-        );
+        let backdrop = [slot.r, slot.g, slot.b, (slot.a * 255.0).round() as u8];
+        for (name, x, y) in [
+            ("top-left", fx + 5.0, fy + 5.0),
+            ("center", fx + fw / 2.0, fy + fh / 2.0),
+            ("bottom-right", fx + fw - 5.0, fy + fh - 5.0),
+            ("bottom stripe", fx + fw / 2.0, fy + fh - 1.0),
+        ] {
+            assert_eq!(
+                fb.pixel(x as u32, y as u32),
+                Some(backdrop),
+                "{name}: the unpainted frame interior shows the backdrop, not shadow dither"
+            );
+        }
+        let _ = d.machine.drain_emitted();
     }
 
     #[test]
-    fn chrome_malformed_surface_falls_back_with_a_diagnostic() {
-        // ADR-0190: the marker value is ok(); anything else is malformed —
-        // the frame still renders, the shadow falls back, containment reports.
-        let mut d = driver();
-        let _seed = fixture_entities(&d.machine).expect("fixture entities");
-        let morph = add_morph(
-            &mut d,
-            "ui.screen.root",
-            "fixture.surface",
-            "malformed",
-            40.0,
-            50.0,
-            100.0,
-            80.0,
-        );
-        d.render().expect("render");
-        let mut comp = Compositor::new();
-        comp.apply_log(d.log());
-        let frame = d.frame_of[&morph];
-        let shadow = shadow_before(&comp, &d, frame);
-        let sec = comp.section(shadow).expect("shadow section");
-        assert_eq!(
-            sec.position,
-            render::Point::new(40.0 + 3.0, 50.0 + 3.0),
-            "malformed surface degrades to the morph frame"
-        );
-        assert_eq!(sec.size, render::Size::new(100.0, 80.0));
-        let emitted = d.machine.drain_emitted();
-        assert!(
-            emitted
-                .iter()
-                .any(|l| l.contains("malformed ui.rect.surface")),
-            "the malformed marker is diagnosed: {emitted:?}"
-        );
-    }
-
-    #[test]
-    fn board_morph_ignores_the_surface_marker_silently() {
-        // ADR-0190: board-parented morphs never get shadows and ignore the
-        // marker — even a multi-surface tree casts nothing and logs nothing.
-        let mut d = driver();
-        let seed = fixture_entities(&d.machine).expect("fixture entities");
-        let morph = add_morph(
-            &mut d,
-            "fixture.board",
-            "fixture.surface",
-            "multi",
-            24.0,
-            24.0,
-            60.0,
-            40.0,
-        );
-        d.render().expect("render");
+    fn board_morphs_get_no_shadow_even_in_select_mode() {
+        // ADR-0260: the chrome-only gate — board morphs get the bar and
+        // ring in select mode but never a shadow section.
+        let (mut d, _seed, _ids) = select_mode_fixture();
+        arm_select_mode(&mut d, &_seed);
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
         let plane = d.board_plane_id().expect("plane");
         let plane_kids = comp.section(plane).expect("plane").children.clone();
         assert_eq!(
             plane_kids.len(),
-            expect::child_morph_count(&d.machine, seed.board),
-            "one frame per board morph, no shadow sections"
+            d.board_morphs.len() * 3,
+            "each board morph is bar, frame, ring — no shadow section"
         );
-        assert!(
-            plane_kids.contains(&d.frame_of[&morph]),
-            "the board morph still renders its frame"
-        );
-        assert!(
-            plane_kids.iter().all(|k| d.owners.contains_key(k)),
-            "every plane child is a morph frame"
-        );
-        let emitted = d.machine.drain_emitted();
-        assert!(
-            !emitted.iter().any(|l| l.contains("surface")),
-            "board morphs ignore the marker silently: {emitted:?}"
+        for morph in &d.board_morphs {
+            let frame = d.frame_of[morph];
+            let idx = plane_kids
+                .iter()
+                .position(|k| *k == frame)
+                .expect("the board frame is a plane child");
+            let bar = plane_kids[idx - 1];
+            let ring = plane_kids[idx + 1];
+            assert!(comp.captures(bar, "ui.event.moved"), "the bar moves");
+            assert!(comp.captures(ring, "ui.event.resized"), "the ring resizes");
+            assert_ne!(bar, ring);
+        }
+        // Screen chrome still carries its shadow.
+        let root = d.root_id().expect("root");
+        let root_kids = comp.section(root).expect("root").children.clone();
+        assert_eq!(
+            root_kids.len(),
+            5,
+            "plane, the inspector's shadow, bar, frame, ring"
         );
     }
 
