@@ -290,8 +290,10 @@ function panOrigin(anchor) {
 
 /// Page-semantics clamp: origin ∈ [0, max(0, extent − viewport)] per axis
 /// — the same arithmetic `pan_screen`/`pan_embed` run at commit time. The
-/// screen's viewport is the root; an embed's is the window frame inset by
-/// the border on every side (the interior).
+/// plane section's size already includes the interactive scroll slack (half
+/// the viewport / frame interior, ADR-0258), so the pre-clamp agrees with
+/// the machine for free. The screen's viewport is the root; an embed's is
+/// the window frame inset by the border on every side (the interior).
 function clampTarget(anchor, ox, oy) {
   const ew = comp.sectionW(anchor);
   const eh = comp.sectionH(anchor);

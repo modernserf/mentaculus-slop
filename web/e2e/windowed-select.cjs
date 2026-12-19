@@ -82,9 +82,12 @@ const {
 
     // Pan the home board to bring the colors link into the viewport, then
     // body-click it in select mode to reach the color gallery (the color
-    // editor's sliders and fields are then visible in the viewport).
+    // editor's sliders and fields are then visible in the viewport). With
+    // the interactive scroll slack (ADR-0258) the ceiling is past the
+    // content, so wheel to the link's column rather than to max pan (which
+    // would park the link left of the viewport).
     await moveToLogical(page, 200, 200);
-    await page.mouse.wheel(1200, 1200);
+    await page.mouse.wheel(400, 0);
     await sleep(900);
     await waitForSettled(page);
     await waitForRect(page, 'demo.morph.home.link.colors', (q) => q.x >= 0 && q.x < 480 && q.y >= 0 && q.y < 320);

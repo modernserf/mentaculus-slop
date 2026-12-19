@@ -539,6 +539,12 @@ pub struct Driver {
     /// viewport-fixed chrome). On by default; the screenshot manifest's
     /// board carriers turn it off (ADR-0065).
     chrome: bool,
+    /// Whether the assembly pads the board and embed planes by half the
+    /// viewport / frame interior for interactive scrolling (ADR-0258). On
+    /// by default; the screenshot manifest's board carriers turn it off —
+    /// their canvas is the plane itself, so the slack would grow the PNG;
+    /// the screen carriers keep it and clip at the root (byte-identical).
+    scroll_slack: bool,
     /// The screen the assembly presents. `None` — the `ui.screen.root`
     /// singleton (the ordinary posture); set — an alternate screen entity
     /// rendered whole for its golden alone (`ui.screen.root.dark`, the
@@ -781,6 +787,7 @@ impl Driver {
             board_morphs: Vec::new(),
             screen_morphs: Vec::new(),
             chrome: true,
+            scroll_slack: true,
             presented: None,
             root_children: ChildTable::default(),
             owners: std::collections::HashMap::new(),
@@ -867,6 +874,14 @@ impl Driver {
         self.chrome = on;
     }
 
+    /// Sets whether the assembly pads the board and embed planes by the
+    /// interactive scroll slack (half the viewport per axis, ADR-0258). On
+    /// by default; the screenshot manifest's board carriers turn it off so
+    /// their plane-sized canvas keeps the true extent.
+    pub fn set_scroll_slack(&mut self, on: bool) {
+        self.scroll_slack = on;
+    }
+
     /// Presents `screen` instead of the `ui.screen.root` singleton — the
     /// screenshot manifest's alternate screen carriers (`ui.screen.root.dark`,
     /// the dark-theme golden): viewport, theme, board, history, mode, and
@@ -917,6 +932,7 @@ impl Driver {
     /// The render pass body (assembles, invokes, reconciles).
     fn render_pass(&mut self) -> Result<Vec<Message>, String> {
         let render_t0 = crate::perf::phases_enabled().then(std::time::Instant::now);
+        let scroll_slack = self.scroll_slack;
         let m = &mut self.machine;
         let ids = Ids::resolve(m)?;
 
@@ -931,6 +947,8 @@ impl Driver {
             None => id(m, "ui.screen.root")?,
         };
         let size = one_attr(m, screen, ids.screen_size, "ui.screen.size")?;
+        let (vw, vh) = stored_pair(&ids, &size)
+            .ok_or_else(|| "ui.screen.size is not a size value".to_string())?;
         let viewport = size;
         let mut root_props = PropBuilder::new();
         root_props.set(ids.sec_position, geometry(ids.point, 0.0, 0.0));
@@ -1064,11 +1082,19 @@ impl Driver {
                 None => (0.0, 0.0),
             };
             let (ew, eh) = presented_extent(m, &ids, board_id);
-            // The resize rings (ADR-0074) wrap the outermost morphs: in
-            // select mode the plane grows by the stroke so their low/right
-            // bands paint inside the plane's clip. pan_screen pads the pan
-            // clamp to match (the client's pre-clamp reads this plane's
-            // size, so the two arithmetics must agree).
+            // The interactive scroll slack (ADR-0258): half the viewport
+            // per axis, so max pan centers the furthest content edge; the
+            // board-carrier golden path gates it off. The resize rings
+            // (ADR-0074) wrap the outermost morphs: in select mode the
+            // plane grows by the stroke so their low/right bands paint
+            // inside the plane's clip. pan_screen pads the pan clamp to
+            // match (the client's pre-clamp reads this plane's size, so
+            // the two arithmetics must agree).
+            let (slack_x, slack_y) = if scroll_slack {
+                (vw / 2.0, vh / 2.0)
+            } else {
+                (0.0, 0.0)
+            };
             let ring_pad = if select_mode {
                 render::RESIZE_RING_STROKE
             } else {
@@ -1078,7 +1104,7 @@ impl Driver {
             plane.set(ids.sec_position, geometry(ids.point, -ox, -oy));
             plane.set(
                 ids.sec_size,
-                geometry(ids.size, ew + ring_pad, eh + ring_pad),
+                geometry(ids.size, ew + slack_x + ring_pad, eh + slack_y + ring_pad),
             );
             // The plane's capture set (ADR-0055 decision 6): presses begin
             // pan drags (the compositor's grab), scroll commits pan — both
@@ -1107,6 +1133,7 @@ impl Driver {
                 let mut ctx = AssemblyCtx {
                     select_mode,
                     windowed: select_mode,
+                    scroll_slack,
                     selected,
                     ancestors: vec![board_id],
                     path: vec![0],
@@ -1147,6 +1174,7 @@ impl Driver {
             let mut ctx = AssemblyCtx {
                 select_mode,
                 windowed: true,
+                scroll_slack,
                 selected,
                 ancestors: Vec::new(),
                 path: Vec::new(),
@@ -2286,6 +2314,8 @@ struct AssemblyCtx<'a> {
     /// screen-parented morphs in every mode; board morphs in select mode
     /// only; reset to the board posture at embed splices.
     windowed: bool,
+    /// Whether the interactive scroll slack pads the planes (ADR-0258).
+    scroll_slack: bool,
     selected: Option<uuid::Uuid>,
     /// The boards being presented above the current frame, current board
     /// last — an embed whose target is already on the chain cycles.
@@ -2798,6 +2828,17 @@ fn assemble_morph_frame(
         } else {
             let viewport = embed_viewport(m, ids, morph);
             let (ew, eh) = presented_extent(m, ids, sub_board);
+            // The embed's interactive scroll slack (ADR-0258): half the
+            // frame interior per axis, the same arithmetic pan_embed
+            // clamps against and the client pre-clamps from this plane's
+            // size.
+            let interior_w = (w - 2.0 * EMBED_BORDER).max(1.0);
+            let interior_h = (h - 2.0 * EMBED_BORDER).max(1.0);
+            let (slack_x, slack_y) = if ctx.scroll_slack {
+                (interior_w / 2.0, interior_h / 2.0)
+            } else {
+                (0.0, 0.0)
+            };
             // The board-posture reset at an embed splice (ADR-0251): the
             // sub-board's morphs are board layer — windowed in select mode
             // only, regardless of the enclosing layer. The ring pad
@@ -2819,7 +2860,7 @@ fn assemble_morph_frame(
             );
             plane.set(
                 ids.sec_size,
-                geometry(ids.size, ew + ring_pad, eh + ring_pad),
+                geometry(ids.size, ew + slack_x + ring_pad, eh + slack_y + ring_pad),
             );
             let mut kinds = im::OrdMap::new();
             kinds.insert(Value::box_(ids.event_pointer_down, Vec::new()), None);
@@ -4029,10 +4070,12 @@ pub fn repair_palette(m: &mut Machine) -> Result<(), String> {
     Ok(())
 }
 
-/// The pan commit (ADR-0055): the viewport origin is database state —
-/// retracts/asserts `ui.screen.origin` in one transaction, clamped against the
-/// presented board's derived extent minus the viewport (page semantics:
-/// `[0, max(0, extent − size)]` per axis), with the resize precedent's
+/// The pan commit (ADR-0055, amended by ADR-0258): the viewport origin is
+/// database state — retracts/asserts `ui.screen.origin` in one transaction,
+/// clamped against the presented board's derived extent plus half the
+/// viewport per axis minus the viewport (page semantics with scroll slack:
+/// `[0, max(0, (extent + viewport / 2) − viewport)]`, i.e. the furthest
+/// content edge can reach viewport center), with the resize precedent's
 /// no-op suppression (unchanged geometry commits nothing — a same-EAV
 /// retract/assert pair would net to absence). The scroll gesture calls this
 /// from the scroll commit.
@@ -4050,16 +4093,20 @@ pub fn pan_screen(m: &mut Machine, x: f64, y: f64) -> Result<(), String> {
     let (max_x, max_y) = match &board {
         Some(b) => {
             let (ew, eh) = presented_extent(m, &ids, ref_of(b));
-            // The resize rings (ADR-0074) pad the plane in select mode (the
-            // outermost rings paint inside it): the pan clamp pads to match,
-            // so the last ring band is reachable at max pan and the client's
-            // pre-clamp — which reads the plane's size — agrees.
+            // The interactive scroll slack (ADR-0258) and the select-mode
+            // resize rings (ADR-0074) pad the plane: the pan clamp pads to
+            // match, so the furthest content edge can reach viewport center
+            // and the last ring band is reachable at max pan — the client's
+            // pre-clamp, which reads the plane's size, agrees.
             let pad = if select_mode(m)? {
                 render::RESIZE_RING_STROKE
             } else {
                 0.0
             };
-            ((ew + pad - vw).max(0.0), (eh + pad - vh).max(0.0))
+            (
+                (ew + vw / 2.0 + pad - vw).max(0.0),
+                (eh + vh / 2.0 + pad - vh).max(0.0),
+            )
         }
         None => (0.0, 0.0),
     };
@@ -4084,14 +4131,15 @@ pub fn pan_screen(m: &mut Machine, x: f64, y: f64) -> Result<(), String> {
     Ok(())
 }
 
-/// The embed pan commit (ADR-0104 decision 4): `pan_screen`'s clamped
-/// commit one level down — retract/assert `ui.board.viewport` on the embed
-/// morph in one transaction, clamped against the sub-board's derived extent
-/// minus the frame interior (page semantics: `[0, max(0, extent −
-/// interior)]` per axis; no auto-clamp on content shrink), with the resize
-/// precedent's no-op suppression and the select-mode ring pad. Viewport
-/// state is database state: it survives reload, replays across windows,
-/// and rides the ordinary log.
+/// The embed pan commit (ADR-0104 decision 4, amended by ADR-0258):
+/// `pan_screen`'s clamped commit one level down — retract/assert
+/// `ui.board.viewport` on the embed morph in one transaction, clamped
+/// against the sub-board's derived extent plus half the frame interior per
+/// axis minus the interior (page semantics with scroll slack: `[0, max(0,
+/// (extent + interior / 2) − interior)]` per axis; no auto-clamp on content
+/// shrink), with the resize precedent's no-op suppression and the
+/// select-mode ring pad. Viewport state is database state: it survives
+/// reload, replays across windows, and rides the ordinary log.
 pub fn pan_embed(m: &mut Machine, embed_morph: uuid::Uuid, x: f64, y: f64) -> Result<(), String> {
     use crate::db::Op;
     let ids = Ids::resolve(m)?;
@@ -4106,8 +4154,8 @@ pub fn pan_embed(m: &mut Machine, embed_morph: uuid::Uuid, x: f64, y: f64) -> Re
     } else {
         0.0
     };
-    let max_x = (ew + pad - interior_w).max(0.0);
-    let max_y = (eh + pad - interior_h).max(0.0);
+    let max_x = (ew + interior_w / 2.0 + pad - interior_w).max(0.0);
+    let max_y = (eh + interior_h / 2.0 + pad - interior_h).max(0.0);
     let new = geometry(ids.point, x.clamp(0.0, max_x), y.clamp(0.0, max_y));
     let old = m
         .checkout
@@ -4304,6 +4352,10 @@ pub(crate) fn render_board(
 ) -> Result<(Vec<Message>, u64, Vec<String>), String> {
     let mut driver = Driver::new(machine);
     driver.set_chrome(false);
+    // The golden's canvas is the plane itself, so the interactive scroll
+    // slack would grow the PNG; the board-carrier path keeps the true extent
+    // (ADR-0258). The screen carriers keep the slack and clip at the root.
+    driver.set_scroll_slack(false);
     let ids = Ids::resolve(&driver.machine)?;
     let screen = id(&driver.machine, "ui.screen.root")?;
     present_board(&mut driver, &ids, screen, board, "screenshot board carrier")?;
@@ -5041,8 +5093,8 @@ mod driver_tests {
         // The scroll commit path end to end (ADR-0055 decision 6): routed
         // to the plane, driver-handled — pan_screen clamps and commits —
         // and the next render moves the plane. The fixture board is
-        // pannable by construction (its far marker extends the extent past
-        // the 480×354 viewport: max pan (0, 56)).
+        // pannable by construction (its far marker gives extent (410, 410)
+        // over the 480×354 viewport: padded max pan (170, 233), ADR-0258).
         let mut d = driver();
         let seed = fixture_entities(&d.machine).expect("fixture entities");
         d.render().expect("warm render");
@@ -5055,7 +5107,7 @@ mod driver_tests {
             })
             .expect("delivery runs");
         assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
-        assert_eq!(origin_of(&d), (0.0, 40.0), "clamped to the extent");
+        assert_eq!(origin_of(&d), (156.0, 40.0), "within the padded ceiling");
         let deltas = d.render().expect("render");
         assert!(!deltas.is_empty(), "the pan moved the plane");
 
@@ -5065,7 +5117,7 @@ mod driver_tests {
             kind: EventKind::Scrolled(render::Point::new(9999.0, -3.0)),
         })
         .expect("delivery runs");
-        assert_eq!(origin_of(&d), (0.0, 0.0));
+        assert_eq!(origin_of(&d), (170.0, 0.0));
 
         // Presses and moves on the plane drop (machinery, no handler).
         let dropped = d
@@ -5087,7 +5139,7 @@ mod driver_tests {
             })
             .expect("delivery runs");
         assert!(matches!(delivered, Delivery::Delivered(1)), "{delivered:?}");
-        assert_eq!(origin_of(&d), (0.0, 0.0), "no pan");
+        assert_eq!(origin_of(&d), (170.0, 0.0), "no pan");
 
         // The emitted scene routes: the plane captures presses and scroll
         // (the client's gesture engine reads exactly this).
@@ -5119,14 +5171,30 @@ mod driver_tests {
     #[test]
     fn pans_clamped_to_the_derived_extent() {
         // The fixture board's extent is the far marker's box → (410, 410);
-        // viewport 480×354, so the clamp is (0, 56). Page semantics: origin
-        // clamps to [0, extent − size] per axis (ADR-0055).
+        // viewport 480×354, so the interactive scroll slack is (240, 177)
+        // and the clamp ceiling is (410 + 240 − 480, 410 + 177 − 354) =
+        // (170, 233) (ADR-0055 amended by ADR-0258). The plane carries the
+        // same padded extent, and the client's pre-clamp reads it.
         let mut d = driver();
         let seed = fixture_entities(&d.machine).expect("fixture entities");
         d.render().expect("warm render");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let plane_sec = comp
+            .section(d.board_plane_id().expect("plane"))
+            .expect("plane section");
+        assert_eq!(
+            (plane_sec.size.w, plane_sec.size.h),
+            (410.0 + 240.0, 410.0 + 177.0),
+            "the plane is the extent plus half the viewport per axis"
+        );
 
         pan_screen(&mut d.machine, 1000.0, 1000.0).expect("pan commits");
-        assert_eq!(origin_of(&d), (0.0, 56.0), "clamped to the extent");
+        assert_eq!(
+            origin_of(&d),
+            (170.0, 233.0),
+            "clamped to the padded extent"
+        );
         pan_screen(&mut d.machine, -50.0, -1.0).expect("pan commits");
         assert_eq!(origin_of(&d), (0.0, 0.0), "clamped to the floor");
 
@@ -5928,12 +5996,13 @@ mod driver_tests {
             stored_pair(&ids, &v).expect("a point")
         };
 
-        // Browse: the clamp is the raw extent (page semantics).
+        // Browse: the clamp is the extent plus half the viewport per axis
+        // (page semantics with scroll slack, ADR-0258).
         pan_screen(&mut d.machine, 10_000.0, 10_000.0).expect("browse pan");
         assert_eq!(
             origin(&d),
-            ((ew - vw).max(0.0), (eh - vh).max(0.0)),
-            "browse clamps to the morph bounding box"
+            ((ew + vw / 2.0 - vw).max(0.0), (eh + vh / 2.0 - vh).max(0.0)),
+            "browse clamps to the padded morph bounding box"
         );
 
         // Select: the ring stroke pads both the plane and the clamp.
@@ -5954,8 +6023,8 @@ mod driver_tests {
         assert_eq!(
             origin(&d),
             (
-                (ew + render::RESIZE_RING_STROKE - vw).max(0.0),
-                (eh + render::RESIZE_RING_STROKE - vh).max(0.0)
+                (ew + vw / 2.0 + render::RESIZE_RING_STROKE - vw).max(0.0),
+                (eh + vh / 2.0 + render::RESIZE_RING_STROKE - vh).max(0.0)
             ),
             "select mode pads the clamp by the stroke"
         );
@@ -7247,12 +7316,19 @@ mod driver_tests {
             !d.owners.contains_key(&nested),
             "the nested plane is machinery's"
         );
-        // the frame position is stored, the nested plane inset − viewport
+        // the frame position is stored, the nested plane inset − viewport;
+        // its size is the extent (550×400) plus half the frame interior
+        // (158×118 → 79×59) of scroll slack (ADR-0258).
         let plane_sec = comp.section(nested).expect("plane");
         assert_eq!(
             plane_sec.position,
             render::Point::new(1.0, 1.0),
             "inset − (0, 0)"
+        );
+        assert_eq!(
+            (plane_sec.size.w, plane_sec.size.h),
+            (550.0 + 79.0, 400.0 + 59.0),
+            "the nested plane carries the interior slack"
         );
         let fs = comp.section(frame).expect("frame");
         assert_eq!(
@@ -7290,12 +7366,18 @@ mod driver_tests {
             "the press grabbed the nested plane"
         );
         // past the frame's right edge — the sub-frame's bounds still cover
-        // the point, the frame's clip does not: nothing routes.
+        // the point, the frame's clip cuts the nested plane; the point falls
+        // through to the host plane (whose scroll slack now covers the dead
+        // space past the host content).
         let outside = comp.hit_test(
             render::Point::new(fx + fw + 10.0, fy + fh / 2.0),
             "ui.event.pointer.down",
         );
-        assert!(outside.is_none(), "the ancestor clip cuts the nested plane");
+        assert_eq!(
+            outside.map(|f| f.id),
+            d.board_plane_id(),
+            "the ancestor clip cuts the nested plane to the host plane"
+        );
         // and the paint agrees: the pixel just outside the frame is backdrop
         let canvas = comp.section(d.root_id().expect("root")).expect("root").size;
         let fb = comp.paint(canvas, 1);
@@ -7314,15 +7396,16 @@ mod driver_tests {
 
     #[test]
     fn embed_scroll_commits_the_viewport_clamped() {
-        // ADR-0104 decision 4: the nested plane's scroll commit pans that
-        // embed — `pan_embed` clamps against the sub-board's extent minus
-        // the frame interior, no-ops on unchanged geometry, and does not
-        // auto-clamp the stored value when the content shrinks.
+        // ADR-0104 decision 4 (amended by ADR-0258): the nested plane's
+        // scroll commit pans that embed — `pan_embed` clamps against the
+        // sub-board's extent plus half the frame interior per axis minus the
+        // interior, no-ops on unchanged geometry, and does not auto-clamp
+        // the stored value when the content shrinks.
         let mut d = driver();
         let (embed, _sub, inner) = embed_rig(&mut d);
         let ids = Ids::resolve(&d.machine).expect("ids");
         let nested = comp_nested_plane(&d, embed);
-        // extent (550, 400), interior (158, 118) → max (392, 282)
+        // extent (550, 400), interior (158, 118), slack (79, 59) → max (471, 341)
         d.deliver(&render::Event {
             section: nested,
             kind: render::EventKind::Scrolled(render::Point::new(500.0, 400.0)),
@@ -7339,7 +7422,7 @@ mod driver_tests {
                 .expect("the viewport committed");
             stored_pair(&ids, &v).expect("a point")
         };
-        assert_eq!(read(&d), (392.0, 282.0), "clamped to the page");
+        assert_eq!(read(&d), (471.0, 341.0), "clamped to the padded page");
         d.deliver(&render::Event {
             section: nested,
             kind: render::EventKind::Scrolled(render::Point::new(50.0, 60.0)),
@@ -7372,7 +7455,8 @@ mod driver_tests {
             )
             .expect("the shrink");
         assert_eq!(read(&d), (50.0, 60.0), "no auto-clamp on shrink");
-        // and the next commit clamps against the new extent (410×310)
+        // and the next commit clamps against the new padded extent
+        // (410×310 + slack (79, 59) − interior (158, 118) → (331, 251))
         d.deliver(&render::Event {
             section: nested,
             kind: render::EventKind::Scrolled(render::Point::new(500.0, 400.0)),
@@ -7381,8 +7465,8 @@ mod driver_tests {
         .delivered_or_panic();
         assert_eq!(
             read(&d),
-            (252.0, 192.0),
-            "clamped against the shrunken page"
+            (331.0, 251.0),
+            "clamped against the shrunken padded page"
         );
         // other kinds drop on the plane, as on the base plane
         let dropped = d

@@ -90,8 +90,9 @@ const {
 
     // Drag-pan: press on empty board (the plane wins the press), drag with
     // provisional feedback, release — one semantic commit. Against the
-    // wheel's direction: that row pushed the origin to its clamp, so this
-    // drag must move the page back (the clamp floor is real state).
+    // wheel's direction: that row moved the origin down, so this drag must
+    // move the page back (the clamp floor is real state; the interactive
+    // scroll slack widens the far ceiling, ADR-0258).
     const beforeDrag = await canvasData(page1);
     await moveToLogical(page1, 300, 30);
     await page1.mouse.down();
