@@ -349,6 +349,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#18125cab0e0a — Inner-scrolling regions and the scroll-offset vocabulary](backlog/18125cab0e0a-inner-scrolling-experience.md)
 - [#6df006a61586 — Move the entity editor's action bar into inspector controls](backlog/6df006a61586-entity-editor-inspector-bar.md)
 - [#2f77a0446d1a — Text clipboard copy/cut and modifier-chord forwarding](backlog/2f77a0446d1a-text-clipboard-chords.md)
+- [#11420cbb9e00 — The inspector's fixed-pane shrink and the mid-slot question](backlog/11420cbb9e00-pane-shrink-mid-slot.md)
 
 ### Decided, not built
 
@@ -381,6 +382,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#a9db5b59d14c — The bitmap resize form and bitmap.blit content transforms](backlog/a9db5b59d14c-bitmap-resize-form.md)
 - [#3a91096fcdc6 — Palette authoring and swappable rgba8 palettes](backlog/3a91096fcdc6-palette-authoring.md)
 - [#1ae114b06ae4 — Window chrome remainder: close box, z-order controls, and cursor affordances](backlog/1ae114b06ae4-window-chrome-remainder.md)
+- [#cfa020ef6d80 — The inspector pane's post-commit fit pass](backlog/cfa020ef6d80-inspector-fit-pass.md)
 
 ### Dormant — reopen on trigger
 

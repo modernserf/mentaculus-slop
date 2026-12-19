@@ -70,3 +70,4 @@ reserve numbers.
 | 0254-0256 | type-boards | 2026-12-19 |
 | 0257-0259 | ui-revisions | 2026-12-19 |
 | 0260-0260 | outset-shadows | 2026-12-19 |
+| 0261-0263 | inspector-fit | 2026-12-19 |
