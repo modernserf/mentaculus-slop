@@ -329,6 +329,11 @@ The backlog is the single home for work not yet done — both undecided question
 - [#53ca7e9d13d1 — Bitmap editor eyedropper](backlog/53ca7e9d13d1-bitmap-eyedropper.md)
 - [#986c9d4ac6ca — The opt-in .mnt spelling normalizer](backlog/986c9d4ac6ca-spelling-normalizer.md)
 - [#ac4fdc251475 — DB-resident source formatting and editor format commands](backlog/ac4fdc251475-source-format-command.md)
+- [#7fd125ee7bd3 — Doc layout source map: selectable rich docs and value drop targets](backlog/7fd125ee7bd3-doc-layout-source-map.md)
+- [#3b636c2883bd — Structured-text editing for db.doc: edit model and operations](backlog/3b636c2883bd-structured-text-editing.md)
+- [#18125cab0e0a — Inner-scrolling regions and the scroll-offset vocabulary](backlog/18125cab0e0a-inner-scrolling-experience.md)
+- [#6df006a61586 — Move the entity editor's action bar into inspector controls](backlog/6df006a61586-entity-editor-inspector-bar.md)
+- [#2f77a0446d1a — Text clipboard copy/cut and modifier-chord forwarding](backlog/2f77a0446d1a-text-clipboard-chords.md)
 
 ### Decided, not built
 
