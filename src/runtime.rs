@@ -10,8 +10,9 @@
 //! `ui.screen.root` singleton: `ui.screen.size` the viewport, `ui.screen.origin` the
 //! pan position, `ui.screen.board` the presented board). The root's first child
 //! is the machinery-made **board plane section** — positioned at
-//! −`ui.screen.origin`, sized to the board's derived extent (the bounding box
-//! over its morphs' geometry, ADR-0055) — and each morph presented on the
+//! −`ui.screen.origin`, sized to the board's derived extent plus the
+//! interactive scroll slack (half the viewport per axis, ADR-0055/ADR-0258;
+//! the board-carrier golden path gates the slack off) — and each morph presented on the
 //! board gets a machinery-made **frame section** under it — position/size
 //! converted from the morph's stored stdlib `point`/`size` geometry,
 //! capturing nothing — with the view invocation's tree spliced as its
@@ -1059,9 +1060,10 @@ impl Driver {
             Vec::new()
         };
 
-        // The board plane section (ADR-0055): positioned at −ui.screen.origin,
-        // sized to the derived extent (the bounding box over the board's
-        // morphs — boards carry no stored geometry). Pan moves one section;
+        // The board plane section (ADR-0055, amended by ADR-0258): positioned
+        // at −ui.screen.origin, sized to the derived extent (the bounding box
+        // over the board's morphs — boards carry no stored geometry) plus the
+        // interactive scroll slack where enabled. Pan moves one section;
         // the frames keep their stored coordinates. An absent board renders
         // an empty scene (no plane). The plane is machinery's — root child
         // 0, ahead of the chrome's shadow/frame pairs (ADR-0057). The plane
@@ -5158,9 +5160,8 @@ mod driver_tests {
             Some(plane),
         );
         assert_eq!(comp.take_events().len(), 1, "the plane captures scroll");
-        // Dead space — past the plane's extent, clear of every section —
-        // falls to the plane as the client's fallback (the extent is the
-        // content box; the scroll surface is the viewport).
+        // Dead board space — clear of every section — still routes to the
+        // plane as the client's fallback (the scroll surface is the viewport).
         comp.scroll_commit(
             render::Point::new(400.0, 250.0),
             render::Point::new(1.0, 1.0),

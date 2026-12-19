@@ -1379,11 +1379,12 @@ canvas.addEventListener(
     clearTimeout(pan.wheelTimer);
     pan.wheelTimer = setTimeout(() => {
       if (!comp || pan.dragging || !pan.lastTarget) return;
-      // The gesture's own anchor as fallback: a wheel past the content's
-      // extent (dead space — the extent is the content box, the scroll
-      // surface the viewport/interior) still scrolls that plane; an
-      // overlay that captures the wildcard still blocks (the hit-test
-      // finds it, the fallback never fires).
+      // The gesture's own anchor as fallback: a wheel over dead space
+      // outside the plane's padded bounds still scrolls that plane (the
+      // plane section's size carries the interactive scroll slack, ADR-0258;
+      // the scroll surface is the viewport/interior); an overlay that
+      // captures the wildcard still blocks (the hit-test finds it, the
+      // fallback never fires).
       comp.scrollCommit(pan.lastX, pan.lastY, pan.lastTarget[0], pan.lastTarget[1], pan.lastAnchor);
       pan.commitPending = true;
       flushEvents();

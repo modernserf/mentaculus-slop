@@ -48,4 +48,4 @@ Charter (seeded from triage in the primary workspace): three UI revisions draini
 - `src/runtime.rs` — `window_label`, the `Ids` field, the four padded extent consumers, tests. `mnt/stdlib/ui.mnt` — `ui.doc.style.caption()`. `mnt/demo.mnt` — the caption overrides. `docs/screenshots/` — re-blessed goldens. `web/e2e/` — scroll assertions, if the verification requires.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/ui-revisions.md` is this charter (status recorded at merge).
 
-Status: triaged 2026-12-20; in progress.
+Status: merged into main on 2026-12-19.

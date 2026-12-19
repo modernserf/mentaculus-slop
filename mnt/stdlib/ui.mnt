@@ -303,6 +303,7 @@ ui.board.export.walk(
 )
 
 // Refs: adr/0104-the-embed.md (ADR-0104)
+//   adr/0258-pan-scroll-slack.md (ADR-0258)
 ui.board.viewport(
     db.id("01a257a1-0000-7000-8000-000000000001")
     db.doc([
@@ -316,7 +317,7 @@ ui.board.viewport(
             " embed morph as extra data"
             ". Absent reads as the declared default (0, 0) through "
             text.link(ui.view.param.of())
-            " -- the assembly resolves the same clause. The commit is machinery's: scroll or empty-drag over the embed pans the embed, the driver retracting/asserting the viewport in one transaction, clamped against the sub-board's derived extent minus the frame interior -- page semantics one level down, no auto-clamp on content shrink."
+            " -- the assembly resolves the same clause. The commit is machinery's: scroll or empty-drag over the embed pans the embed, the driver retracting/asserting the viewport in one transaction, clamped against the sub-board's derived extent plus half the frame interior per axis minus the interior -- page semantics one level down with scroll slack (ADR-0258), no auto-clamp on content shrink."
         ])
     ])
     db.schema(db.attr())
@@ -10771,6 +10772,7 @@ ui.screen.of(
 )
 
 // Refs: adr/0055-board-plane-viewport-pan.md (ADR-0055)
+//   adr/0258-pan-scroll-slack.md (ADR-0258)
 ui.screen.origin(
     db.id("01a20942-c780-77f2-b595-01eb504e4f24")
     db.doc([
@@ -10778,7 +10780,7 @@ ui.screen.origin(
             "The pan position: the board coordinate at the viewport's top-left as a "
             text.code("point()")
             " value -- the display driver positions the board plane section at its negation, so panning moves one section"
-            ". Database state: a command re-points it, clamped against the presented board's derived extent minus the viewport; the reset-to-(0, 0) rides board-link navigation. Required on the screen."
+            ". Database state: a command re-points it, clamped against the presented board's derived extent plus half the viewport per axis minus the viewport (the interactive scroll slack, ADR-0258); the reset-to-(0, 0) rides board-link navigation. Required on the screen."
         ])
     ])
     db.schema(db.attr())
