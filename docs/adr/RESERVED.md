@@ -73,3 +73,4 @@ reserve numbers.
 | 0261-0263 | inspector-fit | 2026-12-19 |
 | 0265-0267 | undo-grouping | 2026-12-19 |
 | 0268-0269 | mode-audit | 2026-12-20 |
+| 0270-0271 | param-inspector | 2026-12-20 |
