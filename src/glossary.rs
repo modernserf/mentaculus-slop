@@ -714,7 +714,7 @@ pub fn load_sources_into(
     // has one to give — the REPL's `:load` stamps the loaded path (the
     // boundary-internal write path, ADR-0049 decisions 3/5); engine-internal
     // loads (tests, doc fixtures) carry none, absence being the marker.
-    db.transact_stamped(checkout, command, datoms, stamp)
+    db.transact_stamped(checkout, command, None, datoms, stamp)
         .map_err(LoadError::Transact)?;
     Ok(LoadSummary {
         entities_minted: minted,
@@ -3688,9 +3688,11 @@ splat.param(
         );
         // ADR-0226/0227/0228/0229: the theme2 encoding, bitmap-editor
         // controls, and palette test attrs move the measured envelope to
-        // ~113.1k; the budget carries ~10% headroom.
+        // ~113.1k; ADR-0265/0266/0267 add the group undo, span, burst-helper,
+        // and editor-grouping tests, moving it to ~134k. The budget carries
+        // ~15% headroom.
         assert!(
-            counts.solver_steps <= 125_000,
+            counts.solver_steps <= 160_000,
             "the glossary test attrs exceeded their step budget: {counts:?}"
         );
         assert!(!outcomes.is_empty(), "the glossary carries no test attrs");

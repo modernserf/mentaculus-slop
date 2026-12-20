@@ -55,4 +55,4 @@ ADR-0264 (`docs/adr/0264-undo-grouping.md`) decides the design. What is left is 
 - `src/idents.rs`, `src/db.rs`, `src/interp/builtins.rs`, `src/interp/machine.rs`, `src/runtime.rs`, and tests as the implementation demands; `web/mentaculus_core.wasm` rebuilt when native code changes.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/undo-grouping.md` is this charter (status recorded at merge).
 
-Status: active.
+Status: merged into main on 2026-12-20.

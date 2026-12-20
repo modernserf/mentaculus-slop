@@ -4259,7 +4259,18 @@ string.editor(
             sc
             column
         )
-        db.command.execute(_, string.editor.edit(morph, nb, nc, na, nsc, ncol))
+        uuid.now(fresh)
+        ui.field.burst.token(
+            token
+            _phase
+            morph
+            string.editor.buffer()
+            s
+            nb
+            [b, v]:: b = v end
+            fresh
+        )
+        db.command.execute(_, string.editor.edit(morph, nb, nc, na, nsc, ncol), token)
     end
 
     // lint:allow splat-idiom
@@ -7748,7 +7759,18 @@ value.editor(
                 event
                 ui.input.headline.text()
             )
-            db.command.execute(_, value.editor.edit(morph, nb, nc, na))
+            uuid.now(fresh)
+            ui.field.burst.token(
+                token
+                _phase
+                morph
+                value.editor.buffer()
+                s
+                nb
+                [b, v]:: b = v end
+                fresh
+            )
+            db.command.execute(_, value.editor.edit(morph, nb, nc, na), token)
         end
     end
 
@@ -7813,6 +7835,43 @@ value.editor(
         db.command.execute(_, value.editor.submit(ed2))
         test.ok(db.datom(ui.morph.value(sel, "beta")))
         test.ok(db.datom(value.editor.buffer(ed2, "\"beta\"")))
+    end
+
+    // lint:allow splat-idiom
+    test("text edits group as deterministic word bursts with caret joins")::
+        uuid.now(e)
+        db.transact(
+            _
+            [
+                [e, ui.morph.value(), 42]
+                [e, ui.morph.view(), value.editor()]
+                [e, ui.morph.size(), size(260.0, 22.0)]
+            ]
+        )
+        list.length(n0, @db.tx.log())
+        test.deliver(e, ui.event.pointer.down(point(20.0, 10.0)))
+        test.deliver(e, ui.event.key("1", {}))
+        test.deliver(e, ui.event.key("2", {}))
+        test.deliver(e, ui.event.key(" ", {}))
+        test.deliver(e, ui.event.key("x", {}))
+        test.deliver(e, ui.event.key("y", {}))
+        test.deliver(e, ui.event.key("arrow_left", {}))
+        test.deliver(e, ui.event.key("z", {}))
+        test.deliver(e, ui.event.key("backspace", {}))
+        db.tx.log(txs)
+        list.length(n1, txs)
+        evt = [t for range.to(k, n0, n1), list.at(t, txs, k)]
+        gs = [g for list.member(t, evt), db.datom(db.tx.group(t, g))]
+        list.length(9, gs)
+        [g0, g1, g2, g3, g4, g5, g6, g7, g8] = gs
+        test.eq(g0, g1)
+        test.eq(g0, g2)
+        test.eq(g0, g3)
+        test.fail(g4 = g0)
+        test.eq(g4, g5)
+        test.eq(g4, g6)
+        test.fail(g7 = g4)
+        test.fail(g8 = g7)
     end
 )
 

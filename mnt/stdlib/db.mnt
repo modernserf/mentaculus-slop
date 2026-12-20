@@ -484,7 +484,11 @@ db.command.commit(
             "'s mechanic) -- the base handler decodes the command box (a ground box headed by the command entity) and the op-tagged batch, commits exactly one transaction, and stamps it with the command box verbatim in its "
             text.code("db.tx.command")
             " attr; the committed transaction's id binds the outputs-first tx slot"
-            "."
+            ". The grouped spelling "
+            text.code("db.command.commit(tx, cmd, batch, token)")
+            " carries the group token as a separate trailing argument and records it in "
+            text.link(db.tx.group())
+            " (ADR-0265); the 3-item policy provide contract still interposes on the send."
         ])
         text.para([
             "Reserved against user-clause split-brain like every command head; a policy "
@@ -591,7 +595,13 @@ db.command.execute(
             " clause, apply it to the box's items for the op-tagged batch, and hand the command box and its batch to "
             text.link(db.command.commit())
             ", whose transaction stamps the box"
-            ". The committed transaction's id binds the outputs-first tx slot."
+            ". The committed transaction's id binds the outputs-first tx slot. The grouped arity "
+            text.code("db.command.execute(tx, cmd, token)")
+            " carries a ground group token as a trailing separate argument and hands it to "
+            text.code("db.command.commit(tx, cmd, batch, token)")
+            ", recording "
+            text.link(db.tx.group())
+            " beside the unchanged command stamp (ADR-0265); nested writes during the grouped commit extent inherit the token unless they supply their own."
         ])
         text.para([
             "The expansion is collected and checked before anything commits: zero solutions is a veto (the command produces no transaction -- silent); more than one is a malformed command definition and throws "
@@ -640,6 +650,42 @@ db.command.execute(
         db.command.commit(tx, cmd, batch)
     end
 
+    // Grouped spelling (ADR-0265): the same expansion, handing the group
+    // token beside the command box as db.command.commit/4.
+    // lint:allow splat-idiom
+    [tx, cmd, group]::
+        box(cmd, head, items)
+        try
+            db.datom(db.command.batch(head, clause))
+        then
+            ok()
+        else
+            throw(db.error.type_mismatch("a db.command() value", cmd))
+        end
+        box(clause, _, [params, _, _])
+        try
+            @list.length(params) = @list.length(items) + 1
+        then
+            ok()
+        else
+            throw(db.error.type_mismatch("the command's full item list", items))
+        end
+        list.collect(batches, [b]:: list.append(args, [b], items), apply(args, clause) end)
+        list.length(n, batches)
+        try
+            n = 0
+        then
+            fail()
+        or
+            n = 1
+        then
+            batches = [batch]
+        else
+            throw(db.error.type_mismatch("one batch", batches))
+        end
+        db.command.commit(tx, cmd, batch, group)
+    end
+
     // lint:allow splat-idiom
     test()::
         uuid.now(screen)
@@ -665,6 +711,53 @@ db.command.execute(
             db.error(e2):: test.eq(db.error.type_mismatch("map", "string"), e2) end
             [db.command.execute(_, ui.screen.navigate(screen, target, "garbage"))]
         )
+    end
+
+    // lint:allow splat-idiom
+    test("grouped execute stamps db.tx.group beside the command box")::
+        uuid.now(m)
+        uuid.now(g)
+        db.command.execute(tx, db.command.edit(m, "go", 2, 2), g)
+        test.ok(db.datom(db.tx.group(tx, g)))
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(db.command.edit(m, "go", 2, 2), stamp)
+        db.tx.datoms(ds, tx)
+        test.fail(list.member([db.op.assert(), tx, db.tx.group(), g], ds))
+        // ungrouped stays absent
+        db.command.execute(tx2, db.command.edit(m, "g", 1, 1))
+        test.fail(db.datom(db.tx.group(tx2, _)))
+    end
+
+    // lint:allow splat-idiom
+    test("a grouped policy scope's nested writes inherit the token with their own stamps")::
+        uuid.now(m)
+        uuid.now(g)
+        uuid.now(e)
+        uuid.now(a)
+        provide(
+            db.command.commit(txn, cmd, batch)::
+                db.transact(_nested, [[e, a, 42]])
+                use(db.command.commit(txn, cmd, batch))
+            end
+            [db.command.execute(tx, db.command.edit(m, "nav", 3, 3), g)]
+        )
+        db.datom(db.tx.group(tx, g))
+        db.tx.log(txs)
+        grouped = [t for list.member(t, txs), db.datom(db.tx.group(t, g))]
+        list.length(2, grouped)
+        nested = [t for list.member(t, grouped), try t = tx then fail() else ok() end]
+        list.first(nested_tx, nested)
+        db.datom(db.tx.command(nested_tx, [[e, a, 42]]))
+        db.datom(db.tx.command(tx, db.command.edit(m, "nav", 3, 3)))
+        // an explicit token overrides the inherited one
+        uuid.now(g2)
+        provide(
+            db.command.commit(txn2, cmd2, batch2)::
+                use(db.command.commit(txn2, cmd2, batch2, g2))
+            end
+            [db.command.execute(tx2, db.command.edit(m, "n", 1, 1), g)]
+        )
+        test.ok(db.datom(db.tx.group(tx2, g2)))
     end
 )
 
@@ -2245,7 +2338,20 @@ db.entity.editor(
             try
                 db.entity.editor.press([rows, focus], rows0, pt, px)
             then
-                db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
+                [newbuf, _, _] = @list.at(rows, focus)
+                try [oldbuf, _, _] = @list.at(rows0, focus) then ok() else oldbuf = newbuf end
+                uuid.now(fresh)
+                ui.field.burst.token(
+                    token
+                    _phase
+                    morph
+                    db.entity.editor.rows()
+                    oldbuf
+                    newbuf
+                    [b, rv]:: list.at(row, rv, focus), list.at(b, row, 0) end
+                    fresh
+                )
+                db.command.execute(_, db.entity.editor.edit(morph, rows, focus), token)
             else
                 ok()
             end
@@ -2257,7 +2363,20 @@ db.entity.editor(
             try
                 db.entity.editor.drag([rows, focus], rows0, pt, px2)
             then
-                db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
+                [newbuf, _, _] = @list.at(rows, focus)
+                try [oldbuf, _, _] = @list.at(rows0, focus) then ok() else oldbuf = newbuf end
+                uuid.now(fresh)
+                ui.field.burst.token(
+                    token
+                    _phase
+                    morph
+                    db.entity.editor.rows()
+                    oldbuf
+                    newbuf
+                    [b, rv]:: list.at(row, rv, focus), list.at(b, row, 0) end
+                    fresh
+                )
+                db.command.execute(_, db.entity.editor.edit(morph, rows, focus), token)
             else
                 ok()
             end
@@ -2267,7 +2386,20 @@ db.entity.editor(
             ui.view.param.of(f0, morph, db.entity.editor.focus())
             db.entity.editor.rows.of(rows0, morph)
             db.entity.editor.key([rows, focus], rows0, f0, text, mods)
-            db.command.execute(_, db.entity.editor.edit(morph, rows, focus))
+            [newbuf, _, _] = @list.at(rows, focus)
+            try [oldbuf, _, _] = @list.at(rows0, focus) then ok() else oldbuf = newbuf end
+            uuid.now(fresh)
+            ui.field.burst.token(
+                token
+                _phase
+                morph
+                db.entity.editor.rows()
+                oldbuf
+                newbuf
+                [b, rv]:: list.at(row, rv, focus), list.at(b, row, 0) end
+                fresh
+            )
+            db.command.execute(_, db.entity.editor.edit(morph, rows, focus), token)
         else
             ok()
         end
@@ -5592,7 +5724,7 @@ db.tx.command(
     db.attr.type(value())
 )
 
-// Refs: adr/0205-undo-semantics.md (ADR-0205)
+// Refs: adr/0265-transaction-groups-and-span-undo.md (ADR-0265)
 db.tx.compensation(
     db.id("015faccd-c354-481e-9401-0c0663534394")
     db.doc([
@@ -5623,43 +5755,7 @@ db.tx.compensation(
         db.tx.log(txs)
         try list.member(target, txs) then ok() else throw(db.error.not_found(target)) end
         try db.datom(db.tx.command(target, _)) then ok() else throw(db.error.not_found(target)) end
-        db.tx.datoms(effects, target)
-        key_list = [[e, a, v] for list.member([_, e, a, v], effects)]
-        map.keys(keys, @db.tx.set_of(key_list))
-        list.index(idx, target, txs)
-        list.first(_tip, @list.reverse(txs))
-        list.collect(
-            diff
-            [op]::
-                list.member([e, a, v], keys)
-                try
-                    idx > 0
-                then
-                    prev_idx = idx - 1
-                    list.at(prev, txs, prev_idx)
-                    try db.tx.datom(e, a, v, prev) then a_live = 1 else a_live = 0 end
-                else
-                    a_live = 0
-                end
-                try db.tx.datom(e, a, v, target) then b_live = 1 else b_live = 0 end
-                try db.datom(e, a, v) then c_live = 1 else c_live = 0 end
-                ac_union = a_live + c_live - a_live * c_live
-                not_b = 1 - b_live
-                u_live = b_live * a_live * c_live + ac_union * not_b
-                try
-                    c_live = 1
-                then
-                    try u_live = 0 then op = [db.op.retract(), e, a, v] else fail() end
-                or
-                    u_live = 1
-                then
-                    op = [db.op.assert(), e, a, v]
-                else
-                    fail()
-                end
-            end
-        )
-        batch = diff
+        db.tx.span.compensation(batch, target, target)
     end
 
     // lint:allow splat-idiom
@@ -5825,6 +5921,132 @@ db.tx.datoms(
     end
 )
 
+// Refs: adr/0265-transaction-groups-and-span-undo.md (ADR-0265)
+db.tx.group(
+    db.doc([
+        text.para([
+            "Optional transaction-group token metadata: "
+            text.code("(tx, db.tx.group, token)")
+            " records a ground group token (a uuid value minted at the unit boundary) on the transaction entity, beside "
+            text.link(db.tx.command())
+            " and "
+            text.link(db.tx.at())
+            ". It never enters a command batch or state projection; absence marks an ungrouped transaction (boot and ungrouped commands carry none). A group is a maximal contiguous logged run of one token. Read it with ordinary "
+            text.link(db.datom())
+            "."
+        ])
+    ])
+    db.schema(db.attr())
+    db.constraint(db.constraint.one())
+    db.attr.type(value())
+)
+
+// Refs: adr/0265-transaction-groups-and-span-undo.md (ADR-0265)
+db.tx.group.run.first(
+    db.id("c3bcf081-7001-4b3e-b1da-26a3e3c3ec9f")
+    db.doc([
+        text.para([
+            "Pure helper: "
+            text.code("db.tx.group.run.first(first, i, txs, token)")
+            " walks left from log position "
+            text.code("i")
+            " while the previous transaction carries the same group token, binding the maximal contiguous run's first transaction id."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, i, txs, token]::
+        try
+            i > 0
+        then
+            j = i - 1
+            list.at(prev, txs, j)
+            try
+                db.datom(db.tx.group(prev, token))
+            then
+                db.tx.group.run.first(out, j, txs, token)
+            else
+                list.at(out, txs, i)
+            end
+        else
+            list.at(out, txs, 0)
+        end
+    end
+)
+
+// Refs: adr/0265-transaction-groups-and-span-undo.md (ADR-0265)
+db.tx.group.run.last(
+    db.id("ec66fb53-2862-43d0-91e2-06014530c316")
+    db.doc([
+        text.para([
+            "Pure helper: "
+            text.code("db.tx.group.run.last(last, i, n, txs, token)")
+            " walks right from log position "
+            text.code("i")
+            " while the next transaction carries the same group token, binding the maximal contiguous run's last transaction id."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, i, n, txs, token]::
+        try
+            i + 1 < n
+        then
+            j = i + 1
+            list.at(next, txs, j)
+            try
+                db.datom(db.tx.group(next, token))
+            then
+                db.tx.group.run.last(out, j, n, txs, token)
+            else
+                list.at(out, txs, i)
+            end
+        else
+            list.at(out, txs, i)
+        end
+    end
+)
+
+// Refs: adr/0265-transaction-groups-and-span-undo.md (ADR-0265)
+db.tx.group.span(
+    db.id("ae59c7c5-df64-407e-9271-9ba4a79881a3")
+    db.doc([
+        text.para([
+            "The pure group-span resolution: "
+            text.code("db.tx.group.span(span, anchor)")
+            " finds the maximal contiguous logged run of one group token containing "
+            text.code("anchor")
+            " and binds "
+            text.code("span")
+            " to "
+            text.code("[first, last]")
+            ". Absent, unstamped, or ungrouped anchors throw "
+            text.code("db.error.not_found(anchor)")
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [span, anchor]::
+        db.tx.log(txs)
+        try list.member(anchor, txs) then ok() else throw(db.error.not_found(anchor)) end
+        try db.datom(db.tx.command(anchor, _)) then ok() else throw(db.error.not_found(anchor)) end
+        try
+            db.datom(db.tx.group(anchor, token))
+        then
+            ok()
+        else
+            throw(db.error.not_found(anchor))
+        end
+        list.index(idx, anchor, txs)
+        list.length(n, txs)
+        db.tx.group.run.first(first, idx, txs, token)
+        db.tx.group.run.last(last, idx, n, txs, token)
+        span = [first, last]
+    end
+)
+
 // Refs: adr/0207-history-view-and-undo-gesture.md (ADR-0207); adr-0060-stored-queries.md (ADR-0060)
 db.tx.history(
     db.id("d6551007-de42-4783-a471-b9537ea3eea6")
@@ -5834,19 +6056,39 @@ db.tx.history(
             text.code("db.tx.history()")
             " is a "
             text.link(db.query())
-            " member whose rows clause enumerates transactions carrying a "
-            text.code("db.tx.command")
-            " stamp in contractual log order ("
+            " member whose rows clause emits undo-unit rows in contractual log order ("
             text.link(db.tx.log())
-            "), excluding boot and unstamped transactions. Each row is the transaction id; boundary-internal stamped writes (definitions, :load) are rows and undoable like any data (ADR-0207)."
+            "): a maximal contiguous run of transactions sharing one "
+            text.link(db.tx.group())
+            " token collapses to one row anchored by the run's first transaction id, while ungrouped stamped transactions remain one row each. Boot and unstamped transactions are excluded; boundary-internal stamped writes (definitions, :load) are rows and undoable like any data (ADR-0207, ADR-0267)."
         ])
     ])
     db.schema(db.query())
     db.shape([])
 
     db.query.rows(row)::
-        list.member(row, @db.tx.log())
+        db.tx.log(txs)
+        list.member(row, txs)
         db.datom(db.tx.command(row, _))
+        // Collapse maximal contiguous group runs into one row anchored at
+        // the run's first transaction id (ADR-0267): a transaction carrying
+        // the same group token as its immediate predecessor is not a row.
+        try
+            db.datom(db.tx.group(row, token))
+        then
+            list.index(i, row, txs)
+            try
+                i > 0
+            then
+                j = i - 1
+                list.at(prev, txs, j)
+                try db.datom(db.tx.group(prev, token)) then fail() else ok() end
+            else
+                ok()
+            end
+        else
+            ok()
+        end
     end
 
     // lint:allow splat-idiom
@@ -5862,6 +6104,22 @@ db.tx.history(
         test.eq(tx, newest)
         // rows are in contractual log order
         list.index(_i1, tx, rows)
+        // a contiguous group collapses to its first transaction's row
+        uuid.now(m)
+        uuid.now(g)
+        db.command.execute(g1, db.command.edit(m, "a", 1, 1), g)
+        db.command.execute(_g2, db.command.edit(m, "ab", 2, 2), g)
+        db.query.run(rows2, db.tx.history())
+        list.member(g1, rows2)
+        test.fail(list.member(_g2, rows2))
+        // an ungrouped interruption breaks the run: the same token later
+        // starts a separate row
+        uuid.now(e2)
+        uuid.now(a2)
+        db.transact(_, [[e2, a2, 1]])
+        db.command.execute(g3, db.command.edit(m, "abc", 3, 3), g)
+        db.query.run(rows3, db.tx.history())
+        list.member(g3, rows3)
     end
 )
 
@@ -5871,19 +6129,43 @@ db.tx.history.label(
     db.doc([
         text.para([
             "The history row label: "
-            text.code("db.tx.history.label(s, tx)")
-            " binds the human-readable row text -- the command's display rendering (intent) and the effect datom count from "
+            text.code("db.tx.history.label(s, anchor)")
+            " binds the human-readable row text -- for a grouped anchor the representative intent is the newest member's stamped command (rendered through string.display) and the count aggregates effect datoms across the unit via "
             text.link(db.tx.datoms())
-            ". No timestamp is shown. Pure, deterministic; the history view's row renderer."
+            "; an ungrouped anchor keeps its single-transaction intent and count. No timestamp is shown. Pure, deterministic; the history view's row renderer (ADR-0267)."
         ])
     ])
     db.schema(predicate())
 
     // lint:allow splat-idiom
     [s, tx]::
-        db.datom(db.tx.command(tx, cmd))
+        db.tx.log(txs)
+        list.index(_idx, tx, txs)
+        try
+            db.datom(db.tx.group(tx, _))
+        then
+            db.tx.group.span(span, tx)
+            list.at(first, span, 0)
+            list.at(last, span, 1)
+        else
+            first = tx
+            last = tx
+        end
+        list.index(fi, first, txs)
+        list.index(li, last, txs)
+        list.collect(
+            effects
+            [d]::
+                range.to(k, fi, li + 1)
+                list.at(t, txs, k)
+                db.tx.datoms(ds, t)
+                list.member(d, ds)
+            end
+        )
+        list.length(n, effects)
+        // Representative intent: the newest member's stamped command.
+        db.datom(db.tx.command(last, cmd))
         string.display(intent, cmd)
-        list.length(n, @db.tx.datoms(tx))
         string.render(count, n)
         string.concat(a2, @string.concat(intent, " -- "), count)
         string.concat(s, a2, " datoms")
@@ -5895,6 +6177,18 @@ db.tx.history.label(
         db.transact(tx, [[e, @uuid.now(), 42]])
         db.tx.history.label(s, tx)
         test.ok(string(s))
+    end
+
+    // lint:allow splat-idiom
+    test("a group label renders the newest intent and aggregate effect count")::
+        uuid.now(m)
+        uuid.now(g)
+        db.command.execute(g1, db.command.edit(m, "a", 1, 1), g)
+        db.command.execute(_g2, db.command.edit(m, "ab", 2, 2), g)
+        db.tx.history.label(s, g1)
+        string.display(intent, db.command.edit(m, "ab", 2, 2))
+        string.concat(prefix, intent, " -- 3 datoms")
+        test.eq(prefix, s)
     end
 )
 
@@ -5913,11 +6207,19 @@ db.tx.history.view(
             text.code("floor(h / 14.0)")
             " at the 14-logical-pixel body band) are laid out newest-first, each labeled by "
             text.link(db.tx.history.label())
-            " (intent and effect summary), under a full-bleed card with one capturing section. Handle: a row click resolves the clicked row's transaction id and executes "
+            " (aggregate intent and effect summary), under a full-bleed card with one capturing section. Each row captures "
+            text.code("{pointer.down, click}")
+            ", stamps its anchor's uuid string as its tag, and carries the cell preset's pressed chrome so the grabbed row inverts while pressed (ADR-0139). Handle: a tagged row click parses the rendered anchor directly and executes "
+            text.link(db.tx.undo.group())
+            " for a grouped unit or "
             text.code("db.tx.undo(tx)")
-            " in one gesture (ADR-0207) -- the no-op veto is silent (nothing commits, the handler succeeds), a conflicted undo throws "
+            " for an ungrouped row in one gesture (ADR-0207, ADR-0267); an untagged click falls back to re-running the query and "
+            text.link(db.query.row_at())
+            " over the release point. The tag keeps the click aimed at the painted row even when a crossing selection transaction lands before the click delivery. The no-op veto is silent (nothing commits, the handler succeeds), a conflicted undo throws "
             text.code("db.error.constraint")
             " at the boundary for v1 (explicit resolution lives on "
+            text.link(db.tx.undo.group.resolve())
+            " / "
             text.link(db.tx.undo.resolve())
             ")."
         ])
@@ -5936,12 +6238,23 @@ db.tx.history.view(
             secs
             [sec]::
                 range.to(i, 0, n)
-                db.tx.history.label(s, @list.at(rows, i))
+                tx = @list.at(rows, i)
+                db.tx.history.label(s, tx)
+                uuid.format(tag, tx)
                 y = 14.0 * i
                 sec = ui.section({
                     ui.section.position() => point(0.0, y)
                     ui.section.size() => size(w, 14.0)
+                    ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                    ui.section.press() => ui.press(ui.button.cell.style.pressed(), ui.button.cell.label.style.pressed(
+                    ))
+                    ui.section.tag() => tag
                 }, [
+                    ui.rect({
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(w, 14.0)
+                        ui.rect.style() => ui.style.card()
+                    })
                     ui.text(
                         {
                             ui.text.position() => point(4.0, 0.0)
@@ -5976,17 +6289,29 @@ db.tx.history.view(
     // lint:allow splat-idiom
     ui.view.handle(morph, event)::
         try
-            event = ui.event.click(pt)
-        then
-            point(_, y) = pt
-            db.pull(morph, [ui.morph.size(size(_w, h)), ui.morph.value(q)])
-            list.reverse(rows1, @db.query.run(q))
-            float.floor(cap, h / 14.0)
-            list.collect(rows, [tx]:: range.to(i, 0, cap), list.at(tx, rows1, i) end)
             try
-                db.query.row_at(tx, rows, y)
+                event = ui.event.click(_pt, tag)
             then
-                try db.command.execute(_, db.tx.undo(tx)) then ok() else ok() end
+                uuid.parse(parsed, tag)
+                ok(tx) = parsed
+            else
+                event = ui.event.click(pt)
+                point(_, y) = pt
+                db.pull(morph, [ui.morph.size(size(_w, h)), ui.morph.value(q)])
+                list.reverse(rows1, @db.query.run(q))
+                float.floor(cap, h / 14.0)
+                list.collect(rows, [tx]:: range.to(i, 0, cap), list.at(tx, rows1, i) end)
+                db.query.row_at(tx, rows, y)
+            end
+        then
+            try
+                db.datom(db.tx.group(tx, _))
+            then
+                try db.command.execute(_, db.tx.undo.group(tx)) then ok() else ok() end
+            or
+                db.command.execute(_, db.tx.undo(tx))
+            then
+                ok()
             else
                 ok()
             end
@@ -6041,6 +6366,72 @@ db.tx.history.view(
         test.eq(nbefore, nafter)
     end
 
+    // lint:allow splat-idiom
+    test("history rows carry anchor tags and pressed chrome")::
+        test.screen(_screen, board, 240.0, 160.0)
+        uuid.now(m)
+        uuid.now(e)
+        uuid.now(a)
+        db.transact(_tx, [[e, a, 1]])
+        db.transact(
+            _
+            [
+                [m, ui.morph.view(), db.tx.history.view()]
+                [m, ui.morph.value(), db.tx.history()]
+                [m, ui.morph.position(), point(0.0, 0.0)]
+                [m, ui.morph.size(), size(200.0, 28.0)]
+                [m, ui.morph.parent(), board]
+            ]
+        )
+        db.datom(ui.view.render(db.tx.history.view(), rclause))
+        apply([tree, m], rclause)
+        ui.section(_props, kids) = tree
+        kids = [_card, row1, _row2]
+        ui.section(rprops, rkids) = row1
+        map.get(ok(capture), rprops, ui.section.capture())
+        ui.capture(kinds) = capture
+        test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
+        list.reverse(rows_new, @db.query.run(db.tx.history()))
+        list.at(newest, rows_new, 0)
+        uuid.format(newest_tag, newest)
+        map.get(ok(newest_tag), rprops, ui.section.tag())
+        map.get(ok(ui.press(card_style, label_style)), rprops, ui.section.press())
+        test.eq(ui.button.cell.style.pressed(), card_style)
+        test.eq(ui.button.cell.label.style.pressed(), label_style)
+        rkids = [bg, text]
+        ui.rect(bg_props) = bg
+        map.get(ok(ui.style.card()), bg_props, ui.rect.style())
+        ui.text(text_props, _) = text
+        map.get(ok(ui.doc.style.body()), text_props, ui.text.style())
+    end
+
+    // lint:allow splat-idiom
+    test("a tagged row click undoes its rendered anchor despite newer rows")::
+        test.screen(screen, board, 240.0, 160.0)
+        uuid.now(m)
+        uuid.now(e)
+        uuid.now(a)
+        uuid.now(other)
+        db.transact(anchor, [[e, a, 1]])
+        db.transact(
+            _
+            [
+                [m, ui.morph.view(), db.tx.history.view()]
+                [m, ui.morph.value(), db.tx.history()]
+                [m, ui.morph.position(), point(0.0, 0.0)]
+                [m, ui.morph.size(), size(200.0, 60.0)]
+                [m, ui.morph.parent(), board]
+            ]
+        )
+        // A newer row lands after the tree rendered (the windowed body's
+        // selection write on pointer.up is the real case): the rendered
+        // tag still names the anchor the user actually clicked.
+        db.command.execute(_, ui.screen.select(screen, other))
+        uuid.format(tag, anchor)
+        test.deliver(m, ui.event.click(point(10.0, 0.0), tag))
+        test.fail(db.datom(e, a, 1))
+    end
+
     test("the history view limits rows to the morph height")::
         test.screen(_screen, board, 240.0, 160.0)
         uuid.now(m)
@@ -6071,6 +6462,38 @@ db.tx.history.view(
         test.deliver(m, ui.event.click(point(10.0, 21.0)))
         test.fail(db.datom(e, a, 4))
         test.ok(db.datom(e, a, 3))
+    end
+
+    // lint:allow splat-idiom
+    test("a group row click undoes the whole unit in one transaction")::
+        test.screen(_screen, board, 240.0, 160.0)
+        uuid.now(m)
+        uuid.now(e)
+        uuid.now(a)
+        uuid.now(g)
+        db.command.execute(g1, db.command.edit(m, "a", 1, 1), g)
+        db.command.execute(_g2, db.command.edit(m, "ab", 2, 2), g)
+        db.command.execute(_g3, db.command.edit(m, "abc", 3, 3), g)
+        db.transact(
+            _
+            [
+                [m, ui.morph.view(), db.tx.history.view()]
+                [m, ui.morph.value(), db.tx.history()]
+                [m, ui.morph.position(), point(10.0, 10.0)]
+                [m, ui.morph.size(), size(200.0, 60.0)]
+                [m, ui.morph.parent(), board]
+            ]
+        )
+        db.transact(_, [[e, a, 99]])
+        list.reverse(rows_new, @db.query.run(db.tx.history()))
+        y = 14.0 * @list.index(g1, rows_new) + 7.0
+        list.length(nb, @db.tx.log())
+        test.deliver(m, ui.event.click(point(10.0, y)))
+        test.fail(db.datom(db.command.edit_buffer(m, _)))
+        test.ok(db.datom(e, a, 99))
+        // one compensation transaction added by the click
+        list.length(na, @db.tx.log())
+        test.eq(nb + 1, na)
     end
 
     test("a conflicted undo row click throws and writes nothing")::
@@ -6194,6 +6617,77 @@ db.tx.set_of(
     end
 )
 
+// Refs: adr/0265-transaction-groups-and-span-undo.md (ADR-0265)
+db.tx.span.compensation(
+    db.id("ded9a92a-8200-404f-aa50-18838d24b7a3")
+    db.doc([
+        text.para([
+            "The pure span compensation shared by undo and group undo: "
+            text.code("db.tx.span.compensation(batch, first, last)")
+            " computes the diff from the current state to the three-way union "
+            text.code("U = (B ∩ A ∩ C) ∪ ((A ∪ C) − B)")
+            " over the contiguous log span first..last: "
+            text.code("A")
+            " the state before the span, "
+            text.code("B")
+            " the state after its last transaction, and "
+            text.code("C")
+            " the current state. Only the span transactions' recorded effect triples are probed, never their commands; transaction metadata is never read or emitted. The diff is op-tagged retracts for C\\U and asserts for U\\C."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [batch, first, last]::
+        db.tx.log(txs)
+        list.index(fi, first, txs)
+        list.index(li, last, txs)
+        fi <= li
+        list.collect(
+            key_list
+            [[e, a, v]]::
+                range.to(k, fi, li + 1)
+                list.at(tx, txs, k)
+                db.tx.datoms(effects, tx)
+                list.member([_, e, a, v], effects)
+            end
+        )
+        map.keys(keys, @db.tx.set_of(key_list))
+        list.collect(
+            diff
+            [op]::
+                list.member([e, a, v], keys)
+                try
+                    fi > 0
+                then
+                    prev_idx = fi - 1
+                    list.at(prev, txs, prev_idx)
+                    try db.tx.datom(e, a, v, prev) then a_live = 1 else a_live = 0 end
+                else
+                    a_live = 0
+                end
+                try db.tx.datom(e, a, v, last) then b_live = 1 else b_live = 0 end
+                try db.datom(e, a, v) then c_live = 1 else c_live = 0 end
+                ac_union = a_live + c_live - a_live * c_live
+                not_b = 1 - b_live
+                u_live = b_live * a_live * c_live + ac_union * not_b
+                try
+                    c_live = 1
+                then
+                    try u_live = 0 then op = [db.op.retract(), e, a, v] else fail() end
+                or
+                    u_live = 1
+                then
+                    op = [db.op.assert(), e, a, v]
+                else
+                    fail()
+                end
+            end
+        )
+        batch = diff
+    end
+)
+
 // Refs: adr/0205-undo-semantics.md (ADR-0205); adr/0049-command-approval-flow.md (ADR-0049)
 db.tx.undo(
     db.id("a59a6462-cc05-46ba-b6c5-66cb429bd6f1")
@@ -6270,6 +6764,150 @@ db.tx.undo(
             db.error(err2):: test.eq(db.error.not_found(ghost), err2) end
             [db.command.execute(_, db.tx.undo(ghost))]
         )
+    end
+)
+
+// Refs: adr/0265-transaction-groups-and-span-undo.md (ADR-0265)
+db.tx.undo.group(
+    db.id("d0940f08-dec1-4de9-a119-e6d303c1b8d9")
+    db.doc([
+        text.para([
+            "The span-compensating group undo command: "
+            text.code("db.tx.undo.group(anchor)")
+            " is a "
+            text.link(db.command())
+            " member whose subject is any member transaction id; its pure batch clause resolves the maximal contiguous group run containing "
+            text.code("anchor")
+            " and computes the three-way union compensation over the span as one compound effect through "
+            text.link(db.tx.span.compensation())
+            ". It commits one ungrouped transaction stamped with the command box; a no-op compensation ("
+            text.code("U = C")
+            ") is a silent veto, and a conflict reaches commit and rejects with "
+            text.code("db.error.constraint")
+            " until explicitly resolved through "
+            text.link(db.tx.undo.group.resolve())
+            ". Absent or ungrouped anchors throw "
+            text.code("db.error.not_found(anchor)")
+            "."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([value()])
+
+    // lint:allow splat-idiom
+    db.command.batch(batch, anchor)::
+        db.tx.group.span(span, anchor)
+        list.at(first, span, 0)
+        list.at(last, span, 1)
+        db.tx.span.compensation(batch, first, last)
+        list.cons(batch, _, _)
+    end
+
+    // lint:allow splat-idiom
+    test("group undo compensates a contiguous span as one ungrouped transaction")::
+        uuid.now(m)
+        uuid.now(g)
+        db.command.execute(_tx1, db.command.edit(m, "a", 1, 1), g)
+        db.command.execute(tx2, db.command.edit(m, "ab", 2, 2), g)
+        db.command.execute(_tx3, db.command.edit(m, "abc", 3, 3), g)
+        db.command.execute(undo_tx, db.tx.undo.group(tx2))
+        test.fail(db.datom(db.command.edit_buffer(m, _)))
+        test.fail(db.datom(db.tx.group(undo_tx, _)))
+        db.datom(db.tx.command(undo_tx, stamp))
+        test.eq(db.tx.undo.group(tx2), stamp)
+        // undo of the undo is redo
+        db.command.execute(_redo_tx, db.tx.undo(undo_tx))
+        test.ok(db.datom(db.command.edit_buffer(m, ["abc", 3, 3])))
+    end
+
+    // lint:allow splat-idiom
+    test("an ungrouped interruption splits the run; a single member still undoes")::
+        uuid.now(m1)
+        uuid.now(m2)
+        uuid.now(e)
+        uuid.now(_a)
+        uuid.now(b)
+        uuid.now(g)
+        db.command.execute(tx1, db.command.edit(m1, "a", 1, 1), g)
+        db.transact(_tx2, [[e, b, 2]])
+        db.command.execute(_tx3, db.command.edit(m2, "ab", 2, 2), g)
+        db.command.execute(_undo, db.tx.undo.group(tx1))
+        test.fail(db.datom(db.command.edit_buffer(m1, _)))
+        test.ok(db.datom(db.command.edit_buffer(m2, ["ab", 2, 2])))
+        test.ok(db.datom(e, b, 2))
+    end
+
+    // lint:allow splat-idiom
+    test("no-op group undo vetoes silently; absent or ungrouped anchors throw")::
+        uuid.now(e)
+        uuid.now(_a)
+        uuid.now(g)
+        db.command.execute(tx1, db.command.edit(e, "x", 1, 1), g)
+        db.retract(_tx2, [[e, db.command.edit_buffer(), ["x", 1, 1]]])
+        list.length(nb, @db.tx.log())
+        test.fail(db.command.execute(_, db.tx.undo.group(tx1)))
+        list.length(na, @db.tx.log())
+        test.eq(nb, na)
+        uuid.now(ghost)
+        catch(
+            db.error(err1):: test.eq(db.error.not_found(ghost), err1) end
+            [db.command.execute(_, db.tx.undo.group(ghost))]
+        )
+        db.command.execute(ungrouped, db.command.edit(e, "y", 1, 1))
+        catch(
+            db.error(err2):: test.eq(db.error.not_found(ungrouped), err2) end
+            [db.command.execute(_, db.tx.undo.group(ungrouped))]
+        )
+    end
+
+    // lint:allow splat-idiom
+    test("a conflicted group undo rejects until resolved")::
+        uuid.now(m)
+        uuid.now(g)
+        db.command.execute(_tx1, db.command.edit(m, "a", 1, 1))
+        db.command.execute(tx2, db.command.edit(m, "b", 1, 1), g)
+        db.command.execute(_tx3, db.command.edit(m, "c", 1, 1))
+        catch(
+            db.error.constraint(ce, ca, cc)::
+                test.eq(m, ce)
+                test.eq(db.command.edit_buffer(), ca)
+                test.eq(db.constraint.one(), cc)
+            end
+            [db.command.execute(_, db.tx.undo.group(tx2))]
+        )
+        res = [[db.op.retract(), m, db.command.edit_buffer(), ["c", 1, 1]]]
+        db.command.execute(rtx, db.tx.undo.group.resolve(tx2, res))
+        test.ok(db.datom(db.command.edit_buffer(m, ["a", 1, 1])))
+        test.fail(db.datom(db.command.edit_buffer(m, ["c", 1, 1])))
+        db.datom(db.tx.command(rtx, stamp))
+        test.eq(db.tx.undo.group.resolve(tx2, res), stamp)
+        test.fail(db.datom(db.tx.group(rtx, _)))
+    end
+)
+
+// Refs: adr/0265-transaction-groups-and-span-undo.md (ADR-0265)
+db.tx.undo.group.resolve(
+    db.id("8ec8b8af-ac99-4a07-b34d-b0d0b70aa794")
+    db.doc([
+        text.para([
+            "The resolution sibling of "
+            text.link(db.tx.undo.group())
+            ": "
+            text.code("db.tx.undo.group.resolve(anchor, resolution)")
+            " appends the operator's explicit op-tagged resolution batch to the span compensation diff in the same compensation transaction. An empty combined batch is a silent veto; the engine re-checks constraints over the combined batch and the stamped command box is this box verbatim."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([value(), list()])
+
+    // lint:allow splat-idiom
+    db.command.batch(batch, anchor, resolution)::
+        db.tx.group.span(span, anchor)
+        list.at(first, span, 0)
+        list.at(last, span, 1)
+        db.tx.span.compensation(comp, first, last)
+        list.append(batch, comp, resolution)
+        list.cons(batch, _, _)
     end
 )
 

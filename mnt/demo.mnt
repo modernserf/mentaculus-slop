@@ -758,12 +758,39 @@ demo.inspector.extension(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [_morph, s, ev]::
         db.datom(ui.screen.selected(s, sel))
         db.datom(ui.morph.view(sel, vref))
         db.datom(ui.view.inspector_handle(vref, hclause))
         apply([cmd, sel, @demo.inspector.extension.local(ev)], hclause)
-        db.command.execute(_, cmd)
+        try
+            cmd = db.command.edit(cmorph, nb, _nc, _na)
+        then
+            // Text-field grouping (ADR-0266): the extension's field edits
+            // join the session burst and stamp the shared token.
+            try
+                db.datom(db.command.edit_buffer(cmorph, [old, _, _]))
+            then
+                ok()
+            else
+                db.command.label_of(old, cmorph)
+            end
+            uuid.now(fresh)
+            ui.field.burst.token(
+                token
+                _phase
+                cmorph
+                db.command.edit_buffer()
+                old
+                nb
+                [b, v]:: list.at(b, v, 0) end
+                fresh
+            )
+            db.command.execute(_, cmd, token)
+        else
+            db.command.execute(_, cmd)
+        end
     end
 
     // lint:allow splat-idiom
@@ -2915,17 +2942,83 @@ demo.form.bitmap(
         then
             ui.focus(morph)
             demo.form.bitmap.press([w2, h2, f2], morph, pt)
-            db.command.execute(_, demo.form.bitmap.edit(morph, w2, h2, f2))
+            try
+                f2 = 0
+            then
+                attr = demo.form.bitmap.width()
+                [newbuf, _, _] = w2
+            else
+                attr = demo.form.bitmap.height()
+                [newbuf, _, _] = h2
+            end
+            ui.view.param.of(oldt, morph, attr)
+            [oldbuf, _, _] = oldt
+            uuid.now(fresh)
+            ui.field.burst.token(
+                token
+                _phase
+                morph
+                attr
+                oldbuf
+                newbuf
+                [b, v]:: list.at(b, v, 0) end
+                fresh
+            )
+            db.command.execute(_, demo.form.bitmap.edit(morph, w2, h2, f2), token)
         or
             event = ui.event.pointer.move(pt)
         then
             demo.form.bitmap.drag([w2, h2, f2], morph, pt)
-            db.command.execute(_, demo.form.bitmap.edit(morph, w2, h2, f2))
+            try
+                f2 = 0
+            then
+                attr = demo.form.bitmap.width()
+                [newbuf, _, _] = w2
+            else
+                attr = demo.form.bitmap.height()
+                [newbuf, _, _] = h2
+            end
+            ui.view.param.of(oldt, morph, attr)
+            [oldbuf, _, _] = oldt
+            uuid.now(fresh)
+            ui.field.burst.token(
+                token
+                _phase
+                morph
+                attr
+                oldbuf
+                newbuf
+                [b, v]:: list.at(b, v, 0) end
+                fresh
+            )
+            db.command.execute(_, demo.form.bitmap.edit(morph, w2, h2, f2), token)
         or
             event = ui.event.key(text, mods)
         then
             demo.form.bitmap.key([w2, h2, f2], morph, text, mods)
-            db.command.execute(_, demo.form.bitmap.edit(morph, w2, h2, f2))
+            try
+                f2 = 0
+            then
+                attr = demo.form.bitmap.width()
+                [newbuf, _, _] = w2
+            else
+                attr = demo.form.bitmap.height()
+                [newbuf, _, _] = h2
+            end
+            ui.view.param.of(oldt, morph, attr)
+            [oldbuf, _, _] = oldt
+            uuid.now(fresh)
+            ui.field.burst.token(
+                token
+                _phase
+                morph
+                attr
+                oldbuf
+                newbuf
+                [b, v]:: list.at(b, v, 0) end
+                fresh
+            )
+            db.command.execute(_, demo.form.bitmap.edit(morph, w2, h2, f2), token)
         else
             ok()
         end
@@ -4097,17 +4190,83 @@ demo.form.pattern(
         then
             ui.focus(morph)
             demo.form.pattern.press([w2, h2, f2], morph, pt)
-            db.command.execute(_, demo.form.pattern.edit(morph, w2, h2, f2))
+            try
+                f2 = 0
+            then
+                attr = demo.form.pattern.width()
+                [newbuf, _, _] = w2
+            else
+                attr = demo.form.pattern.height()
+                [newbuf, _, _] = h2
+            end
+            ui.view.param.of(oldt, morph, attr)
+            [oldbuf, _, _] = oldt
+            uuid.now(fresh)
+            ui.field.burst.token(
+                token
+                _phase
+                morph
+                attr
+                oldbuf
+                newbuf
+                [b, v]:: list.at(b, v, 0) end
+                fresh
+            )
+            db.command.execute(_, demo.form.pattern.edit(morph, w2, h2, f2), token)
         or
             event = ui.event.pointer.move(pt)
         then
             demo.form.pattern.drag([w2, h2, f2], morph, pt)
-            db.command.execute(_, demo.form.pattern.edit(morph, w2, h2, f2))
+            try
+                f2 = 0
+            then
+                attr = demo.form.pattern.width()
+                [newbuf, _, _] = w2
+            else
+                attr = demo.form.pattern.height()
+                [newbuf, _, _] = h2
+            end
+            ui.view.param.of(oldt, morph, attr)
+            [oldbuf, _, _] = oldt
+            uuid.now(fresh)
+            ui.field.burst.token(
+                token
+                _phase
+                morph
+                attr
+                oldbuf
+                newbuf
+                [b, v]:: list.at(b, v, 0) end
+                fresh
+            )
+            db.command.execute(_, demo.form.pattern.edit(morph, w2, h2, f2), token)
         or
             event = ui.event.key(text, mods)
         then
             demo.form.pattern.key([w2, h2, f2], morph, text, mods)
-            db.command.execute(_, demo.form.pattern.edit(morph, w2, h2, f2))
+            try
+                f2 = 0
+            then
+                attr = demo.form.pattern.width()
+                [newbuf, _, _] = w2
+            else
+                attr = demo.form.pattern.height()
+                [newbuf, _, _] = h2
+            end
+            ui.view.param.of(oldt, morph, attr)
+            [oldbuf, _, _] = oldt
+            uuid.now(fresh)
+            ui.field.burst.token(
+                token
+                _phase
+                morph
+                attr
+                oldbuf
+                newbuf
+                [b, v]:: list.at(b, v, 0) end
+                fresh
+            )
+            db.command.execute(_, demo.form.pattern.edit(morph, w2, h2, f2), token)
         else
             ok()
         end
@@ -10238,7 +10397,13 @@ demo.editor.bitmap.paint.at(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [morph, bmp, point(pxf, pyf), s, v]::
+        uuid.now(fresh)
+        demo.editor.bitmap.paint.at(morph, bmp, point(pxf, pyf), s, v, fresh)
+    end
+
+    [morph, bmp, point(pxf, pyf), s, v, token]::
         db.datom(bitmap.size(bmp, bitmap.size(w, h)))
         float.floor(fx, pxf / s)
         float.floor(fy, pyf / s)
@@ -10256,8 +10421,8 @@ demo.editor.bitmap.paint.at(
             else
                 pixels = [cell]
             end
-            db.command.execute(_, demo.bitmap.editor.stroke(morph, cell))
-            db.command.execute(_, demo.bitmap.paint(bmp, pixels, v))
+            db.command.execute(_, demo.bitmap.editor.stroke(morph, cell), token)
+            db.command.execute(_, demo.bitmap.paint(bmp, pixels, v), token)
         else
             ok()
         end
@@ -10290,15 +10455,32 @@ demo.editor.bitmap.deliver(
         try
             ev = ui.event.pointer.down(point(px, py))
         then
-            demo.editor.bitmap.paint.at(morph, bmp, point(px - cx, py - cy), s, v)
+            uuid.now(token)
+            demo.editor.bitmap.paint.at(morph, bmp, point(px - cx, py - cy), s, v, token)
         or
             ev = ui.event.pointer.move(point(px, py))
         then
-            demo.editor.bitmap.paint.at(morph, bmp, point(px - cx, py - cy), s, v)
+            uuid.now(fresh)
+            try
+                db.datom(demo.bitmap.editor.last(morph, _))
+            then
+                ui.gesture.token(token, fresh)
+            else
+                token = fresh
+            end
+            demo.editor.bitmap.paint.at(morph, bmp, point(px - cx, py - cy), s, v, token)
         or
             ev = ui.event.pointer.up(_)
         then
-            db.command.execute(_, demo.bitmap.editor.stroke.end(morph))
+            uuid.now(fresh)
+            try
+                db.datom(demo.bitmap.editor.last(morph, _))
+            then
+                ui.gesture.token(token, fresh)
+            else
+                token = fresh
+            end
+            db.command.execute(_, demo.bitmap.editor.stroke.end(morph), token)
         else
             ok()
         end
@@ -10383,6 +10565,39 @@ demo.editor.bitmap.deliver(
         )
         demo.editor.bitmap.deliver(m3, ui.event.pointer.down(point(8.0, 8.0)))
         test.eq(@bitmap.get(b3, 0, 0), [0, 0, 0, 0])
+    end
+
+    // lint:allow splat-idiom
+    test("a bitmap stroke groups advance, paint, and lift into one undo unit")::
+        uuid.now(b)
+        uuid.now(m)
+        db.transact(
+            _
+            [
+                [b, bitmap.size(), bitmap.size(2, 2)]
+                [b, bitmap.encoding(), bitmap.encoding.mono1()]
+                [b, bitmap.data(), $00_00]
+                [m, ui.morph.view(), demo.editor.bitmap()]
+                [m, ui.morph.size(), size(264.0, 284.0)]
+                [m, ui.morph.value(), b]
+                [m, demo.bitmap.editor.scale(), 8]
+                [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
+            ]
+        )
+        list.length(n0, @db.tx.log())
+        test.deliver(m, ui.event.pointer.down(point(8.0, 8.0)))
+        test.deliver(m, ui.event.pointer.move(point(16.0, 8.0)))
+        test.deliver(m, ui.event.pointer.up(point(16.0, 8.0)))
+        db.tx.log(txs)
+        list.length(n1, txs)
+        test.eq(n0 + 5, n1)
+        list.at(t0, txs, n0)
+        db.datom(db.tx.group(t0, g))
+        grouped = [t for range.to(k, n0, n1), list.at(t, txs, k), db.datom(db.tx.group(t, g))]
+        list.length(5, grouped)
+        db.command.execute(_, db.tx.undo.group(t0))
+        test.ok(db.datom(bitmap.data(b, $00_00)))
+        test.fail(db.datom(demo.bitmap.editor.last(m, _)))
     end
 )
 
@@ -11776,10 +11991,19 @@ demo.editor.pattern.deliver(
             demo.editor.pattern.cell.at(cell, p, point(px - cx, py - cy), s)
             bitmap.position(x, y) = cell
             next = 1 - @pattern.get(p, x, y)
-            db.command.execute(_, demo.pattern.editor.stroke(morph, cell, next))
+            uuid.now(token)
+            db.command.execute(_, demo.pattern.editor.stroke(morph, cell, next), token)
         or
             ev = ui.event.pointer.up(point(px, py))
         then
+            uuid.now(fresh)
+            try
+                db.datom(demo.pattern.editor.last(morph, _))
+            then
+                ui.gesture.token(token, fresh)
+            else
+                token = fresh
+            end
             try
                 demo.editor.pattern.cell.at(cell, p, point(px - cx, py - cy), s)
             then
@@ -11789,9 +12013,9 @@ demo.editor.pattern.deliver(
                     try
                         start = cell
                     then
-                        db.command.execute(_, demo.pattern.editor.toggle(morph, cell))
+                        db.command.execute(_, demo.pattern.editor.toggle(morph, cell), token)
                     else
-                        db.command.execute(_, demo.pattern.editor.stroke.end(morph, cell))
+                        db.command.execute(_, demo.pattern.editor.stroke.end(morph, cell), token)
                     end
                 else
                     ok()
@@ -11799,7 +12023,7 @@ demo.editor.pattern.deliver(
             or
                 db.datom(demo.pattern.editor.last(morph, start))
             then
-                db.command.execute(_, demo.pattern.editor.stroke.end(morph, start))
+                db.command.execute(_, demo.pattern.editor.stroke.end(morph, start), token)
             else
                 ok()
             end
@@ -11807,7 +12031,8 @@ demo.editor.pattern.deliver(
             ev = ui.event.click(point(px, py))
         then
             demo.editor.pattern.cell.at(cell, p, point(px - cx, py - cy), s)
-            db.command.execute(_, demo.pattern.editor.toggle(morph, cell))
+            uuid.now(token)
+            db.command.execute(_, demo.pattern.editor.toggle(morph, cell), token)
         else
             ok()
         end
@@ -11845,6 +12070,38 @@ demo.editor.pattern.deliver(
         list.first(last_tx, rev)
         db.command.execute(_, db.tx.undo(last_tx))
         test.ok(db.datom(pattern.data(p, $00_40_00)))
+    end
+
+    // lint:allow splat-idiom
+    test("a pattern stroke groups press stroke-begin with release data")::
+        uuid.now(p)
+        uuid.now(m)
+        db.transact(
+            _
+            [
+                [p, db.schema(), pattern()]
+                [p, pattern.size(), bitmap.size(3, 3)]
+                [p, pattern.data(), $00_00_00]
+                [m, ui.morph.view(), demo.editor.pattern()]
+                [m, ui.morph.size(), size(32.0, 52.0)]
+                [m, ui.morph.value(), p]
+                [m, pattern.scale(), 8]
+            ]
+        )
+        list.length(n0, @db.tx.log())
+        test.deliver(m, ui.event.pointer.down(point(16.0, 16.0)))
+        test.deliver(m, ui.event.pointer.up(point(16.0, 16.0)))
+        db.tx.log(txs)
+        list.length(n1, txs)
+        test.eq(n0 + 2, n1)
+        list.at(t0, txs, n0)
+        list.at(t1, txs, n0 + 1)
+        db.datom(db.tx.group(t0, g))
+        test.ok(db.datom(db.tx.group(t1, g)))
+        test.ok(db.datom(pattern.data(p, $00_40_00)))
+        db.command.execute(_, db.tx.undo.group(t0))
+        test.ok(db.datom(pattern.data(p, $00_00_00)))
+        test.fail(db.datom(demo.pattern.editor.last(m, _)))
     end
 )
 
@@ -12994,6 +13251,18 @@ demo.editor.character.paint.at(
     db.schema(predicate())
 
     [morph, ch, inst, point(pxf, pyf), s]::
+        uuid.now(fresh)
+        try
+            db.datom(demo.bitmap.editor.last(morph, _))
+        then
+            ui.gesture.token(token, fresh)
+        else
+            token = fresh
+        end
+        demo.editor.character.paint.at(morph, ch, inst, point(pxf, pyf), s, token)
+    end
+
+    [morph, ch, inst, point(pxf, pyf), s, token]::
         db.datom(ui.font.character.offset(ch, [ox, oy]))
         db.datom(ui.font.instance.ascent(inst, a))
         ox_f = ox * 1.0
@@ -13016,8 +13285,8 @@ demo.editor.character.paint.at(
             else
                 pixels = [cell]
             end
-            db.command.execute(_, demo.bitmap.editor.stroke(morph, cell))
-            db.command.execute(_, demo.bitmap.paint(ch, pixels, 1))
+            db.command.execute(_, demo.bitmap.editor.stroke(morph, cell), token)
+            db.command.execute(_, demo.bitmap.paint(ch, pixels, 1), token)
         else
             ok()
         end
@@ -13098,8 +13367,16 @@ demo.editor.character.deliver(
         try
             ev = ui.event.pointer.up(_)
         then
-            db.command.execute(_, demo.bitmap.editor.stroke.end(morph))
-            db.command.execute(_, demo.character.editor.drag.clear(morph))
+            uuid.now(fresh)
+            try
+                db.datom(demo.bitmap.editor.last(morph, _))
+            then
+                ui.gesture.token(token, fresh)
+            else
+                token = fresh
+            end
+            db.command.execute(_, demo.bitmap.editor.stroke.end(morph), token)
+            db.command.execute(_, demo.character.editor.drag.clear(morph), token)
         or
             ev = ui.event.pointer.down(point(px, py))
         then

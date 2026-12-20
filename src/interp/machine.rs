@@ -197,6 +197,9 @@ pub(crate) struct ChoicePoint {
     /// re-entering a handler body through backtracking keeps skipping self
     /// (delegation inside re-entered handler solutions still terminates).
     servicing: Vec<u64>,
+    /// The grouped-commit token context as of the choice (ADR-0265).
+    group_token: Option<Value>,
+    group_frames: Vec<(u64, Option<Value>)>,
 }
 
 /// A registered provide receiver (ADR-0034/0044): the handler head pattern
@@ -247,6 +250,8 @@ pub(crate) struct ParkedTask {
     resuming: bool,
     receivers: im::Vector<Receiver>,
     servicing: Vec<u64>,
+    group_token: Option<Value>,
+    group_frames: Vec<(u64, Option<Value>)>,
     cancel: bool,
     /// The task-lifetime read snapshot (ADR-0045 decision 6): a clone of the
     /// spawning task's view taken at fork. The task reads the database
@@ -435,6 +440,13 @@ pub struct Machine {
     /// completes; choicepoints snapshot the whole exclusion (restored on
     /// pop) so re-entered handler solutions skip self again.
     pub(crate) servicing: Vec<u64>,
+    /// The active grouped-commit token (ADR-0265): set while a grouped
+    /// command's send/commit extent is being serviced, inherited by nested
+    /// command writes, and restored when the extent ends. `group_frames`
+    /// pairs each explicit grouped provide-handler invocation with the
+    /// previous token for the HandlerExit restore.
+    pub(crate) group_token: Option<Value>,
+    pub(crate) group_frames: Vec<(u64, Option<Value>)>,
     /// The running task's cancellation flag (T1.3, ADR-0011 decision 2 /
     /// ADR-0044 decision 7). Under the pull model the "running task" is the
     /// machine's inline execution state — producers park/restore around
@@ -798,6 +810,8 @@ impl Machine {
             receivers: im::Vector::new(),
             next_receiver: 0,
             servicing: Vec::new(),
+            group_token: None,
+            group_frames: Vec::new(),
             cancel: false,
             armed_deadline: None,
             display_sends: Vec::new(),
@@ -888,10 +902,49 @@ impl Machine {
         }
     }
 
+    /// Validate a group token value: a ground 0-item box (a uuid value
+    /// minted by `uuid.now`, ADR-0265 decision 1).
+    fn validate_group_token(&mut self, v: &Value) -> Result<Value, Value> {
+        let d = deref_value(&self.subst, v);
+        let g = resolve_value(&self.subst, &d);
+        if !storable(&g) {
+            return Err(builtins::type_mismatch("ground", "var"));
+        }
+        match &*g.0 {
+            ValueData::Box { items, .. } if items.is_empty() => Ok(g),
+            _ => Err(builtins::type_mismatch("uuid value", g.type_name())),
+        }
+    }
+
+    /// Extract an explicit group token from a grouped `db.command.commit/4`
+    /// send box, if present.
+    fn sent_group_token(&mut self, sent: &Value) -> Result<Option<Value>, Value> {
+        let d = deref_value(&self.subst, sent);
+        let (head, items) = match &*d.0 {
+            ValueData::Box { id, items } => (*id, items.clone()),
+            _ => return Ok(None),
+        };
+        if self.idents.name(&head) == Some("db.command.commit") && items.len() == 4 {
+            self.validate_group_token(&items[3]).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
     pub(crate) fn transact(
         &mut self,
         triples: Vec<(Op, uuid::Uuid, uuid::Uuid, Value)>,
         command: Value,
+    ) -> Result<TxId, TxError> {
+        self.transact_grouped(triples, command, None)
+    }
+
+    /// Commit one transaction with optional group-token metadata (ADR-0265).
+    pub(crate) fn transact_grouped(
+        &mut self,
+        triples: Vec<(Op, uuid::Uuid, uuid::Uuid, Value)>,
+        command: Value,
+        group: Option<Value>,
     ) -> Result<TxId, TxError> {
         // Per-triple ops: a definition's transaction asserts the new clause
         // and carries the retracts of the arity family it replaces (the
@@ -925,7 +978,9 @@ impl Machine {
         // definition stamps its clause value), not channel-mediated. The
         // in-language write path (the base command handler) passes the
         // submitted batch instead. Both stamp, so the record is universal.
-        let result = self.db.transact(&mut self.checkout, Some(command), datoms);
+        let result = self
+            .db
+            .transact_grouped(&mut self.checkout, Some(command), group, datoms);
         if result.is_ok() {
             crate::perf::count::write();
             for (id, name) in assert_idents {
@@ -1158,6 +1213,8 @@ impl Machine {
         // reset — a stale receiver would service this entry's sends).
         self.receivers = im::Vector::new();
         self.servicing.clear();
+        self.group_token = None;
+        self.group_frames.clear();
         self.emitted.clear();
         self.named = named;
         self.resuming = false;
@@ -1271,6 +1328,8 @@ impl Machine {
             resuming: self.resuming,
             receivers: self.receivers.clone(),
             servicing: self.servicing.clone(),
+            group_token: self.group_token.clone(),
+            group_frames: self.group_frames.clone(),
             cancel: self.cancel,
             snapshot: self.shared_view(),
             sink: self.task_sink,
@@ -1288,6 +1347,8 @@ impl Machine {
         self.resuming = t.resuming;
         self.receivers = t.receivers;
         self.servicing = t.servicing;
+        self.group_token = t.group_token;
+        self.group_frames = t.group_frames;
         self.cancel = t.cancel;
         self.view = t.snapshot;
         self.task_sink = t.sink;
@@ -1546,6 +1607,8 @@ impl Machine {
             resume,
             receivers: self.receivers.clone(),
             servicing: self.servicing.clone(),
+            group_token: self.group_token.clone(),
+            group_frames: self.group_frames.clone(),
         });
     }
 
@@ -1609,6 +1672,8 @@ impl Machine {
             },
             receivers: self.receivers.clone(),
             servicing: self.servicing.clone(),
+            group_token: self.group_token.clone(),
+            group_frames: self.group_frames.clone(),
         });
         let birth_cp = cps;
         let child_id = self.next_task;
@@ -1635,6 +1700,8 @@ impl Machine {
             resuming: true,
             receivers: self.receivers.clone(),
             servicing: self.servicing.clone(),
+            group_token: self.group_token.clone(),
+            group_frames: self.group_frames.clone(),
             cancel: false,
             snapshot: self.shared_view(),
             sink,
@@ -1650,6 +1717,8 @@ impl Machine {
         let cp = self.choicepoints.pop()?;
         self.receivers = cp.receivers.clone();
         self.servicing = cp.servicing.clone();
+        self.group_token = cp.group_token.clone();
+        self.group_frames = cp.group_frames.clone();
         Some(cp)
     }
 
@@ -1676,6 +1745,10 @@ impl Machine {
         if self.observe_deadline() {
             return Flow::Cancelled;
         }
+        let explicit_group = match self.sent_group_token(&sent) {
+            Ok(g) => g,
+            Err(e) => return Flow::Throw(e),
+        };
         for idx in (0..self.receivers.len()).rev() {
             let (id, pattern) = {
                 let r = &self.receivers[idx];
@@ -1700,6 +1773,10 @@ impl Machine {
             // (ADR-0045 decision 3's inline execution), not at the splice.
             let handler_body = self.receivers[idx].handler_body.clone();
             self.servicing.push(id);
+            if let Some(g) = &explicit_group {
+                let prev = self.group_token.replace(g.clone());
+                self.group_frames.push((id, prev));
+            }
             // Splice body ++ exit ++ yield, built back-to-front (the IfElse
             // arm's discipline): each push_front lands BEFORE the previous,
             // so the final front-to-back order is body, exit, yield.
@@ -1945,8 +2022,15 @@ impl Machine {
             // exactly one transaction. Same error surface as the generic
             // write (decision 7); cancellation was observed at the send
             // boundary (decision 8).
-            if self.idents.name(id) == Some("db.command.commit") && items.len() == 3 {
-                return self.typed_command_base_handler(&items[0], &items[1], &items[2]);
+            if self.idents.name(id) == Some("db.command.commit")
+                && (items.len() == 3 || items.len() == 4)
+            {
+                let group = if items.len() == 4 {
+                    Some(items[3].clone())
+                } else {
+                    None
+                };
+                return self.typed_command_base_handler(&items[0], &items[1], &items[2], group);
             }
         }
         Flow::Throw(unmatched_use_marker(sent))
@@ -1983,7 +2067,8 @@ impl Machine {
             .into_iter()
             .map(|(entity, attribute, value)| (op, entity, attribute, value))
             .collect();
-        match self.transact(triples, command) {
+        let group = self.group_token.clone();
+        match self.transact_grouped(triples, command, group) {
             Ok(tx) => {
                 let fresh = Value::box_(tx.0, Vec::new());
                 let out = deref_value(&self.subst, tx_slot);
@@ -2009,7 +2094,16 @@ impl Machine {
         tx_slot: &Value,
         cmd_val: &Value,
         batch_val: &Value,
+        explicit_group: Option<Value>,
     ) -> Flow {
+        let explicit_group = match explicit_group {
+            Some(g) => match self.validate_group_token(&g) {
+                Ok(g) => Some(g),
+                Err(e) => return Flow::Throw(e),
+            },
+            None => None,
+        };
+        let group = explicit_group.or_else(|| self.group_token.clone());
         let cmd = deref_value(&self.subst, cmd_val);
         let ValueData::Box { .. } = &*cmd.0 else {
             return Flow::Throw(builtins::type_mismatch(
@@ -2038,7 +2132,7 @@ impl Machine {
             .into_iter()
             .map(|(op, e, a, v)| (op, e, a, v))
             .collect();
-        match self.transact(triples, cmd) {
+        match self.transact_grouped(triples, cmd, group) {
             Ok(tx) => {
                 let fresh = Value::box_(tx.0, Vec::new());
                 let out = deref_value(&self.subst, tx_slot);
@@ -2333,6 +2427,7 @@ impl Machine {
             ("db.transact", 2) => builtins::db_write2(self, args, cont, Op::Assert),
             ("db.retract", 2) => builtins::db_write2(self, args, cont, Op::Retract),
             ("db.command.commit", 3) => builtins::db_command_commit3(self, args, cont),
+            ("db.command.commit", 4) => builtins::db_command_commit4(self, args, cont),
             // ADR-0071: the test runner's in-language surface — one test,
             // one snapshot/restore, the ok()/fail(detail) result (the
             // ADR-0064 harness's verdict loop, shared with the cargo gate).
@@ -2711,6 +2806,11 @@ impl Machine {
                         // only. Deterministic — no dispatch, no choicepoint.
                         if self.servicing.last() == Some(&receiver) {
                             self.servicing.pop();
+                        }
+                        if self.group_frames.last().map(|(r, _)| *r) == Some(receiver) {
+                            if let Some((_, prev)) = self.group_frames.pop() {
+                                self.group_token = prev;
+                            }
                         }
                     }
                     Predicate::Provide {
@@ -3124,6 +3224,19 @@ impl Machine {
         let Term::Box { head, items } = pattern else {
             return unify_term_value(&mut self.subst, pattern, v);
         };
+        // A 3-item `db.command.commit(tx, cmd, batch)` policy scope also
+        // interposes on a grouped 4-item send: it unifies the commit's
+        // first three slots and lets the token travel as context (ADR-0265).
+        if items.len() == 3 && self.idents.name(head) == Some("db.command.commit") {
+            let d = deref_value(&self.subst, v);
+            if let ValueData::Box { id, items: vitems } = &*d.0 {
+                if *id == *head && vitems.len() == 4 {
+                    let trunk =
+                        Value::box_(*id, vitems.iter().take(3).cloned().collect::<Vec<_>>());
+                    return unify_term_value(&mut self.subst, pattern, &trunk);
+                }
+            }
+        }
         if !self.is_schema_entity(*head) {
             return unify_term_value(&mut self.subst, pattern, v);
         }
@@ -3245,6 +3358,8 @@ impl Machine {
         let saved_subst = self.subst.clone();
         let saved_resuming = self.resuming;
         let saved_servicing = std::mem::take(&mut self.servicing);
+        let saved_group_token = self.group_token.take();
+        let saved_group_frames = std::mem::take(&mut self.group_frames);
         let saved_receivers = self.receivers.clone();
         let saved_cancel = self.cancel;
         let saved_env_unix = self.env_unix;
@@ -3299,6 +3414,8 @@ impl Machine {
         self.subst = saved_subst;
         self.resuming = saved_resuming;
         self.servicing = saved_servicing;
+        self.group_token = saved_group_token;
+        self.group_frames = saved_group_frames;
         self.receivers = saved_receivers;
         self.cancel = saved_cancel;
         self.env_unix = saved_env_unix;
@@ -3598,6 +3715,8 @@ impl<'m> Solutions<'m> {
             choicepoints: std::mem::take(&mut m.choicepoints),
             receivers: std::mem::take(&mut m.receivers),
             servicing: std::mem::take(&mut m.servicing),
+            group_token: m.group_token.take(),
+            group_frames: std::mem::take(&mut m.group_frames),
             emitted: std::mem::take(&mut m.emitted),
             named: std::mem::take(&mut m.named),
             resuming: std::mem::take(&mut m.resuming),
@@ -3634,6 +3753,8 @@ pub struct ParkedQuery {
     choicepoints: Vec<ChoicePoint>,
     receivers: im::Vector<Receiver>,
     servicing: Vec<u64>,
+    group_token: Option<Value>,
+    group_frames: Vec<(u64, Option<Value>)>,
     emitted: VecDeque<String>,
     named: Vec<(String, VarId)>,
     resuming: bool,
@@ -3672,6 +3793,8 @@ impl Machine {
         self.choicepoints = parked.choicepoints;
         self.receivers = parked.receivers;
         self.servicing = parked.servicing;
+        self.group_token = parked.group_token;
+        self.group_frames = parked.group_frames;
         self.emitted = parked.emitted;
         self.named = parked.named;
         self.resuming = parked.resuming;

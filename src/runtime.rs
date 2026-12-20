@@ -3763,9 +3763,21 @@ pub fn spring_select(m: &mut Machine, on: bool) -> Result<usize, String> {
 /// The machinery's select write (ADR-0252): the standard
 /// `ui.screen.select(screen, morph)` executed machinery-side — the
 /// `pan_screen` precedent. Both selection arms (chrome press, body
-/// release-inside) call this; the command's own batch no-op-suppresses a
-/// same-EVA selection.
+/// release-inside) call this. A same-morph selection is skipped entirely:
+/// `ui.screen.select`'s batch no-op-suppresses to [] but a command still
+/// commits one stamp-only transaction, and that transaction would pollute
+/// history (and shift the history view's rows between pointer.up and the
+/// click delivered after it) on every click of an already-selected morph.
 fn machinery_select(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<usize, String> {
+    let already = m
+        .checkout
+        .attr_values(ids.screen_root, ids.screen_selected)
+        .into_iter()
+        .next()
+        .is_some_and(|v| ref_of(&v) == morph);
+    if already {
+        return Ok(0);
+    }
     let cmd = Value::box_(
         ids.screen_select,
         vec![
@@ -6618,6 +6630,44 @@ mod driver_tests {
             shape_position(&d, &ids, seed.box_a),
             (240.0, 24.0),
             "a body drag moves nothing"
+        );
+    }
+
+    #[test]
+    fn reselecting_the_selected_morph_commits_no_transaction() {
+        // A same-morph selection reaches machinery_select from both chrome
+        // and body arms. ui.screen.select's empty batch still commits a
+        // stamp-only transaction if executed, which pollutes history and
+        // shifts history rows between pointer.up and click, so the
+        // machinery skips the command outright.
+        let (mut d, seed, ids) = select_mode_fixture();
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        arm_select_mode(&mut d, &seed);
+        d.machine
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    screen,
+                    ids.screen_selected,
+                    Value::box_(seed.box_a, Vec::new()),
+                )],
+                Value::string("test: pre-select box_a".into()),
+            )
+            .expect("selection commits");
+        d.render().expect("render");
+        let datoms_before = d.machine.checkout.datoms(None, None, None).count();
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let hit = comp.pointer_down(render::Point::new(260.0, 16.0));
+        assert_eq!(d.owners[&hit.expect("the bar press routes")], seed.box_a);
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        assert_eq!(selected_of(&mut d), Some(seed.box_a));
+        assert_eq!(
+            d.machine.checkout.datoms(None, None, None).count(),
+            datoms_before,
+            "a same-morph selection writes no stamp-only transaction"
         );
     }
 

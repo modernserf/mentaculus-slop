@@ -8041,6 +8041,28 @@ pub fn db_command_commit3(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) 
     m.send(crate::value::Value::box_(head, vec![tx, cmd, batch]))
 }
 
+/// `db.command.commit/4` — the grouped typed-command commit (ADR-0265):
+/// the token rides as a separate fourth argument beside the unchanged
+/// command box and batch, carried in the send box's trailing slot so policy
+/// scopes keep their 3-item contract while the base handler records
+/// `db.tx.group` beside the command stamp.
+pub fn db_command_commit4(m: &mut Machine, args: &[Term], _cont: Option<&Cont>) -> Flow {
+    let Some(tx) = materialize(&m.subst, &args[0]) else {
+        return Flow::Fail;
+    };
+    let Some(cmd) = materialize(&m.subst, &args[1]) else {
+        return Flow::Fail;
+    };
+    let Some(batch) = materialize(&m.subst, &args[2]) else {
+        return Flow::Fail;
+    };
+    let Some(group) = materialize(&m.subst, &args[3]) else {
+        return Flow::Fail;
+    };
+    let head = crate::idents::id("db.command.commit");
+    m.send(crate::value::Value::box_(head, vec![tx, cmd, batch, group]))
+}
+
 // The standard doc view (`ui.doc.view(out, doc, width)` — browser.md
 // "Views"; wave 4 item 7.8): db.doc structured text (ADR-0035) laid out as
 // an element tree — one section per block, `ui.text` fragments positioned

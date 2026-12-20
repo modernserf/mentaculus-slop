@@ -1649,7 +1649,20 @@ color.editor(
                     list.at(r1, rows0, k)
                     try k = f0 then nrow = [nb, nc, na] else nrow = r1 end
             ]
-            db.command.execute(_, color.editor.edit(morph, rows2, f0))
+            [newbuf, _, _] = @list.at(rows2, f0)
+            [oldbuf, _, _] = @list.at(rows0, f0)
+            uuid.now(fresh)
+            ui.field.burst.token(
+                token
+                _phase
+                morph
+                color.editor.rows()
+                oldbuf
+                newbuf
+                [b, rv]:: list.at(row, rv, f0), list.at(b, row, 0) end
+                fresh
+            )
+            db.command.execute(_, color.editor.edit(morph, rows2, f0), token)
         or
             event = ui.event.pointer.down(pt)
         then
@@ -1659,7 +1672,20 @@ color.editor(
                 color.editor.press([rows, focus], rows0, w, pt)
             then
                 ui.focus(morph)
-                db.command.execute(_, color.editor.edit(morph, rows, focus))
+                [newbuf, _, _] = @list.at(rows, focus)
+                try [oldbuf, _, _] = @list.at(rows0, focus) then ok() else oldbuf = newbuf end
+                uuid.now(fresh)
+                ui.field.burst.token(
+                    token
+                    _phase
+                    morph
+                    color.editor.rows()
+                    oldbuf
+                    newbuf
+                    [b, rv]:: list.at(row, rv, focus), list.at(b, row, 0) end
+                    fresh
+                )
+                db.command.execute(_, color.editor.edit(morph, rows, focus), token)
             else
                 ok()
             end
@@ -1672,7 +1698,20 @@ color.editor(
             try
                 color.editor.drag([rows, focus], rows0, w, f0, pt)
             then
-                db.command.execute(_, color.editor.edit(morph, rows, focus))
+                [newbuf, _, _] = @list.at(rows, focus)
+                try [oldbuf, _, _] = @list.at(rows0, focus) then ok() else oldbuf = newbuf end
+                uuid.now(fresh)
+                ui.field.burst.token(
+                    token
+                    _phase
+                    morph
+                    color.editor.rows()
+                    oldbuf
+                    newbuf
+                    [b, rv]:: list.at(row, rv, focus), list.at(b, row, 0) end
+                    fresh
+                )
+                db.command.execute(_, color.editor.edit(morph, rows, focus), token)
             else
                 ok()
             end

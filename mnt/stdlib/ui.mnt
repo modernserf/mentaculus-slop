@@ -2309,6 +2309,692 @@ ui.field.backspace(
     end
 )
 
+// Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
+ui.field.burst.class(
+    db.id("cd549400-dad4-4865-a222-1191ff5620ed")
+    db.doc([
+        text.para([
+            "The deterministic text-edit classification helper: "
+            text.code("ui.field.burst.class(out, old, new)")
+            " binds out to one of "
+            text.code("\"caret\"")
+            " (unchanged buffer), "
+            text.code("\"insert_word\"")
+            " / "
+            text.code("\"insert_boundary\"")
+            ", or "
+            text.code("\"delete_word\"")
+            " / "
+            text.code("\"delete_boundary\"")
+            ". It diffs the grapheme lists by common prefix/suffix; an insertion is classified from the inserted graphemes, a deletion from the removed graphemes, a replacement from what was inserted. A boundary is any non-word grapheme (whitespace or punctuation). Pure and deterministic."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, old, new]::
+        try
+            old = new
+        then
+            out = "caret"
+        else
+            string.graphemes(og, old)
+            string.graphemes(ng, new)
+            list.length(lo, og)
+            list.length(ln, ng)
+            ui.field.burst.prefix(p, og, ng)
+            list.reverse(rog, og)
+            list.reverse(rng, ng)
+            ui.field.burst.prefix(sraw, rog, rng)
+            max_s = @ord.min(lo - p, ln - p)
+            try sraw > max_s then s = max_s else s = sraw end
+            parts_old = lo - s
+            parts_new = ln - s
+            removed = [g for range.to(k, p, parts_old), list.at(g, og, k)]
+            inserted = [g for range.to(k, p, parts_new), list.at(g, ng, k)]
+            string.join(ins_s, inserted, "")
+            string.join(rem_s, removed, "")
+            list.length(ni, inserted)
+            list.length(nr, removed)
+            try
+                ni > 0
+            then
+                try
+                    ui.field.burst.word(ins_s)
+                then
+                    out = "insert_word"
+                else
+                    out = "insert_boundary"
+                end
+            or
+                nr > 0
+            then
+                try
+                    ui.field.burst.word(rem_s)
+                then
+                    out = "delete_word"
+                else
+                    out = "delete_boundary"
+                end
+            else
+                out = "caret"
+            end
+        end
+    end
+
+    test()::
+        test.eq("caret", @ui.field.burst.class("hi", "hi"))
+        test.eq("insert_word", @ui.field.burst.class("hi", "hii"))
+        test.eq("insert_boundary", @ui.field.burst.class("hi", "hi!"))
+        test.eq("delete_word", @ui.field.burst.class("hii", "hi"))
+        test.eq("delete_boundary", @ui.field.burst.class("hi!", "hi"))
+    end
+)
+
+// Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
+ui.field.burst.effects(
+    db.id("ce457e3d-cb32-4cda-be30-fc711c64420f")
+    db.doc([
+        text.para([
+            "The prior-transaction effect reader: "
+            text.code(
+                "ui.field.burst.effects(touched, old, new, tx, entity, attr, current_buf, extract)"
+            )
+            " reads a transaction's recorded effect datoms. "
+            text.code("touched")
+            " is "
+            text.code("ok()")
+            " when any effect datom touches "
+            text.code("entity")
+            " (the editor's edit-state write), else "
+            text.code("fail()")
+            ". When the buffer attr was written, "
+            text.code("extract")
+            " maps the old retracted and new asserted attr values to buffer strings; a caret-only write (no buffer attr datom) yields "
+            text.code("old = new = current_buf")
+            ". Pure."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out_touched, out_old, out_new, tx, entity, attr, current_buf, extract]::
+        db.tx.datoms(effects, tx)
+        hits = [d for list.member(d, effects), d = [_, entity, _, _]]
+        list.length(nh, hits)
+        try nh > 0 then out_touched = ok() else out_touched = fail() end
+        retracts = [
+            v
+            for
+                list.member([op, e, a, v], effects)
+                op = db.op.retract()
+                e = entity
+                a = attr
+        ]
+        asserts = [
+            v
+            for
+                list.member([op, e, a, v], effects)
+                op = db.op.assert()
+                e = entity
+                a = attr
+        ]
+        try
+            list.first(ov, retracts)
+            apply([ob, ov], extract)
+        then
+            try
+                list.first(nv, asserts)
+                apply([nb, nv], extract)
+            then
+                out_old = ob
+                out_new = nb
+            else
+                out_old = ob
+                out_new = ob
+            end
+        or
+            list.first(nv, asserts)
+            apply([nb, nv], extract)
+        then
+            out_old = nb
+            out_new = nb
+        else
+            out_old = current_buf
+            out_new = current_buf
+        end
+    end
+)
+
+// Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
+ui.field.burst.extract.string(
+    db.id("18de5ff7-10fa-4832-a9cc-d0e059587421")
+    db.doc([
+        text.para([
+            "The identity buffer extractor for string-valued edit-state attrs ("
+            text.code("value.editor.buffer")
+            ", "
+            text.code("repl.session.input")
+            ", "
+            text.code("string.editor.buffer")
+            "): "
+            text.code("ui.field.burst.extract.string(buffer, value)")
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [buffer, value]::
+        buffer = value
+    end
+)
+
+// Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
+ui.field.burst.extract.triple(
+    db.id("ae54b4b6-7759-418a-baa2-2773b2047a2e")
+    db.doc([
+        text.para([
+            "The buffer extractor for whole-state "
+            text.code("[buffer, caret, anchor]")
+            " triples ("
+            text.code("db.command.edit_buffer")
+            "): "
+            text.code("ui.field.burst.extract.triple(buffer, value)")
+            " binds the triple's first item."
+        ])
+    ])
+    db.schema(predicate())
+
+    [buffer, value]::
+        list.at(buffer, value, 0)
+    end
+)
+
+// Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
+ui.field.burst.next(
+    db.id("29e62740-0998-4a2c-9dfb-95b63a4c5f46")
+    db.doc([
+        text.para([
+            "The deterministic burst-phase transition: "
+            text.code("ui.field.burst.next(out, prev_token, prev_phase, kind, fresh)")
+            " binds "
+            text.code("out")
+            " to "
+            text.code("[token, phase]")
+            ". Phase is one of "
+            text.code("\"none\"")
+            " (no active session), "
+            text.code("\"neutral\"")
+            " (session open, no burst open), "
+            text.code("\"insert\"")
+            " / "
+            text.code("\"delete\"")
+            " (an open word burst), or "
+            text.code("\"fresh\"")
+            " (the next text edit must mint a fresh token). Same-kind word edits continue the token; a boundary edit joins then closes the burst; switching insert/delete starts fresh; caret writes join the token and close an open burst; a first text edit after a neutral caret continues the session token."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, prev_token, prev_phase, kind, fresh]::
+        try
+            prev_phase = "none"
+        then
+            token = fresh
+            try
+                kind = "insert_word"
+            then
+                phase = "insert"
+            or
+                kind = "delete_word"
+            then
+                phase = "delete"
+            or
+                kind = "caret"
+            then
+                phase = "neutral"
+            else
+                phase = "fresh"
+            end
+        or
+            prev_phase = "neutral"
+        then
+            token = prev_token
+            try
+                kind = "insert_word"
+            then
+                phase = "insert"
+            or
+                kind = "delete_word"
+            then
+                phase = "delete"
+            or
+                kind = "caret"
+            then
+                phase = "neutral"
+            else
+                phase = "fresh"
+            end
+        or
+            prev_phase = "insert"
+        then
+            try
+                kind = "insert_word"
+            then
+                token = prev_token
+                phase = "insert"
+            or
+                kind = "insert_boundary"
+            then
+                token = prev_token
+                phase = "fresh"
+            or
+                kind = "delete_word"
+            then
+                token = fresh
+                phase = "delete"
+            or
+                kind = "delete_boundary"
+            then
+                token = fresh
+                phase = "fresh"
+            or
+                kind = "caret"
+            then
+                token = prev_token
+                phase = "fresh"
+            else
+                token = prev_token
+                phase = "fresh"
+            end
+        or
+            prev_phase = "delete"
+        then
+            try
+                kind = "delete_word"
+            then
+                token = prev_token
+                phase = "delete"
+            or
+                kind = "delete_boundary"
+            then
+                token = prev_token
+                phase = "fresh"
+            or
+                kind = "insert_word"
+            then
+                token = fresh
+                phase = "insert"
+            or
+                kind = "insert_boundary"
+            then
+                token = fresh
+                phase = "fresh"
+            or
+                kind = "caret"
+            then
+                token = prev_token
+                phase = "fresh"
+            else
+                token = prev_token
+                phase = "fresh"
+            end
+        or
+            kind = "insert_word"
+        then
+            token = fresh
+            phase = "insert"
+        or
+            kind = "delete_word"
+        then
+            token = fresh
+            phase = "delete"
+        or
+            kind = "caret"
+        then
+            token = prev_token
+            phase = "fresh"
+        else
+            token = fresh
+            phase = "fresh"
+        end
+        out = [token, phase]
+    end
+
+    test()::
+        ui.field.burst.next([t1, p1], "old", "none", "caret", "fresh")
+        test.eq(["fresh", "neutral"], [t1, p1])
+        ui.field.burst.next([t2, p2], "fresh", "neutral", "insert_word", "fresh2")
+        test.eq(["fresh", "insert"], [t2, p2])
+        ui.field.burst.next([t3, p3], "fresh", "insert", "insert_boundary", "fresh2")
+        test.eq(["fresh", "fresh"], [t3, p3])
+        ui.field.burst.next([t4, p4], "fresh", "fresh", "insert_word", "fresh2")
+        test.eq(["fresh2", "insert"], [t4, p4])
+        ui.field.burst.next([t5, p5], "fresh2", "insert", "delete_word", "fresh3")
+        test.eq(["fresh3", "delete"], [t5, p5])
+        ui.field.burst.next([t6, p6], "fresh2", "insert", "caret", "fresh3")
+        test.eq(["fresh2", "fresh"], [t6, p6])
+    end
+)
+
+// Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
+ui.field.burst.nonword(
+    db.id("b56c74ae-20d4-4fc4-b46b-a3622134fa11")
+    db.doc([
+        text.para([
+            "The deterministic non-word grapheme test: "
+            text.code("ui.field.burst.nonword(g)")
+            " succeeds when grapheme "
+            text.code("g")
+            " is whitespace (the pinned Unicode White_Space rule, via "
+            text.link(string.trim())
+            ") or contains an ASCII punctuation byte; ASCII alphanumerics, underscore, and non-ASCII bytes count as word characters."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [g]::
+        string.trim(t, g)
+        try
+            t = ""
+        then
+            ok()
+        else
+            string.utf8.encode(bs, g)
+            bytes.length(n, bs)
+            list.collect(
+                bad
+                [1]:: range.to(i, 0, n), bytes.at(b, bs, i), ui.field.burst.nonword.byte(b) end
+            )
+            list.length(nb, bad)
+            nb > 0
+        end
+    end
+)
+
+// Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
+ui.field.burst.nonword.byte(
+    db.id("be2c87b4-daa3-42e2-af07-c7a45974d303")
+    db.doc([
+        text.para([
+            "The word-byte classifier: "
+            text.code("ui.field.burst.nonword.byte(b)")
+            " succeeds for ASCII punctuation/whitespace bytes (anything outside ASCII alphanumeric, underscore, and non-ASCII bytes)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [b]::
+        try
+            b = 95
+        then
+            fail()
+        or
+            b >= 48
+            b <= 57
+        then
+            fail()
+        or
+            b >= 65
+            b <= 90
+        then
+            fail()
+        or
+            b >= 97
+            b <= 122
+        then
+            fail()
+        or
+            b >= 128
+        then
+            fail()
+        else
+            ok()
+        end
+    end
+)
+
+// Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
+ui.field.burst.prefix(
+    db.id("6a7ab548-1caf-4d59-b60d-421d217bac8b")
+    db.doc([
+        text.para([
+            "The common-prefix length of two lists: "
+            text.code("ui.field.burst.prefix(out, xs, ys)")
+            " binds out to the number of leading equal items."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, xs, ys]::
+        try
+            list.first(x, xs)
+            list.first(y, ys)
+            x = y
+        then
+            list.rest(xs2, xs)
+            list.rest(ys2, ys)
+            ui.field.burst.prefix(n, xs2, ys2)
+            out = n + 1
+        else
+            out = 0
+        end
+    end
+
+    test()::
+        test.eq(2, @ui.field.burst.prefix(["a", "b", "c"], ["a", "b", "d"]))
+        test.eq(0, @ui.field.burst.prefix(["x"], ["y"]))
+        test.eq(0, @ui.field.burst.prefix([], ["y"]))
+    end
+)
+
+// Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
+ui.field.burst.run(
+    db.id("b86b4149-d69a-41f8-9054-1e865cba0df6")
+    db.doc([
+        text.para([
+            "The backward run scan behind "
+            text.link(ui.field.burst.state())
+            ": walks a transaction's current group run backwards from log index "
+            text.code("i")
+            ", finding the latest buffer-changing text edit touching the editor entity, or returning neutral when the run holds only caret writes."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out_token, out_phase, txs, i, token, entity, attr, current_buf, extract, seen]::
+        list.at(tx, txs, i)
+        try
+            db.datom(db.tx.group(tx, token))
+        then
+            ui.field.burst.effects(touched, old, new, tx, entity, attr, current_buf, extract)
+            try
+                touched = fail()
+            then
+                try
+                    i > 0
+                then
+                    j = i - 1
+                    ui.field.burst.run(
+                        out_token
+                        out_phase
+                        txs
+                        j
+                        token
+                        entity
+                        attr
+                        current_buf
+                        extract
+                        seen
+                    )
+                else
+                    out_token = token
+                    out_phase = "neutral"
+                end
+            else
+                ui.field.burst.class(kind, old, new)
+                try
+                    kind = "caret"
+                then
+                    try
+                        i > 0
+                    then
+                        j = i - 1
+                        ui.field.burst.run(
+                            out_token
+                            out_phase
+                            txs
+                            j
+                            token
+                            entity
+                            attr
+                            current_buf
+                            extract
+                            1
+                        )
+                    else
+                        out_token = token
+                        out_phase = "neutral"
+                    end
+                else
+                    try
+                        seen = 0
+                    then
+                        try
+                            kind = "insert_word"
+                        then
+                            out_phase = "insert"
+                        or
+                            kind = "delete_word"
+                        then
+                            out_phase = "delete"
+                        else
+                            out_phase = "fresh"
+                        end
+                    else
+                        out_phase = "fresh"
+                    end
+                    out_token = token
+                end
+            end
+        else
+            out_token = token
+            out_phase = "neutral"
+        end
+    end
+)
+
+// Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
+ui.field.burst.state(
+    db.id("4e042e3d-9c82-4dde-b4db-20e74fa818b5")
+    db.doc([
+        text.para([
+            "The shared session-state read: "
+            text.code("ui.field.burst.state(out, entity, attr, current_buf, extract, fresh)")
+            " binds "
+            text.code("out")
+            " to "
+            text.code("[token, phase]")
+            " derived purely from the log's latest transaction. When it is grouped and touches the editor's state entity (any effect datom for that entity), its token and the run's burst phase are used; otherwise "
+            text.code("[fresh, \"none\"]")
+            " starts a fresh session (old sessions without a token behave as starts)."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, entity, attr, current_buf, extract, fresh]::
+        db.tx.log(txs)
+        list.length(n, txs)
+        try
+            n > 0
+        then
+            m = n - 1
+            list.at(last, txs, m)
+            try
+                db.datom(db.tx.group(last, token))
+            then
+                db.tx.datoms(effects, last)
+                hits = [d for list.member(d, effects), d = [_, entity, _, _]]
+                list.length(nh, hits)
+                try
+                    nh > 0
+                then
+                    ui.field.burst.run(t, ph, txs, m, token, entity, attr, current_buf, extract, 0)
+                    out = [t, ph]
+                else
+                    out = [fresh, "none"]
+                end
+            else
+                out = [fresh, "none"]
+            end
+        else
+            out = [fresh, "none"]
+        end
+    end
+)
+
+// Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
+ui.field.burst.token(
+    db.id("a1f192d4-5bb2-4013-975c-9b6413cab820")
+    db.doc([
+        text.para([
+            "The one-call editor wiring helper: "
+            text.code("ui.field.burst.token(token, phase, entity, attr, old, new, extract, fresh)")
+            " reads the prior session state through "
+            text.link(ui.field.burst.state())
+            ", classifies this event's buffer change through "
+            text.link(ui.field.burst.class())
+            ", and applies "
+            text.link(ui.field.burst.next())
+            " to bind the token that should stamp the grouped command (and the next phase, informational)."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [token, phase, entity, attr, old, new, extract, fresh]::
+        ui.field.burst.state([pt, pp], entity, attr, old, extract, fresh)
+        ui.field.burst.class(kind, old, new)
+        ui.field.burst.next([token, phase], pt, pp, kind, fresh)
+    end
+)
+
+// Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
+ui.field.burst.word(
+    db.id("083d1ac1-ef40-4cb0-89ba-cb691a346e29")
+    db.doc([
+        text.para([
+            "The word-text test: "
+            text.code("ui.field.burst.word(text)")
+            " succeeds iff text is non-empty and every grapheme is a word character ("
+            text.link(ui.field.burst.nonword())
+            " fails for each)."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [text]::
+        string.graphemes(gs, text)
+        list.length(n, gs)
+        n > 0
+        list.collect(nonwords, [g]:: list.member(g, gs), ui.field.burst.nonword(g) end)
+        list.length(nn, nonwords)
+        nn = 0
+    end
+
+    test()::
+        test.ok(ui.field.burst.word("hello_42"))
+        test.fail(ui.field.burst.word("hello world"))
+        test.fail(ui.field.burst.word("hi!"))
+        test.fail(ui.field.burst.word(""))
+    end
+)
+
 // Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
 //   adr/0048-code-in-db-landing.md (ADR-0048)
 ui.field.delete(
@@ -4615,6 +5301,29 @@ ui.font.zoom1(
         test.ok(ui.font.zoom1(ui.doc.style.heading(), font.headline.large()))
         test.ok(ui.font.zoom1(ui.doc.style.body(), font.body.regular()))
         test.fail(ui.font.zoom1(ui.style.card(), font.body.regular()))
+    end
+)
+
+// Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
+ui.gesture.token(
+    db.id("b3f6a6f0-1b1c-4b0e-a7e8-6f0a2b3c4d5e")
+    db.doc([
+        text.para([
+            "The gesture token continuity read: "
+            text.code("ui.gesture.token(token, fresh)")
+            " binds token to the last logged transaction's "
+            text.link(db.tx.group())
+            " when it carries one, else to the fresh token minted at the gesture. Pointer moves and releases reuse the press's token; a new press mints its own directly. Pure."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [token, fresh]::
+        db.tx.log(txs)
+        list.reverse(rev, txs)
+        list.first(last, rev)
+        try db.datom(db.tx.group(last, token)) then ok() else token = fresh end
     end
 )
 

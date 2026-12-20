@@ -1392,11 +1392,13 @@ fn glossary_entry_count() {
     // ui.route.ring_for_frame, ui.route.parent, ui.route.press.gate,
     // ui.route.hit.captures.direct); ADR-0260 retired the surface marker;
     // ADR-0259 added ui.doc.style.caption; ADR-0261 added ui.section.extent
-    // and ui.section.extent.walk. Update this pin deliberately with any
+    // and ui.section.extent.walk; ADR-0265/0266/0267 added
+    // db.tx.group, the span/group undo vocabulary, the ui.field.burst.*
+    // helper, and ui.gesture.token. Update this pin deliberately with any
     // vocabulary growth.
     assert_eq!(
         entries.len(),
-        813,
+        833,
         "glossary entry count changed; update this test deliberately"
     );
 }

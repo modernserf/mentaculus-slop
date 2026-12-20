@@ -80,7 +80,9 @@ impl Ord for Datom {
 /// the undo/history data-state projection (ADR-0205/0206).
 pub fn is_tx_metadata(d: &Datom) -> bool {
     d.entity == d.tx
-        && (d.attribute == crate::idents::DB_TX_COMMAND || d.attribute == crate::idents::DB_TX_AT)
+        && (d.attribute == crate::idents::DB_TX_COMMAND
+            || d.attribute == crate::idents::DB_TX_AT
+            || d.attribute == crate::idents::DB_TX_GROUP)
 }
 
 /// Define one index projection: a full datom wrapped in the projection's
@@ -1196,7 +1198,20 @@ impl Db {
         command: Option<Value>,
         datoms: Vec<Datom>,
     ) -> Result<TxId, TxError> {
-        self.transact_stamped(checkout, command, datoms, TxStamp::Fresh)
+        self.transact_stamped(checkout, command, None, datoms, TxStamp::Fresh)
+    }
+
+    /// Commit one transaction with optional group-token metadata
+    /// (ADR-0265): the same path as [`Db::transact`], recording the ground
+    /// group token beside the command stamp as `(tx, db.tx.group, token)`.
+    pub fn transact_grouped(
+        &mut self,
+        checkout: &mut Checkout,
+        command: Option<Value>,
+        group: Option<Value>,
+        datoms: Vec<Datom>,
+    ) -> Result<TxId, TxError> {
+        self.transact_stamped(checkout, command, group, datoms, TxStamp::Fresh)
     }
 
     /// A boot transaction (ADR-0050 decision 4): the ordinary commit path
@@ -1210,7 +1225,7 @@ impl Db {
         datoms: Vec<Datom>,
         seq: u16,
     ) -> Result<TxId, TxError> {
-        self.transact_stamped(checkout, command, datoms, TxStamp::Boot(seq))
+        self.transact_stamped(checkout, command, None, datoms, TxStamp::Boot(seq))
     }
 
     /// Replay one frame (ADR-0050 decision 3): the logged tx id reused
@@ -1226,7 +1241,7 @@ impl Db {
         datoms: Vec<Datom>,
         tx: uuid::Uuid,
     ) -> Result<TxId, TxError> {
-        self.transact_stamped(checkout, None, datoms, TxStamp::Replay(tx))
+        self.transact_stamped(checkout, None, None, datoms, TxStamp::Replay(tx))
     }
 
     /// The one commit path. Validate, stamp with the stamp's tx id, record
@@ -1252,6 +1267,7 @@ impl Db {
         &mut self,
         checkout: &mut Checkout,
         command: Option<Value>,
+        group: Option<Value>,
         datoms: Vec<Datom>,
         stamp: TxStamp,
     ) -> Result<TxId, TxError> {
@@ -1267,9 +1283,17 @@ impl Db {
 
         let replay = matches!(stamp, TxStamp::Replay(_));
         debug_assert!(
-            !replay || command.is_none(),
-            "a replay frame carries its own command datom"
+            !replay || (command.is_none() && group.is_none()),
+            "a replay frame carries its own metadata datoms"
         );
+        if let Some(g) = &group {
+            if !g.ground() {
+                return Err(TxError::NonGroundValue {
+                    entity: uuid::Uuid::nil(),
+                    attribute: crate::idents::DB_TX_GROUP,
+                });
+            }
+        }
         let tx = match stamp {
             TxStamp::Fresh => crate::ids::now_v7(),
             TxStamp::Boot(seq) => boot_tx_id(seq),
@@ -1292,6 +1316,17 @@ impl Db {
                 attribute: crate::idents::DB_TX_COMMAND,
                 op: Op::Assert,
                 value: command,
+                tx,
+            });
+        }
+        // Optional group token (ADR-0265): transaction metadata beside the
+        // command stamp, excluded from the data-state projection like it.
+        if let Some(group) = group {
+            stamped.push(Datom {
+                entity: tx,
+                attribute: crate::idents::DB_TX_GROUP,
+                op: Op::Assert,
+                value: group,
                 tx,
             });
         }

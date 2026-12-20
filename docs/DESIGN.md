@@ -310,6 +310,9 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0261 — The post-commit fit pass — the trigger seam, the `ui.section.extent` measure, the `demo.inspector.fit` writer, and ADR-0145's deferred height question resolved](adr/0261-the-post-commit-fit-pass.md)
 - [0262 — The fit geometry — floor 190, the viewport-budget cap, the seed retirement for both chrome morphs, the viewport stance, and the golden/test churn inventory](adr/0262-the-depth-fit-geometry.md)
 - [0264 — Undo grouping — logged transaction groups, deterministic text bursts, and span compensation](adr/0264-undo-grouping.md)
+- [0265 — Transaction groups and span undo — `db.tx.group`, grouped execute/commit, and `db.tx.undo.group`](adr/0265-transaction-groups-and-span-undo.md)
+- [0266 — Text bursts and gesture tokens — the shared deterministic burst helper](adr/0266-text-bursts-and-gesture-tokens.md)
+- [0267 — History undo-unit rows — collapsed group rows and aggregate labels](adr/0267-history-undo-unit-rows-and-labels.md)
 
 ## Backlog
 
@@ -384,7 +387,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#a9db5b59d14c — The bitmap resize form and bitmap.blit content transforms](backlog/a9db5b59d14c-bitmap-resize-form.md)
 - [#3a91096fcdc6 — Palette authoring and swappable rgba8 palettes](backlog/3a91096fcdc6-palette-authoring.md)
 - [#1ae114b06ae4 — Window chrome remainder: close box, z-order controls, and cursor affordances](backlog/1ae114b06ae4-window-chrome-remainder.md)
-- [#0f6ca5b1ed9e — Undo grouping: coalescing related transactions](backlog/0f6ca5b1ed9e-undo-effect-grouping.md)
+- [#370f88a12d6c — History group rows: per-member expansion](backlog/370f88a12d6c-history-per-member-expansion.md)
 
 ### Dormant — reopen on trigger
 

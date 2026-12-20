@@ -1685,8 +1685,21 @@ repl.session.write(
         ])
     ])
 
+    // lint:allow splat-idiom
     [session, buffer, caret, anchor]::
-        db.command.execute(_, repl.session.edit(session, buffer, caret, anchor))
+        try db.datom(repl.session.input(session, old)) then ok() else old = "" end
+        uuid.now(fresh)
+        ui.field.burst.token(
+            token
+            _phase
+            session
+            repl.session.input()
+            old
+            buffer
+            [b, v]:: b = v end
+            fresh
+        )
+        db.command.execute(_, repl.session.edit(session, buffer, caret, anchor), token)
     end
 
     test()::
