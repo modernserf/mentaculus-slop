@@ -1628,6 +1628,7 @@ mod tests {
                 drag: false,
                 drag_size: None,
                 slider: None,
+                scroll: None,
             },
         ));
         comp.apply(&crate::render::scene::Message::Draw {

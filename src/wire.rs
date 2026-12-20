@@ -348,6 +348,7 @@ mod tests {
                 drag: false,
                 drag_size: None,
                 slider: None,
+                scroll: None,
             }),
             Message::UpsertSection(Section {
                 id: child,
@@ -368,6 +369,7 @@ mod tests {
                 drag: false,
                 drag_size: None,
                 slider: None,
+                scroll: None,
                 playhead: None,
                 step: None,
                 cycle: None,

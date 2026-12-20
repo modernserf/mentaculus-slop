@@ -257,6 +257,15 @@
         // captures at the point.
         scrollTarget: (x_, y_) => x.ment_compositor_scroll_target(c, x_, y_),
         paintPan: (id, ox, oy) => x.ment_compositor_paint_pan(c, id, ox, oy),
+        // The standard morph-scroll wheel gesture (ADR-0279): is a section
+        // armed, its authoritative offset and derived content extent, and
+        // the provisional content translation delta paint-only.
+        scrollSection: (id) => x.ment_compositor_scroll_section(c, id) === 1,
+        scrollOffsetX: (id) => x.ment_compositor_scroll_ox(c, id),
+        scrollOffsetY: (id) => x.ment_compositor_scroll_oy(c, id),
+        scrollExtentW: (id) => x.ment_compositor_scroll_ew(c, id),
+        scrollExtentH: (id) => x.ment_compositor_scroll_eh(c, id),
+        paintScroll: (id, dx, dy) => x.ment_compositor_paint_scroll(c, id, dx, dy),
         paintOutline: (id, ox, oy) => x.ment_compositor_paint_outline(c, id, ox, oy),
         // The playhead phase (ADR-0183/0185): the browser's computed
         // song-frame position for the declared ephemeral phase. on = 0

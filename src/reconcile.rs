@@ -367,6 +367,10 @@ pub(crate) struct ShadowSection {
     /// content like the tag (a domain-only change is one upsert). Absent =
     /// the section is not a slider.
     pub(crate) slider: Option<(i64, i64)>,
+    /// The inner-scroll state (ADR-0279): presence of the
+    /// `ui.section.scrolling` prop, carrying the morph's `ui.morph.scroll`
+    /// offset and the assembly-derived content extent. Absent = not armed.
+    pub(crate) scroll: Option<crate::render::scene::Scroll>,
     /// The playhead's mapping (ADR-0183/0185): presence of the
     /// `ui.section.playhead` prop, decoded to its origin frame and length —
     /// protocol-final content like the tag (a mapping-only change is one
@@ -477,6 +481,10 @@ struct Resolver<'m> {
     m: &'m Machine,
     res: HashMap<uuid::Uuid, ShadowRes>,
     faces: HashMap<uuid::Uuid, FaceShadow>,
+    /// The assembly's per-path scrolling metadata (ADR-0279): armed section
+    /// shadow paths (section-index paths from the root) to wire scroll state.
+    /// Empty for direct tree emissions (tests, isolated renders).
+    scroll: &'m HashMap<Vec<usize>, crate::render::scene::Scroll>,
 }
 
 /// A props map entry by property-attr name, erroring with the emitter's
@@ -495,11 +503,15 @@ fn is_section(m: &Machine, v: &Value) -> Result<bool, String> {
 }
 
 impl<'m> Resolver<'m> {
-    fn new(m: &'m Machine) -> Self {
+    fn new(
+        m: &'m Machine,
+        scroll: &'m HashMap<Vec<usize>, crate::render::scene::Scroll>,
+    ) -> Self {
         Self {
             m,
             res: HashMap::new(),
             faces: HashMap::new(),
+            scroll,
         }
     }
 
@@ -512,7 +524,7 @@ impl<'m> Resolver<'m> {
         if items.is_empty() {
             return Err("the scene root carries no props".into());
         }
-        let mut root = self.section(tree, true)?;
+        let mut root = self.section(tree, true, &[])?;
         // the root names the theme, up front
         {
             let props = items[0]
@@ -526,7 +538,12 @@ impl<'m> Resolver<'m> {
         Ok(root)
     }
 
-    fn section(&mut self, tree: &Value, is_root: bool) -> Result<ShadowSection, String> {
+    fn section(
+        &mut self,
+        tree: &Value,
+        is_root: bool,
+        path: &[usize],
+    ) -> Result<ShadowSection, String> {
         let m = self.m;
         let (head, items) = box_parts(tree)?;
         if ident_of(m, "ui.section")? != head {
@@ -613,6 +630,15 @@ impl<'m> Resolver<'m> {
             Some(v) => Some(crate::emit::slider_of(m, &v, "ui.section.slider")?),
             None => None,
         };
+        // ADR-0279: presence of `ui.section.scrolling` marks an armed
+        // section; the assembly's side table carries the morph offset and
+        // derived extent (the resolver computes no geometry).
+        let scrolling = prop(m, &props, "ui.section.scrolling")?.is_some();
+        let scroll = if scrolling {
+            self.scroll.get(path).copied()
+        } else {
+            None
+        };
         // ADR-0183/0185: the playhead's mapping rides the props as
         // ui.section.playhead — a ui.playhead(origin, frames) value. Absent =
         // no playhead, the default; the phase is browser-local paint state.
@@ -646,6 +672,7 @@ impl<'m> Resolver<'m> {
             drag,
             drag_size,
             slider,
+            scroll,
             playhead,
             step,
             cycle,
@@ -653,11 +680,15 @@ impl<'m> Resolver<'m> {
             children: Vec::with_capacity(children.len()),
         };
         let mut saw_section = false;
+        let mut sec_i = 0usize;
         for c in &children {
             if is_section(m, c)? {
                 saw_section = true;
+                let mut child_path = path.to_vec();
+                child_path.push(sec_i);
+                sec_i += 1;
                 out.children
-                    .push(ShadowNode::Section(self.section(c, false)?));
+                    .push(ShadowNode::Section(self.section(c, false, &child_path)?));
             } else {
                 if saw_section {
                     return Err(
@@ -1488,6 +1519,7 @@ impl<'a> Walk<'a> {
                     || new.drag != p.drag
                     || new.drag_size != p.drag_size
                     || new.slider != p.slider
+                    || new.scroll != p.scroll
                     || new.playhead != p.playhead
                     || new.step != p.step
                     || new.cycle != p.cycle
@@ -1519,6 +1551,7 @@ impl<'a> Walk<'a> {
                 slider: new
                     .slider
                     .map(|(min, max)| crate::render::scene::Slider { min, max }),
+                scroll: new.scroll,
                 playhead: new.playhead,
                 step: new.step,
                 cycle: new.cycle,
@@ -1640,12 +1673,24 @@ impl Reconciler {
     /// Resolution fully decodes the tree first, so a rejected emission
     /// leaves the reconciler untouched.
     pub fn reconcile(&mut self, m: &Machine, tree: &Value) -> Result<Vec<Message>, String> {
+        self.reconcile_with_scroll(m, tree, &HashMap::new())
+    }
+
+    /// [`Self::reconcile`] with the assembly's scrolling side table (ADR-0279):
+    /// armed-section shadow paths to their wire scroll state. Direct tree
+    /// emissions pass an empty map.
+    pub fn reconcile_with_scroll(
+        &mut self,
+        m: &Machine,
+        tree: &Value,
+        scroll: &HashMap<Vec<usize>, crate::render::scene::Scroll>,
+    ) -> Result<Vec<Message>, String> {
         // Phase timers are fully gated: on wasm32-unknown-unknown an
         // ungated `Instant::now()` has no platform backing and traps, so
         // every clock read sits behind the enabled check.
         let enabled = crate::perf::phases_enabled();
         let resolve_t0 = enabled.then(std::time::Instant::now);
-        let mut root = Resolver::new(m).tree(tree)?;
+        let mut root = Resolver::new(m, scroll).tree(tree)?;
         let resolve_t = resolve_t0.map(|t| t.elapsed());
         let walk_t0 = enabled.then(std::time::Instant::now);
         let start = self.log.len();

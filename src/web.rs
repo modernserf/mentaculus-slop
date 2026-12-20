@@ -1392,6 +1392,88 @@ pub unsafe extern "C" fn ment_compositor_scroll_target(
     .unwrap_or(0)
 }
 
+/// Whether a section is armed for standard morph scrolling (ADR-0279):
+/// carries a decoded `scroll` state from `ui.section.scrolling`.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_scroll_section(c: *mut WebCompositor, id: Id) -> u32 {
+    with_comp(c, |wc| wc.comp.scroll_section(id).is_some()) as u32
+}
+
+/// The armed section's authoritative content offset (ADR-0279).
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_scroll_ox(c: *mut WebCompositor, id: Id) -> f64 {
+    with_comp(c, |wc| {
+        wc.comp
+            .scroll_section(id)
+            .map(|s| s.offset.x)
+            .unwrap_or_default()
+    })
+}
+
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_scroll_oy(c: *mut WebCompositor, id: Id) -> f64 {
+    with_comp(c, |wc| {
+        wc.comp
+            .scroll_section(id)
+            .map(|s| s.offset.y)
+            .unwrap_or_default()
+    })
+}
+
+/// The armed section's derived content extent width (ADR-0279).
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_scroll_ew(c: *mut WebCompositor, id: Id) -> f64 {
+    with_comp(c, |wc| {
+        wc.comp
+            .scroll_section(id)
+            .map(|s| s.extent.w)
+            .unwrap_or_default()
+    })
+}
+
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_scroll_eh(c: *mut WebCompositor, id: Id) -> f64 {
+    with_comp(c, |wc| {
+        wc.comp
+            .scroll_section(id)
+            .map(|s| s.extent.h)
+            .unwrap_or_default()
+    })
+}
+
+/// The provisional scroll translation delta (ADR-0279): added to the named
+/// armed section's authoritative content translation during paint only —
+/// browser wheel feedback, never display state; hit-testing ignores it.
+/// Zero clears (the pan/ghost pattern).
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_paint_scroll(
+    c: *mut WebCompositor,
+    id: Id,
+    dx: f64,
+    dy: f64,
+) {
+    with_comp(c, |wc| {
+        wc.comp
+            .set_gesture_scroll(id, crate::render::scene::Point::new(dx, dy))
+    })
+}
+
 /// The provisional pan (ADR-0055 decision 6): the named section's subtree
 /// paints translated by `(ox, oy)` logical pixels until cleared — browser
 /// gesture feedback, never display state; hit-testing ignores it. Zero

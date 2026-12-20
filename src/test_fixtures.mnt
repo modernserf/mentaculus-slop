@@ -568,3 +568,37 @@ fixture.tear.drop(
         cmd = ui.morph.place(morph, point(1.0, 1.0))
     end
 )
+
+// The scroll fixture view (ADR-0279): an armed section whose five 20px child
+// sections give a 100px content extent inside whatever viewport the morph
+// declares — overflows a short morph, fits a tall one.
+fixture.scroll.view(
+    db.id("9c83fd9f-e31e-40ab-8b5f-2c530ca12a40")
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h))])
+        rows = [
+            ui.section({
+                ui.section.position() => point(0.0, 20.0 * i)
+                ui.section.size() => size(w, 20.0)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, 20.0)
+                    ui.rect.style() => ui.style.card()
+                })
+            ])
+            for
+                range.to(i, 0, 5)
+        ]
+        tree = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.scrolling() => ui.section.scrolling()
+            }
+            rows
+        )
+    end
+)

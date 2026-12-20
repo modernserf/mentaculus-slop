@@ -102,6 +102,20 @@ const pan = {
   commitPending: false,
 };
 
+// The standard morph-scroll wheel gesture's browser-local state (ADR-0279):
+// provisional content translation per tick, one ui.event.scrolled(offset)
+// commit on settle. Parallel to the pan state; the anchor is the armed
+// scrolling section and the offset is in its content space.
+const morphScroll = {
+  anchor: 0n,
+  base: null,
+  target: null,
+  lastX: 0,
+  lastY: 0,
+  timer: null,
+  commitPending: false,
+};
+
 // The pure-local move and resize gestures' browser-local state (ADR-0061,
 // ADR-0074): the feedback is the ghost form — the content stays put, and
 // either the 1-logical-pixel outline of the frame's bounding box (browse:
@@ -366,6 +380,13 @@ function applyBatch(json) {
     if (pan.anchor) comp.paintPan(pan.anchor, 0, 0);
     pan.anchor = 0n;
   }
+  if (morphScroll.commitPending) {
+    morphScroll.commitPending = false;
+    morphScroll.base = null;
+    morphScroll.target = null;
+    if (morphScroll.anchor) comp.paintScroll(morphScroll.anchor, 0, 0);
+    morphScroll.anchor = 0n;
+  }
   if (drag.commitPending) {
     drag.commitPending = false;
     clearGhost();
@@ -490,6 +511,11 @@ function dropClient() {
   pan.commitPending = false;
   pan.wheelBase = null;
   clearTimeout(pan.wheelTimer);
+  morphScroll.anchor = 0n;
+  morphScroll.base = null;
+  morphScroll.target = null;
+  morphScroll.commitPending = false;
+  clearTimeout(morphScroll.timer);
   drag.active = false;
   drag.commitPending = false;
   drag.frame = 0;
@@ -1360,6 +1386,56 @@ canvas.addEventListener(
     // which sections are planes); the board plane or a miss stays the
     // screen — the fallback the commit hands back.
     const routed = comp.scrollTarget(x, y);
+    // Innermost-armed routing (ADR-0279): a wheel over an armed overflowing
+    // section scrolls that section's content, clamped with the no-slack
+    // extent law mirrored here; a fitted armed section captures nothing and
+    // falls through to the plane/embed pan arithmetic below.
+    if (routed && comp.scrollSection(routed)) {
+      const line0 = e.deltaMode === 1 ? 16 : 1;
+      if (morphScroll.anchor !== routed || !morphScroll.base) {
+        morphScroll.anchor = routed;
+        morphScroll.base = {
+          x: comp.scrollOffsetX(routed),
+          y: comp.scrollOffsetY(routed),
+        };
+        morphScroll.target = null;
+      }
+      const maxX = Math.max(0, comp.scrollExtentW(routed) - comp.sectionW(routed));
+      const maxY = Math.max(0, comp.scrollExtentH(routed) - comp.sectionH(routed));
+      const base = morphScroll.target ?? morphScroll.base;
+      const target = {
+        x: Math.min(Math.max(base.x + e.deltaX * line0, 0), maxX),
+        y: Math.min(Math.max(base.y + e.deltaY * line0, 0), maxY),
+      };
+      if (!Number.isFinite(target.x) || !Number.isFinite(target.y)) {
+        morphScroll.base = null;
+        morphScroll.target = null;
+        return;
+      }
+      morphScroll.target = target;
+      morphScroll.lastX = x;
+      morphScroll.lastY = y;
+      comp.paintScroll(
+        routed,
+        morphScroll.base.x - target.x,
+        morphScroll.base.y - target.y,
+      );
+      paint();
+      clearTimeout(morphScroll.timer);
+      morphScroll.timer = setTimeout(() => {
+        if (!comp || pan.dragging || !morphScroll.target) return;
+        comp.scrollCommit(
+          morphScroll.lastX,
+          morphScroll.lastY,
+          morphScroll.target.x,
+          morphScroll.target.y,
+          morphScroll.anchor,
+        );
+        morphScroll.commitPending = true;
+        flushEvents();
+      }, 150);
+      return;
+    }
     const anchor = routed && routed !== plane && embeds.has(Number(routed)) ? routed : plane;
     if (pan.wheelAnchor !== anchor) {
       pan.wheelBase = null; // a different plane is a fresh gesture domain
