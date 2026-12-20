@@ -418,3 +418,4 @@ The backlog is the single home for work not yet done — both undecided question
 - [#3ca875db9c8b — Session roster and picker: reopen a session](backlog/3ca875db9c8b-session-roster-picker.md)
 - [#f82f7013b200 — Promote demo.editor.bitmap to a standard bitmap.editor view](backlog/f82f7013b200-bitmap-editor-promotion.md)
 - [#096560bef2f4 — Per-frame wake granularity](backlog/096560bef2f4-per-frame-wake-granularity.md)
+- [#30e845d3b2a4 — A shared parent container schema family via db.schema.extends](backlog/30e845d3b2a4-parent-container-schema.md)
