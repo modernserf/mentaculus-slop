@@ -77,3 +77,4 @@ reserve numbers.
 | 0272-0276 | cell-gestures | 2026-12-20 |
 | 0277-0278 | tear-off-landing | 2026-12-20 |
 | 0280-0282 | morph-scroll | 2026-12-20 |
+| 0283-0288 | editable-entity-table | 2026-12-20 |
