@@ -391,8 +391,8 @@ The backlog is the single home for work not yet done — both undecided question
 - [#3a91096fcdc6 — Palette authoring and swappable rgba8 palettes](backlog/3a91096fcdc6-palette-authoring.md)
 - [#1ae114b06ae4 — Window chrome remainder: close box, z-order controls, and cursor affordances](backlog/1ae114b06ae4-window-chrome-remainder.md)
 - [#370f88a12d6c — History group rows: per-member expansion](backlog/370f88a12d6c-history-per-member-expansion.md)
-- [#35a5c45e9cac — Audit interactions that incidentally change the board tool mode](backlog/35a5c45e9cac-incidental-mode-change-audit.md)
 - [#c8649c827837 — Surface declared view params in inspector sections](backlog/c8649c827837-view-param-inspector-pass.md)
+- [#0bc4de95e55b — The find seat's omnibox: enumerate and create from existing values](backlog/0bc4de95e55b-find-omnibox.md)
 
 ### Dormant — reopen on trigger
 
