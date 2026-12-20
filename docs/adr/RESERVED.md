@@ -72,3 +72,4 @@ reserve numbers.
 | 0260-0260 | outset-shadows | 2026-12-19 |
 | 0261-0263 | inspector-fit | 2026-12-19 |
 | 0265-0267 | undo-grouping | 2026-12-19 |
+| 0268-0269 | mode-audit | 2026-12-20 |
