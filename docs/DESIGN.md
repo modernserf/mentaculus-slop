@@ -307,6 +307,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0258 — Pan scroll slack — half a viewport of reachable board past the content](adr/0258-pan-scroll-slack.md)
 - [0259 — The caption header style](adr/0259-caption-header-style.md)
 - [0260 — Outset chrome shadows — the ring-bounds L, 4 px visible outset, the chrome-only capture-nothing sibling, and the `ui.rect.surface` retirement](adr/0260-outset-chrome-shadows.md)
+- [0264 — Undo grouping — logged transaction groups, deterministic text bursts, and span compensation](adr/0264-undo-grouping.md)
 
 ## Backlog
 
@@ -335,7 +336,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#aece28bbfde4 — List sort and map mutation as glossary clauses](backlog/aece28bbfde4-list-sort-map-mutation-clauses.md)
 - [#c9bc270d6192 — String trim family as glossary clauses](backlog/c9bc270d6192-string-trim-clauses.md)
 - [#b49094bc4d8e — Undo and redo shortcut targeting over the command log](backlog/b49094bc4d8e-undo-shortcut-targeting.md)
-- [#0f6ca5b1ed9e — Undo grouping: coalescing related transactions](backlog/0f6ca5b1ed9e-undo-effect-grouping.md)
 - [#3a4195f91b4b — Read-then-retract-or-assert batch helper](backlog/3a4195f91b4b-read-then-set-batch-sugar.md)
 - [#8b865df6910d — The db.query create-and-edit surface (the stored-query editor)](backlog/8b865df6910d-db-query-editor.md)
 - [#7ebf5c6409b2 — Command-button entropy: a seeded deal button](backlog/7ebf5c6409b2-command-button-entropy.md)
@@ -383,6 +383,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#3a91096fcdc6 — Palette authoring and swappable rgba8 palettes](backlog/3a91096fcdc6-palette-authoring.md)
 - [#1ae114b06ae4 — Window chrome remainder: close box, z-order controls, and cursor affordances](backlog/1ae114b06ae4-window-chrome-remainder.md)
 - [#cfa020ef6d80 — The inspector pane's post-commit fit pass](backlog/cfa020ef6d80-inspector-fit-pass.md)
+- [#0f6ca5b1ed9e — Undo grouping: coalescing related transactions](backlog/0f6ca5b1ed9e-undo-effect-grouping.md)
 
 ### Dormant — reopen on trigger
 
