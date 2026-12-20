@@ -1,7 +1,7 @@
 # #30e845d3b2a4 — A shared parent container schema family via db.schema.extends
 
 - **Kind**: decided, dormant
-- **Status**: reopen when a second "any-parent" consumer appears
+- **Status**: dormant — reopen when a second "any-parent" consumer appears (confirmed dormant at the tear-off-landing landing, ADR-0277: the spawn slot spells the inline union; no second consumer exists)
 - **Origin**: the tear-off-landing triage (2026-12); `docs/workstreams/tear-off-landing.md`; ADR-0003 (type expressions), database.md "Types"
 - **Depends on**: —
 - **Blocks**: —

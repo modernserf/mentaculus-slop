@@ -477,3 +477,94 @@ fixture.clock.bare(
         ])
     end
 )
+
+// The tear-off landing and sizing fixtures (ADR-0277/0278): a full-frame
+// drag-stamped cell under a view with no declared size (bounds fallback), a
+// view declaring `ui.view.tear.size` (policy default), a view declaring the
+// same size but stamping an explicit override, and a drop-carrying view whose
+// clause moves its own morph so clause acceptance is observable end to end.
+fixture.tear(
+    db.id("b997cef9-9e61-48f9-9f6e-2e602021232c")
+    db.doc("a tear-off source with no declared size")
+    db.schema(ui.view())
+    ui.view.of(value())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(v)])
+        cell = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+            ui.section.tag() => "tear"
+            ui.section.drag() => ui.drag(v, value())
+        }, [])
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [cell])
+    end
+)
+
+fixture.tear.sized(
+    db.id("b2463153-c6e8-400a-a675-4a93a8779b07")
+    db.doc("a tear-off source with a view-declared size")
+    db.schema(ui.view())
+    ui.view.of(value())
+    ui.view.tear.size(size(120.0, 80.0))
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(v)])
+        cell = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+            ui.section.tag() => "tear"
+            ui.section.drag() => ui.drag(v, fixture.tear.sized())
+        }, [])
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [cell])
+    end
+)
+
+fixture.tear.override(
+    db.id("10fa4b12-1983-4fc1-9524-0d3c11c90749")
+    db.doc("a tear-off source whose stamp overrides its view-declared size")
+    db.schema(ui.view())
+    ui.view.of(value())
+    ui.view.tear.size(size(120.0, 80.0))
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(v)])
+        cell = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+            ui.section.tag() => "tear"
+            ui.section.drag() => ui.drag(v, fixture.tear.override(), size(64.0, 32.0))
+        }, [])
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [cell])
+    end
+)
+
+fixture.tear.drop(
+    db.id("9d9a4908-7a73-47d4-a837-c4b36e3597c4")
+    db.doc("a drop target whose clause moves its own morph to a marker point")
+    db.schema(ui.view())
+    ui.view.of(value())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h))])
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+            ui.section.tag() => "drop"
+        }, [])
+    end
+
+    ui.view.drop(cmd, morph, _pt, value)::
+        value != "reject"
+        cmd = ui.morph.place(morph, point(1.0, 1.0))
+    end
+)

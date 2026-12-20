@@ -290,15 +290,22 @@ pub(crate) fn press_of(
     Ok((ref_id(&items[0], what)?, ref_id(&items[1], what)?))
 }
 
-/// The tear-off bundle value (ADR-0141): `ui.drag(value, view)` — the
-/// dropped value and the resolved tear-off view. The bundle rides the
-/// `ui.section.drag` prop; the view slot names a `ui.view()` entity by
-/// ref, the value slot any value (derived per render — it rides the
-/// stamp, never a datom read).
-pub(crate) fn drag_of(m: &Machine, v: &Value, what: &str) -> Result<(Value, Value), String> {
+/// The tear-off bundle value (ADR-0141): `ui.drag(value, view)` or
+/// `ui.drag(value, view, size)` — the dropped value, the resolved tear-off
+/// view, and the optional per-stamp spawn size (ADR-0278). The bundle rides
+/// the `ui.section.drag` prop; the view slot names a `ui.view()` entity by
+/// ref, the value slot any value (derived per render — it rides the stamp,
+/// never a datom read).
+pub(crate) fn drag_of(
+    m: &Machine,
+    v: &Value,
+    what: &str,
+) -> Result<(Value, Value, Option<Size>), String> {
     let (id, items) = box_parts(v)?;
-    if id != ident_of(m, "ui.drag")? || items.len() != 2 {
-        return Err(format!("{what}: expected a ui.drag(value, view)"));
+    if id != ident_of(m, "ui.drag")? || !(items.len() == 2 || items.len() == 3) {
+        return Err(format!(
+            "{what}: expected a ui.drag(value, view) or ui.drag(value, view, size)"
+        ));
     }
     // the view slot names a view entity by ref — a 0-item box whose head
     // carries `ui.view.render`. The ADR-0141 decode posture: a malformed
@@ -313,7 +320,32 @@ pub(crate) fn drag_of(m: &Machine, v: &Value, what: &str) -> Result<(Value, Valu
     if m.checkout.attr_values(view_head, renders).is_empty() {
         return Err(format!("{what}: the view slot does not name a view"));
     }
-    Ok((items[0].clone(), items[1].clone()))
+    let size = match items.get(2) {
+        Some(sz) => Some(size_of(m, sz, what)?),
+        None => None,
+    };
+    Ok((items[0].clone(), items[1].clone(), size))
+}
+
+/// Resolve the spawn size of a tear-off stamp (ADR-0278): the explicit
+/// bundle slot wins, else the view's `ui.view.tear.size` declaration, else
+/// the stamped section's own bounds.
+pub(crate) fn tear_size_of(
+    m: &Machine,
+    view: &Value,
+    explicit: Option<Size>,
+    bounds: Size,
+    what: &str,
+) -> Result<Size, String> {
+    if let Some(sz) = explicit {
+        return Ok(sz);
+    }
+    let (view_head, _) = box_parts(view)?;
+    let attr = ident_of(m, "ui.view.tear.size")?;
+    match one(m, view_head, attr, what)? {
+        Some(declared) => size_of(m, &declared, what),
+        None => Ok(bounds),
+    }
 }
 
 /// The slider's domain value (ADR-0176): `ui.section.slider` carries the

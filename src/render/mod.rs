@@ -588,24 +588,49 @@ impl Compositor {
         self.dirty.clear();
     }
 
-    /// The drag outline's band: the section's absolute bounds translated by
-    /// the rounded offset — the same geometry [`paint_scene`]'s overlay
-    /// paints (the section's root position, the offset rounding, the
-    /// 1-pixel edges inside the bounds; the ancestors' provisional pans
-    /// ride). The bounds are root-space (`absolute_bounds`), so the ghost
-    /// tracks its morph under any ancestor translation — a panned plane,
-    /// an embed's nested plane (ADR-0104).
-    fn outline_band(&self, id: Id, off: Point) -> Option<raster::PlaneRect> {
-        let abs = self.absolute_bounds(id)?;
-        let pan = self.gesture_pan_sum(id);
-        let x = (abs.x0 + off.x + pan.x).round();
-        let y = (abs.y0 + off.y + pan.y).round();
+    /// The outline's root-space rect (ADR-0061/0278): a move ghost is the
+    /// section's own bounds translated by `off`; a tear ghost is the spawn
+    /// rect (the policy `drag_size`, else the section's own bounds) anchored
+    /// around the press point — the pointer keeps the same fractional grip on
+    /// the grown ghost (`press - local_offset * spawn/source`), then rides
+    /// it by `off`. The shared arithmetic the paint, dirty bands, and the
+    /// release corner all read.
+    fn outline_geometry(&self, id: Id, off: Point) -> Option<(f64, f64, f64, f64)> {
         let s = self.sections.get(&id)?;
+        let abs = self.absolute_bounds(id)?;
+        if s.drag {
+            let spawn = s.drag_size.unwrap_or(s.size);
+            let press = self.grab_press;
+            let ax = if s.size.w > 0.0 {
+                (press.x - abs.x0) * (spawn.w / s.size.w)
+            } else {
+                0.0
+            };
+            let ay = if s.size.h > 0.0 {
+                (press.y - abs.y0) * (spawn.h / s.size.h)
+            } else {
+                0.0
+            };
+            Some((press.x + off.x - ax, press.y + off.y - ay, spawn.w, spawn.h))
+        } else {
+            Some((abs.x0 + off.x, abs.y0 + off.y, s.size.w, s.size.h))
+        }
+    }
+
+    /// The drag outline's band (ADR-0061/0278): the outline geometry plus
+    /// the ancestors' provisional pans, rounded to the whole logical pixel
+    /// the ghost previews — the same geometry [`paint_scene`]'s overlay
+    /// paints and the release corner writes.
+    fn outline_band(&self, id: Id, off: Point) -> Option<raster::PlaneRect> {
+        let (gx, gy, gw, gh) = self.outline_geometry(id, off)?;
+        let pan = self.gesture_pan_sum(id);
+        let x = (gx + pan.x).round();
+        let y = (gy + pan.y).round();
         Some(raster::PlaneRect {
             x0: x,
             y0: y,
-            x1: x + s.size.w,
-            y1: y + s.size.h,
+            x1: x + gw,
+            y1: y + gh,
         })
     }
 
@@ -886,15 +911,17 @@ impl Compositor {
         // `commitPending` shape).
         if tear == Some(grab) {
             if delta != Point::default() {
-                // The ghost's top-left: the stamped section's root bounds
-                // translated by the pointer delta — what the outline showed
-                // while dragging. The spawn reads it so the new morph lands
-                // under the cursor's own grab point, not with its corner at
-                // the release (the color editor's wide swatch made the
-                // difference obvious).
+                // The ghost's top-left: the tear-off outline's root rect at
+                // the release (ADR-0278) — the spawn rect anchored around
+                // the press point, translated by the pointer delta, rounded
+                // to whole logical pixels. The spawn reads it so the new
+                // morph lands exactly where the outline showed.
                 let corner = self
-                    .absolute_bounds(grab)
-                    .map(|b| Point::new((b.x0 + delta.x).round(), (b.y0 + delta.y).round()))
+                    .outline_geometry(
+                        grab,
+                        Point::new(world.x - self.grab_press.x, world.y - self.grab_press.y),
+                    )
+                    .map(|(x, y, _, _)| Point::new(x.round(), y.round()))
                     .unwrap_or_else(|| Point::new(world.x.round(), world.y.round()));
                 self.events.push(Event {
                     section: grab,
@@ -1847,15 +1874,17 @@ impl Compositor {
         &self.gesture_pans
     }
 
-    /// Sets the provisional drag outline (ADR-0061): the named section's
-    /// bounding box paints as a 1-logical-pixel foreground outline
-    /// translated by `offset`, floating above the painted scene — the
-    /// classic drag feedback, moving with the subtree ghost. Not a
+    /// Sets the provisional drag outline (ADR-0061, amended ADR-0278): the
+    /// named section's bounding box (a tear-off stamp's spawn rect, anchored
+    /// around the press point) paints as a 1-logical-pixel foreground
+    /// outline translated by `offset`, floating above the painted scene —
+    /// the classic drag feedback, moving with the subtree ghost. Not a
     /// section: hit-testing never sees it, the authoritative bounds are
-    /// the only routing truth. A repeat call replaces; a zero offset
-    /// clears; a non-finite offset clears (the pans' NaN guard — the
-    /// feedback is client arithmetic, trusted exactly as far as it stays
-    /// finite).
+    /// the only routing truth. A repeat call replaces; a zero offset clears
+    /// a non-tear outline; a non-finite offset clears any outline (the
+    /// pans' NaN guard — the feedback is client arithmetic, trusted exactly
+    /// as far as it stays finite). A tear-off outline accepts a zero offset
+    /// so the grown ghost shows at the grab itself.
     #[cfg_attr(not(test), allow(dead_code))] // the routing surface; the JS compositor + the runtime call it
     pub fn set_gesture_outline(&mut self, id: Id, offset: Point) {
         // Old band erases, new band paints — both note dirty (ADR-0097);
@@ -1866,12 +1895,15 @@ impl Compositor {
                 self.note_dirty(band);
             }
         }
-        self.gesture_outline =
-            if offset == Point::default() || !offset.x.is_finite() || !offset.y.is_finite() {
-                None
-            } else {
-                Some((id, offset))
-            };
+        let zero_clears = !self.sections.get(&id).is_some_and(|s| s.drag);
+        self.gesture_outline = if (zero_clears && offset == Point::default())
+            || !offset.x.is_finite()
+            || !offset.y.is_finite()
+        {
+            None
+        } else {
+            Some((id, offset))
+        };
         if let Some((_, off)) = self.gesture_outline {
             if let Some(band) = self.outline_band(id, off) {
                 self.note_dirty(band);
@@ -2386,40 +2418,31 @@ impl Compositor {
         // embed's nested plane, ADR-0104), theme-resolved at paint like
         // every draw.
         if let Some((id, off)) = self.gesture_outline {
-            if let Some(section) = self.sections.get(&id).cloned() {
-                // The outline previews the snapped commit: the same
-                // `round(position + offset)` the release's moved payload
-                // applies, so the ghost sits on the exact whole-number
-                // position the drag will write (and the 1-pixel edges stay
-                // on the pixel grid). The position is the section's root
-                // position (the accumulated chain), the provisional pans
-                // riding.
-                let pan = self.gesture_pan_sum(id);
-                let Some(abs) = self.absolute_bounds(id) else {
-                    return; // the ghosted section vanished mid-gesture
-                };
-                let mut painter = Painter {
-                    fb: &mut *fb,
-                    scale,
-                    origin: Point::new(
-                        (abs.x0 + off.x + pan.x).round(),
-                        (abs.y0 + off.y + pan.y).round(),
-                    ),
-                    clip: intersect(clip, restrict),
-                    theme: self.theme,
-                    cycle: None,
-                    warnings: &mut self.warnings,
-                };
-                let w = section.size.w;
-                let h = section.size.h;
-                for edge in [
-                    (Point::new(0.0, 0.0), Size::new(w, 1.0)),
-                    (Point::new(0.0, h - 1.0), Size::new(w, 1.0)),
-                    (Point::new(0.0, 0.0), Size::new(1.0, h)),
-                    (Point::new(w - 1.0, 0.0), Size::new(1.0, h)),
-                ] {
-                    painter.fill_rect(edge.0, edge.1, Color::Foreground, None, None);
-                }
+            let Some((gx, gy, w, h)) = self.outline_geometry(id, off) else {
+                return; // the ghosted section vanished mid-gesture
+            };
+            // The outline previews the snapped commit: the same
+            // `round(top-left + offset)` the release's corner payload
+            // applies, so the ghost sits on the exact whole-number position
+            // the drag will write (and the 1-pixel edges stay on the pixel
+            // grid). The position is root-space, the provisional pans riding.
+            let pan = self.gesture_pan_sum(id);
+            let mut painter = Painter {
+                fb: &mut *fb,
+                scale,
+                origin: Point::new((gx + pan.x).round(), (gy + pan.y).round()),
+                clip: intersect(clip, restrict),
+                theme: self.theme,
+                cycle: None,
+                warnings: &mut self.warnings,
+            };
+            for edge in [
+                (Point::new(0.0, 0.0), Size::new(w, 1.0)),
+                (Point::new(0.0, h - 1.0), Size::new(w, 1.0)),
+                (Point::new(0.0, 0.0), Size::new(1.0, h)),
+                (Point::new(w - 1.0, 0.0), Size::new(1.0, h)),
+            ] {
+                painter.fill_rect(edge.0, edge.1, Color::Foreground, None, None);
             }
         }
     }
@@ -2842,6 +2865,7 @@ fn fixture_log() -> Vec<Message> {
         tag: None,
         pressed: None,
         drag: false,
+        drag_size: None,
         slider: None,
     }));
     log.push(Message::UpsertSection(Section {
@@ -2857,6 +2881,7 @@ fn fixture_log() -> Vec<Message> {
         tag: None,
         pressed: None,
         drag: false,
+        drag_size: None,
         slider: None,
     }));
     log.push(Message::UpsertSection(Section {
@@ -2872,6 +2897,7 @@ fn fixture_log() -> Vec<Message> {
         tag: None,
         pressed: None,
         drag: false,
+        drag_size: None,
         slider: None,
     }));
     let body = "Mentaculus sends; the screen obeys.";
@@ -3025,6 +3051,7 @@ mod tests {
                 tag: None,
                 pressed: None,
                 drag: false,
+                drag_size: None,
                 slider: None,
             }),
         ];
@@ -3049,6 +3076,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -3092,6 +3120,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -3130,6 +3159,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0), Some(CARD));
@@ -3150,6 +3180,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0), Some(CARD));
@@ -3189,6 +3220,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -3284,6 +3316,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
@@ -3299,6 +3332,7 @@ mod tests {
             tag: Some("r".into()),
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: Some(Slider { min: 0, max: 256 }),
         }));
         comp.apply(&Message::UpsertSection(Section {
@@ -3314,6 +3348,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         assert_eq!(comp.slider_frame(2), Some(3));
@@ -3388,6 +3423,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         };
         comp.apply(&Message::UpsertSection(frame(
@@ -3408,6 +3444,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: true,
+            drag_size: None,
             slider: None,
         }));
         // the tear classification beats the move gesture's
@@ -3442,6 +3479,83 @@ mod tests {
     }
 
     #[test]
+    fn tear_ghost_grows_to_the_spawn_rect_and_reanchors_at_the_grab() {
+        // ADR-0278: the drag ghost previews the spawn rect (drag_size, else
+        // the section bounds), anchored around the press point so the
+        // pointer keeps the same fractional grip; the release corner is the
+        // ghost's rounded top-left. The outline accepts a zero offset for a
+        // stamped section so the grown ghost shows at the grab itself.
+        let mut comp = Compositor::new();
+        comp.apply(&Message::UpsertSection(Section {
+            id: 1,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(400.0, 300.0),
+            capture: vec![],
+            children: vec![2],
+            caret: None,
+            playhead: None,
+            step: None,
+            cycle: None,
+            tag: None,
+            pressed: None,
+            drag: false,
+            drag_size: None,
+            slider: None,
+        }));
+        comp.apply(&Message::UpsertSection(Section {
+            id: 2,
+            position: Point::new(10.0, 10.0),
+            size: Size::new(40.0, 20.0),
+            capture: vec!["ui.event.pointer.down".to_string()],
+            children: vec![],
+            caret: None,
+            playhead: None,
+            step: None,
+            cycle: None,
+            tag: None,
+            pressed: None,
+            drag: true,
+            drag_size: Some(Size::new(120.0, 80.0)),
+            slider: None,
+        }));
+        // press at root (20, 15): local (10, 5) of (40, 20) -> scaled grip
+        // (30, 20) in the (120, 80) spawn rect.
+        assert_eq!(comp.pointer_down(Point::new(20.0, 15.0)), Some(2));
+        let _ = comp.take_events();
+        comp.set_gesture_outline(2, Point::default());
+        assert_eq!(
+            comp.gesture_outline(),
+            Some((2, Point::default())),
+            "a stamped section's outline accepts zero offset (the grab preview)"
+        );
+        let band = comp.outline_band(2, Point::default()).expect("band");
+        assert_eq!(
+            (band.x0, band.y0, band.x1, band.y1),
+            (-10.0, -5.0, 110.0, 75.0),
+            "the ghost grows around the pointer at the grab"
+        );
+        let band = comp.outline_band(2, Point::new(5.0, 3.0)).expect("band");
+        assert_eq!(
+            (band.x0, band.y0, band.x1, band.y1),
+            (-5.0, -2.0, 115.0, 78.0),
+            "the ghost rides the pointer delta"
+        );
+        comp.pointer_move(Point::new(100.0, 70.0));
+        comp.pointer_up(Point::new(100.0, 70.0));
+        let torn = comp.take_events();
+        assert!(
+            torn.iter().any(|e| matches!(
+                e.kind,
+                EventKind::Torn {
+                    at: Point { x: 100.0, y: 70.0 },
+                    corner: Point { x: 70.0, y: 50.0 },
+                }
+            )),
+            "the release corner is ghost top-left = release minus scaled grip: {torn:?}"
+        );
+    }
+
+    #[test]
     fn gesture_outline_paints_the_drag_outline() {
         // ADR-0061's second ghost channel: the frame's bounding box as a
         // 1-logical-pixel foreground outline, floating above the painted
@@ -3461,6 +3575,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -3560,6 +3675,7 @@ mod tests {
                 tag: None,
                 pressed: None,
                 drag: false,
+                drag_size: None,
                 slider: None,
             };
         comp.apply(&Message::UpsertSection(sec(
@@ -3756,6 +3872,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -3795,6 +3912,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         assert_eq!(
@@ -3893,6 +4011,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
@@ -3908,6 +4027,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
@@ -3923,6 +4043,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -3961,6 +4082,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -3981,6 +4103,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -4014,6 +4137,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -4036,6 +4160,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -4064,6 +4189,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
@@ -4079,6 +4205,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -4124,6 +4251,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -4164,6 +4292,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         // unknown id dropped; omitted child appended
@@ -4212,6 +4341,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
@@ -4227,6 +4357,7 @@ mod tests {
             tag: None,
             pressed,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -4351,6 +4482,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
@@ -4369,6 +4501,7 @@ mod tests {
                 label: 20,
             }),
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -4466,6 +4599,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -4523,6 +4657,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         };
         comp.apply(&Message::UpsertSection(Section {
@@ -4538,6 +4673,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::UpsertSection(section(
@@ -4606,6 +4742,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.pointer_down(Point::new(35.0, 35.0));
@@ -4627,6 +4764,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.pointer_down(Point::new(35.0, 35.0));
@@ -4654,6 +4792,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
@@ -4669,6 +4808,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         // inside the child's bounds but outside the root's (the root covers
@@ -4736,6 +4876,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         let button = |id: Id, x: f64, y: f64, capture: bool, tag: Option<&str>| Section {
@@ -4755,6 +4896,7 @@ mod tests {
             tag: tag.map(str::to_string),
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         };
         comp.apply(&Message::UpsertSection(button(
@@ -5013,6 +5155,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.pointer_move(Point::new(16.0, 16.0));
@@ -5072,6 +5215,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         // the plane: the root's first child, capturing the pan opt-in
@@ -5088,6 +5232,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         // the morph frame on the plane, carrying the subtree's capture union
@@ -5104,6 +5249,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         // a field inside the frame, with its own capture set
@@ -5120,6 +5266,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         // a chrome frame beside the plane: a root child, its own frame
@@ -5136,6 +5283,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         // the field wins: the payload names the FRAME's coordinates
@@ -5188,6 +5336,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         };
         comp.apply(&Message::UpsertSection(section.clone()));
@@ -5273,6 +5422,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
             playhead: None,
             step: None,
@@ -5292,6 +5442,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         };
         comp.apply(&Message::UpsertSection(chrome));
@@ -5388,6 +5539,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -5423,6 +5575,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         check_delta(&mut comp, canvas, "morph move");
@@ -5453,6 +5606,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         check_delta(&mut comp, canvas, "screen move");
@@ -5478,6 +5632,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::Draw {
@@ -5511,6 +5666,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
             playhead: None,
             step: None,
@@ -5548,6 +5704,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         check_delta(&mut comp, canvas, "section moved under live outline");
@@ -5598,6 +5755,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         let delta = comp.paint_delta(canvas, 3);
@@ -5633,6 +5791,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         };
         comp.apply(&Message::UpsertSection(Section {
@@ -5653,6 +5812,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::UpsertSection(frame(BADGE, 10)));
@@ -5721,6 +5881,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.set_step_phase(Some(100.0), false);
@@ -5744,6 +5905,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.set_step_phase(Some(150.0), false);
@@ -5776,6 +5938,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         };
         let wrap_step = |nonce: i64, rest: i64| Step {
@@ -5797,6 +5960,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         };
         comp.apply(&Message::UpsertSection(card_step(wrap_step(9, 1))));
@@ -5901,6 +6065,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         };
         let draw = |comp: &mut Compositor| {
@@ -6045,6 +6210,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         };
         comp.apply(&Message::UpsertSection(Section {
@@ -6065,6 +6231,7 @@ mod tests {
             tag: None,
             pressed: None,
             drag: false,
+            drag_size: None,
             slider: None,
         }));
         comp.apply(&Message::UpsertSection(frame(BADGE, None)));

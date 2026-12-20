@@ -1473,11 +1473,17 @@ color(
             text.code("color.rgba")
             " value in place. The swatch there is both a tear-off source under this view and a drop target, so one value can move from editor to editor or into a palette slot."
         ])
+        text.para([
+            "The view declares its natural tear-off size, "
+            text.code("ui.view.tear.size(size(32.0, 32.0))")
+            " -- a color swatch torn off from a palette cell, a theme slot, or the color editor lands as a 32×32 square card under this view."
+        ])
     ])
     db.schema(db.schema())
 
     db.schema(ui.view())
     ui.view.of(color())
+    ui.view.tear.size(size(32.0, 32.0))
 
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
@@ -1583,6 +1589,7 @@ color(
         test.eq(ui.style.card(), card_style)
         // and the registry stamps it
         test.ok(db.datom(ui.view.of(color(), color())))
+        test.ok(db.datom(color(), ui.view.tear.size(), size(32.0, 32.0)))
     end
 )
 

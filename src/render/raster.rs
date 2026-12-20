@@ -1626,6 +1626,7 @@ mod tests {
                 tag: None,
                 pressed: None,
                 drag: false,
+                drag_size: None,
                 slider: None,
             },
         ));

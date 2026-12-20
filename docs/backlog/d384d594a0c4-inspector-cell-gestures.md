@@ -3,7 +3,7 @@
 - **Kind**: undecided
 - **Status**: open
 - **Origin**: ADR-0147 (the cell preset), ADR-0148, ADR-0149 (the pane reflow and cell actions), ADR-0141/0142 (the tear-off and drop machinery); `docs/browser.md`
-- **Depends on**: #e7bcceeafbdd (tear-off refinements — the screen-layer landing rule and source-sized spawn the drag-source half lands under)
+- **Depends on**: — (#e7bcceeafbdd closed: the screen-layer landing rule and source-sized ghost/spawn landed in ADR-0277/0278, so the drag-source half's landing prerequisites are in place)
 - **Blocks**: —
 
 ## Question
@@ -17,11 +17,11 @@ Two gesture halves over the inspector morph tier's cells (board, value, view, an
 
 ### Decision 1 — the drop contract (ready to build)
 
-The pane's view gains `ui.view.drop` (`[cmd, morph, pt, value]`, pure, single-solution) hit-testing the fixed tier through the same geometry walk the render uses. Per region: the **value cell** accepts any value and re-points the selection's `ui.morph.value` through a new demo typed command (the `value.editor.submit` retract-carried shape, minus the buffer); the **view cell** accepts a value naming a view entity (a box or ref whose entity carries `ui.view.render`), fits-guarded through `ui.view.fits(view, the selection's value)` — the direct re-point `demo.view.as.apply` minus the picker; the **board cell** accepts a board reference and navigates (the `demo.history.pick` shape minus the menu close, the same-board veto riding); the `+` region and everything else yield zero solutions — the silent decline, which composes with #e7bcceeafbdd's default: the pane is a candidate frame that declined, so the screen-layer spawn does not fire over it and a drop over the pane's dead space cancels (today's behavior over the pane is already decline). No selection: every region declines, mirroring the captureless-disabled cells. Each accept is one stamped transaction, the machinery executing the returned command box. One open facet: a value dropped on the value cell whose current view does not fit — adapt the presentation (re-point to the registry default) or degrade silently like `value.editor.submit` does? Lean: degrade — view adaptation is view-as's gesture, not the drop's.
+The pane's view gains `ui.view.drop` (`[cmd, morph, pt, value]`, pure, single-solution) hit-testing the fixed tier through the same geometry walk the render uses. Per region: the **value cell** accepts any value and re-points the selection's `ui.morph.value` through a new demo typed command (the `value.editor.submit` retract-carried shape, minus the buffer); the **view cell** accepts a value naming a view entity (a box or ref whose entity carries `ui.view.render`), fits-guarded through `ui.view.fits(view, the selection's value)` — the direct re-point `demo.view.as.apply` minus the picker; the **board cell** accepts a board reference and navigates (the `demo.history.pick` shape minus the menu close, the same-board veto riding); the `+` region and everything else yield zero solutions — the silent decline, which composes with ADR-0277's default (the closed #e7bcceeafbdd item): the pane is a candidate frame that declined, so the screen-layer spawn does not fire over it and a drop over the pane's dead space cancels (today's behavior over the pane is already decline). No selection: every region declines, mirroring the captureless-disabled cells. Each accept is one stamped transaction, the machinery executing the returned command box. One open facet: a value dropped on the value cell whose current view does not fit — adapt the presentation (re-point to the registry default) or degrade silently like `value.editor.submit` does? Lean: degrade — view adaptation is view-as's gesture, not the drop's.
 
 ### Decision 2 — drag sources (gated)
 
-Tearing the value out of the value cell (a copy under the tear policy's view, the pick button's whole-morph lift staying distinct) waits on the zero-delta click-synthesis amendment above, and lands under #e7bcceeafbdd's refinements — a 112×18 cell ghost spawning a source-sized value morph is exactly the spawn-size question that item owns.
+Tearing the value out of the value cell (a copy under the tear policy's view, the pick button's whole-morph lift staying distinct) waits on the zero-delta click-synthesis amendment above, and lands under the landed tear-off refinements (ADR-0277/0278; #e7bcceeafbdd closed) — a 112×18 cell ghost spawning a source-sized value morph is the spawn-size policy now in place.
 
 ### Decision 3 — the click (ruled at triage)
 

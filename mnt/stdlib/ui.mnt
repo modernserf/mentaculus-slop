@@ -1761,26 +1761,36 @@ ui.doc.view(
     end
 )
 
-// Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141)
+// Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141); adr/0278-the-tear-off-sizing-policy.md (ADR-0278)
 ui.drag(
     db.id("01a27214-0000-7000-8000-000000000001")
     db.doc([
         text.para([
             "The tear-off bundle: "
             text.code("ui.drag(value, view)")
-            " -- the content a drag-stamped section tears off as: the value and the resolved tear-off view, fully computed in the render's pure code and carried by the prop. The value is derived per render, so it rides the stamp: there is no datom to read back at the release -- the machinery resolves the stamp it assembled, never a store read (the "
+            " or "
+            text.code("ui.drag(value, view, size)")
+            " -- the content a drag-stamped section tears off as: the value and the resolved tear-off view, fully computed in the render's pure code and carried by the prop, plus the optional per-stamp spawn size override (the fallback chain is the stamp's size, then the view's "
+            text.link(ui.view.tear.size())
+            " declaration, then the stamped section's own bounds). The value is derived per render, so it rides the stamp: there is no datom to read back at the release -- the machinery resolves the stamp it assembled, never a store read (the "
             text.link(ui.press())
             " bundle's posture: an explicit value, not a rule the machinery guesses)."
         ])
     ])
     db.schema(db.schema())
     db.shape([value(), ui.view()])
+    db.shape([value(), ui.view(), size()])
 
     test()::
         d = ui.drag("alpha", value())
         ui.drag(v, view) = d
         test.eq("alpha", v)
         test.eq(value(), view)
+        d2 = ui.drag("beta", value(), size(64.0, 32.0))
+        ui.drag(v2, view2, sz2) = d2
+        test.eq("beta", v2)
+        test.eq(value(), view2)
+        test.eq(size(64.0, 32.0), sz2)
     end
 )
 
@@ -2255,14 +2265,14 @@ ui.event.text(
     end
 )
 
-// Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141)
+// Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141); adr/0277-the-tear-off-landing-policy.md (ADR-0277)
 ui.event.torn(
     db.id("01a27214-0000-7000-8000-000000000003")
     db.doc([
         text.para([
-            "The pure-local tear-off gesture's commit: one semantic event on release carrying the release point -- in the scene root's coordinates, the space the release resolution walks (frames' root rects, the presented board's offset), not a frame-local space: nothing frame-local survives the tear, the stamped section being left behind. Opt-in is the drag stamp ("
+            "The pure-local tear-off gesture's commit: one semantic event on release carrying the release point -- in the scene root's coordinates, the space the release resolution walks (frames' root rects, the drop clauses), not a frame-local space: nothing frame-local survives the tear, the stamped section being left behind -- and the ghost's released top-left, the spawn position. Opt-in is the drag stamp ("
             text.code("ui.section.drag")
-            "), not a capture member -- no section captures this kind; the commit is machinery's, the select-mode delivery's shape, and a view handler never sees it. The browser paints the gesture provisionally -- the outline over the stamped section's bounds -- and a zero-delta release commits nothing (a cell click is not a tear)."
+            "), not a capture member -- no section captures this kind; the commit is machinery's, the select-mode delivery's shape, and a view handler never sees it. The browser paints the gesture provisionally -- the outline over the resolved spawn rect (the stamp's size, the view's declared size, or the section bounds), anchored around the grab point -- and a zero-delta release commits nothing (a cell click is not a tear)."
         ])
     ])
     db.schema(ui.event())
@@ -7120,7 +7130,7 @@ ui.morph.create(
             text.link(ui.morph.parent())
             "'s whole union ("
             text.code("union(ui.board(), ui.screen(), ui.morph())")
-            "), and a params list stands where spawn has a size slot. The fresh id is minted at the gesture ("
+            "), and a params list stands where spawn has a size slot (spawn's parent slot carries the same union since ADR-0277). The fresh id is minted at the gesture ("
             text.code("uuid.now")
             " is an effect and the batch clause is pure -- the "
             text.code("demo.morph.copy")
@@ -7729,14 +7739,18 @@ ui.morph.size(
     db.constraint(db.constraint.one())
 )
 
-// Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141); adr/0142-the-drop-clause-and-the-release-rule.md (ADR-0142)
+// Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141); adr/0142-the-drop-clause-and-the-release-rule.md (ADR-0142); adr/0277-the-tear-off-landing-policy.md (ADR-0277)
 ui.morph.spawn(
     db.id("01a27214-0000-7000-8000-000000000005")
     db.doc([
         text.para([
             "Spawn a morph: "
-            text.code("ui.morph.spawn(new, value, view, board, pt, sz)")
-            " asserts the five required morph attrs on the fresh entity new -- value, view, parent board, position pt, size sz -- the tear-off release's standard writer. The fresh id is minted at the gesture ("
+            text.code("ui.morph.spawn(new, value, view, parent, pt, sz)")
+            " asserts the five required morph attrs on the fresh entity new -- value, view, parent, position pt, size sz -- the tear-off release's standard writer. The parent slot carries "
+            text.link(ui.morph.parent())
+            "'s own union ("
+            text.code("union(ui.board(), ui.screen(), ui.morph())")
+            "), the create writer's widening: a tear-off over no frame lands screen-parented at the ghost's released top-left (root coordinates), an embed structural mount lands on its sub-board, and a drop clause's action decides its own parent. The fresh id is minted at the gesture ("
             text.code("uuid.now")
             " is an effect and the batch clause is pure -- the "
             text.code("demo.morph.copy")
@@ -7754,25 +7768,33 @@ ui.morph.spawn(
             text.link("adr/0180-the-standard-create-writer.md", ["ADR-0180"])
             "): the same five asserts, widened to "
             text.link(ui.morph.parent())
-            "'s whole union and to a params list, plus the selection a create carries. Spawn keeps neither because a tear-off is not a create -- the release lands a copy on a plane, select mode standing, the new morph content rather than a subject to be edited."
+            "'s whole union and to a params list, plus the selection a create carries. Spawn keeps neither for every parent because a tear-off is not a create -- the release lands a copy with select mode standing, the new morph content rather than a subject to be edited; a screen-parented spawn therefore writes no selection and no mode handoff."
         ])
     ])
     db.schema(db.command())
-    db.shape([ui.morph(), value(), ui.view(), ui.board(), point(), size()])
+    db.shape([
+        ui.morph()
+        value()
+        ui.view()
+        union(ui.board(), ui.screen(), ui.morph())
+        point()
+        size()
+    ])
 
-    db.command.batch(batch, new, value, view, board, point(px, py), size(w, h))::
+    db.command.batch(batch, new, value, view, parent, point(px, py), size(w, h))::
         batch = [
             [db.op.assert(), new, ui.morph.value(), value]
             [db.op.assert(), new, ui.morph.view(), view]
-            [db.op.assert(), new, ui.morph.parent(), board]
+            [db.op.assert(), new, ui.morph.parent(), parent]
             [db.op.assert(), new, ui.morph.position(), point(px, py)]
             [db.op.assert(), new, ui.morph.size(), size(w, h)]
         ]
     end
 
     test()::
-        test.screen(_s, b, 280.0, 140.0)
+        test.screen(s, b, 280.0, 140.0)
         uuid.now(n)
+        uuid.now(n2)
         db.command.execute(
             _
             ui.morph.spawn(n, "alpha", value(), b, point(30.0, 20.0), size(80.0, 14.0))
@@ -7782,6 +7804,14 @@ ui.morph.spawn(
         test.ok(db.datom(ui.morph.parent(n, b)))
         test.ok(db.datom(ui.morph.position(n, point(30.0, 20.0))))
         test.ok(db.datom(ui.morph.size(n, size(80.0, 14.0))))
+        // a screen parent is the tear-off default's landing, still no selection
+        db.command.execute(
+            _
+            ui.morph.spawn(n2, "screen copy", value(), s, point(12.0, 18.0), size(120.0, 80.0))
+        )
+        test.ok(db.datom(ui.morph.parent(n2, s)))
+        test.fail(db.datom(ui.screen.selected(s, n2)))
+        test.fail(db.datom(ui.screen.mode(s, _)))
         db.datom(db.command.batch(ui.morph.spawn(), clause))
         apply([batch, n, "beta", db.entity(), b, point(1.0, 2.0), size(3.0, 4.0)], clause)
         test.eq(
@@ -12188,7 +12218,7 @@ ui.section.cycle(
     db.constraint(db.constraint.one())
 )
 
-// Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141)
+// Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141); adr/0277-the-tear-off-landing-policy.md (ADR-0277); adr/0278-the-tear-off-sizing-policy.md (ADR-0278)
 ui.section.drag(
     db.id("01a27214-0000-7000-8000-000000000002")
     db.doc([
@@ -12197,14 +12227,20 @@ ui.section.drag(
             text.code("ui.section")
             " entity: a "
             text.code("ui.drag(value, view)")
-            " naming the content the section tears off as -- machinery-read, non-paint, the "
+            " (or "
+            text.code("ui.drag(value, view, size)")
+            ") naming the content the section tears off as -- machinery-read, non-paint, the "
             text.code("ui.section.caret")
             " precedent"
             ". In select mode the assembly opts every drag-stamped section into "
             text.code("pointer.down")
-            " (the frame opt-in's shape, one level down), so the existing routing finds the cell and the select-mode press gains its tear-off branch: a drag-stamped grabber begins the tear-off drag -- the 1-logical-pixel outline the move gesture paints, over the stamped section's own bounds -- while an unstamped press selects and moves the whole morph as always. The release commits "
+            " (the frame opt-in's shape, one level down), so the existing routing finds the cell and the select-mode press gains its tear-off branch: a drag-stamped grabber begins the tear-off drag -- the 1-logical-pixel outline the move gesture paints at the resolved spawn rect (the stamp's optional size, else the view's "
+            text.link(ui.view.tear.size())
+            " declaration, else the stamped section's own bounds), re-anchored around the grab point so the pointer keeps the same fractional grip -- while an unstamped press selects and moves the whole morph as always. The release commits "
             text.code("ui.event.torn")
-            ": over the empty presented board the machinery spawns a morph of the stamped value under the stamped view; a zero-delta release commits nothing (v1 a cell click is nothing). Browse mode is unchanged -- cells capture nothing there, the view event-transparent like "
+            ": the deepest frame runs its "
+            text.link(ui.view.drop())
+            " clause, an embed window without one structurally mounts on its sub-board, and every other frame -- plain, chrome, or a declining clause -- falls through to a screen-parented spawn of the stamped value under the stamped view at the ghost's released top-left, so a tear-off never dead-ends and a release over no frame lands the same way; a zero-delta release commits nothing (v1 a cell click is nothing). Browse mode is unchanged -- cells capture nothing there, the view event-transparent like "
             text.code("db.entity")
             "."
         ])
@@ -13882,10 +13918,10 @@ ui.view.drop(
             text.code("[cmd, morph, pt, value]::")
             " -- the clause the machinery runs when a tear-off release lands inside the presenting morph's frame: morph the target, pt the release point in the frame's local coordinates (the machinery converts down the target chain, the "
             text.code("ui.morph.mount")
-            " arithmetic), value the dropped value. The solution is the action: a command box whose batch the drop executes, one stamped transaction. Optional: a view without one is not a drop target -- the release declines."
+            " arithmetic), value the dropped value. The solution is the action: a command box whose batch the drop executes, one stamped transaction. Optional: a view without one is not a drop target -- the tear-off release declines and falls through to the screen-layer spawn (a select-mode morph drag falls through to placement)."
         ])
         text.para([
-            "Pure, like a view render -- acceptance is a read, the action is data the machinery executes. Single-solution: zero solutions declines silently (a non-fitting drop commits nothing -- the fits-guard posture, no fall-through to spawn); more than one declines with a containment diagnostic, acceptance never ambiguous. The clause recomputes the target's geometry in-language and hit-tests (the "
+            "Pure, like a view render -- acceptance is a read, the action is data the machinery executes. Single-solution: zero solutions declines (a non-fitting drop commits nothing -- the fits-guard posture; the tear-off release then falls through to the screen-layer spawn, while a select-mode morph drag falls through to placement); more than one declines with a containment diagnostic, acceptance never ambiguous. The clause recomputes the target's geometry in-language and hit-tests (the "
             text.code("db.query.row_at")
             " pattern -- pure reads, deterministic), so render and drop share one geometry walk."
         ])
@@ -14449,6 +14485,34 @@ ui.view.song.marks(
             ]
             @ui.view.song.marks([song.event(snd, 0, 1.0), song.event(snd2, 50, 0.5)], 100, 98.0)
         )
+    end
+)
+
+// Refs: adr/0278-the-tear-off-sizing-policy.md (ADR-0278)
+ui.view.tear.size(
+    db.id("13b73ee2-4600-454d-bf30-8b5bf242b11f")
+    db.doc([
+        text.para([
+            "The natural tear-off size of a "
+            text.code("ui.view()")
+            " entity: an optional "
+            text.code("size()")
+            " datom declaring the default spawn rect for content torn off under this view (the "
+            text.code("ui.drag")
+            " view slot's presentation), so every stamp site need not repeat the same number. It is the middle of the fallback chain: a per-stamp optional size on "
+            text.code("ui.drag(value, view, size)")
+            " wins, else this declaration, else the stamped section's own bounds. The resolved size is the spawned morph's frame size and the drag ghost's rect — the ghost grows to it at the grab and re-anchors around the pointer (the pointer keeps the same fractional grip on the source section), so the drag previews the landing exactly (the honesty line). The declaration is render-side policy data, read by the machinery at assembly; it is not a view param."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(size())
+    db.constraint(db.constraint.one())
+
+    test()::
+        uuid.now(v)
+        db.transact(_, [[v, ui.view.tear.size(), size(120.0, 80.0)]])
+        test.ok(db.datom(v, ui.view.tear.size(), size(120.0, 80.0)))
+        test.fail(db.datom(v, ui.view.tear.size(), size(100.0, 40.0)))
     end
 )
 

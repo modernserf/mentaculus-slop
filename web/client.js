@@ -228,10 +228,11 @@ function paintGhost() {
       }
     }
   } else if (drag.tear) {
-    // The tear-off ghost (ADR-0141): the outline over the stamped
-    // section's own bounds, translated by the pointer delta — the content
-    // the release spawns (value, view, size all ride the stamp). Hit-
-    // testing ignores it, like every ghost: routing never wobbles.
+    // The tear-off ghost (ADR-0141, ADR-0278): the compositor paints the
+    // outline at the spawn rect (the resolved policy size), anchored around
+    // the press point so the pointer holds the same fractional grip — the
+    // content the release spawns. Hit-testing ignores it, like every ghost:
+    // routing never wobbles.
     comp.paintOutline(drag.tear, drag.dx, drag.dy);
   } else if (drag.slider) {
     // The slide ghost (ADR-0176): the compositor already moved the thumb
@@ -266,7 +267,10 @@ function clearGhost() {
   if (drag.active || (!drag.ring && !drag.frame && !drag.tear && !drag.slider)) return;
   if (drag.ring) comp.setGestureRect(drag.ring, 0, 0, 0, 0);
   else if (drag.frame) comp.paintOutline(drag.frame, 0, 0);
-  else if (drag.tear) comp.paintOutline(drag.tear, 0, 0);
+  // A tear-off outline accepts a zero offset (the grown ghost shows at the
+  // grab), so clear it with the non-finite poison the compositor treats as
+  // a clear for every outline.
+  else if (drag.tear) comp.paintOutline(drag.tear, NaN, NaN);
   else if (drag.slider) comp.setGestureRect(drag.slider, 0, 0, 0, 0);
   if (drag.bar) comp.setGestureRect(drag.bar, 0, 0, 0, 0);
   drag.frame = 0;
@@ -1218,6 +1222,9 @@ canvas.addEventListener('pointerdown', (e) => {
       drag.tear = tear;
       drag.startX = x;
       drag.startY = y;
+      drag.dx = 0;
+      drag.dy = 0;
+      scheduleGhost();
     } else {
       // The move gesture's opt-in, generalized (ADR-0070 decision 4): the
       // grabber capturing ui.event.moved (the grip — grabber-exact, ADR-0061)

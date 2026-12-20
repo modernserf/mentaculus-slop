@@ -1294,7 +1294,7 @@ db.doc.view(
             " and a link-index tag ("
             text.code("string.render")
             " of the occurrence index), and a captureless drag-only section stamping "
-            text.code("ui.section.drag() => ui.drag(target, value())")
+            text.code("ui.section.drag() => ui.drag(target, db.doc.view())")
             " (placed after the click section so select mode's assembly arms it topmost while browse leaves it event-transparent). String-target and other non-entity links stay visually underlined and captureless (inert in v1). In browse mode a tagged click opens a new morph on the presenting screen through "
             text.link(ui.morph.presenting())
             " and the standard "
@@ -1304,14 +1304,17 @@ db.doc.view(
             ") mounted on the presenting screen at the source's root-converted position plus (12.0, 12.0) -- the cascade placement -- with the same size as the source, value the link's target entity, view "
             text.code("db.doc.view()")
             ", and selected by the create writer; the source morph, its value, geometry, and displayed document stay untouched. One stamped transaction, so undo removes the new morph. An unpresented source declines (no-op); the handle recomputes links from the current doc, size, and body-style param before resolving the tag index, so a stale tag no-ops or resolves against what the morph would show now; a click on a missing-doc target still opens a morph carrying that target (it renders the empty card). In select mode the overlay's drag stamp arms the existing tear-off machinery: the link's target entity tears off under "
-            text.code("value()")
-            ", spawning a copied value morph at the ghost's size on the resolved board; a zero-delta select click commits nothing. The view is listed through "
+            text.code("db.doc.view()")
+            " at the view's declared tear size ("
+            text.code("ui.view.tear.size(size(240.0, 120.0))")
+            ") -- the link's line-height bounds are only the ghost's anchor, not the spawn size -- and a release over no frame spawns the screen-parented reading card at the ghost's released top-left; a zero-delta select click commits nothing. The view is listed through "
             text.code("ui.view.of(value())")
             " (the entity-view declarative posture) so the registry picker offers it."
         ])
     ])
     db.schema(ui.view())
     ui.view.of(value())
+    ui.view.tear.size(size(240.0, 120.0))
     ui.view.param(ui.view.param(db.doc.view.card.style(), ui.style.card()))
     ui.view.param(ui.view.param(db.doc.view.heading.style(), ui.doc.style.heading()))
     ui.view.param(ui.view.param(db.doc.view.body.style(), ui.doc.style.body()))
@@ -1365,7 +1368,7 @@ db.doc.view(
                 ui.section({
                     ui.section.position() => pt
                     ui.section.size() => sz
-                    ui.section.drag() => ui.drag(target, value())
+                    ui.section.drag() => ui.drag(target, db.doc.view())
                 }, [])
                 for
                     ui.doc.link(target, idx, pt, sz) = @list.member(links)
@@ -1600,7 +1603,7 @@ db.doc.view(
         )
         map.get(ok("0"), oprops, ui.section.tag())
         ui.section(dprops, _) = @list.at(dkids, 2)
-        map.get(ok(ui.drag(target, value())), dprops, ui.section.drag())
+        map.get(ok(ui.drag(target, db.doc.view())), dprops, ui.section.drag())
         test.fail(map.get(ok(_), dprops, ui.section.capture()))
         // a bare-string db.doc renders through text.of, no overlay (no links)
         db.transact(
@@ -1705,6 +1708,7 @@ db.doc.view(
         ))))
         test.ok(db.datom(db.doc.view(), ui.view.param(), ui.view.param(db.doc.view.body.style(), ui.doc.style.body(
         ))))
+        test.ok(db.datom(db.doc.view(), ui.view.tear.size(), size(240.0, 120.0)))
         test.eq(ui.style.card(), @ui.view.param.of(m, db.doc.view.card.style()))
         test.eq(ui.doc.style.heading(), @ui.view.param.of(m, db.doc.view.heading.style()))
         test.eq(ui.doc.style.body(), @ui.view.param.of(m, db.doc.view.body.style()))

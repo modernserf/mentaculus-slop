@@ -442,14 +442,20 @@ pub struct Section {
     pub pressed: Option<PressedChrome>,
     /// The tear-off stamp (ADR-0141): presence of the `ui.section.drag`
     /// prop — the select-mode press affordance the compositor classifies
-    /// the grab by (the outline ghost over the stamped section's bounds,
-    /// the `ui.event.torn` commit at the release). The stamped value and
+    /// the grab by (the outline ghost over the resolved spawn rect, the
+    /// `ui.event.torn` commit at the release). The stamped value and
     /// view ride no further on the wire: the compositor classifies, and
     /// the driver resolves the payload from its own assembly records.
     /// `serde(default)` so persisted logs from before the prop replay as
     /// all-unstamped.
     #[serde(default)]
     pub drag: bool,
+    /// The tear-off ghost/spawn size (ADR-0278): the resolved policy size
+    /// (per-stamp override, view-declared default, else the section bounds)
+    /// the compositor previews and the driver writes. `None` falls back to
+    /// the section's own size (pre-ADR-0278 logs and tests).
+    #[serde(default)]
+    pub drag_size: Option<Size>,
     /// The slide gesture's domain (ADR-0176): presence of the
     /// `ui.section.slider` prop — the component stamps its range, the
     /// compositor classifies a grab on it as a slide and owns the gesture

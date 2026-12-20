@@ -346,6 +346,7 @@ mod tests {
                 tag: None,
                 pressed: None,
                 drag: false,
+                drag_size: None,
                 slider: None,
             }),
             Message::UpsertSection(Section {
@@ -365,6 +366,7 @@ mod tests {
                 tag: Some("home".to_string()),
                 pressed: Some(crate::render::scene::PressedChrome { card: 8, label: 9 }),
                 drag: false,
+                drag_size: None,
                 slider: None,
                 playhead: None,
                 step: None,

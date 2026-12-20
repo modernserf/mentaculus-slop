@@ -354,10 +354,14 @@ pub(crate) struct ShadowSection {
     pub(crate) press: Option<ShadowPress>,
     /// The tear-off stamp (ADR-0141): presence of the `ui.section.drag`
     /// prop — a stamp-only change is one upsert, like the tag. The wire
-    /// carries the flag (the compositor's classification bit); the stamped
-    /// value and view stay driver-side — the assembly records them beside
-    /// the paths, machine Values never entering the wire.
+    /// carries the flag (the compositor's classification bit) and the
+    /// resolved spawn size (ADR-0278) the ghost paints; the stamped value
+    /// and view stay driver-side — the assembly records them beside the
+    /// paths, machine Values never entering the wire.
     pub(crate) drag: bool,
+    /// The resolved tear-off spawn size (ADR-0278): the stamp's override,
+    /// the view's declared `ui.view.tear.size`, or the section bounds.
+    pub(crate) drag_size: Option<Size>,
     /// The slide gesture's domain (ADR-0176): presence of the
     /// `ui.section.slider` prop, decoded to its two bounds — protocol-final
     /// content like the tag (a domain-only change is one upsert). Absent =
@@ -587,16 +591,19 @@ impl<'m> Resolver<'m> {
             }
             None => None,
         };
-        // ADR-0141: the tear-off stamp rides the props as ui.section.drag —
-        // a ui.drag(value, view) bundle, validated here like the press.
-        // The wire carries the presence flag; the payload is the driver's
-        // (its own assembly records). Absent = unstamped, the default.
-        let drag = match prop(m, &props, "ui.section.drag")? {
+        // ADR-0141/0278: the tear-off stamp rides the props as
+        // ui.section.drag — a ui.drag(value, view[, size]) bundle,
+        // validated here like the press. The wire carries the presence
+        // flag and the resolved spawn size; the value and view stay the
+        // driver's (its own assembly records). Absent = unstamped.
+        let (drag, drag_size) = match prop(m, &props, "ui.section.drag")? {
             Some(v) => {
-                crate::emit::drag_of(m, &v, "ui.section.drag")?;
-                true
+                let (_value, view, explicit) = crate::emit::drag_of(m, &v, "ui.section.drag")?;
+                let resolved =
+                    crate::emit::tear_size_of(m, &view, explicit, size, "ui.section.drag")?;
+                (true, Some(resolved))
             }
-            None => false,
+            None => (false, None),
         };
         // ADR-0176: the slide gesture's domain rides the props as
         // ui.section.slider — the component's range() value, decoded to its
@@ -637,6 +644,7 @@ impl<'m> Resolver<'m> {
             tag,
             press,
             drag,
+            drag_size,
             slider,
             playhead,
             step,
@@ -1478,6 +1486,7 @@ impl<'a> Walk<'a> {
                     || new.tag != p.tag
                     || new.press != p.press
                     || new.drag != p.drag
+                    || new.drag_size != p.drag_size
                     || new.slider != p.slider
                     || new.playhead != p.playhead
                     || new.step != p.step
@@ -1506,6 +1515,7 @@ impl<'a> Walk<'a> {
                 tag: new.tag.clone(),
                 pressed,
                 drag: new.drag,
+                drag_size: new.drag_size,
                 slider: new
                     .slider
                     .map(|(min, max)| crate::render::scene::Slider { min, max }),

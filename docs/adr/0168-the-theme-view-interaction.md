@@ -36,3 +36,7 @@ The two writes are deliberately different: `use` writes the screen's preference 
 - A symbolic color can no longer be stored into a theme slot through the UI — the guard is the same `db.attr.type(color.rgba())` the schema declares, checked in-language.
 - With no accept cue, a declined drop is silent. A user can retry but cannot see why the first release did nothing; accept highlighting joins the gesture-feedback line later.
 - The shared geometry is load-bearing in two clauses. The `color.theme.slots` test and the render's test pin it, so a future row-layout edit must change both readers together.
+
+## Amendment (2026-12-20)
+
+[ADR-0277](0277-the-tear-off-landing-policy.md)'s amendment supersedes the no-fall-through sentence: a tear-off release over a declining swatch or any other non-accepting frame now falls through to the screen-parented spawn at the ghost's released top-left. The clause's accept/decline matrix and silent-decline contract are otherwise unchanged.

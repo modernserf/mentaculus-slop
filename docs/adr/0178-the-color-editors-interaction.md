@@ -31,3 +31,7 @@ The render ([ADR-0177](0177-the-color-editors-render.md)) lays out a swatch, fou
 - A channel submit writes only its own channel; committing several requires pressing each row and entering. That is the same one-field focus discipline the entity editor uses, and it keeps every write a single channel command.
 - The alpha text path stores unquantized floats while the slider path quantizes to 0..100; the render shows the difference honestly (a typed 0.372 shows `0.372`, a later slide snaps it to a hundredth).
 - The shared compose and parse predicates are the natural seams for a future hex field or channel copy/paste; neither is planned now.
+
+## Amendment (2026-12-20)
+
+[ADR-0277](0277-the-tear-off-landing-policy.md)'s amendment supersedes the no-fall-through sentence: a tear-off release over a declining swatch or any other non-accepting frame now falls through to the screen-parented spawn at the ghost's released top-left. The clause's accept/decline matrix is otherwise unchanged.

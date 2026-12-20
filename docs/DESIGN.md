@@ -315,6 +315,8 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0267 — History undo-unit rows — collapsed group rows and aggregate labels](adr/0267-history-undo-unit-rows-and-labels.md)
 - [0270 — The view-param inspector pass — the adjustable contract, the inventory, and the excluded families](adr/0270-the-view-param-inspector-contract.md)
 - [0271 — The standard-view param inspector sections — geometry, the style pickers, and the test and golden record](adr/0271-standard-view-param-inspector-sections.md)
+- [0277 — The tear-off landing policy — screen-parented default, decline falls through to the screen spawn, `ui.morph.spawn`'s parent union](adr/0277-the-tear-off-landing-policy.md)
+- [0278 — The tear-off sizing policy — `ui.view.tear.size`, per-stamp override, bounds fallback, and the ghost-grow anchor](adr/0278-the-tear-off-sizing-policy.md)
 
 ## Backlog
 
@@ -386,7 +388,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#9b0f26e54fbf — `demo.morph.close` selection decline for sub-board parents](backlog/9b0f26e54fbf-sub-board-close-selection.md)
 - [#15d60e2faf4a — Board export delivery: file write, export command, clipboard, download](backlog/15d60e2faf4a-board-export-delivery.md)
 - [#0fa024f55ef2 — Doc link resolver and affordance cues: external targets, hover, cursor, and accept feedback](backlog/0fa024f55ef2-doc-link-affordances.md)
-- [#e7bcceeafbdd — Tear-off refinements: source-sized ghost and spawn, screen-layer tear-off landing](backlog/e7bcceeafbdd-tear-off-source-and-screen.md)
 - [#bd45163454d5 — In-view undo conflict resolution and dangling-reference hints](backlog/bd45163454d5-undo-resolution-surface.md)
 - [#45a7b437cf9d — Promote the morph close command to standard vocabulary](backlog/45a7b437cf9d-morph-close-command.md)
 - [#a9db5b59d14c — The bitmap resize form and bitmap.blit content transforms](backlog/a9db5b59d14c-bitmap-resize-form.md)

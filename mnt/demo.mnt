@@ -13935,7 +13935,7 @@ demo.db.entity.table(
             text.code("type.check")
             ", and yields "
             text.code("demo.db.entity.table.set")
-            ": the attr's whole set replaced by the dropped value (the per-attr wholesale shape, ADR-0082). A non-fitting drop commits nothing -- zero solutions, the silent decline, no fall-through to spawn."
+            ": the attr's whole set replaced by the dropped value (the per-attr wholesale shape, ADR-0082). A non-fitting drop commits nothing -- zero solutions, the clause declines; the tear-off release then falls through to the screen-layer spawn at the ghost's released top-left."
         ])
         text.para([
             "Its inspector section mounts a 136x42 panel card stepping "
