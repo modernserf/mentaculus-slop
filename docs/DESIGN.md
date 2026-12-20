@@ -355,6 +355,9 @@ The backlog is the single home for work not yet done — both undecided question
 - [#6df006a61586 — Move the entity editor's action bar into inspector controls](backlog/6df006a61586-entity-editor-inspector-bar.md)
 - [#2f77a0446d1a — Text clipboard copy/cut and modifier-chord forwarding](backlog/2f77a0446d1a-text-clipboard-chords.md)
 - [#11420cbb9e00 — The inspector's fixed-pane shrink and the mid-slot question](backlog/11420cbb9e00-pane-shrink-mid-slot.md)
+- [#1919725c98bb — Derive screen navigation history from the command log](backlog/1919725c98bb-browse-history-from-command-log.md)
+- [#d384d594a0c4 — Inspector cells as drag and drop targets, and the value-cell click](backlog/d384d594a0c4-inspector-cell-gestures.md)
+- [#789314146e4e — Consolidate db.entity and db.entity.editor into one editable table](backlog/789314146e4e-editable-entity-table.md)
 
 ### Decided, not built
 
@@ -388,6 +391,9 @@ The backlog is the single home for work not yet done — both undecided question
 - [#3a91096fcdc6 — Palette authoring and swappable rgba8 palettes](backlog/3a91096fcdc6-palette-authoring.md)
 - [#1ae114b06ae4 — Window chrome remainder: close box, z-order controls, and cursor affordances](backlog/1ae114b06ae4-window-chrome-remainder.md)
 - [#370f88a12d6c — History group rows: per-member expansion](backlog/370f88a12d6c-history-per-member-expansion.md)
+- [#9b5380a9227e — Home board layout: narrow text column, buttons left](backlog/9b5380a9227e-home-board-layout.md)
+- [#35a5c45e9cac — Audit interactions that incidentally change the board tool mode](backlog/35a5c45e9cac-incidental-mode-change-audit.md)
+- [#c8649c827837 — Surface declared view params in inspector sections](backlog/c8649c827837-view-param-inspector-pass.md)
 
 ### Dormant — reopen on trigger
 

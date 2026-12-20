@@ -3,7 +3,7 @@
 - **Kind**: decided, unbuilt (remainders only; the history view and general undo landed)
 - **Status**: open
 - **Origin**: `docs/browser.md`; ADR-0068, ADR-0150, ADR-0205, ADR-0206, ADR-0207
-- **Depends on**: `#ea277d449b20` (undo under branching residue)
+- **Depends on**: `#ea277d449b20` (undo under branching residue), #1919725c98bb (derive the history from the command log — the maintained `ui.screen.history` datom question)
 - **Blocks**: nothing; the history view and per-row undo gesture are built
 
 ## Remaining scope

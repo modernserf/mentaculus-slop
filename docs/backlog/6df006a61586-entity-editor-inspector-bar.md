@@ -3,7 +3,7 @@
 - **Kind**: undecided
 - **Status**: open
 - **Origin**: `docs/workstreams/multiline-text.md`; ADR-0082, ADR-0144, ADR-0146, ADR-0103
-- **Depends on**: —
+- **Depends on**: #789314146e4e (the editable entity table consolidation — this item's bar question folds into that redesign's Commit/Reset-in-inspector facet)
 - **Blocks**: —
 
 ## Question
