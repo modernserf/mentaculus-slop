@@ -71,14 +71,14 @@ Quick reference only; canonical names and full definitions live in the authorita
 
 ### Browser
 
-- **screen** — The viewport panning over the presented board; screen-parented morphs are fixed chrome, always windowed (bar, gapped ring, label, machinery move/resize) and always interactive.
+- **screen** — The viewport panning over the presented board; screen-parented morphs are fixed chrome, always windowed (bar, gapped ring, label, machinery move/resize) and always interactive. Screens are real entities with viewport/pan/theme/board/mode/selection/history/hidden state; the active one is marked by the at-most-one `ui.screen.active` attr (absent = `ui.screen.root`) and swapped through `ui.screen.activate`; roster membership is `db.schema(ui.screen())`.
 - **board** — A document entity: a 2D space whose morphs the viewport pans over; extent derived from content.
 - **morph** — The visible representation of a value: value, view, position, parent, and optional extra data.
 - **view** — Code that produces a UI for values of a type.
 - **section** — A scene node of the display protocol: position, size, ordered children, capture set, id; lower-level than a morph. The machinery adds window bars and gapped resize rings as sibling sections around windowed morph frames.
 - **event** — A routed input value: capture sets name event kinds, delivery adds payload.
-- **picker** — The standard row-menu view (`ui.picker()`), configured per morph by its rows query, optional pick command, label clause, and mark query; mounts through `ui.picker.mount` and picks through `ui.picker.run` in one stamped transaction.
-- **inspector** — The pane showing the presented board, the selection ladder, and the selected view's own editor section; a screen window with the machinery bar replacing its retired hand-rolled grip band.
+- **picker** — The standard row-menu view (`ui.picker()`), configured per morph by its rows query, optional pick command, label clause, mark query, and optional column count; mounts through `ui.picker.mount` and picks through `ui.picker.run` in one stamped transaction. Menus are palette-marked (never self-select and never appear in the morph roster).
+- **inspector** — The pane showing the presented screen, board, selection, view, and the selected view's own editor section; its fixed tier is the mode toggle, screen picker, board/history picker, back/home/forward, new/find/undo, a rule, the value picker + `edit`, put/copy/close, the view picker + `+`, and the extension below. Pickers navigate (screen activate, history navigate, morph select, view re-point); `edit` opens the selected morph's entity editor and `+` adds a presentation. A screen window with the machinery bar replacing its retired hand-rolled grip band.
 - **mode** — The screen's board-layer interaction tool: browse (board morphs are plain view-interactive) or select (board morphs join the windowed posture — bar, gapped ring, machinery select/move/resize — while views stay interactive); screen chrome is windowed in every mode and views never read the mode.
 - **Commit** — The editor gesture that promotes a draft buffer into its subject (the draft→subject write, `string.editor.submit`); distinct from a transaction **commit**, the stamped database write every gesture rides.
 
@@ -328,6 +328,11 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0286 — Drops write the draft — drop acceptance checks the draft attr and writes a draft cell](adr/0286-drops-write-the-draft.md)
 - [0287 — Commit errors and verification — live parse/type marks, caught constraint rejection attribution, and undo](adr/0287-commit-errors-and-verification.md)
 - [0288 — Verification, goldens, and deferred boundaries for the editable table](adr/0288-verification-goldens-and-deferrals.md)
+- [0289 — The active screen — a stored marker, a swap command, and the driver read seam](adr/0289-the-active-screen.md)
+- [0290 — The inspector hierarchy — pickers navigate, edit routes mutate, and the fixed tier re-flows](adr/0290-the-inspector-hierarchy.md)
+- [0291 — The morph picker roster — the selectable closure, grid density, and the pick that only selects](adr/0291-the-morph-picker-roster.md)
+- [0292 — Cell drag/drop — re-draggable references and per-region pane drops](adr/0292-the-cell-drag-drop.md)
+- [0293 — The screen picker — the roster row, the mark, and the activation pick](adr/0293-the-screen-picker.md)
 
 ## Backlog
 
@@ -373,6 +378,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#85ca66ec3ac0 — The inspector board picker: the all-boards roster](backlog/85ca66ec3ac0-board-picker-all-boards.md)
 - [#4b847d8f8318 — Entity table attr-column drag gesture](backlog/4b847d8f8318-entity-table-column-drag.md)
 - [#2088e9f8ca9d — Datalist/combobox unification for the attr picker](backlog/2088e9f8ca9d-datalist-combobox-unification.md)
+- [#894f017b51f9 — Screen creation and management: authoring new screens and chrome](backlog/894f017b51f9-screen-creation.md)
 
 ### Decided, not built
 
@@ -408,7 +414,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#0bc4de95e55b — The find seat's omnibox: enumerate and create from existing values](backlog/0bc4de95e55b-find-omnibox.md)
 - [#789314146e4e — Consolidate db.entity and db.entity.editor into one editable table](backlog/789314146e4e-editable-entity-table.md)
 - [#94f57b4d9dd7 — Board templates — instantiate a marked board as a closure copy with an identity map](backlog/94f57b4d9dd7-board-templates.md)
-- [#d384d594a0c4 — The inspector interface: the screen/board/morph/view navigator and cell gestures](backlog/d384d594a0c4-inspector-cell-gestures.md)
 
 ### Dormant — reopen on trigger
 

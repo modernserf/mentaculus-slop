@@ -488,35 +488,7 @@ pub unsafe extern "C" fn ment_audio_state(s: *mut Session) -> u32 {
 }
 
 fn resize_screen(driver: &mut Driver, w: f64, h: f64) -> Result<(), String> {
-    use crate::db::Op;
-    let m = &mut driver.machine;
-    let screen = crate::emit::ident_of(m, "ui.screen.root")?;
-    let attr = crate::emit::ident_of(m, "ui.screen.size")?;
-    let size_head = crate::emit::ident_of(m, "size")?;
-    let old = m
-        .checkout
-        .attr_values(screen, attr)
-        .into_iter()
-        .next()
-        .ok_or("ui.screen.size absent")?;
-    let new = crate::runtime::geometry(size_head, w, h);
-    if old == new {
-        // A no-op resize must not commit: a same-EAV retract/assert pair
-        // sorts assert-first inside the transaction and nets to absence —
-        // the value would vanish (the viewport would render once and then
-        // fail forever). Unchanged geometry: nothing to record.
-        return Ok(());
-    }
-    let batch = vec![
-        (Op::Retract, screen, attr, old),
-        (Op::Assert, screen, attr, new),
-    ];
-    m.transact(batch, crate::value::Value::string("resize".to_string()))
-        .map_err(|e| {
-            let v = crate::interp::builtins::write_tx_error(e);
-            crate::runtime::throw_string(m, &v)
-        })?;
-    Ok(())
+    crate::runtime::resize_active_screen(&mut driver.machine, w, h)
 }
 
 /// One render batch: assemble the plane, invoke the views, reconcile — the
@@ -899,9 +871,9 @@ pub unsafe extern "C" fn ment_embeds(s: *mut Session) -> u32 {
     stage_str(out)
 }
 
-/// The viewport changed: re-point `ui.screen.size` (a command through the
-/// ordinary transact path — the environment's own boundary-internal write),
-/// then render. The client's resize gesture is the deferred pure-local
+/// The viewport changed: re-point the active screen's `ui.screen.size` (a
+/// command through the ordinary transact path — the environment's own
+/// boundary-internal write), then render. The client's resize gesture is the deferred pure-local
 /// machinery's first commit, spelled as the command it is.
 ///
 /// # Safety

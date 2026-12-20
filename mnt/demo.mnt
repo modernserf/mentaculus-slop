@@ -601,6 +601,738 @@ demo.board.label(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0289-the-active-screen.md (ADR-0289); adr/0293-the-screen-picker.md (ADR-0293)
+demo.screen.query(
+    db.id("cb4e0431-caee-4539-aa21-7b834c27fdf7")
+    db.doc([
+        text.para([
+            "The screen picker's rows query: every screen-roster member — an entity carrying "
+            text.code("db.schema(ui.screen())")
+            " — in entity-id order. Subject-open over the picker's value (the current screen) so "
+            text.link(ui.picker.query())
+            " completes it; the subject is otherwise unused (the roster is the whole screen set)."
+        ])
+    ])
+    db.schema(db.query())
+    db.shape([ui.screen()])
+
+    db.query.rows(row, _subject)::
+        db.datom(db.schema(row, ui.screen()))
+    end
+
+    test()::
+        uuid.now(screen)
+        uuid.now(member)
+        db.transact(
+            _
+            [
+                [member, db.schema(), ui.screen()]
+                [member, ui.screen.size(), size(280.0, 140.0)]
+                [member, ui.screen.origin(), point(0.0, 0.0)]
+            ]
+        )
+        db.query.run(rows, demo.screen.query(screen))
+        test.ok(list.member(member, rows))
+        test.ok(list.member(ui.screen.root(), rows))
+    end
+)
+
+// Refs: adr/0293-the-screen-picker.md (ADR-0293)
+demo.screen.mark(
+    db.id("42c661aa-b738-4f5e-9019-ebbd7531ed48")
+    db.doc([
+        text.para([
+            "The screen picker's mark query: the current screen — the active marker's carrier when present, else the subject (the current screen the open command resolved, defaulting to "
+            text.code("ui.screen.root()")
+            "). The row walk paints the mark swatch beside it."
+        ])
+    ])
+    db.schema(db.query())
+    db.shape([ui.screen()])
+
+    db.query.rows(row, subject)::
+        try db.datom(ui.screen.active(row, _)) then ok() else row = subject end
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        uuid.now(screen)
+        uuid.now(member)
+        rows = @db.query.run(demo.screen.mark(screen))
+        test.eq([screen], rows)
+        db.transact(_, [[member, ui.screen.active(), ui.screen.active()]])
+        rows2 = @db.query.run(demo.screen.mark(screen))
+        test.eq([member], rows2)
+        db.retract(_, [[member, ui.screen.active(), ui.screen.active()]])
+    end
+)
+
+// Refs: adr/0293-the-screen-picker.md (ADR-0293)
+demo.screen.label(
+    db.id("d80124d5-23ec-4cac-833d-024de90bfe9a")
+    db.doc([
+        text.para([
+            "The screen picker's row label: the screen's "
+            text.link(db.label())
+            " when present, else its registered "
+            text.link(db.ident())
+            " name, else "
+            text.code("\"?\"")
+            " — names over ids, matching the window-bar label convention minus the rendered-value fallback."
+        ])
+    ])
+    db.schema(predicate())
+
+    [s, screen]::
+        try
+            db.datom(screen, db.label(), s)
+        then
+            ok()
+        or
+            db.datom(screen, db.ident(), s)
+        then
+            ok()
+        else
+            s = "?"
+        end
+    end
+
+    test()::
+        test.eq("ui.screen.root", @demo.screen.label(ui.screen.root()))
+        uuid.now(s2)
+        db.transact(_, [[s2, db.label(), "second"]])
+        test.eq("second", @demo.screen.label(s2))
+        test.eq("?", @demo.screen.label(@uuid.now()))
+    end
+)
+
+// Refs: adr/0293-the-screen-picker.md (ADR-0293); adr/0289-the-active-screen.md (ADR-0289)
+demo.screen.pick(
+    db.id("d9181d40-0bfd-4e3c-b74c-0adbb2aa01c2")
+    db.doc([
+        text.para([
+            "The screen picker's pick: "
+            text.code("demo.screen.pick(menu, chosen)")
+            " activates the chosen screen through "
+            text.link(ui.screen.activate())
+            "'s expansion; the menu close rides "
+            text.link(ui.picker.run())
+            " in the same stamped transaction. The current screen's row is a command-level veto — zero solutions, nothing commits, the menu stands (the history menu's current-row posture). One undo restores the prior active marker and the menu."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), ui.screen()])
+
+    db.command.batch(batch, menu, chosen)::
+        db.datom(ui.morph.value(menu, current))
+        try chosen = current then fail() else ok() end
+        db.datom(db.command.batch(ui.screen.activate(), clause))
+        apply([batch, chosen], clause)
+    end
+
+    test()::
+        test.screen(s, _b, 280.0, 140.0)
+        uuid.now(s2)
+        uuid.now(menu)
+        db.transact(
+            _
+            [
+                [s2, db.schema(), ui.screen()]
+                [s2, ui.screen.size(), size(280.0, 140.0)]
+                [s2, ui.screen.origin(), point(0.0, 0.0)]
+                [menu, ui.morph.value(), s]
+                [menu, ui.morph.view(), ui.picker()]
+                [menu, ui.morph.position(), point(10.0, 10.0)]
+                [menu, ui.morph.size(), size(200.0, 36.0)]
+                [menu, ui.morph.parent(), s]
+                [s, ui.screen.selected(), menu]
+            ]
+        )
+        test.fail(db.command.execute(_, demo.screen.pick(menu, s)))
+        test.fail(db.datom(ui.screen.active(_, _)))
+        db.command.execute(tx, demo.screen.pick(menu, s2))
+        test.ok(db.datom(ui.screen.active(s2, ui.screen.active())))
+        test.ok(db.datom(db.tx.command(tx, demo.screen.pick(menu, s2))))
+    end
+)
+
+// Refs: adr/0293-the-screen-picker.md (ADR-0293); adr/0289-the-active-screen.md (ADR-0289)
+demo.screen.open(
+    db.id("f51fd220-0edf-4f8c-807a-d7e7e329bb96")
+    db.doc([
+        text.para([
+            "Open the screen picker: "
+            text.code("demo.screen.open(screen, menu)")
+            " mounts a standard "
+            text.link(ui.picker())
+            " morph through "
+            text.link(ui.picker.mount())
+            " with subject the current screen (the active marker's carrier, else the mounting screen), rows "
+            text.link(demo.screen.query())
+            ", labels "
+            text.link(demo.screen.label())
+            ", mark "
+            text.link(demo.screen.mark())
+            ", select "
+            text.link(demo.screen.pick())
+            ", width 200, cascading on the screen and selected. One stamped transaction."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), ui.morph()])
+
+    db.command.batch(batch, screen, menu)::
+        try db.datom(ui.screen.active(current, _)) then ok() else current = screen end
+        config = [
+            [ui.picker.select(), demo.screen.pick()]
+            [ui.picker.label(), demo.screen.label()]
+            [ui.picker.mark(), demo.screen.mark()]
+        ]
+        ui.picker.mount(batch, menu, screen, current, 200.0, demo.screen.query(), config)
+    end
+
+    test()::
+        test.screen(s, _b, 280.0, 140.0)
+        uuid.now(menu)
+        db.command.execute(_, demo.screen.open(s, menu))
+        test.ok(db.datom(ui.morph.value(menu, s)))
+        test.ok(db.datom(ui.morph.view(menu, ui.picker())))
+        test.ok(db.datom(ui.morph.parent(menu, s)))
+        test.ok(db.datom(ui.picker.rows(menu, demo.screen.query())))
+        test.ok(db.datom(ui.picker.select(menu, demo.screen.pick())))
+        test.ok(db.datom(ui.picker.label(menu, demo.screen.label())))
+        test.ok(db.datom(ui.picker.mark(menu, demo.screen.mark())))
+        test.ok(db.datom(ui.screen.selected(s, menu)))
+    end
+)
+
+// Refs: adr/0291-the-morph-picker-roster.md (ADR-0291)
+demo.morph.visible(
+    db.id("b6a8125f-3719-4d7c-939e-ad02fbe73f21")
+    db.doc([
+        text.para([
+            "Whether a morph joins the selectable roster: succeeds unless its view carries "
+            text.link(ui.view.palette())
+            " — palette views (the inspector itself) are skipped, the presentation's own selection-skip marker."
+        ])
+    ])
+    db.schema(predicate())
+
+    [morph]::
+        try
+            db.datom(ui.morph.view(morph, view))
+            db.datom(view, ui.view.palette(), _)
+        then
+            fail()
+        else
+            ok()
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        uuid.now(m2)
+        uuid.now(pv)
+        db.transact(_, [[m, ui.morph.view(), value()]])
+        test.ok(demo.morph.visible(m))
+        db.transact(_, [[pv, ui.view.palette(), ui.view.palette()], [m2, ui.morph.view(), pv]])
+        test.fail(demo.morph.visible(m2))
+    end
+)
+
+// Refs: adr/0291-the-morph-picker-roster.md (ADR-0291)
+demo.morph.roster_board(
+    db.id("488c51e7-e039-4cbe-8da0-742118b27315")
+    db.doc([
+        text.para([
+            "The board half of the selectable-closure walk: "
+            text.code("demo.morph.roster_board(out, board, seen)")
+            " lays the board's own visible morphs in entity-id order, and after each embed morph ("
+            text.code("ui.morph.view() = ui.board()")
+            ", value an actual board) recursively appends that sub-board's roster unless it is already in "
+            text.code("seen")
+            " — a cycle-degraded embed contributes no sub-board rows, while its own embed morph row remains. "
+            text.link(demo.morph.roster())
+            " adds the screen-parented chrome ahead of the base board."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, board, seen]::
+        list.sort(kids, [m for db.datom(ui.morph.parent(m, board)), demo.morph.visible(m)])
+        demo.morph.roster_walk(out, kids, seen)
+    end
+
+    test()::
+        uuid.now(board)
+        uuid.now(sub)
+        uuid.now(m1)
+        uuid.now(m2)
+        uuid.now(embed)
+        db.transact(
+            _
+            [
+                [board, db.schema(), ui.board()]
+                [sub, db.schema(), ui.board()]
+                [m1, ui.morph.parent(), board]
+                [m1, ui.morph.view(), value()]
+                [m2, ui.morph.parent(), board]
+                [m2, ui.morph.view(), value()]
+                [embed, ui.morph.parent(), board]
+                [embed, ui.morph.view(), ui.board()]
+                [embed, ui.morph.value(), sub]
+                [@uuid.now(), ui.morph.parent(), sub]
+                [@uuid.now(), ui.morph.view(), ui.board()]
+                [@uuid.now(), ui.morph.value(), board]
+            ]
+        )
+        demo.morph.roster_board(rows, board, [board])
+        test.ok(list.member(m1, rows))
+        test.ok(list.member(m2, rows))
+        test.ok(list.member(embed, rows))
+        list.length(4, rows)
+    end
+)
+
+// Refs: adr/0291-the-morph-picker-roster.md (ADR-0291)
+demo.morph.roster_walk(
+    db.id("8bde605a-22eb-4cf3-8e06-4aa2f2e0e1b0")
+    db.doc([
+        text.para([
+            "The recursive step behind "
+            text.link(demo.morph.roster_board())
+            ": "
+            text.code("demo.morph.roster_walk(out, kids, seen)")
+            " emits each morph then, when it is an embed of an unseen board, that board's roster depth-first."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, kids, seen]::
+        try
+            kids = []
+        then
+            out = []
+        else
+            list.cons(kids, m, rest)
+            try
+                db.datom(ui.morph.view(m, ui.board()))
+                db.datom(ui.morph.value(m, sub))
+                db.datom(db.schema(sub, ui.board()))
+                try list.member(sub, seen) then fail() else ok() end
+            then
+                demo.morph.roster_board(children, sub, @list.append(seen, [sub]))
+            else
+                children = []
+            end
+            list.append(joined, [m], children)
+            list.append(out, joined, @demo.morph.roster_walk(rest, seen))
+        end
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        uuid.now(a)
+        uuid.now(b)
+        demo.morph.roster_walk(rows, [a, b], [])
+        test.eq([a, b], rows)
+        test.eq([], @demo.morph.roster_walk([], []))
+    end
+)
+
+// Refs: adr/0291-the-morph-picker-roster.md (ADR-0291)
+demo.morph.roster(
+    db.id("cf2bd383-6cac-4ced-a748-01f0713e6559")
+    db.doc([
+        text.para([
+            "The selectable-closure roster: "
+            text.code("demo.morph.roster(out, screen)")
+            " binds the morph picker's rows — the presented screen's screen-parented morphs (entity-id order), then the presented board's morphs, then recursively every board actually embedded under "
+            text.code("ui.board()")
+            " (depth-first after its embed morph, each level entity-id order). "
+            text.link(ui.view.palette())
+            "-viewed morphs are excluded, including the inspector itself; a cycle-degraded embed adds no sub-board rows. Pure: reads the checkout, walks the graph once per branch."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, screen]::
+        db.datom(ui.screen.board(screen, board))
+        list.sort(chrome, [m for db.datom(ui.morph.parent(m, screen)), demo.morph.visible(m)])
+        demo.morph.roster_board(board_rows, board, [board])
+        list.append(out, chrome, board_rows)
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        test.screen(s, board, 280.0, 140.0)
+        uuid.now(m)
+        uuid.now(insp)
+        uuid.now(pal)
+        db.transact(
+            _
+            [
+                [m, ui.morph.parent(), board]
+                [m, ui.morph.view(), value()]
+                [insp, ui.morph.parent(), s]
+                [insp, ui.morph.view(), pal]
+                [pal, ui.view.palette(), ui.view.palette()]
+            ]
+        )
+        demo.morph.roster(rows, s)
+        test.ok(list.member(m, rows))
+        test.fail(list.member(insp, rows))
+        // chrome rows come before board rows
+        list.index(mi, m, rows)
+        test.eq(0, mi)
+    end
+)
+
+// Refs: adr/0291-the-morph-picker-roster.md (ADR-0291); adr/0257-window-bar-label-name-walk.md (ADR-0257)
+demo.morph.name(
+    db.id("1e1f2c0b-8df4-46b6-a0ea-46eb6be9047b")
+    db.doc([
+        text.para([
+            "One morph's base picker label — the window-bar name walk (ADR-0257) in language: the morph's "
+            text.link(db.label())
+            " first; else the value entity's label then registered "
+            text.link(db.ident())
+            " (the value read through the box-head subject rule — a 0-item ref is the entity, a completed box its head, a non-box value skips); else the presenting view's registered ident; else the view's "
+            text.link(uuid.format())
+            " string; else "
+            text.code("\"?\"")
+            ". Never "
+            text.link(db.doc())
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, morph]::
+        try
+            db.datom(morph, db.label(), out)
+        then
+            ok()
+        or
+            db.datom(ui.morph.value(morph, v))
+            box(v, e, _)
+            db.datom(e, db.label(), out)
+        then
+            ok()
+        or
+            db.datom(ui.morph.value(morph, v))
+            box(v, e, _)
+            db.datom(e, db.ident(), out)
+        then
+            ok()
+        or
+            db.datom(ui.morph.view(morph, view))
+            db.datom(view, db.ident(), out)
+        then
+            ok()
+        or
+            db.datom(ui.morph.view(morph, view))
+            uuid.format(out, view)
+        then
+            ok()
+        else
+            out = "?"
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        uuid.now(v)
+        db.transact(_, [[m, ui.morph.view(), value()], [m, db.label(), "named"]])
+        test.eq("named", @demo.morph.name(m))
+        db.retract(_, [[m, db.label(), "named"]])
+        test.eq("value", @demo.morph.name(m))
+        db.transact(
+            _
+            [[m, ui.morph.value(), v], [v, db.label(), "thing"], [v, db.ident(), "demo.thing"]]
+        )
+        test.eq("thing", @demo.morph.name(m))
+        db.retract(_, [[v, db.label(), "thing"]])
+        test.eq("demo.thing", @demo.morph.name(m))
+    end
+)
+
+// Refs: adr/0291-the-morph-picker-roster.md (ADR-0291)
+demo.morph.label(
+    db.id("083fa49d-ec37-42a7-a454-7869da8aafc3")
+    db.doc([
+        text.para([
+            "The morph picker's row label: "
+            text.code("demo.morph.label(s, morph)")
+            " is "
+            text.link(demo.morph.name())
+            "'s layered name walk, with duplicate disambiguation: when another roster row shares the same base label, the row appends a 1-based ordinal "
+            text.code("\" (n)\"")
+            " in roster order so colliding labels resolve visually. A morph on no presented plane (or outside the roster) keeps its base label."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, morph]::
+        demo.morph.name(base, morph)
+        try
+            list.first([scr, _off], [[scr, off] for ui.morph.presenting(scr, off, morph, [])])
+            demo.morph.roster(rows, scr)
+            dup = [r for list.member(r, rows), demo.morph.name(rn, r), rn = base]
+            list.length(n, dup)
+            n > 1
+            list.index(idx, morph, dup)
+        then
+            j = idx + 1
+            string.render(ns, j)
+            string.concat(a, base, " (")
+            string.concat(b, a, ns)
+            string.concat(out, b, ")")
+        else
+            out = base
+        end
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        test.screen(_s, board, 280.0, 140.0)
+        uuid.now(m1)
+        uuid.now(m2)
+        db.transact(
+            _
+            [
+                [m1, ui.morph.parent(), board]
+                [m1, ui.morph.view(), value()]
+                [m1, ui.morph.value(), "same"]
+                [m2, ui.morph.parent(), board]
+                [m2, ui.morph.view(), value()]
+                [m2, ui.morph.value(), "same"]
+            ]
+        )
+        test.eq("value (1)", @demo.morph.label(m1))
+        test.eq("value (2)", @demo.morph.label(m2))
+    end
+)
+
+// Refs: adr/0291-the-morph-picker-roster.md (ADR-0291)
+demo.morph.query(
+    db.id("503583e0-d5c5-4635-8e78-f6fd8c300dff")
+    db.doc([
+        text.para([
+            "The morph picker's rows query: the selectable-closure roster in order ("
+            text.link(demo.morph.roster())
+            "), subject-open over the picker's value (the current screen)."
+        ])
+    ])
+    db.schema(db.query())
+    db.shape([ui.screen()])
+
+    // lint:allow splat-idiom
+    db.query.rows(row, screen)::
+        demo.morph.roster(rows, screen)
+        list.member(row, rows)
+    end
+
+    test()::
+        test.screen(s, board, 280.0, 140.0)
+        uuid.now(m)
+        db.transact(_, [[m, ui.morph.parent(), board], [m, ui.morph.view(), value()]])
+        db.query.run(rows, demo.morph.query(s))
+        test.ok(list.member(m, rows))
+    end
+)
+
+// Refs: adr/0291-the-morph-picker-roster.md (ADR-0291)
+demo.morph.mark(
+    db.id("37023fa2-422f-431a-bc87-f9a9501d4e6a")
+    db.doc([
+        text.para([
+            "The morph picker's mark query: the screen's current "
+            text.link(ui.screen.selected())
+            " morph (when the selection is in the roster its row paints the mark swatch; an off-roster selection marks nothing)."
+        ])
+    ])
+    db.schema(db.query())
+    db.shape([ui.screen()])
+
+    db.query.rows(row, screen)::
+        db.datom(ui.screen.selected(screen, row))
+    end
+
+    test()::
+        test.screen(s, board, 280.0, 140.0)
+        uuid.now(m)
+        db.transact(
+            _
+            [
+                [m, ui.morph.parent(), board]
+                [m, ui.morph.view(), value()]
+                [s, ui.screen.selected(), m]
+            ]
+        )
+        test.eq([m], @db.query.run(demo.morph.mark(s)))
+    end
+)
+
+// Refs: adr/0291-the-morph-picker-roster.md (ADR-0291)
+demo.morph.pick(
+    db.id("17bd9b72-708e-4692-a03f-6d00d04c86da")
+    db.doc([
+        text.para([
+            "The morph picker's pick: "
+            text.code("demo.morph.pick(picker, chosen)")
+            " selects the chosen roster morph on the picker's subject screen through the "
+            text.link(ui.screen.select())
+            " retract-carried expansion (a no-op when the morph is already selected); the menu close rides "
+            text.link(ui.picker.run())
+            " in the same stamped transaction. Picking never writes the selected morph's value."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), ui.morph()])
+
+    db.command.batch(batch, picker, chosen)::
+        db.datom(ui.morph.value(picker, screen))
+        try
+            db.datom(ui.screen.selected(screen, old))
+        then
+            try
+                old = chosen
+            then
+                batch = []
+            else
+                batch = [
+                    [db.op.retract(), screen, ui.screen.selected(), old]
+                    [db.op.assert(), screen, ui.screen.selected(), chosen]
+                ]
+            end
+        else
+            batch = [[db.op.assert(), screen, ui.screen.selected(), chosen]]
+        end
+    end
+
+    test()::
+        test.screen(s, _b, 280.0, 140.0)
+        uuid.now(picker)
+        uuid.now(m)
+        db.transact(
+            _
+            [
+                [picker, ui.morph.value(), s]
+                [picker, ui.morph.view(), ui.picker()]
+                [picker, ui.morph.position(), point(10.0, 10.0)]
+                [picker, ui.morph.size(), size(200.0, 36.0)]
+                [picker, ui.morph.parent(), s]
+                [s, ui.screen.selected(), picker]
+            ]
+        )
+        db.command.execute(_, demo.morph.pick(picker, m))
+        test.ok(db.datom(ui.screen.selected(s, m)))
+        test.fail(db.datom(ui.morph.value(m, _)))
+    end
+)
+
+// Refs: adr/0291-the-morph-picker-roster.md (ADR-0291)
+demo.morph.open(
+    db.id("14a72c75-9d33-43a0-896e-b4a1248a2c16")
+    db.doc([
+        text.para([
+            "Open the morph picker: "
+            text.code("demo.morph.open(screen, menu)")
+            " mounts a standard "
+            text.link(ui.picker())
+            " morph through "
+            text.link(ui.picker.mount())
+            " with subject the current screen, rows "
+            text.link(demo.morph.query())
+            ", labels "
+            text.link(demo.morph.label())
+            ", mark "
+            text.link(demo.morph.mark())
+            ", select "
+            text.link(demo.morph.pick())
+            ", width 240 and two columns (the density alternative to scrolling, ADR-0291), cascading on the screen and selected. One stamped transaction."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), ui.morph()])
+
+    db.command.batch(batch, screen, menu)::
+        try db.datom(ui.screen.active(current, _)) then ok() else current = screen end
+        config = [
+            [ui.picker.select(), demo.morph.pick()]
+            [ui.picker.label(), demo.morph.label()]
+            [ui.picker.mark(), demo.morph.mark()]
+            [ui.picker.columns(), 2]
+        ]
+        ui.picker.mount(batch, menu, screen, current, 240.0, demo.morph.query(), config)
+    end
+
+    test()::
+        test.screen(s, _board, 280.0, 140.0)
+        uuid.now(menu)
+        db.command.execute(_, demo.morph.open(s, menu))
+        test.ok(db.datom(ui.morph.value(menu, s)))
+        test.ok(db.datom(ui.morph.view(menu, ui.picker())))
+        test.ok(db.datom(ui.morph.parent(menu, s)))
+        test.ok(db.datom(ui.picker.rows(menu, demo.morph.query())))
+        test.ok(db.datom(ui.picker.columns(menu, 2)))
+        test.ok(db.datom(ui.picker.select(menu, demo.morph.pick())))
+        test.ok(db.datom(ui.screen.selected(s, menu)))
+    end
+)
+
+// Refs: adr/0292-the-cell-drag-drop.md (ADR-0292)
+demo.morph.view.set(
+    db.id("6c390e70-cc66-4d30-8eb7-add676c50691")
+    db.doc([
+        text.para([
+            "Re-point a morph's view with the type-compatibility guard: "
+            text.code("demo.morph.view.set(m, v)")
+            " checks "
+            text.link(ui.view.fits())
+            " against the morph's value before any write, then retract/asserts the "
+            text.link(ui.morph.view())
+            " datom in one stamped transaction (the current view already equal is the empty-batch no-op). An unfitting view declines silently — the drop-accept path's guard (ADR-0292); it writes no value."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), ui.view()])
+
+    db.command.batch(batch, m, v)::
+        db.datom(ui.morph.value(m, val))
+        ui.view.fits(v, val)
+        db.datom(ui.morph.view(m, current))
+        try
+            current = v
+        then
+            batch = []
+        else
+            batch = [
+                [db.op.retract(), m, ui.morph.view(), current]
+                [db.op.assert(), m, ui.morph.view(), v]
+            ]
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [[m, ui.morph.view(), value()], [m, ui.morph.value(), "hello"]])
+        test.fail(db.command.execute(_, demo.morph.view.set(m, db.command())))
+        test.ok(db.datom(ui.morph.view(m, value())))
+        db.command.execute(tx, demo.morph.view.set(m, db.entity()))
+        test.ok(db.datom(ui.morph.view(m, db.entity())))
+        test.ok(db.datom(db.tx.command(tx, demo.morph.view.set(m, db.entity()))))
+        db.command.execute(_, demo.morph.view.set(m, db.entity()))
+        test.ok(db.datom(ui.morph.view(m, db.entity())))
+    end
+)
+
 demo.inspector.home(
     db.id("01a20a17-7f8c-7667-8b7c-b5826805bcbc")
     db.doc([
@@ -627,11 +1359,7 @@ demo.inspector.dispatch(
             text.link(demo.inspector.button())
             "; the cells stamp fixed tags beside their dynamic content, ADR-0147), and the handler's "
             text.code("ui.event.click(_, tag)")
-            " pattern hands the tag here, unification picking the clause. The region ladder this entry replaces stated every button's geometry twice -- once in the preset call sites, once in frame-local pixel bands -- and emulated the disabled convention by a guard read failing inside the selected band; the tag table states the geometry once (the presets') and the guard reads stay as each clause's headline read, so a disabled control's region no-ops because no click ever carries its tag (captureless -- the retarget finds nothing), and the stale-control race (render showed enabled, history moved on) no-ops the same clause one read deep. Dispatch order is the clause order, the painted order top to bottom: browse, select, history (the board cell's menu mount, ADR-0150), back, home, fwd, new, undo (the history view mount, ADR-0207), pick, put, copy, close, value, view, +, edit morph -- the new clause mounts a constructor menu morph per click (demo.morph.new.open, ADR-0136); the menu's own row clicks are the menu morph's business, never the pane's; find paints no dispatch clause (the seat is captureless-disabled, ADR-0149 -- no click ever carries its tag, the routing enforcement making the clause free); the undo clause mounts the standard db.tx.history.view at the screen's top-left (demo.history.view.open, ADR-0207); the value clause mounts the value's editor through demo.value.edit (the entity/value branch, ADR-0149); the view clause mounts demo.morph.view.as unchanged (view as retired as a button, absorbed by the view cell); the + clause mounts demo.morph.view.add over the same selection (ADR-0186, ADR-0187: the picker carries the add intent); edit morph is the edit button's grown label, the tag with it (ADR-0126). The last clause is the extension fallback (ADR-0144): a tag no pane clause claimed is the selected morph's view's "
-            text.code("ui.view.inspector_handle")
-            " business -- the whole event riding through "
-            text.link(demo.inspector.extension())
-            " -- so pane tags claim first by order, and an extension author's tags must not spell pane tags. Pick and put are one action painted two ways -- the pickup button's label reads the selection's parent (demo.inspector.morph_half: put from the screen, pick from the board), and the label stamps the tag (ADR-0126) -- so the dispatch carries a clause per painted tag, both executing the same demo.morph.pickup(sel). One action, two painted labels, two tags is the pane's truth: a dispatch keyed on painted state must accept every tag its paint can mint."
+            " pattern hands the tag here, unification picking the clause. The region ladder this entry replaces stated every button's geometry twice -- once in the preset call sites, once in frame-local pixel bands -- and emulated the disabled convention by a guard read failing inside the selected band; the tag table states the geometry once (the presets') and the guard reads stay as each clause's headline read, so a disabled control's region no-ops because no click ever carries its tag (captureless -- the retarget finds nothing), and the stale-control race (render showed enabled, history moved on) no-ops the same clause one read deep. Dispatch order is the clause order, the painted order top to bottom: browse, select, screen (the screen picker mount, ADR-0289/0293), history (the board cell's menu mount, ADR-0150), back, home, fwd, new (the constructor menu morph per click, demo.morph.new.open, ADR-0136), undo (the standard db.tx.history.view at the screen's top-left, demo.history.view.open, ADR-0207), value (the morph picker over the selectable closure, demo.morph.open, ADR-0291), edit (demo.morph.edit over the selection, ADR-0290), pick, put, copy, close, view (demo.morph.view.as unchanged, ADR-0172), + (demo.morph.view.add over the same selection, ADR-0186/0187: the picker carries the add intent), then the extension fallback (ADR-0144). Find paints no dispatch clause (the seat is captureless-disabled, ADR-0149 -- no click ever carries its tag, the routing enforcement making the clause free); the menu's own row clicks are the menu morph's business, never the pane's. Pick and put are one action painted two ways -- the pickup button's label reads the selection's parent (demo.inspector.morph_half: put from the screen, pick from the board), and the label stamps the tag (ADR-0126) -- so the dispatch carries a clause per painted tag, both executing the same demo.morph.pickup(sel). One action, two painted labels, two tags is the pane's truth: a dispatch keyed on painted state must accept every tag its paint can mint."
         ])
     ])
     db.schema(predicate())
@@ -642,6 +1370,13 @@ demo.inspector.dispatch(
 
     [_, s, "select", _]::
         db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
+    end
+
+    // the screen picker: mounts the screen roster menu over the active screen
+    // (ADR-0289, ADR-0293)
+    [_, s, "screen", _]::
+        uuid.now(menu)
+        db.command.execute(_, demo.screen.open(s, menu))
     end
 
     [_, s, "history", _]::
@@ -674,6 +1409,23 @@ demo.inspector.dispatch(
         db.command.execute(_, demo.history.view.open(s, hm))
     end
 
+    // the value cell: the selected morph picker over the selectable closure
+    // (ADR-0291); the headline selection read keeps the stale-control race a
+    // no-op one read deep
+    [_, s, "value", _]::
+        db.datom(ui.screen.selected(s, _sel))
+        uuid.now(menu)
+        db.command.execute(_, demo.morph.open(s, menu))
+    end
+
+    // the explicit edit route: the selected morph's own entity editor (its
+    // attrs, ui.morph.value included) -- ADR-0149/0290
+    [_, s, "edit", _]::
+        db.datom(ui.screen.selected(s, sel))
+        uuid.now(n)
+        db.command.execute(_, demo.morph.edit(sel, n))
+    end
+
     [_, s, "pick", _]::
         db.datom(ui.screen.selected(s, sel))
         db.command.execute(_, demo.morph.pickup(sel))
@@ -698,37 +1450,20 @@ demo.inspector.dispatch(
         db.command.execute(_, demo.morph.close(sel))
     end
 
-    // the value cell: the selection's value's editor -- the entity/value
-    // branch in the command's batch (ADR-0149)
-    [_, s, "value", _]::
-        db.datom(ui.screen.selected(s, sel))
-        uuid.now(ed)
-        db.command.execute(_, demo.value.edit(sel, ed))
-    end
-
-    // the view cell: view as, absorbed from the retired button -- the
-    // picker mount unchanged, its pick re-pointing the selection (ADR-0149,
-    // ADR-0172)
+    // the view cell: view as, the picker mount unchanged, its pick
+    // re-pointing the selection (ADR-0172)
     [_, s, "view", _]::
         db.datom(ui.screen.selected(s, sel))
         uuid.now(n)
         db.command.execute(_, demo.morph.view.as(sel, n))
     end
 
-    // the plus: the view row's second control -- the same picker, but its
-    // morph carries the add intent (ADR-0186, ADR-0187); the tag is the
-    // painted label (ADR-0126)
+    // the plus: the view row's second control -- the same picker with the add
+    // intent (ADR-0186, ADR-0187)
     [_, s, "+", _]::
         db.datom(ui.screen.selected(s, sel))
         uuid.now(n)
         db.command.execute(_, demo.morph.view.add(sel, n))
-    end
-
-    // edit morph: the edit button's grown label, the tag with it (ADR-0126)
-    [_, s, "edit morph", _]::
-        db.datom(ui.screen.selected(s, sel))
-        uuid.now(n)
-        db.command.execute(_, demo.morph.edit(sel, n))
     end
 
     // the extension fallback (ADR-0144): a tag no pane clause claimed is
@@ -1101,6 +1836,7 @@ demo.inspector.fit(
         db.command.execute(_, ui.screen.select(screen, qm))
         test.eq(232.0, @demo.inspector.fit.height(insp))
         // the cap: a smaller viewport budgets the height above the pane
+        db.retract(_, [[screen, db.schema(), ui.screen()]])
         db.retract(_, [[screen, ui.screen.size(), size(480.0, 354.0)]])
         db.transact(_, [[screen, ui.screen.size(), size(480.0, 250.0)]])
         db.command.execute(_, ui.screen.select(screen, btn))
@@ -1151,40 +1887,76 @@ demo.inspector.nav_half(
     db.id("01a2400a-0000-7000-8000-0000000000da")
     db.doc([
         text.para([
-            "The board tier's content: "
+            "The world/board tier's content: "
             text.code("demo.inspector.nav_half(secs, morph, s, board_label, back_on, fwd_on)")
-            " -- the presented board's "
+            " -- the screen picker cell at y 26 (content the current screen's label/ident via demo.screen.label, fixed tag screen, drag payload the screen ref) and the board picker cell at y 48 (the presented board's "
             text.code("db.label")
-            " name as the board cell's content at y 28 (the "
+            " name, the "
             text.code("\"?\"")
-            " fallback the caller's walk spells; the cell's fixed tag "
-            text.code("history")
-            " names the dispatch clause, ADR-0147) and the navigation controls on one row at y 50 in the toolbar order -- back x 12-48, home x 50-90, forward x 92-124 -- the 7.21 per-label widths, mode-independent (the activeness is history-derived, not mode-derived). The board cell is the history menu's opener (demo.history.open, ADR-0150)."
+            " fallback the caller's walk spells, fixed tag history, drag payload the board ref), then the navigation controls on one row at y 70 in the toolbar order -- back x 12-48, home x 50-90, forward x 92-124 -- mode-independent (activeness is history-derived, not mode-derived). The board cell is the history menu's opener (demo.history.open, ADR-0150); the screen cell opens the screen picker (demo.screen.open, ADR-0289/0293); both stamp ui.section.drag for their pane drop regions (ADR-0292)."
         ])
     ])
     db.schema(predicate())
 
     // lint:allow splat-idiom
-    [secs, _morph, _s, board_label, back_on, fwd_on]::
-        demo.inspector.cell(board_sec, "history", 12.0, 28.0, 112.0, board_label, ok())
-        demo.inspector.button(back_sec, "back", 12.0, 50.0, 36.0, back_on)
-        demo.inspector.button(home_sec, "home", 50.0, 50.0, 40.0, ok())
+    [secs, _morph, s, board_label, back_on, fwd_on]::
+        try db.datom(ui.screen.active(scr, _)) then ok() else scr = s end
+        demo.screen.label(slabel, scr)
+        demo.inspector.drag_cell(
+            screen_sec
+            "screen"
+            12.0
+            26.0
+            112.0
+            slabel
+            ok()
+            ui.drag(scr, value())
+        )
+        try
+            db.datom(ui.screen.board(s, board))
+        then
+            demo.inspector.drag_cell(
+                board_sec
+                "history"
+                12.0
+                48.0
+                112.0
+                board_label
+                ok()
+                ui.drag(board, ui.board())
+            )
+        else
+            demo.inspector.cell(board_sec, "history", 12.0, 48.0, 112.0, board_label, ok())
+        end
+        demo.inspector.button(back_sec, "back", 12.0, 70.0, 36.0, back_on)
+        demo.inspector.button(home_sec, "home", 50.0, 70.0, 40.0, ok())
         secs = [
+            screen_sec
             board_sec
             back_sec
             home_sec
-            @demo.inspector.button("fwd", 92.0, 50.0, 32.0, fwd_on)
+            @demo.inspector.button("fwd", 92.0, 70.0, 32.0, fwd_on)
         ]
     end
 
     // lint:allow splat-idiom
-    test("the board tier paints the history cell and the toolbar-order nav row")::
-        @demo.inspector.nav_half(_insp, _screen, "home", fail(), fail()) = [
+    test("the board tier paints the screen and history cells and the nav row")::
+        test.screen(screen, _board, 280.0, 140.0)
+        @demo.inspector.nav_half(_insp, screen, "home", fail(), fail()) = [
+            screen_sec
             board_sec
             back_sec
             home_sec
             _fwd_sec
         ]
+        ui.section(sp, _) = screen_sec
+        map.get(ok(stag), sp, ui.section.tag())
+        test.eq("screen", stag)
+        map.get(ok(scap), sp, ui.section.capture())
+        ui.capture(skinds) = scap
+        test.eq({ui.event.click()}, skinds)
+        map.get(ok(sdrag), sp, ui.section.drag())
+        ui.drag(_sv, _sview) = sdrag
         ui.section(bprops, _) = board_sec
         map.get(ok(btag), bprops, ui.section.tag())
         test.eq("history", btag)
@@ -1215,7 +1987,7 @@ demo.inspector.create_row(
         text.para([
             "The create tier's content: "
             text.code("demo.inspector.create_row(secs)")
-            " -- the new button (x 12-44), find's reserved seat collapsed to the middle column (x 46-82) and the undo button on the right (x 84-124) on one row at y 76. New and undo are always enabled: the create gestures and the history view start from nothing, in either mode (the selection handoff rides the mount and the create (no selection handoff: screen windows are interactive in every mode), not the tier). New is just a button -- no toggle, no open state: its dispatch clause mounts a "
+            " -- the new button (x 12-44), find's reserved seat collapsed to the middle column (x 46-82) and the undo button on the right (x 84-124) on one row at y 92. New and undo are always enabled: the create gestures and the history view start from nothing, in either mode (the selection handoff rides the mount and the create (no selection handoff: screen windows are interactive in every mode), not the tier). New is just a button -- no toggle, no open state: its dispatch clause mounts a "
             text.link(ui.picker())
             " menu morph per click ("
             text.link(demo.morph.new.open())
@@ -1228,9 +2000,9 @@ demo.inspector.create_row(
 
     // lint:allow splat-idiom
     [secs]::
-        demo.inspector.button(new_sec, "new", 12.0, 76.0, 32.0, ok())
-        demo.inspector.button(find_sec, "find", 46.0, 76.0, 36.0, fail())
-        secs = [new_sec, find_sec, @demo.inspector.button("undo", 84.0, 76.0, 40.0, ok())]
+        demo.inspector.button(new_sec, "new", 12.0, 92.0, 32.0, ok())
+        demo.inspector.button(find_sec, "find", 46.0, 92.0, 36.0, fail())
+        secs = [new_sec, find_sec, @demo.inspector.button("undo", 84.0, 92.0, 40.0, ok())]
     end
 
     test("the create tier paints new, find's disabled seat, and undo")::
@@ -1249,7 +2021,7 @@ demo.inspector.create_row(
         map.get(ok(ftag), fprops, ui.section.tag())
         test.eq("find", ftag)
         map.get(ok(fpos), fprops, ui.section.position())
-        test.eq(point(46.0, 76.0), fpos)
+        test.eq(point(46.0, 92.0), fpos)
         map.get(ok(fsz), fprops, ui.section.size())
         test.eq(size(36.0, 18.0), fsz)
         fkids = [frect, _]
@@ -1264,7 +2036,7 @@ demo.inspector.create_row(
         map.get(ok(utag), uprops, ui.section.tag())
         test.eq("undo", utag)
         map.get(ok(upos), uprops, ui.section.position())
-        test.eq(point(84.0, 76.0), upos)
+        test.eq(point(84.0, 92.0), upos)
         map.get(ok(usz), uprops, ui.section.size())
         test.eq(size(40.0, 18.0), usz)
     end
@@ -1716,15 +2488,19 @@ demo.inspector.morph_half(
         text.para([
             "The morph tier's content: "
             text.code("demo.inspector.morph_half(secs, ext, s)")
-            " -- the selected morph's who-lines as cells and the actions regrouped around them, mode-independent (the stale selection stays visible in browse: disarmed, not hidden -- the palette the only browse-mode selection indicator, no ring in browse), live with the selection in either mode (the pane reads selection, never the mode, so it acts on exactly the selection it displays). The re-flowed tier (ADR-0148): pick/copy/close at y 116 (pick x 12-44, copy x 46-82, close x 84-124 -- pick's label reads the parent, put from the screen, pick from the board), then the value cell at y 138 and the view cell at y 160 (x 12-96, 84 wide) with the + action at x 100-124 on the same band -- "
-            text.code("demo.inspector.cell")
-            " cards whose content is the canonical rendering the old text lines carried: the value in "
+            " -- the selected morph's cells and actions in the re-flowed order (ADR-0290), mode-independent. The value picker cell at y 118 (x 12-88, 76 wide, fixed tag value, drag payload the selected value under its view) shows the selected morph's value in "
             text.code("string.render")
-            " form (the source view's cell convention), the view by "
+            " form, with the explicit "
+            text.code("edit")
+            " mini at x 92-124 on the same band; then pick/copy/close at y 140 (pick x 12-44, copy x 46-82, close x 84-124 -- pick's label reads the parent); then the view picker cell at y 162 (x 12-96, 84 wide, fixed tag view, drag payload the view ref) showing the view by "
             text.code("db.ident")
-            " name, both "
+            " name and the "
+            text.code("+")
+            " mini at x 100-124 on that band. Missing attrs read "
             text.code("\"?\"")
-            " when the attr is missing (the per-line fallback; a damaged selection keeps the cells enabled, the stale-control posture) and the cells captureless-disabled with no selection -- then edit morph at y 182 (x 12-124, the grown label the grown tag, ADR-0126). The params and geometry lines retired with the re-flow: the extra data's display lives in the view's own section (ADR-0144) or the editors, the geometry in the select-mode rings and the editors (ADR-0148 records the loss). The cells' fixed tags -- value, view -- name the dispatch clauses (ADR-0147); their clicks open the value's editor (demo.value.edit, the entity/value branch, ADR-0149) and the view-as picker (demo.morph.view.as, unchanged at the mount). The + mini stamps its painted label as its tag (ADR-0126) and opens the same picker with the add intent (demo.morph.view.add, ADR-0187); the cell still replaces (ADR-0172). Each action captureless-disabled without a selection, enabled with one, in either mode (ADR-0085)."
+            " while the cells stay enabled (the stale-control posture); with no selection every cell and action renders captureless-disabled carrying "
+            text.code("\"?\"")
+            ". The value cell opens the morph picker (demo.morph.open, ADR-0291); edit executes demo.morph.edit (the selected morph entity's db.entity.editor, ADR-0290); the view cell opens demo.morph.view.as and + demo.morph.view.add; each action is captureless-disabled without a selection and enabled with one in either mode (ADR-0085)."
         ])
         text.para([
             "The extension slot (ADR-0144): ext binds the selected morph's view's inspector clause's section -- ONE section, the view's own card, extension-local coordinates, the pane's render translating it on append -- or fail() when there is nothing to mount: no selection, a view with no clause, a clause whose reads prune (failure degrades to the generic tier; a throw propagates to the pane's render containment). Presence is the guard, absence the ordinary signal, the clause read in a try -- the fixed tier's failure never rides on the extension's."
@@ -1741,13 +2517,23 @@ demo.inspector.morph_half(
             // -- exactly when the palette must keep working) renders "?"
             // content and keeps the cells and actions enabled, the old
             // pick line's fallback convention
-            try db.datom(ui.morph.value(sel, v)) then string.render(vtext, v) else vtext = "?" end
+            try
+                db.datom(ui.morph.value(sel, v))
+            then
+                string.render(vtext, v)
+                v_on = ok()
+            else
+                vtext = "?"
+                v_on = fail()
+            end
             try
                 db.datom(ui.morph.view(sel, vref))
             then
                 demo.inspector.attr_name(vname, vref)
+                r_on = ok()
             else
                 vname = "?"
+                r_on = fail()
             end
             // the parent is a screen when it carries ui.screen.board -- the
             // fixture-friendly structural test, not a ui.screen.root identity
@@ -1759,14 +2545,47 @@ demo.inspector.morph_half(
             else
                 plabel = "pick"
             end
-            demo.inspector.button(pick_sec, plabel, 12.0, 98.0, 32.0, ok())
-            demo.inspector.button(copy_sec, "copy", 46.0, 98.0, 36.0, ok())
-            demo.inspector.button(close_sec, "close", 84.0, 98.0, 40.0, ok())
-            demo.inspector.cell(value_sec, "value", 12.0, 120.0, 112.0, vtext, ok())
-            demo.inspector.cell(view_sec, "view", 12.0, 142.0, 84.0, vname, ok())
-            demo.inspector.button(plus_sec, "+", 100.0, 142.0, 24.0, ok())
-            demo.inspector.button(edit_sec, "edit morph", 12.0, 164.0, 112.0, ok())
-            secs = [pick_sec, copy_sec, close_sec, value_sec, view_sec, plus_sec, edit_sec]
+            // value + edit row: the value cell is the morph picker, the edit
+            // mini is the explicit content route (ADR-0290)
+            try
+                db.datom(ui.morph.value(sel, vd))
+                db.datom(ui.morph.view(sel, rd))
+            then
+                demo.inspector.drag_cell(
+                    value_sec
+                    "value"
+                    12.0
+                    118.0
+                    76.0
+                    vtext
+                    ok()
+                    ui.drag(vd, rd)
+                )
+            else
+                demo.inspector.cell(value_sec, "value", 12.0, 118.0, 76.0, vtext, ok())
+            end
+            demo.inspector.button(edit_sec, "edit", 92.0, 118.0, 32.0, ok())
+            demo.inspector.button(pick_sec, plabel, 12.0, 140.0, 32.0, ok())
+            demo.inspector.button(copy_sec, "copy", 46.0, 140.0, 36.0, ok())
+            demo.inspector.button(close_sec, "close", 84.0, 140.0, 40.0, ok())
+            try
+                db.datom(ui.morph.view(sel, rd))
+            then
+                demo.inspector.drag_cell(
+                    view_sec
+                    "view"
+                    12.0
+                    162.0
+                    84.0
+                    vname
+                    ok()
+                    ui.drag(rd, value())
+                )
+            else
+                demo.inspector.cell(view_sec, "view", 12.0, 162.0, 84.0, vname, ok())
+            end
+            demo.inspector.button(plus_sec, "+", 100.0, 162.0, 24.0, ok())
+            secs = [value_sec, edit_sec, pick_sec, copy_sec, close_sec, view_sec, plus_sec]
             // the extension (ADR-0144): the selected view's own editor
             // card, extension-local, or nothing -- presence is the guard,
             // absence the ordinary signal (fail(): no mount, the generic
@@ -1784,14 +2603,14 @@ demo.inspector.morph_half(
             // the empty state is the cells themselves (ADR-0148): the
             // value and view cells captureless-disabled carrying "?",
             // the actions captureless-disabled -- no prose line survives
-            demo.inspector.button(pick_sec, "pick", 12.0, 98.0, 32.0, fail())
-            demo.inspector.button(copy_sec, "copy", 46.0, 98.0, 36.0, fail())
-            demo.inspector.button(close_sec, "close", 84.0, 98.0, 40.0, fail())
-            demo.inspector.cell(value_sec, "value", 12.0, 120.0, 112.0, "?", fail())
-            demo.inspector.cell(view_sec, "view", 12.0, 142.0, 84.0, "?", fail())
-            demo.inspector.button(plus_sec, "+", 100.0, 142.0, 24.0, fail())
-            demo.inspector.button(edit_sec, "edit morph", 12.0, 164.0, 112.0, fail())
-            secs = [pick_sec, copy_sec, close_sec, value_sec, view_sec, plus_sec, edit_sec]
+            demo.inspector.cell(value_sec, "value", 12.0, 118.0, 76.0, "?", fail())
+            demo.inspector.button(edit_sec, "edit", 92.0, 118.0, 32.0, fail())
+            demo.inspector.button(pick_sec, "pick", 12.0, 140.0, 32.0, fail())
+            demo.inspector.button(copy_sec, "copy", 46.0, 140.0, 36.0, fail())
+            demo.inspector.button(close_sec, "close", 84.0, 140.0, 40.0, fail())
+            demo.inspector.cell(view_sec, "view", 12.0, 162.0, 84.0, "?", fail())
+            demo.inspector.button(plus_sec, "+", 100.0, 162.0, 24.0, fail())
+            secs = [value_sec, edit_sec, pick_sec, copy_sec, close_sec, view_sec, plus_sec]
             ext = fail()
         end
     end
@@ -1801,13 +2620,13 @@ demo.inspector.morph_half(
         demo.test.inspector.world(screen, _home, _elsewhere, shape, _insp)
         db.command.execute(_, ui.screen.select(screen, shape))
         @demo.inspector.morph_half(ext, screen) = [
+            value_sec
+            edit_sec
             pick_sec
             _copy_sec
             _close_sec
-            value_sec
             view_sec
             plus_sec
-            edit_sec
         ]
         ui.section(vprops, vkids) = value_sec
         map.get(ok(vtag), vprops, ui.section.tag())
@@ -1815,14 +2634,34 @@ demo.inspector.morph_half(
         map.get(ok(vcap), vprops, ui.section.capture())
         ui.capture(vkinds) = vcap
         test.eq({ui.event.click()}, vkinds)
+        map.get(ok(vsz), vprops, ui.section.size())
+        test.eq(size(76.0, 18.0), vsz)
         list.first(vtext, @list.rest(vkids))
         ui.text(_, "\"alpha\"") = vtext
+        // the value cell also carries the drag payload: the value under the
+        // selection's view (ADR-0292)
+        map.get(ok(vdrag), vprops, ui.section.drag())
+        ui.drag(vdv, vdview) = vdrag
+        test.eq("alpha", vdv)
+        test.eq(demo.shape(), vdview)
+        ui.section(eprops, _) = edit_sec
+        map.get(ok(etag), eprops, ui.section.tag())
+        test.eq("edit", etag)
+        map.get(ok(esize), eprops, ui.section.size())
+        test.eq(size(32.0, 18.0), esize)
         ui.section(wprops, wkids) = view_sec
         map.get(ok(wtag), wprops, ui.section.tag())
         test.eq("view", wtag)
+        map.get(ok(wsz), wprops, ui.section.size())
+        test.eq(size(84.0, 18.0), wsz)
         list.first(wtext, @list.rest(wkids))
         ui.text(_, "demo.shape") = wtext
-        // the plus: label-as-tag, click-capturing, 24 wide at x 100 (ADR-0186)
+        // the view cell drags the view ref under the value() view
+        map.get(ok(wdrag), wprops, ui.section.drag())
+        ui.drag(wdv, wdview) = wdrag
+        test.eq(demo.shape(), wdv)
+        test.eq(value(), wdview)
+        // the plus: label-as-tag, click-capturing, 24 wide at x 100
         ui.section(plus_props, _) = plus_sec
         map.get(ok(plus_tag), plus_props, ui.section.tag())
         test.eq("+", plus_tag)
@@ -1835,27 +2674,25 @@ demo.inspector.morph_half(
         ui.section(_pprops, pkids) = pick_sec
         list.first(ptext, @list.rest(pkids))
         ui.text(_, "pick") = ptext
-        ui.section(eprops, _) = edit_sec
-        map.get(ok(etag), eprops, ui.section.tag())
-        test.eq("edit morph", etag)
         test.fail(ext = ok())
-        // no selection: the same six sections, the cells captureless with
+        // no selection: the same seven sections, the cells captureless with
         // "?" content -- the empty state is the cells themselves
         demo.inspector.morph_half(secs0, ext0, @test.screen(_other_board, 200.0, 200.0))
-        secs0 = [pick0, _copy0, _close0, value0, _view0, plus0, _edit0]
+        secs0 = [value0, edit0, pick0, _copy0, _close0, view0, _plus0]
         test.fail(ext0 = ok())
         ui.section(v0props, v0kids) = value0
         map.get(ok(_), v0props, ui.section.tag())
         test.fail(map.get(ok(_), v0props, ui.section.capture()))
         list.first(v0text, @list.rest(v0kids))
         ui.text(_, "?") = v0text
-        // the plus is captureless-disabled too, label still its tag
-        ui.section(p0plus, _) = plus0
-        map.get(ok(p0tag), p0plus, ui.section.tag())
-        test.eq("+", p0tag)
-        test.fail(map.get(ok(_), p0plus, ui.section.capture()))
+        ui.section(e0props, _) = edit0
+        map.get(ok(e0tag), e0props, ui.section.tag())
+        test.eq("edit", e0tag)
+        test.fail(map.get(ok(_), e0props, ui.section.capture()))
         ui.section(p0props, _) = pick0
         test.fail(map.get(ok(_), p0props, ui.section.capture()))
+        ui.section(w0props, _) = view0
+        test.fail(map.get(ok(_), w0props, ui.section.capture()))
     end
 )
 
@@ -1971,6 +2808,7 @@ demo.morph.copy(
         // the fixture's default origin rides out under ADR-0009's explicit
         // retraction (the pickup test's override), so the board-source
         // copy's conversion has a non-zero origin to read
+        db.retract(_, [[s, db.schema(), ui.screen()]])
         db.retract(_, [[s, ui.screen.origin(), point(0.0, 0.0)]])
         db.transact(
             _
@@ -5125,171 +5963,6 @@ demo.morph.edit(
     end
 )
 
-// Refs: adr/0149-the-cell-actions.md (ADR-0149)
-demo.value.edit(
-    db.id("01a2760b-0000-7000-8000-000000000005")
-    db.doc([
-        text.para([
-            "Edit the selection's value: "
-            text.code("demo.value.edit(sel, editor)")
-            " -- the value cell's mount (ADR-0149), the branch in the batch. The value's entity-ness is datom-possession: an entity value (any schema, a morph included) mounts "
-            text.link(db.entity.editor())
-            " of the value entity -- the editor's value slot carries the value, db.entity's subject rule, the frame sized through "
-            text.code("db.entity.editor.height")
-            " over the subject's datom count -- and every other value mounts "
-            text.link(value.editor())
-            " over the selection itself -- the editor's value slot carries "
-            text.code("sel")
-            ", the value.editor subject rule (ADR-0149) reading and writing the selection's "
-            text.code("ui.morph.value")
-            " through it. The parent is the selection's presenting screen ("
-            text.code("ui.screen.of(sel)")
-            " -- the pane names it; an arbitrary value entity may present nowhere, so the mount follows the selection), a cascading position (20 logical pixels per editor morph already on the screen, the two editor kinds counted together), and the editor selected with the selection handoff -- the "
-            text.link(demo.morph.edit())
-            " skeleton. The value cell opens the VALUE's editor; the edit morph button opens the MORPH's -- two subjects, one row apart."
-        ])
-    ])
-    db.schema(db.command())
-    db.shape([ui.morph(), ui.morph()])
-
-    db.command.batch(batch, sel, editor)::
-        ui.screen.of(screen, sel)
-        db.datom(ui.morph.value(sel, v))
-        // entity-ness is datom-possession -- the collect keeps the branch
-        // single-solution where a bare db.datom scan would fork one
-        // solution per datom
-        vd = [1 for db.datom(v, _a, _val)]
-        n1 = [
-            1
-            for
-                db.datom(ui.morph.parent(em, screen))
-                db.datom(ui.morph.view(em, value.editor()))
-        ]
-        n2 = [
-            1
-            for
-                db.datom(ui.morph.parent(em, screen))
-                db.datom(ui.morph.view(em, db.entity.editor()))
-        ]
-        n = @list.length(n1) + @list.length(n2)
-        db.datom(ui.screen.origin(screen, point(ox, oy)))
-        px = ox + 12.0 + 20.0 * n
-        py = oy + 12.0 + 20.0 * n
-        try
-            @list.length(vd) > 0
-        then
-            // the entity branch: db.entity.editor of the value entity
-            keeps = [1 for db.datom(v, _a2, _v2)]
-            db.entity.editor.height(h, @list.length(keeps), fail())
-            view = db.entity.editor()
-            subj = v
-            w = 320.0
-        else
-            // the value branch: value.editor with the selection as subject
-            h = 22.0
-            view = value.editor()
-            subj = sel
-            w = 260.0
-        end
-        datoms = [
-            [db.op.assert(), editor, ui.morph.value(), subj]
-            [db.op.assert(), editor, ui.morph.view(), view]
-            [db.op.assert(), editor, ui.morph.parent(), screen]
-            [db.op.assert(), editor, ui.morph.position(), point(px, py)]
-            [db.op.assert(), editor, ui.morph.size(), size(w, h)]
-        ]
-        try
-            db.datom(ui.screen.selected(screen, old))
-        then
-            list.append(
-                sel_moves
-                datoms
-                [
-                    [db.op.retract(), screen, ui.screen.selected(), old]
-                    [db.op.assert(), screen, ui.screen.selected(), editor]
-                ]
-            )
-        else
-            list.append(sel_moves, datoms, [[db.op.assert(), screen, ui.screen.selected(), editor]])
-        end
-        batch = sel_moves
-    end
-
-    test("the entity branch mounts the value entity's attrs editor")::
-        test.screen(s, b, 280.0, 140.0)
-        uuid.now(target)
-        uuid.now(vent)
-        uuid.now(ed)
-        db.transact(
-            _
-            [
-                [vent, ui.morph.value(), "inner"]
-                [vent, ui.morph.view(), demo.shape()]
-                [vent, ui.morph.parent(), b]
-                [target, ui.morph.value(), vent]
-                [target, ui.morph.view(), demo.shape()]
-                [target, ui.morph.parent(), b]
-            ]
-        )
-        db.command.execute(_, demo.value.edit(target, ed))
-        test.ok(db.datom(ui.morph.value(ed, vent)))
-        test.ok(db.datom(ui.morph.view(ed, db.entity.editor())))
-        test.ok(db.datom(ui.morph.parent(ed, s)))
-        test.ok(db.datom(ui.screen.selected(s, ed)))
-        // the frame sizes through the shared walk over the subject's datoms
-        db.datom(ui.morph.size(ed, size(_w, h)))
-        keeps = [1 for db.datom(vent, _a, _val)]
-        test.eq(@db.entity.editor.height(@list.length(keeps), fail()), h)
-    end
-
-    test("the value branch mounts value.editor over the selection, writing through")::
-        test.screen(s, b, 280.0, 140.0)
-        uuid.now(target)
-        uuid.now(ed)
-        db.transact(
-            _
-            [
-                [target, ui.morph.value(), "alpha"]
-                [target, ui.morph.view(), demo.shape()]
-                [target, ui.morph.parent(), b]
-            ]
-        )
-        db.transact(_, [[s, ui.screen.mode(), ui.screen.mode.select()]])
-        db.command.execute(_, demo.value.edit(target, ed))
-        // the subject rule: the editor's value slot carries the selection,
-        // its buffer derives from the target's value, and the submit writes
-        // the target retract-carried (ADR-0149)
-        test.ok(db.datom(ui.morph.value(ed, target)))
-        test.ok(db.datom(ui.morph.view(ed, value.editor())))
-        test.ok(db.datom(ui.morph.size(ed, size(260.0, 22.0))))
-        test.ok(db.datom(ui.screen.selected(s, ed)))
-        // the mode stays untouched: screen-mounted editors are typeable in every mode
-        test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
-        test.eq("\"alpha\"", @value.editor.text(ed))
-        db.command.execute(_, value.editor.edit(ed, "\"beta\"", 6, 6))
-        db.command.execute(_, value.editor.submit(ed))
-        test.ok(db.datom(ui.morph.value(target, "beta")))
-        test.fail(db.datom(ui.morph.value(target, "alpha")))
-        // the cascade: a second mount lands 20 logical pixels down-right
-        uuid.now(ed2)
-        db.command.execute(_, demo.value.edit(target, ed2))
-        db.datom(ui.morph.position(ed, point(p1x, p1y)))
-        db.datom(ui.morph.position(ed2, point(p2x, p2y)))
-        test.eq(p2x, p1x + 20.0)
-        test.eq(p2y, p1y + 20.0)
-    end
-
-    test("a damaged selection declines; the stale-control posture")::
-        test.screen(_s, b, 280.0, 140.0)
-        uuid.now(ghost)
-        uuid.now(ed)
-        db.transact(_, [[ghost, ui.morph.parent(), b], [ghost, ui.morph.view(), demo.shape()]])
-        // no ui.morph.value datom: the headline read fails, no transaction
-        test.fail(db.command.execute(_, demo.value.edit(ghost, ed)))
-        test.fail(db.datom(ui.morph.value(ed, _)))
-    end
-)
-
 demo.morph.kept(
     db.id("01a2400a-0000-7000-8000-0000000000d2")
     db.doc([
@@ -5436,6 +6109,7 @@ demo.morph.embeds(
 
     test()::
         test.screen(s, b, 280.0, 140.0)
+        db.retract(_, [[s, db.schema(), ui.screen()]])
         db.retract(_, [[s, ui.screen.origin(), point(0.0, 0.0)]])
         db.transact(_, [[s, ui.screen.origin(), point(10.0, 20.0)]])
         uuid.now(sub)
@@ -5775,6 +6449,7 @@ demo.morph.pickup(
         // the fixture's default origin rides out under ADR-0009's explicit
         // retraction (the inspector test's override), so the pickup
         // conversion has a non-zero origin to read.
+        db.retract(_, [[s, db.schema(), ui.screen()]])
         db.retract(_, [[s, ui.screen.origin(), point(0.0, 0.0)]])
         db.transact(
             _
@@ -5865,6 +6540,7 @@ demo.morph.pickup(
         db.retract(
             _
             [
+                [s, db.schema(), ui.screen()]
                 [s, ui.screen.origin(), point(0.0, 0.0)]
                 [innerp, ui.morph.position(), point(10.0, 10.0)]
             ]
@@ -5917,6 +6593,7 @@ demo.morph.pickup(
         db.retract(
             _
             [
+                [s, db.schema(), ui.screen()]
                 [s, ui.screen.board(), b]
                 [s, ui.screen.origin(), point(7.0, 9.0)]
                 [cyc_ea, ui.morph.size(), size(40.0, 40.0)]
@@ -6447,6 +7124,7 @@ demo.history.open(
         test.screen(s, b, 200.0, 140.0)
         uuid.now(a)
         uuid.now(m)
+        db.retract(_, [[s, db.schema(), ui.screen()]])
         db.retract(_, [[s, ui.screen.board(), b]])
         db.transact(
             _
@@ -6484,6 +7162,7 @@ demo.history.open(
         test.screen(s, b, 200.0, 140.0)
         uuid.now(a)
         uuid.now(m)
+        db.retract(_, [[s, db.schema(), ui.screen()]])
         db.retract(_, [[s, ui.screen.board(), b]])
         db.transact(_, [[s, ui.screen.board(), a], [s, ui.screen.history(), [[b, a], 1]]])
         db.command.execute(_, demo.history.open(s, m))
@@ -6655,7 +7334,7 @@ demo.inspector.button(
             text.code("demo.inspector.button(sec, label, x, y, w, on)")
             " -- an 18-pixel "
             text.link(ui.button.mini())
-            " card at (x, y) carrying the label, the widths following the labels (nav row: back 36, home 40, fwd 32; create row: new 32, find 36, undo 40; actions row: pick 32, copy 36, close 40; edit morph 112 on its own row; the view row's + 24 at x 100 beside the narrowed 84-wide cell, ADR-0186), enabled or not. Enabled: "
+            " card at (x, y) carrying the label, the widths following the labels (nav row: back 36, home 40, fwd 32; create row: new 32, find 36, undo 40; actions row: pick 32, copy 36, close 40; edit 32 at x 92 beside the 76-wide value cell; the view row's + 24 at x 100 beside the narrowed 84-wide cell, ADR-0186/0290), enabled or not. Enabled: "
             text.link(ui.button.events())
             " carries "
             text.code("ui.capture({ui.event.click()})")
@@ -6699,7 +7378,7 @@ demo.inspector.button(
 
     // lint:allow splat-idiom
     test("the plus is a labelled 24-wide mini, click-capturing when enabled")::
-        ui.section(props, kids) = @demo.inspector.button("+", 100.0, 142.0, 24.0, ok())
+        ui.section(props, kids) = @demo.inspector.button("+", 100.0, 162.0, 24.0, ok())
         map.get(ok(tag), props, ui.section.tag())
         test.eq("+", tag)
         map.get(ok(cap), props, ui.section.capture())
@@ -6708,10 +7387,10 @@ demo.inspector.button(
         map.get(ok(sz), props, ui.section.size())
         map.get(ok(pos), props, ui.section.position())
         test.eq(size(24.0, 18.0), sz)
-        test.eq(point(100.0, 142.0), pos)
+        test.eq(point(100.0, 162.0), pos)
         list.first(text_el, @list.rest(kids))
         ui.text(_, "+") = text_el
-        ui.section(off_props, _) = @demo.inspector.button("+", 100.0, 142.0, 24.0, fail())
+        ui.section(off_props, _) = @demo.inspector.button("+", 100.0, 162.0, 24.0, fail())
         map.get(ok(off_tag), off_props, ui.section.tag())
         test.eq("+", off_tag)
         test.fail(map.get(ok(_), off_props, ui.section.capture()))
@@ -6735,7 +7414,7 @@ demo.inspector.cell(
             text.code("ui.capture({ui.event.click()})")
             "; disabled (no selection), the key absent -- captureless-disabled, the "
             text.code("?")
-            " content the pane's caller spells. The click opens the surface the cell names: history the menu (demo.history.open, ADR-0150), value the editor (demo.value.edit, ADR-0149), view the picker (demo.morph.view.as)."
+            " content the pane's caller spells. The click opens the surface the cell names: screen the screen picker (demo.screen.open, ADR-0293), history the menu (demo.history.open, ADR-0150), value the morph picker (demo.morph.open, ADR-0291), view the picker (demo.morph.view.as, ADR-0172)."
         ])
     ])
     db.schema(predicate())
@@ -6770,7 +7449,7 @@ demo.inspector.cell(
     // lint:allow splat-idiom
     test("the cell carries the fixed tag beside the dynamic content")::
         ui.section(props, kids)
-        = @demo.inspector.cell("value", 12.0, 120.0, 112.0, "\"alpha\"", ok())
+        = @demo.inspector.cell("value", 12.0, 118.0, 76.0, "\"alpha\"", ok())
         map.get(ok(tag), props, ui.section.tag())
         test.eq("value", tag)
         map.get(ok(cap), props, ui.section.capture())
@@ -6779,13 +7458,117 @@ demo.inspector.cell(
         list.first(text_el, @list.rest(kids))
         ui.text(_, "\"alpha\"") = text_el
         // the view cell's narrowed band (ADR-0186), still its fixed tag
-        ui.section(vprops, _) = @demo.inspector.cell("view", 12.0, 142.0, 84.0, "demo.shape", ok())
+        ui.section(vprops, _) = @demo.inspector.cell("view", 12.0, 162.0, 84.0, "demo.shape", ok())
         map.get(ok(vsz), vprops, ui.section.size())
         test.eq(size(84.0, 18.0), vsz)
-        ui.section(off_props, _) = @demo.inspector.cell("view", 12.0, 142.0, 84.0, "?", fail())
+        ui.section(off_props, _) = @demo.inspector.cell("view", 12.0, 162.0, 84.0, "?", fail())
         map.get(ok(off_tag), off_props, ui.section.tag())
         test.eq("view", off_tag)
         test.fail(map.get(ok(_), off_props, ui.section.capture()))
+    end
+)
+
+// Refs: adr/0292-the-cell-drag-drop.md (ADR-0292)
+demo.inspector.drag_cell(
+    db.id("4f9f6d3e-5f0e-4e1f-8e6d-1d6e5f7a9b01")
+    db.doc([
+        text.para([
+            "One draggable chrome cell: "
+            text.code("demo.inspector.drag_cell(sec, tag, x, y, w, content, on, drag)")
+            " builds "
+            text.link(demo.inspector.cell())
+            " and stamps "
+            text.link(ui.section.drag())
+            " with the given "
+            text.link(ui.drag())
+            " payload; the click capture is untouched (ADR-0273's zero-delta click keeps the cell clickable in select mode), and the drag payload is the cell's re-draggable reference — screen, board, selected morph's value under its view, or view ref."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [sec, tag, x, y, w, content, on, drag]::
+        demo.inspector.cell(raw, tag, x, y, w, content, on)
+        ui.section(props, kids) = raw
+        map.put(props2, props, ui.section.drag(), drag)
+        sec = ui.section(props2, kids)
+    end
+
+    test()::
+        ui.section(props, _)
+        = @demo.inspector.drag_cell(
+            "value"
+            12.0
+            118.0
+            76.0
+            "\"alpha\""
+            ok()
+            ui.drag("alpha", value())
+        )
+        map.get(ok(drag), props, ui.section.drag())
+        ui.drag(v, view) = drag
+        test.eq("alpha", v)
+        test.eq(value(), view)
+    end
+)
+
+// Refs: adr_0292-the-cell-drag-drop.md (ADR-0292)
+demo.inspector.region(
+    db.id("2f7a8020-98ef-4805-913f-52d756f70021")
+    db.doc([
+        text.para([
+            "The pane's drop-region hit test: "
+            text.code("demo.inspector.region(out, pt)")
+            " names the control under a pane-local release point — "
+            text.code("screen")
+            " (x 12-124, y 26-44), "
+            text.code("history")
+            " (x 12-124, y 48-66), "
+            text.code("value")
+            " (x 12-88, y 118-136), "
+            text.code("view")
+            " (x 12-96, y 162-180) — half-open, the same geometry the render paints (ADR-0292). Dead space declines."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, point(px, py)]::
+        px >= 12.0
+        px < 124.0
+        try
+            py >= 26.0
+            py < 44.0
+        then
+            out = "screen"
+        or
+            py >= 48.0
+            py < 66.0
+        then
+            out = "history"
+        or
+            py >= 118.0
+            py < 136.0
+        then
+            px < 88.0
+            out = "value"
+        or
+            py >= 162.0
+            py < 180.0
+        then
+            px < 96.0
+            out = "view"
+        else
+            fail()
+        end
+    end
+
+    test()::
+        test.eq("screen", @demo.inspector.region(point(20.0, 30.0)))
+        test.eq("history", @demo.inspector.region(point(20.0, 50.0)))
+        test.eq("value", @demo.inspector.region(point(20.0, 120.0)))
+        test.eq("view", @demo.inspector.region(point(20.0, 164.0)))
+        test.fail(demo.inspector.region(_r, point(110.0, 120.0)))
+        test.fail(demo.inspector.region(_r2, point(20.0, 100.0)))
     end
 )
 
@@ -6806,7 +7589,7 @@ demo.inspector(
     db.id("01a20a17-7f8c-7667-8b7c-b58511e1d67b")
     db.doc([
         text.para([
-            "The inspector: the demo's viewport-fixed chrome, restyled as the modal palette's single ladder pane -- a screen-parented morph rendering every tier of the containment ladder at a fixed position, world to board to morph top to bottom, every tier mode-independent (the mode is the machinery's contract -- rings, masking, press-select -- the palette's own activeness reads selection and history, never the mode). The toggle row executes "
+            "The inspector: the demo's viewport-fixed chrome, restyled as the modal palette's single ladder pane -- a screen-parented morph rendering every tier of the containment ladder at a fixed position, world to board to morph top to bottom, every tier mode-independent (the mode is the machinery's contract -- rings, masking, press-select -- the palette's own activeness reads selection and history, never the mode). The fixed tier order is the contract (ADR-0290): mode toggle; screen picker; board/history picker; back/home/forward; new/find/undo; rule; value picker + edit; put/copy/close; view picker + +; extension below. The toggle row executes "
             text.code("ui.screen.mode.set")
             " (browse marked when "
             text.code("ui.screen.mode")
@@ -6824,11 +7607,11 @@ demo.inspector(
             text.code("demo.morph.new.open")
             " / ADR-0136; find's reserved seat collapsed to the middle column -- captureless-disabled until the omnibox work lands, ADR-0149; and undo on the right opening the standard history view at the screen's top-left, "
             text.code("demo.history.view.open")
-            " / ADR-0207), both mode-independent. The morph tier (the re-flow, ADR-0148): the actions pick/copy/close above, the value and view cells -- the view row split into a narrowed cell and a + action (ADR-0186) -- the who-lines as "
+            " / ADR-0207), both mode-independent. The morph tier (ADR-0290): the value picker + edit row at y 118, pick/copy/close at y 140, the view picker + plus row at y 162 -- the pickers as "
             text.link(ui.button.cell())
-            " cards, the value in "
+            " cards (value in "
             text.code("string.render")
-            " canonical form, the view by name, each cell's click opening the surface it names (the value's editor through demo.value.edit, the view-as picker through demo.morph.view.as and the cell's replace pick, the + mini opening the same picker with the add intent through demo.morph.view.add; ADR-0149, ADR-0187) -- then edit morph; the params and geometry lines retired, the extra data's display living in the view's own section or the editors, the geometry in the rings and the editors. The actions "
+            " form, view by name; fixed tags value/view/screen/history) and the actions as rounded minis (edit, +, etc.). The value cell opens the morph picker (demo.morph.open, ADR-0291), edit opens the selection's db.entity.editor (demo.morph.edit), the view cell opens demo.morph.view.as and + demo.morph.view.add; the params and geometry lines remain retired. The actions "
             text.code("demo.morph.edit")
             " / "
             text.code("demo.morph.pickup")
@@ -6861,7 +7644,7 @@ demo.inspector(
             text.code("ui.morph.position")
             " (the pan gesture's shape). A press-release on the bar moves nothing and navigates nowhere -- a title-bar click. The buttons capture only the click, the frame's subtree union carrying the press, so the click commits to the frame -- and retargets (ADR-0127) to the deepest click-capturing section under it containing the release point: the pressed button, its tag riding (ADR-0126). The dispatch ("
             text.link(demo.inspector.dispatch())
-            ") is unification, not geometry: one clause per painted tag, top to bottom -- browse, select, history, back, home, fwd, new, undo, pick, put, copy, close, value, view, +, edit morph -- the presets' labels and the cells' fixed tags the single statement of each control's extent (pick and put the one pickup action's two painted tags; new mounting the constructor menu morph per click, ADR-0136; undo mounting the standard history view at the screen's top-left, ADR-0207; find paints no clause -- captureless, no click ever carries its tag); a disabled button's region no-ops because its card is captureless and the retarget finds nothing, a stale control's clause no-ops on its headline read. The last clause is the extension fallback (ADR-0144): a tag no pane clause claimed -- and, through the handle's catch-all, every untagged click, key, and pointer move the pane does not consume -- routes to "
+            ") is unification, not geometry: one clause per painted tag, top to bottom -- browse, select, screen, history, back, home, fwd, new, undo, value, edit, pick, put, copy, close, view, + -- the presets' labels and the cells' fixed tags the single statement of each control's extent (pick and put the one pickup action's two painted tags; new mounting the constructor menu morph per click, ADR-0136; undo mounting the standard history view at the screen's top-left, ADR-0207; find paints no clause -- captureless, no click ever carries its tag); a disabled button's region no-ops because its card is captureless and the retarget finds nothing, a stale control's clause no-ops on its headline read. The last clause is the extension fallback (ADR-0144): a tag no pane clause claimed -- and, through the handle's catch-all, every untagged click, key, and pointer move the pane does not consume -- routes to "
             text.link(demo.inspector.extension())
             ", which commits the selected view's "
             text.code("ui.view.inspector_handle")
@@ -6911,9 +7694,9 @@ demo.inspector(
             ui.rect.size() => size(w, 190.0)
             ui.rect.style() => ui.style.panel()
         })
-        rule_mid = ui.line({ui.line.style() => demo.style.rule()}, point(8.0, 72.0), point(
+        rule_mid = ui.line({ui.line.style() => demo.style.rule()}, point(8.0, 114.0), point(
             w - 12.0
-            72.0
+            114.0
         ))
         prims = [bg, rule_mid]
         list.append(more_secs, @list.append([browse_sec, select_sec], secs1), secs2)
@@ -6977,6 +7760,47 @@ demo.inspector(
         end
     end
 
+    // The pane as a drop target (ADR-0292): per-region acceptance over the
+    // same geometry the cells paint. Screen refs activate the screen, board
+    // refs navigate, morph refs select, fitting view refs re-point the
+    // selected morph's view; everything else declines and the tear falls
+    // through to the screen spawn (or the morph drag to placement).
+    // lint:allow splat-idiom
+    ui.view.drop(cmd, morph, pt, value)::
+        db.datom(ui.morph.parent(morph, screen))
+        demo.inspector.region(region, pt)
+        try
+            region = "screen"
+            db.datom(db.schema(value, ui.screen()))
+            cmd = ui.screen.activate(value)
+        then
+            ok()
+        or
+            region = "history"
+            db.datom(db.schema(value, ui.board()))
+            cmd = ui.screen.navigate(screen, value, {})
+        then
+            ok()
+        or
+            region = "value"
+            db.datom(ui.morph.parent(value, _))
+            cmd = ui.screen.select(screen, value)
+        then
+            ok()
+        or
+            region = "view"
+            db.datom(ui.screen.selected(screen, sel))
+            db.datom(ui.morph.value(sel, val))
+            db.datom(db.schema(value, ui.view()))
+            ui.view.fits(value, val)
+            cmd = demo.morph.view.set(sel, value)
+        then
+            ok()
+        else
+            fail()
+        end
+    end
+
     // lint:allow splat-idiom
     test("the ladder renders the fixed tiers in browse")::
         demo.test.inspector.world(_screen, _home, _elsewhere, _shape, insp)
@@ -6988,6 +7812,7 @@ demo.inspector(
             {
                 "browse"
                 "select"
+                "screen"
                 "history"
                 "back"
                 "home"
@@ -6999,9 +7824,9 @@ demo.inspector(
                 "copy"
                 "close"
                 "value"
+                "edit"
                 "view"
                 "+"
-                "edit morph"
             }
             @ui.tree.tags(tree)
         )
@@ -7017,7 +7842,7 @@ demo.inspector(
         ui.tree.tagged(undo_btn1, tree, "undo")
         ui.tree.tagged(pick1, tree, "pick")
         ui.tree.tagged(value_cell1, tree, "value")
-        ui.tree.tagged(edit_b1, tree, "edit morph")
+        ui.tree.tagged(edit_b1, tree, "edit")
         // the board cell: always enabled, the fixed tag naming the dispatch
         // clause, the presented board's name the content (ADR-0147)
         ui.section(bcprops, bckids) = board_cell1
@@ -7072,7 +7897,7 @@ demo.inspector(
         ui.text(_, "?") = vctext
         ui.section(ecprops, _) = edit_b1
         map.get(ok(etc), ecprops, ui.section.tag())
-        test.eq("edit morph", etc)
+        test.eq("edit", etc)
         test.fail(map.get(ok(_), ecprops, ui.section.capture()))
     end
 
@@ -7119,7 +7944,7 @@ demo.inspector(
         ui.tree.tagged(select_row2, tree2, "select")
         ui.tree.tagged(new_btn2, tree2, "new")
         ui.tree.tagged(pick, tree2, "pick")
-        ui.tree.tagged(edit_b, tree2, "edit morph")
+        ui.tree.tagged(edit_b, tree2, "edit")
         // the create tier survives the empty selection and either mode:
         // new stays enabled (the gestures start from nothing),
         // edit and the actions are captureless; the toggle marks have moved
@@ -7146,7 +7971,7 @@ demo.inspector(
         ui.tree.tagged(value_cell3, tree3, "value")
         ui.tree.tagged(view_cell3, tree3, "view")
         ui.tree.tagged(plus3, tree3, "+")
-        ui.tree.tagged(edit3, tree3, "edit morph")
+        ui.tree.tagged(edit3, tree3, "edit")
         // the cells are the who-lines: the value in string.render form,
         // the view by name, the fixed tags beside them (ADR-0147)
         ui.section(v3props, v3kids) = value_cell3
@@ -7166,7 +7991,7 @@ demo.inspector(
         test.ok(map.get(ok(_), plus3props, ui.section.capture()))
         ui.section(eprops3, _) = edit3
         map.get(ok(e3tag), eprops3, ui.section.tag())
-        test.eq("edit morph", e3tag)
+        test.eq("edit", e3tag)
         ui.section(_, pick_kids) = pick2
         pick_kids = [_, ptext]
         ui.text(_, "pick") = ptext
@@ -7330,7 +8155,7 @@ demo.inspector(
         apply([tree6, insp], rclause)
         // the stale selection's cells, found by tag (ADR-0159)
         ui.tree.tagged(value_cell6, tree6, "value")
-        ui.tree.tagged(edit6, tree6, "edit morph")
+        ui.tree.tagged(edit6, tree6, "edit")
         ui.section(_v6props, v6kids) = value_cell6
         list.first(v6text, @list.rest(v6kids))
         ui.text(_, "\"ghost\"") = v6text
@@ -7439,6 +8264,7 @@ demo.inspector(
             {
                 "browse"
                 "select"
+                "screen"
                 "history"
                 "back"
                 "home"
@@ -7450,9 +8276,9 @@ demo.inspector(
                 "copy"
                 "close"
                 "value"
+                "edit"
                 "view"
                 "+"
-                "edit morph"
                 "extension mount"
                 "ui.button.large"
                 "ui.button.mini"
@@ -7497,6 +8323,7 @@ demo.inspector(
             {
                 "browse"
                 "select"
+                "screen"
                 "history"
                 "back"
                 "home"
@@ -7508,9 +8335,9 @@ demo.inspector(
                 "copy"
                 "close"
                 "value"
+                "edit"
                 "view"
                 "+"
-                "edit morph"
             }
             @ui.tree.tags(tree2)
         )
@@ -7627,6 +8454,40 @@ demo.inspector(
         test.deliver(insp, ui.event.key("enter", {}))
         test.fail(db.datom(db.command.edit_buffer(btn, _)))
     end
+
+    // lint:allow splat-idiom
+    test("the pane drop clause accepts per region and stamps the semantic command")::
+        demo.test.inspector.world(screen, home, _elsewhere, shape, insp)
+        db.datom(demo.inspector(), ui.view.drop(), dclause)
+        uuid.now(s2)
+        db.transact(
+            _
+            [
+                [s2, db.schema(), ui.screen()]
+                [s2, ui.screen.size(), size(280.0, 140.0)]
+                [s2, ui.screen.origin(), point(0.0, 0.0)]
+            ]
+        )
+        // screen region: a screen member activates
+        apply([cmd0, insp, point(20.0, 30.0), s2], dclause)
+        test.eq(ui.screen.activate(s2), cmd0)
+        test.fail(apply([_, insp, point(20.0, 30.0), home], dclause))
+        // history region: a board member navigates the pane's screen
+        apply([cmd1, insp, point(20.0, 50.0), home], dclause)
+        test.eq(ui.screen.navigate(screen, home, {}), cmd1)
+        test.fail(apply([_, insp, point(20.0, 50.0), shape], dclause))
+        // value region: a morph ref selects; a raw value declines (no value mutation)
+        apply([cmd2, insp, point(20.0, 120.0), shape], dclause)
+        test.eq(ui.screen.select(screen, shape), cmd2)
+        test.fail(apply([_, insp, point(20.0, 120.0), "alpha"], dclause))
+        // view region: a fitting view re-points the selected morph; unfitting declines
+        db.command.execute(_, ui.screen.select(screen, shape))
+        apply([cmd3, insp, point(20.0, 164.0), value()], dclause)
+        test.eq(demo.morph.view.set(shape, value()), cmd3)
+        test.fail(apply([_, insp, point(20.0, 164.0), home], dclause))
+        // dead space declines
+        test.fail(apply([_, insp, point(20.0, 100.0), shape], dclause))
+    end
 )
 
 // Refs: adr/0064-test-runner-rollback.md (ADR-0064); adr/0118-test-factoring.md (ADR-0118)
@@ -7655,7 +8516,11 @@ demo.test.inspector.world(
         uuid.now(insp)
         db.retract(
             _
-            [[screen, ui.screen.board(), board], [screen, ui.screen.origin(), point(0.0, 0.0)]]
+            [
+                [screen, db.schema(), ui.screen()]
+                [screen, ui.screen.board(), board]
+                [screen, ui.screen.origin(), point(0.0, 0.0)]
+            ]
         )
         db.transact(
             _
@@ -7663,7 +8528,9 @@ demo.test.inspector.world(
                 [screen, ui.screen.board(), elsewhere]
                 [screen, ui.screen.origin(), point(12.0, 34.0)]
                 [screen, ui.screen.history(), [[home], 0]]
+                [elsewhere, db.schema(), ui.board()]
                 [elsewhere, db.label(), "away"]
+                [home, db.schema(), ui.board()]
                 [home, db.label(), "home"]
                 [insp, ui.morph.view(), demo.inspector()]
                 [insp, ui.morph.position(), point(336.0, 8.0)]
@@ -7776,6 +8643,7 @@ demo.gallery(
 
 ui.screen.root(
     db.id("01a22e1e-620a-71c2-9aed-134a76e0143a")
+    db.schema(ui.screen())
     ui.screen.size(size(480.0, 354.0))
     ui.screen.origin(point(0.0, 0.0))
     ui.screen.theme(demo.theme.classic())
@@ -7786,6 +8654,7 @@ ui.screen.root(
 
 ui.screen.root.dark(
     db.id("01a26d2a-0000-7000-8000-0000000000a1")
+    db.schema(ui.screen())
     ui.screen.size(size(480.0, 354.0))
     ui.screen.origin(point(0.0, 0.0))
     ui.screen.theme(demo.theme.dark())
@@ -17131,6 +18000,7 @@ demo.slideshow.go(
         )
         // a panned origin and a seeded history make the move's three
         // writes visible: the origin resets, the history steps
+        db.retract(_, [[s, db.schema(), ui.screen()]])
         db.retract(_, [[s, ui.screen.origin(), point(0.0, 0.0)]])
         db.transact(
             _

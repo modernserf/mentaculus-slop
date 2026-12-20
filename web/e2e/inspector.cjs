@@ -7,21 +7,7 @@
 // select-mode press by morph ident (it addresses the morph as a whole).
 'use strict';
 
-const {
-  start,
-  stop,
-  check,
-  sleep,
-  waitForReady,
-  waitForDeltasGE,
-  waitForCanvasChange,
-  waitForCanvasMatch,
-  canvasData,
-  deltas,
-  clickMorphCenter,
-  clickTag,
-  waitForSettled,
-} = require('./helpers.cjs');
+const { start, stop, check, sleep, waitForReady, waitForDeltasGE, waitForCanvasChange, waitForCanvasMatch, canvasData, deltas, clickMorphCenter, clickTag, waitForTag, waitForSettled } = require('./helpers.cjs');
 
 (async () => {
   const state = await start();
@@ -59,11 +45,7 @@ const {
     await waitForReady(page2);
     await waitForSettled(page2);
     const data2 = await canvasData(page2);
-    check(
-      state,
-      'mode and selection converge by log replay',
-      data2 === dataSelected,
-    );
+    check(state, 'mode and selection converge by log replay', data2 === dataSelected);
 
     // Toggle back to browse: the marks repaint, the ring drops (the
     // assembly reverts), and the peer converges by replay.
@@ -72,11 +54,7 @@ const {
     await waitForDeltasGE(page1, beforeBrowse + 1);
     const dataBrowse = await waitForCanvasChange(page1, dataSelected);
     await waitForSettled(page1);
-    check(
-      state,
-      'toggle back to browse; window 2 converges by replay',
-      (await waitForCanvasMatch(page2, dataBrowse)) === dataBrowse,
-    );
+    check(state, 'toggle back to browse; window 2 converges by replay', (await waitForCanvasMatch(page2, dataBrowse)) === dataBrowse);
     await sleep(200);
 
     // The actions are live in browse (ADR-0085): the palette reads the
@@ -91,12 +69,31 @@ const {
     const dataClosed = await waitForCanvasChange(page1, dataBrowse);
     check(state, 'browse acts on the selection: close commits', true);
     await waitForSettled(page1);
-    check(
-      state,
-      'the browse close converges by replay',
-      (await waitForCanvasMatch(page2, dataClosed)) === dataClosed,
-    );
+    check(state, 'the browse close converges by replay', (await waitForCanvasMatch(page2, dataClosed)) === dataClosed);
     await sleep(200);
+
+    // The screen picker (ADR-0289/0293): the screen cell opens the roster,
+    // picking the dark screen activates it (its own chrome renders), and
+    // picking the root row returns. Every step is a real routed click and
+    // a stamped transaction.
+    const beforeScreenPicker = await deltas(page1);
+    await clickTag(page1, 'screen', 'demo.morph.chrome');
+    await waitForDeltasGE(page1, beforeScreenPicker + 1);
+    await waitForTag(page1, 'ui.screen.root.dark');
+    const beforeDark = await deltas(page1);
+    await clickTag(page1, 'ui.screen.root.dark');
+    await waitForDeltasGE(page1, beforeDark + 1);
+    await waitForTag(page1, 'screen', 'demo.morph.chrome.dark');
+    check(state, 'screen picker activates the dark screen', true);
+    const beforeBack = await deltas(page1);
+    await clickTag(page1, 'screen', 'demo.morph.chrome.dark');
+    await waitForDeltasGE(page1, beforeBack + 1);
+    await waitForTag(page1, 'ui.screen.root');
+    const beforeRoot = await deltas(page1);
+    await clickTag(page1, 'ui.screen.root');
+    await waitForDeltasGE(page1, beforeRoot + 1);
+    await waitForTag(page1, 'screen', 'demo.morph.chrome');
+    check(state, 'screen picker returns to the root screen', true);
   } finally {
     await stop(state);
   }

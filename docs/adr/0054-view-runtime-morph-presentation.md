@@ -157,3 +157,7 @@ The driver is the error boundary, per morph:
 ## Amendment (2026-12-17, ADR-0231)
 
 [ADR-0231](0231-the-display-loop-wake-and-the-ambient-read.md) grows the decision-4 trigger set from {quiescent batch} to **{quiescent batch, wake}**: a wake is an explicit driver entry (never a hidden timer) that re-invokes the presented plane and stamps nothing, subscribed by declared data (`ui.view.tick(ms)`, floored at 250 ms). Render invocations now read the checkout **and the seeded environment**, still performing nothing: each render pass carries one seeded Unix second (read once at pass start, or passed by the wake entry) and `env.unix(out)` binds it — a reserved-head read, not a `use` send, so no provide extent is established around renders and cancellation does not interact; handler deliveries cannot read the env in v1. Whole-plane wake granularity stands with reconciler diffing; per-frame granularity is the recorded reopen.
+
+## Amendment (2026-12-20, active screen)
+
+[ADR-0289](0289-the-active-screen.md) makes the assembled screen database state: the driver resolves the `ui.screen.active` marker per assembly (absent = `ui.screen.root`; corrupt multi-carrier state fails loudly), and the delivery/pan/selection/tear/spawn seams resolve the same active screen. `Driver::set_screen` (the golden/test presented override) still wins for the render pass alone; the wasm core is rebuilt for the read seam.

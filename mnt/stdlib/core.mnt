@@ -6116,6 +6116,7 @@ test.screen(
         db.transact(
             _
             [
+                [screen, db.schema(), ui.screen()]
                 [screen, ui.screen.size(), size(width, height)]
                 [screen, ui.screen.board(), board]
                 [screen, ui.screen.origin(), point(0.0, 0.0)]

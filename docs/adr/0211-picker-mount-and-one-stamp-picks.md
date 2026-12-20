@@ -47,3 +47,7 @@ Supersedes ADR-0136's two-stamp close-then-execute posture and generalizes ADR-0
 ## Amendment (2026-12-19, no mode handoff)
 
 Under [ADR-0251](0251-layered-posture.md) pickers are ordinary screen windows whose rows stay interactive in every mode, so `ui.picker.mount` no longer retracts `ui.screen.mode`; the selection retract-carried handoff and one-stamp pick/close discipline stand.
+
+## Amendment (2026-12-20, columns and palette)
+
+[ADR-0291](0291-the-morph-picker-roster.md) lets `ui.picker.mount` accept `ui.picker.columns` in its config list and fit the mount height to `ceil(rows / columns)` row bands; the one-stamp pick executor, close walk, and select/row-command completion are unchanged. The palette marker keeps the mount's selection handoff (the mount command still writes `ui.screen.selected`); only machinery body-press selection is skipped.

@@ -42,3 +42,7 @@ The body-face follow-up's consumer arrived (the pane review): the cell's content
 ## Amendment (2026-12-14, the split view row)
 
 [ADR-0186](0186-the-split-view-row.md) narrows the inspector's **view** cell from 112 to **84** pixels (x 12–96 at y 160) to make room for a `+` mini action on the same band. The preset, its square-cornered chrome, its clipping policy, its fixed `view` tag, and its content contract are unchanged — only this call site's width moves. The board and value cells stay 112 wide.
+
+## Amendment (2026-12-20, the inspector navigator)
+
+[ADR-0290](0290-the-inspector-hierarchy.md) re-flows the pane: the square `ui.button.cell` preset and its fixed tags now also carry the screen picker (`screen`, y 26) and, on the split value row, the 76-wide value picker; the view cell moves to y 162 (still 84 wide beside `+`), board/history to y 48, and the actions become rounded `ui.button.mini` cards (`edit` replaces `edit morph`). The cell's contract, clipping, chrome, and mode-free activeness are unchanged.

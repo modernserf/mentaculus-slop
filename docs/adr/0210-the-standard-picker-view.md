@@ -49,3 +49,7 @@ The workstream's triage fixed the lean: one standard view, configured on the pic
 ## Amendments
 
 Append-only pointers are recorded on the lineage records: ADR-0086 (unlisted picker lineage), ADR-0135/0136 (constructor menu), ADR-0150 (history menu), ADR-0157 (slideshow views), ADR-0172/0186/0187 (view-as replace/add), and ADR-0112/0180/0189 where the mint, create-writer, and label conventions carry forward.
+
+## Amendment (2026-12-20, palette and columns)
+
+[ADR-0291](0291-the-morph-picker-roster.md) marks `ui.picker()` with `ui.view.palette` (so a body press does not select the menu and menus are excluded from the morph roster; mount selection still rides `ui.screen.select`), and adds the optional declared `ui.picker.columns` param: its default one column preserves the original row walk, while `columns > 1` packs rows into equal-width columns with the shared grid walk and hit-test arithmetic.

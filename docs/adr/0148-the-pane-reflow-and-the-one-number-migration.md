@@ -73,3 +73,7 @@ The new + find row gains a third column: new stays x 12–44 (32), find collapse
 ## Amendment (2026-12-19, the fit pass and seed retirement)
 
 [ADR-0261](0261-the-post-commit-fit-pass.md)/[ADR-0262](0262-the-depth-fit-geometry.md) make the seed size a mere initial value: both chrome morphs seed 136×190 (the fixed pane alone; EXT retires as a contract), the post-commit fit pass derives the rest from the selected view's `ui.view.inspector` clause, and the fixed pane height 190, mount origin (0, 190), extension-local coordinate contract, and viewport 480×354 stand. Both screen goldens re-bless for the fitted chrome; board-carrier goldens stay byte-identical.
+
+## Amendment (2026-12-20, the inspector navigator)
+
+[ADR-0290](0290-the-inspector-hierarchy.md) re-flows the fixed tier to the eight-row order: toggle y 4; screen picker y 26; board picker y 48; nav y 70; new/find/undo y 92; rule y 114; value + `edit` y 118; put/copy/close y 140; view + `+` y 162; extension still at (0, 190). The fixed pane stays **190** and the extension origin/fit arithmetic, cap, seed size, and viewport are unchanged — this is a row re-flow inside the existing pane, not a height migration. The empty/damaged cell posture and mode-free activeness stand.

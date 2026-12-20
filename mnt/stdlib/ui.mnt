@@ -7535,7 +7535,7 @@ ui.morph.presenting(
             ", the declared default the assembly itself resolves). The border inset is machinery's constant, mirrored here as the window chrome mirrors it -- one truth in the engine, every consumer spelled to match."
         ])
         text.para([
-            "Cycles decline: seen carries the boards the walk has entered through, and a board already on it fails -- absence, never a throw, the assembly's own ancestor walk (ADR-0104 decision 6). Multi-embed boards resolve first-found: the walk yields one solution per embed whose own outward resolution succeeds, in datom order (entity ascending -- the painter's sort at every level the walk shares with the assembly), and callers collect the solutions and bind the first. Promoted from demo.morph.presenting to standard vocabulary when the entity-doc browser's link click became the second consumer (ADR-0202, the ADR-0133 promotion trigger); the palette's copy and pickup still call it. Callers pass the empty list as seen."
+            "Cycles decline: seen carries the boards the walk has entered through, and a board already on it fails -- absence, never a throw, the assembly's own ancestor walk (ADR-0104 decision 6). Multi-embed boards resolve first-found: the walk yields one solution per embed whose own outward resolution succeeds, in datom order (entity ascending -- the painter's sort at every level the walk shares with the assembly), and callers collect the solutions and bind the first; an active screen whose board presents the entity wins ahead of the datom order (ADR-0289). Promoted from demo.morph.presenting to standard vocabulary when the entity-doc browser's link click became the second consumer (ADR-0202, the ADR-0133 promotion trigger); the palette's copy and pickup still call it. Callers pass the empty list as seen."
         ])
     ])
     db.schema(predicate())
@@ -7543,6 +7543,13 @@ ui.morph.presenting(
     // lint:allow splat-idiom
     [screen, offset, entity, seen]::
         try
+            db.datom(ui.screen.active(active, _))
+            db.datom(ui.screen.board(active, entity))
+        then
+            db.datom(ui.screen.origin(active, point(ox, oy)))
+            screen = active
+            offset = point(-ox, -oy)
+        or
             db.datom(ui.screen.board(screen, entity))
         then
             db.datom(ui.screen.origin(screen, point(ox, oy)))
@@ -7574,6 +7581,7 @@ ui.morph.presenting(
 
     test()::
         test.screen(s, b, 280.0, 140.0)
+        db.retract(_, [[s, db.schema(), ui.screen()]])
         db.retract(_, [[s, ui.screen.origin(), point(0.0, 0.0)]])
         uuid.now(m)
         uuid.now(sub)
@@ -7988,11 +7996,13 @@ ui.picker(
             text.code("ui.view.of")
             " datom, so the view-as registry skips it; the create/history posture, "
             text.link("adr/0086-view-registry-view-as.md", ["ADR-0086"])
-            "). The morph's "
+            "). It carries "
+            text.link(ui.view.palette())
+            " so it never writes itself selected and is excluded from the morph roster (ADR-0291). The morph's "
             text.code("ui.morph.value")
             " is the picker's subject -- the target morph (view-as), the screen (history), the deck (slideshow), "
             text.code("[]")
-            " (the subjectless constructor registry). Configuration rides the morph as four declared params ("
+            " (the subjectless constructor registry). Configuration rides the morph as five declared params ("
             text.link(ui.view.param())
             ", ADR-0080): the required rows query, the optional pick command, the optional label clause, and the optional mark query. An unconfigured picker -- no rows config -- fails its render clause, degrading to the empty card through the runtime's per-morph containment."
         ])
@@ -8031,7 +8041,12 @@ ui.picker(
         ])
     ])
     db.schema(ui.view())
+    // The picker is a palette: machinery select-skip on its own press/release
+    // (mount selects it through the command); the marker also excludes menus
+    // from the morph roster (ADR-0291).
+    ui.view.palette(ui.view.palette())
     ui.view.param(ui.view.param(ui.picker.rows()))
+    ui.view.param(ui.view.param(ui.picker.columns()))
     ui.view.param(ui.view.param(ui.picker.select()))
     ui.view.param(ui.view.param(ui.picker.label()))
     ui.view.param(ui.view.param(ui.picker.mark()))
@@ -8069,7 +8084,7 @@ ui.picker(
         try
             event = ui.event.click(p)
         then
-            point(_, y) = p
+            point(x, y) = p
             try db.datom(ui.morph.scroll(morph, point(_sx, sy))) then ok() else sy = 0.0 end
             cy = y + sy
             try
@@ -8079,7 +8094,27 @@ ui.picker(
             else
                 db.datom(ui.morph.value(morph, subject))
                 ui.picker.query(rq, @ui.view.param.of(morph, ui.picker.rows()), subject)
-                db.query.row_at(chosen, @db.query.run(rq), cy - 4.0)
+                db.query.run(rows, rq)
+                try ui.view.param.of(cols, morph, ui.picker.columns()) then ok() else cols = 1 end
+                try
+                    cols > 1
+                then
+                    list.length(n, rows)
+                    n > 0
+                    int.div(per, n + cols - 1, cols)
+                    db.datom(ui.morph.size(morph, size(w, _h)))
+                    cw = w / cols
+                    float.floor(craw, x / cw)
+                    float.floor(rraw, (cy - 4.0) / 14.0)
+                    craw >= 0
+                    craw < cols
+                    rraw >= 0
+                    rraw < per
+                    idx = craw * per + rraw
+                    list.at(chosen, rows, idx)
+                else
+                    db.query.row_at(chosen, rows, cy - 4.0)
+                end
                 try
                     ui.view.param.of(spec, morph, ui.picker.select())
                 then
@@ -8092,6 +8127,50 @@ ui.picker(
         else
             ok()
         end
+    end
+
+    // lint:allow splat-idiom
+    test("columns pack the roster into a grid and hit-test the chosen cell")::
+        test.screen(s, _b, 280.0, 140.0)
+        uuid.now(m)
+        uuid.now(parent)
+        uuid.now(a)
+        uuid.now(b2)
+        db.transact(
+            _
+            [
+                [a, ui.morph.parent(), parent]
+                [a, db.label(), "alpha"]
+                [b2, ui.morph.parent(), parent]
+                [b2, db.label(), "beta"]
+                [m, ui.morph.view(), ui.picker()]
+                [m, ui.morph.value(), parent]
+                [m, ui.morph.position(), point(10.0, 10.0)]
+                [m, ui.morph.size(), size(200.0, 22.0)]
+                [m, ui.morph.parent(), s]
+                [m, ui.picker.rows(), example.query()]
+                [m, ui.picker.columns(), 2]
+                [m, ui.picker.select(), example.pick()]
+            ]
+        )
+        db.datom(ui.view.render(ui.picker(), rclause))
+        apply([tree, m], rclause)
+        ui.section(_props, kids) = tree
+        list.length(2, kids)
+        kids = [_card, roster]
+        ui.section(rprops, row_secs) = roster
+        map.get(ok(ui.section.scrolling()), rprops, ui.section.scrolling())
+        list.length(2, row_secs)
+        list.first(r0, row_secs)
+        ui.section(rp0, _) = r0
+        map.get(ok(point(0.0, 4.0)), rp0, ui.section.position())
+        map.get(ok(size(100.0, 14.0)), rp0, ui.section.size())
+        list.first(r1, @list.reverse(row_secs))
+        ui.section(rp1, _) = r1
+        map.get(ok(point(100.0, 4.0)), rp1, ui.section.position())
+        // a click in the second column picks the second row's morph
+        test.deliver(m, ui.event.click(point(130.0, 11.0)))
+        test.ok(db.datom(db.doc(b2, "picked")))
     end
 
     // lint:allow splat-idiom
@@ -8242,6 +8321,38 @@ ui.picker(
     end
 )
 
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210); adr/0291-the-morph-picker-roster.md (ADR-0291)
+ui.picker.columns(
+    db.id("a4d9c6f2-6e2e-4a6c-9b7c-9e2e1a1d5b10")
+    db.doc([
+        text.para([
+            "The picker's optional column count: a positive int packing the roster into a grid of equal-width columns (default absent = 1, a single column). The row walk and hit test share the same arithmetic: "
+            text.code("rows_per_column = ceil(rows / columns)")
+            ", column index "
+            text.code("floor(x / (w / columns))")
+            ", row index "
+            text.code("floor((y - 4) / 14)")
+            ", and the roster index "
+            text.code("column · rows_per_column + row")
+            ". This is the density alternative to scrolling for tall rosters (ADR-0291, no second scroll mechanism); the mount height fits "
+            text.code("rows_per_column")
+            " bands. Declared as a "
+            text.link(ui.view.param())
+            " in the no-default form; absence is behavioral."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [[m, ui.morph.view(), ui.picker()], [m, ui.picker.columns(), 2]])
+        test.ok(db.datom(ui.picker.columns(m, 2)))
+        test.ok(db.datom(ui.picker(), ui.view.param(), ui.view.param(ui.picker.columns())))
+    end
+)
+
 // Refs: adr/0210-the-standard-picker-view.md (ADR-0210); adr/0059-typed-commands.md (ADR-0059)
 ui.picker.command(
     db.id("222d10fe-b347-4424-8650-930f143677ac")
@@ -8366,6 +8477,123 @@ ui.picker.fresh(
         b2 = [db.op.retract(), a, b, 2]
         test.eq([b2], @ui.picker.fresh([b1, b2], [b1]))
         test.eq([], @ui.picker.fresh([], [b1]))
+    end
+)
+
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210); adr/0291-the-morph-picker-roster.md (ADR-0291)
+ui.picker.grid_walk(
+    db.id("0a5b5e35-4d61-4c4e-9a79-5a57f1031d33")
+    db.doc([
+        text.para([
+            "The column-packed picker row walk: "
+            text.code("ui.picker.grid_walk(secs, rows, marked, w, y0, morph, cols, per)")
+            " lays the roster into "
+            text.code("cols")
+            " equal-width columns of "
+            text.code("per")
+            " 14-pixel rows each, labels through "
+            text.link(ui.picker.row_label())
+            " and marks through the same "
+            text.link(ui.style.mark())
+            " swatch gutter as "
+            text.link(ui.picker.row_walk())
+            ". The picker handler applies the same grid arithmetic to hit-test the chosen cell; the density alternative to a second scroll mechanism (ADR-0291)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [secs, rows, marked, w, y0, morph, cols, per]::
+        ui.picker.grid_walk_at(secs, rows, marked, w, y0, morph, cols, per, 0)
+    end
+
+    test()::
+        uuid.now(m)
+        uuid.now(a)
+        db.transact(_, [[m, ui.morph.view(), ui.picker()], [a, db.label(), "one"]])
+        ui.picker.grid_walk(secs, [a], [], 200.0, 4.0, m, 2, 1)
+        list.length(1, secs)
+        ui.section(p, _k) = @list.first(secs)
+        map.get(ok(point(0.0, 4.0)), p, ui.section.position())
+        map.get(ok(size(100.0, 14.0)), p, ui.section.size())
+    end
+)
+
+// Refs: adr/0210-the-standard-picker-view.md (ADR-0210); adr/0291-the-morph-picker-roster.md (ADR-0291)
+ui.picker.grid_walk_at(
+    db.id("6a35a6f8-83d9-4d04-b7f9-8f7a1e47ef77")
+    db.doc([
+        text.para([
+            "The recursive step behind "
+            text.link(ui.picker.grid_walk())
+            ": "
+            text.code("ui.picker.grid_walk_at(secs, rows, marked, w, y0, morph, cols, per, i)")
+            " emits one cell per row in roster order, computing its column and row from the running index."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [secs, rows, marked, w, y0, morph, cols, per, i]::
+        try
+            rows = []
+        then
+            secs = []
+        else
+            list.cons(rows, row, rest)
+            ui.picker.row_label(name, morph, row)
+            int.div(col, i, per)
+            int.mod(ri, i, per)
+            cw = w / cols
+            x = col * cw
+            try
+                list.member(row, marked)
+            then
+                mark_kids = [
+                    ui.rect({
+                        ui.rect.position() => point(2.0, 2.0)
+                        ui.rect.size() => size(4.0, 10.0)
+                        ui.rect.style() => ui.style.mark()
+                    })
+                ]
+            else
+                mark_kids = []
+            end
+            list.append(
+                kids1
+                mark_kids
+                [
+                    ui.text(
+                        {
+                            ui.text.position() => point(10.0, 0.0)
+                            ui.text.style() => ui.doc.style.body()
+                        }
+                        name
+                    )
+                ]
+            )
+            sec = ui.section(
+                {
+                    ui.section.position() => point(x, y0 + ri * 14.0)
+                    ui.section.size() => size(cw, 14.0)
+                    ui.section.tag() => name
+                }
+                kids1
+            )
+            list.append(
+                secs
+                [sec]
+                @ui.picker.grid_walk_at(rest, marked, w, y0, morph, cols, per, i + 1)
+            )
+        end
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        uuid.now(m)
+        uuid.now(a)
+        db.transact(_, [[m, ui.morph.view(), ui.picker()], [a, db.label(), "one"]])
+        ui.picker.grid_walk_at(secs, [a], [], 200.0, 4.0, m, 2, 1, 0)
+        list.length(1, secs)
     end
 )
 
@@ -8496,8 +8724,10 @@ ui.picker.mount(
     // lint:allow splat-idiom
     [batch, picker, screen, subject, w, rows, config]::
         db.query.run(row_values, @ui.picker.query(rows, subject))
+        try list.member([ui.picker.columns(), cols], config) then ok() else cols = 1 end
         list.length(nrows, row_values)
-        h0 = 8.0 + 14.0 * nrows
+        try nrows = 0 then bands = 0 else int.div(bands, nrows + cols - 1, cols) end
+        h0 = 8.0 + 14.0 * bands
         ns = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, ui.picker()))]
         list.length(np, ns)
         db.datom(ui.screen.origin(screen, point(ox, oy)))
@@ -8906,6 +9136,7 @@ ui.picker.row_sections(
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [secs, rows, w, y, morph, subject]::
         try
             ui.view.param.of(mq, morph, ui.picker.mark())
@@ -8914,7 +9145,22 @@ ui.picker.row_sections(
         else
             marked = []
         end
-        ui.picker.row_walk(secs, rows, marked, w, y, morph)
+        try ui.view.param.of(cols, morph, ui.picker.columns()) then ok() else cols = 1 end
+        try
+            cols > 1
+        then
+            try
+                rows = []
+            then
+                secs = []
+            else
+                list.length(n, rows)
+                int.div(per, n + cols - 1, cols)
+                ui.picker.grid_walk(secs, rows, marked, w, y, morph, cols, per)
+            end
+        else
+            ui.picker.row_walk(secs, rows, marked, w, y, morph)
+        end
     end
 
     // lint:allow splat-idiom
@@ -10787,7 +11033,7 @@ ui.screen(
             "The viewport: a smaller space that pans over the presented board, page-and-viewport style."
         ])
         text.para([
-            "The screen is a boot-seeded singleton (db.ident ui.screen.root) whose attrs are the viewport size (ui.screen.size), the pan position (ui.screen.origin), and the presented board (ui.screen.board); the display driver renders it as the scene root"
+            "The screen is a boot-seeded singleton (db.ident ui.screen.root) whose attrs are the viewport size (ui.screen.size), the pan position (ui.screen.origin), and the presented board (ui.screen.board); the display driver renders it as the scene root. Screens join the screen roster by carrying db.schema(ui.screen()); the active screen is marked by ui.screen.active (absent = ui.screen.root) and swapped by ui.screen.activate (ADR-0289), and per-screen state (board, pan, theme, mode, selection, history, hidden layers) rides the stored screen entity"
             ". Morphs parented to the screen are viewport-fixed chrome -- they render at screen coordinates and survive pan and board switches"
             ". Chrome renders with a machinery-drawn drop shadow -- one capture-nothing sibling section immediately before each chrome morph's bar and frame, holding two band rects filled with the 50% dither in the theme's foreground: a 4 px outset L outside the ring's bottom and right edges, derived from the ring bounds alone ("
             text.code("CHROME_SHADOW_OUTSET")
@@ -10802,6 +11048,127 @@ ui.screen(
     db.schema(db.schema())
     db.schema.attr_required(ui.screen.size())
     db.schema.attr_required(ui.screen.origin())
+)
+
+// Refs: adr/0289-the-active-screen.md (ADR-0289)
+ui.screen.activate(
+    db.id("bd7e33c3-1c35-4ded-899d-2d5632a5b72f")
+    db.doc([
+        text.para([
+            "Activate a screen: "
+            text.code("ui.screen.activate(screen)")
+            " swaps the "
+            text.link(ui.screen.active())
+            " marker onto the target screen in one stamped transaction — the old marker retracts and the target asserts together, so the uniqueness constraint accepts the swap; an absent marker asserts plainly, and activating the already-marked screen with the canonical value expands to the empty batch (no-op suppression). A malformed marker value on the target is normalized to the attr's own 0-item box. Screen activation changes the scene root on the next assembly; each screen's board, selection, mode, history, origin, theme, and hidden layers ride along because they are already stored on the screen entity."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen()])
+
+    db.command.batch(batch, target)::
+        try
+            db.datom(ui.screen.active(old, oldv))
+        then
+            try
+                old = target
+            then
+                try
+                    oldv = ui.screen.active()
+                then
+                    batch = []
+                else
+                    batch = [
+                        [db.op.retract(), old, ui.screen.active(), oldv]
+                        [db.op.assert(), target, ui.screen.active(), ui.screen.active()]
+                    ]
+                end
+            else
+                batch = [
+                    [db.op.retract(), old, ui.screen.active(), oldv]
+                    [db.op.assert(), target, ui.screen.active(), ui.screen.active()]
+                ]
+            end
+        else
+            batch = [[db.op.assert(), target, ui.screen.active(), ui.screen.active()]]
+        end
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        test.screen(s, _b, 280.0, 140.0)
+        uuid.now(s2)
+        db.transact(
+            _
+            [[s2, ui.screen.size(), size(280.0, 140.0)], [s2, ui.screen.origin(), point(0.0, 0.0)]]
+        )
+        // absent marker: the first activation asserts it
+        db.command.execute(tx1, ui.screen.activate(s))
+        test.ok(db.datom(ui.screen.active(s, ui.screen.active())))
+        test.ok(db.datom(db.tx.command(tx1, ui.screen.activate(s))))
+        // same target: empty batch, no-op-suppressed
+        db.datom(db.command.batch(ui.screen.activate(), clause))
+        apply([noop, s], clause)
+        test.eq([], noop)
+        // swap old -> new in one transaction; unique accepts the folded retract
+        db.command.execute(tx2, ui.screen.activate(s2))
+        test.fail(db.datom(ui.screen.active(s, _)))
+        test.ok(db.datom(ui.screen.active(s2, ui.screen.active())))
+        test.ok(db.datom(db.tx.command(tx2, ui.screen.activate(s2))))
+        // two carriers are rejected by the unique constraint
+        catch(
+            db.error.constraint(caught, attr, unique)::
+                test.eq(s, caught)
+                test.eq(ui.screen.active(), attr)
+                test.eq(db.constraint.unique(), unique)
+            end
+            [db.transact(_, [[s, ui.screen.active(), ui.screen.active()]])]
+        )
+        // a malformed marker on the target normalizes to the attr box
+        db.retract(_, [[s2, ui.screen.active(), ui.screen.active()]])
+        db.transact(_, [[s2, ui.screen.active(), "odd"]])
+        db.command.execute(_, ui.screen.activate(s2))
+        test.ok(db.datom(ui.screen.active(s2, ui.screen.active())))
+        test.fail(db.datom(ui.screen.active(s2, "odd")))
+    end
+)
+
+// Refs: adr/0289-the-active-screen.md (ADR-0289)
+ui.screen.active(
+    db.id("1d9da809-b4a0-411b-95c1-53dfd4c0e946")
+    db.doc([
+        text.para([
+            "The active-screen marker: an at-most-one, value-unique presence marker whose value is the attr's own 0-item box ("
+            text.code("ui.screen.active()")
+            "). The entity carrying it is the screen the display driver assembles as the scene root; absent means "
+            text.code("ui.screen.root")
+            " (the boot default), and the "
+            text.link("adr/0289-the-active-screen.md", ["ADR-0289"])
+            " swap transaction retracts the old carrier before asserting the new, which "
+            text.link(db.constraint.unique())
+            " folds as one stamped transaction. Written by "
+            text.link(ui.screen.activate())
+            "; screen creation is out of scope. A multi-carrier log is corrupt state: the driver refuses the assembly with a diagnostic rather than choosing by sort order."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+    db.constraint(db.constraint.unique())
+
+    test()::
+        uuid.now(a)
+        uuid.now(b)
+        db.transact(_, [[a, ui.screen.active(), ui.screen.active()]])
+        test.ok(db.datom(ui.screen.active(a, ui.screen.active())))
+        catch(
+            db.error.constraint(c2, attr2, kind2)::
+                test.eq(b, c2)
+                test.eq(ui.screen.active(), attr2)
+                test.eq(db.constraint.unique(), kind2)
+            end
+            [db.transact(_, [[b, ui.screen.active(), ui.screen.active()]])]
+        )
+    end
 )
 
 // Refs: adr/0068-screen-history-navigation.md (ADR-0068)
@@ -11714,11 +12081,19 @@ ui.screen.of(
     db.schema(predicate())
 
     [out, entity]::
-        list.first(out, [s for ui.screen.presenting(s, entity)])
+        try
+            db.datom(ui.screen.active(active, _))
+            list.first(out, [s for ui.screen.presenting(s, entity), s = active])
+        then
+            ok()
+        else
+            list.first(out, [s for ui.screen.presenting(s, entity)])
+        end
     end
 
     test()::
         uuid.now(screen)
+        uuid.now(also)
         uuid.now(board)
         uuid.now(m)
         uuid.now(inner)
@@ -11727,6 +12102,7 @@ ui.screen.of(
             _
             [
                 [screen, ui.screen.board(), board]
+                [also, ui.screen.board(), board]
                 [m, ui.morph.parent(), board]
                 [inner, ui.morph.parent(), m]
             ]
@@ -11736,6 +12112,10 @@ ui.screen.of(
         test.eq(screen, @ui.screen.of(m))
         test.eq(screen, @ui.screen.of(inner))
         test.fail(ui.screen.of(_, orphan))
+        // the active marker wins over the datom-first alternate
+        db.transact(_, [[also, ui.screen.active(), ui.screen.active()]])
+        test.eq(also, @ui.screen.of(board))
+        db.retract(_, [[also, ui.screen.active(), ui.screen.active()]])
     end
 )
 

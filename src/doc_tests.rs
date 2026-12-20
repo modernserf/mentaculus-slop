@@ -1399,11 +1399,13 @@ fn glossary_entry_count() {
     // rosters and row walk (body/card/heading.styles, style.rows); ADR-0278
     // added ui.view.tear.size; ADR-0279 added ui.morph.scroll,
     // ui.morph.scroll.reveal, and ui.section.scrolling and retired
-    // string.editor.scroll and ui.field.multiline.clamp_scroll. Update this
-    // pin deliberately with any vocabulary growth.
+    // string.editor.scroll and ui.field.multiline.clamp_scroll;
+    // ADR-0289/0291 added ui.screen.active, ui.screen.activate,
+    // ui.picker.columns, and the grid-walk helpers. Update this pin
+    // deliberately with any vocabulary growth.
     assert_eq!(
         entries.len(),
-        844,
+        849,
         "glossary entry count changed; update this test deliberately"
     );
 }

@@ -43,6 +43,7 @@ fixture.board.alt(
 // the fixture extent produce a vertical pan; browse mode is absence.
 ui.screen.root(
     db.id("e64b98ed-61cb-4cfe-8218-2e4d077ad8e4")
+    db.schema(ui.screen())
     ui.screen.size(size(480.0, 354.0))
     ui.screen.origin(point(0.0, 0.0))
     ui.screen.theme(fixture.theme())

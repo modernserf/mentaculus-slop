@@ -44,3 +44,7 @@ The two editors the slash names have different subject conventions, and the diff
 ## Amendment (2026-12-14, the split view row)
 
 [ADR-0186](0186-the-split-view-row.md) narrows the view cell and adds a `+` mini action at its right. Decision 8's roster gains a `+` clause between `view` and `edit morph`, executing `demo.morph.view.add(sel, n)`; the `view` clause and the cell's replace pick are unchanged. [ADR-0187](0187-view-as-to-add.md) decides the new command's intent marker, its picker branch, and the add product: the picker's current-view row adds a duplicate under the plus and stays a no-op under the cell.
+
+## Amendment (2026-12-20, the inspector navigator)
+
+[ADR-0290](0290-the-inspector-hierarchy.md)/[ADR-0291](0291-the-morph-picker-roster.md) retire `demo.value.edit` and its dispatch clause. The value cell opens the morph picker over the selectable closure and picks through `ui.screen.select` (never writing `ui.morph.value`); the explicit `edit` mini executes `demo.morph.edit` on the selected morph entity (`db.entity.editor`); the view cell and `+` keep ADR-0172/0187 semantics. The dispatch roster is now browse, select, screen, history, back, home, fwd, new, undo, value, edit, pick, put, copy, close, view, `+`, extension fallback.

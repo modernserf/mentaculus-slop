@@ -227,6 +227,11 @@ pub fn load_vocabulary_sources(
         && id(m, "ui.field.wrap").is_ok()
         && id(m, "ui.input.multiline").is_ok()
         && id(m, "string.editor").is_ok()
+        // ADR-0289's active screen tier: a log predating the marker and
+        // activation command re-lands so the driver's read seam resolves.
+        && id(m, "ui.screen.active").is_ok()
+        && id(m, "ui.screen.activate").is_ok()
+        && id(m, "ui.picker.columns").is_ok()
     {
         return Ok(false);
     }
@@ -416,6 +421,15 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
     // ADR-0248's string editor gallery exhibit: a log seeded before it
     // re-lands the demo definitions once so the editors board carries it.
     if id(m, "demo.morph.text.editor.string").is_err() {
+        return false;
+    }
+    // ADR-0289/0290/0291/0292: the active-screen tier, the inspector's
+    // re-flowed tier, the morph picker roster, and the pane's drop clause —
+    // a log seeded before them re-lands the demo definitions once.
+    if id(m, "demo.screen.open").is_err()
+        || id(m, "demo.morph.open").is_err()
+        || id(m, "demo.morph.view.set").is_err()
+    {
         return false;
     }
     // ADR-0189's label migration: the stored demo boards must carry db.label
@@ -1122,7 +1136,7 @@ impl Driver {
         // [`Driver::set_screen`] named an alternate (the dark golden).
         let screen = match self.presented {
             Some(s) => s,
-            None => id(m, "ui.screen.root")?,
+            None => active_screen(m, &ids)?,
         };
         let size = one_attr(m, screen, ids.screen_size, "ui.screen.size")?;
         let (vw, vh) = stored_pair(&ids, &size)
@@ -1582,12 +1596,13 @@ impl Driver {
         let is_tear = self.tears.contains_key(&ev.section);
         // The layered posture (ADR-0251): screen-parented morphs are
         // windowed in every mode; board morphs only in select mode.
+        let active = active_screen(m, &ids)?;
         let screen_layer = m
             .checkout
             .attr_values(morph, ids.morph_parent)
             .into_iter()
             .next()
-            .is_some_and(|p| ref_of(&p) == ids.screen_root);
+            .is_some_and(|p| ref_of(&p) == active);
         let windowed = screen_layer || select_mode(m)?;
 
         // The tear-off release (ADR-0141/0142): machinery's, for both
@@ -2239,6 +2254,7 @@ pub(crate) struct Ids {
     ui_caret: uuid::Uuid,
     ui_capture: uuid::Uuid,
     screen_root: uuid::Uuid,
+    screen_active: uuid::Uuid,
     screen_size: uuid::Uuid,
     screen_origin: uuid::Uuid,
     screen_board: uuid::Uuid,
@@ -2305,6 +2321,7 @@ impl Ids {
             ui_caret: id(m, "ui.caret")?,
             ui_capture: id(m, "ui.capture")?,
             screen_root: id(m, "ui.screen.root")?,
+            screen_active: id(m, "ui.screen.active")?,
             screen_size: id(m, "ui.screen.size")?,
             screen_origin: id(m, "ui.screen.origin")?,
             screen_board: id(m, "ui.screen.board")?,
@@ -2361,6 +2378,24 @@ impl Ids {
 
 pub(crate) fn id(m: &Machine, name: &str) -> Result<uuid::Uuid, String> {
     crate::emit::ident_of(m, name)
+}
+
+/// The active-screen resolution (ADR-0289): the entity carrying
+/// `ui.screen.active`; absent means the `ui.screen.root` singleton. Two or
+/// more carriers are corrupt state (the unique constraint prevents them on
+/// the ordinary path) and fail the read loudly rather than choosing by sort
+/// order. Pure: one checkout read, no writes.
+pub(crate) fn active_screen(m: &Machine, ids: &Ids) -> Result<uuid::Uuid, String> {
+    let mut carriers = m.checkout.entities_with(ids.screen_active);
+    carriers.sort_unstable();
+    match carriers.as_slice() {
+        [] => Ok(ids.screen_root),
+        [only] => Ok(*only),
+        many => Err(format!(
+            "ui.screen.active is carried by {} entities ({many:?}); at most one active screen is allowed",
+            many.len()
+        )),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -3847,7 +3882,7 @@ pub(crate) fn render_isolated(m: &mut Machine, morph: uuid::Uuid) -> Result<Valu
     if let Some(caret) = frame_caret(m, &ids, &tree, (sox, soy))? {
         props.set(ids.sec_caret, caret);
     }
-    let screen = id(m, "ui.screen.root")?;
+    let screen = active_screen(m, &ids)?;
     if let Some(theme) = m
         .checkout
         .attr_values(screen, ids.screen_theme)
@@ -4123,11 +4158,46 @@ fn palette_view(m: &Machine, ids: &Ids, morph: uuid::Uuid) -> Result<bool, Strin
 /// names the select box. Absent is browse — the ordinary-signal convention.
 fn select_mode(m: &Machine) -> Result<bool, String> {
     let ids = Ids::resolve(m)?;
+    let screen = active_screen(m, &ids)?;
     Ok(m.checkout
-        .attr_values(ids.screen_root, ids.screen_mode)
+        .attr_values(screen, ids.screen_mode)
         .into_iter()
         .next()
         .is_some_and(|v| ref_of(&v) == ids.mode_select))
+}
+
+/// The viewport changed: re-point the active screen's `ui.screen.size`
+/// (ADR-0289's read seam; absent marker falls back to `ui.screen.root`). A
+/// boundary-internal write recorded as an ordinary frame, with the
+/// resize precedent's no-op suppression: a same-EAV retract/assert pair
+/// sorts assert-first inside the transaction and nets to absence — the
+/// value would vanish (the viewport would render once and then fail
+/// forever). Unchanged geometry commits nothing.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // consumed by the wasm-gated shell + tests
+pub(crate) fn resize_active_screen(m: &mut Machine, w: f64, h: f64) -> Result<(), String> {
+    use crate::db::Op;
+    let ids = Ids::resolve(m)?;
+    let screen = active_screen(m, &ids)?;
+    let old = m
+        .checkout
+        .attr_values(screen, ids.screen_size)
+        .into_iter()
+        .next()
+        .ok_or("ui.screen.size absent")?;
+    let new = geometry(ids.size, w, h);
+    if old == new {
+        return Ok(());
+    }
+    let batch = vec![
+        (Op::Retract, screen, ids.screen_size, old),
+        (Op::Assert, screen, ids.screen_size, new),
+    ];
+    m.transact(batch, Value::string("resize".to_string()))
+        .map_err(|e| {
+            let v = builtins::write_tx_error(e);
+            throw_string(m, &v)
+        })?;
+    Ok(())
 }
 
 /// The external layer toggle (ADR-0076): the shell's safety hatch — the
@@ -4147,10 +4217,12 @@ pub fn toggle_layer(m: &mut Machine, layer: u32) -> Result<usize, String> {
             ));
         }
     };
+    let ids = Ids::resolve(m)?;
+    let screen = active_screen(m, &ids)?;
     let cmd = Value::box_(
         id(m, "ui.screen.layer.toggle")?,
         vec![
-            Value::box_(id(m, "ui.screen.root")?, Vec::new()),
+            Value::box_(screen, Vec::new()),
             Value::box_(id(m, layer)?, Vec::new()),
         ],
     );
@@ -4174,10 +4246,9 @@ pub fn spring_select(m: &mut Machine, on: bool) -> Result<usize, String> {
     } else {
         "ui.screen.spring.release"
     };
-    let cmd = Value::box_(
-        id(m, head)?,
-        vec![Value::box_(id(m, "ui.screen.root")?, Vec::new())],
-    );
+    let ids = Ids::resolve(m)?;
+    let screen = active_screen(m, &ids)?;
+    let cmd = Value::box_(id(m, head)?, vec![Value::box_(screen, Vec::new())]);
     machinery_execute(m, cmd)
 }
 
@@ -4190,9 +4261,10 @@ pub fn spring_select(m: &mut Machine, on: bool) -> Result<usize, String> {
 /// history (and shift the history view's rows between pointer.up and the
 /// click delivered after it) on every click of an already-selected morph.
 fn machinery_select(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<usize, String> {
+    let screen = active_screen(m, ids)?;
     let already = m
         .checkout
-        .attr_values(ids.screen_root, ids.screen_selected)
+        .attr_values(screen, ids.screen_selected)
         .into_iter()
         .next()
         .is_some_and(|v| ref_of(&v) == morph);
@@ -4202,7 +4274,7 @@ fn machinery_select(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<usi
     let cmd = Value::box_(
         ids.screen_select,
         vec![
-            Value::box_(ids.screen_root, Vec::new()),
+            Value::box_(screen, Vec::new()),
             Value::box_(morph, Vec::new()),
         ],
     );
@@ -4265,9 +4337,10 @@ fn machinery_move_commit(
                     acc
                 }
             });
+            let active = active_screen(m, ids)?;
             let base = m
                 .checkout
-                .attr_values(ids.screen_root, ids.screen_board)
+                .attr_values(active, ids.screen_board)
                 .into_iter()
                 .next()
                 .map(|v| ref_of(&v));
@@ -4490,7 +4563,8 @@ fn tear_release(
     // or a degraded embed): spawn on the screen layer at the ghost's
     // released top-left.
     let pt = geometry(ids.point, corner.x, corner.y);
-    tear_spawn(m, &ids, &stamp, ids.screen_root, pt)
+    let screen = active_screen(m, &ids)?;
+    tear_spawn(m, &ids, &stamp, screen, pt)
 }
 
 /// The drop clause's run (ADR-0142): pure, single-solution — the clause
@@ -4708,7 +4782,7 @@ fn scroll_morph(
 pub fn pan_screen(m: &mut Machine, x: f64, y: f64) -> Result<(), String> {
     use crate::db::Op;
     let ids = Ids::resolve(m)?;
-    let screen = id(m, "ui.screen.root")?;
+    let screen = active_screen(m, &ids)?;
     let size = one_attr(m, screen, ids.screen_size, "ui.screen.size")?;
     let (vw, vh) = stored_pair(&ids, &size).ok_or("ui.screen.size is not a size value")?;
     let board = m
@@ -9911,6 +9985,200 @@ mod driver_tests {
         let after = d.wake(900).expect("wake");
         assert!(after.is_empty(), "disarmed wake is a no-op");
     }
+
+    #[test]
+    fn active_screen_marker_switches_the_assembled_root_and_falls_back_to_root() {
+        // ADR-0289: absent marker means ui.screen.root; activating a second
+        // screen swaps the single marker in one stamped transaction and the
+        // next assembly renders that screen (size, theme, board, chrome);
+        // set_screen overrides the assembly for golden/test renders only.
+        let mut d = driver();
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let seed = fixture_entities(&d.machine).expect("seed");
+        let alt_morph = id(&d.machine, "fixture.morph.alt").expect("alt morph");
+        let alt_theme = id(&d.machine, "fixture.theme.alt").expect("alt theme");
+        let s2 = crate::ids::now_v7();
+        let schema_attr = id(&d.machine, "db.schema").expect("db.schema");
+        let screen_schema = id(&d.machine, "ui.screen").expect("ui.screen");
+        let screen_history = id(&d.machine, "ui.screen.history").expect("ui.screen.history");
+        let board_alt = seed.alt_board;
+        d.machine
+            .transact(
+                vec![
+                    (
+                        crate::db::Op::Assert,
+                        s2,
+                        schema_attr,
+                        Value::box_(screen_schema, Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        s2,
+                        ids.screen_size,
+                        geometry(ids.size, 320.0, 200.0),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        s2,
+                        ids.screen_origin,
+                        geometry(ids.point, 0.0, 0.0),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        s2,
+                        ids.screen_theme,
+                        Value::box_(alt_theme, Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        s2,
+                        ids.screen_board,
+                        Value::box_(board_alt, Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        s2,
+                        screen_history,
+                        Value::list(vec![
+                            Value::list(vec![Value::box_(board_alt, Vec::new())]),
+                            Value::int(0),
+                        ]),
+                    ),
+                ],
+                Value::string("stage second screen".into()),
+            )
+            .expect("second screen stages");
+        let mut comp = Compositor::new();
+        let msgs = d.render_at(REFERENCE_UNIX).expect("root render");
+        comp.apply_log(&msgs);
+        let baseline_root = d.root_id().expect("root");
+        assert_eq!(
+            comp.section(baseline_root).expect("root section").size,
+            render::Size::new(480.0, 354.0),
+            "absent marker falls back to ui.screen.root"
+        );
+        assert!(d.frame_of.contains_key(&seed.box_a), "root board presents");
+        assert!(
+            !d.frame_of.contains_key(&alt_morph),
+            "alt board not presented"
+        );
+
+        // Activate the second screen through the in-language command.
+        let activate = id(&d.machine, "ui.screen.activate").expect("activate");
+        let cmd = Value::box_(activate, vec![Value::box_(s2, Vec::new())]);
+        let n = machinery_execute(&mut d.machine, cmd.clone()).expect("activate executes");
+        assert!(n > 0, "activation commits");
+        let active_attr = Ids::resolve(&d.machine).expect("ids").screen_active;
+        let carrier = d.machine.checkout.entities_with(active_attr);
+        assert_eq!(carrier, vec![s2], "the marker moved to the second screen");
+        let last_tx = *d.machine.db.tx_order().last().expect("activation tx");
+        let stamps: Vec<Value> = d
+            .machine
+            .checkout
+            .datoms(Some(last_tx), Some(crate::idents::DB_TX_COMMAND), None)
+            .map(|datom| datom.value)
+            .collect();
+        assert_eq!(
+            stamps,
+            vec![cmd.clone()],
+            "the activation stamps its command"
+        );
+        let msgs = d.render_at(REFERENCE_UNIX).expect("active render");
+        comp.apply_log(&msgs);
+        let active_root = d.root_id().expect("root");
+        assert_eq!(
+            comp.section(active_root).expect("root section").size,
+            render::Size::new(320.0, 200.0),
+            "the active screen's viewport sizes the root"
+        );
+        assert!(
+            d.frame_of.contains_key(&alt_morph),
+            "the active screen's board presents"
+        );
+        assert!(
+            !d.frame_of.contains_key(&seed.box_a),
+            "the prior board leaves"
+        );
+
+        // The resize boundary write targets the active screen, not the
+        // root singleton: the viewport resize lands on s2 while root keeps
+        // its stored size, and the next assembly renders the new viewport.
+        resize_active_screen(&mut d.machine, 640.0, 400.0).expect("resize active screen");
+        let new_size = one_attr(&d.machine, s2, ids.screen_size, "ui.screen.size")
+            .expect("active screen size");
+        assert_eq!(
+            stored_pair(&ids, &new_size),
+            Some((640.0, 400.0)),
+            "the active screen's viewport resized"
+        );
+        let root_size = one_attr(&d.machine, seed.screen, ids.screen_size, "ui.screen.size")
+            .expect("root screen size");
+        assert_eq!(
+            stored_pair(&ids, &root_size),
+            Some((480.0, 354.0)),
+            "the inactive root screen keeps its stored viewport"
+        );
+        let msgs = d.render_at(REFERENCE_UNIX).expect("resized render");
+        comp.apply_log(&msgs);
+        let resized_root = d.root_id().expect("root");
+        assert_eq!(
+            comp.section(resized_root).expect("root section").size,
+            render::Size::new(640.0, 400.0),
+            "the active screen renders at the resized viewport"
+        );
+
+        // No-op suppression: re-activating the active screen writes no
+        // active-marker datom (the command still records its stamp-only
+        // transaction, the standing command-execution posture).
+        let before_markers = d
+            .machine
+            .checkout
+            .datoms(None, Some(active_attr), None)
+            .count();
+        let _ = machinery_execute(&mut d.machine, cmd.clone());
+        assert_eq!(
+            d.machine
+                .checkout
+                .datoms(None, Some(active_attr), None)
+                .count(),
+            before_markers,
+            "re-activating the active screen writes no marker datom"
+        );
+        assert_eq!(
+            d.machine.checkout.entities_with(active_attr),
+            vec![s2],
+            "the marker stays on the active screen"
+        );
+
+        // The override still wins over the marker.
+        d.set_screen(seed.screen);
+        let msgs = d.render_at(REFERENCE_UNIX).expect("override render");
+        comp.apply_log(&msgs);
+        let override_root = d.root_id().expect("root");
+        assert_eq!(
+            comp.section(override_root).expect("root section").size,
+            render::Size::new(480.0, 354.0),
+            "set_screen overrides the stored marker"
+        );
+
+        // Retract the marker: root fallback again.
+        let old = Value::box_(active_attr, Vec::new());
+        d.machine
+            .transact(
+                vec![(crate::db::Op::Retract, s2, active_attr, old)],
+                Value::string("clear marker".into()),
+            )
+            .expect("marker retracts");
+        d.set_screen(seed.screen);
+        let msgs = d.render_at(REFERENCE_UNIX).expect("fallback render");
+        comp.apply_log(&msgs);
+        let fallback_root = d.root_id().expect("root");
+        assert_eq!(
+            comp.section(fallback_root).expect("root section").size,
+            render::Size::new(480.0, 354.0),
+            "absent marker falls back to root"
+        );
+    }
 }
 
 /// The demo boot suite (ADR-0170): the one deliberately demo-coupled test
@@ -10605,6 +10873,12 @@ mod demo_boot_tests {
                         Value::string("ui.screen.origin".into()),
                     ),
                     (crate::db::Op::Retract, screen, ids.screen_origin, old),
+                    (
+                        crate::db::Op::Retract,
+                        screen,
+                        id(&machine, "db.schema").expect("db.schema"),
+                        Value::box_(id(&machine, "ui.screen").expect("ui.screen"), Vec::new()),
+                    ),
                 ],
                 Value::string("age the log".into()),
             )
@@ -10632,6 +10906,406 @@ mod demo_boot_tests {
         assert_eq!(origin, geometry(ids.point, 0.0, 0.0));
         let mut d = Driver::new(machine);
         d.render().expect("the repaired session renders");
+    }
+
+    fn run(m: &mut Machine, src: &str) -> Vec<Result<crate::interp::machine::Solution, Value>> {
+        let items = crate::parser::parse_top(src).expect("source parses");
+        let (p, named) = crate::interp::lower::lower(&items, &mut m.idents).expect("source lowers");
+        m.ask(p, named).by_ref().collect()
+    }
+
+    fn ask_rows(m: &mut Machine, src: &str) -> Vec<uuid::Uuid> {
+        let results = run(m, src);
+        assert_eq!(results.len(), 1, "one query solution: {src}");
+        let sol = results.into_iter().next().unwrap().expect("query succeeds");
+        let rows = sol
+            .bindings
+            .iter()
+            .find(|(n, _)| n == "rows")
+            .expect("rows bound")
+            .1
+            .clone();
+        let (head, items) = rows.resolve_box().expect("rows is a list");
+        assert_eq!(head, crate::idents::LIST);
+        items.iter().map(ref_of).collect()
+    }
+
+    fn route_drag(comp: &mut Compositor, d: &mut Driver, from: render::Point, to: render::Point) {
+        let _ = comp.take_events();
+        assert!(comp.pointer_down(from).is_some(), "the press hits");
+        comp.pointer_move(to);
+        comp.pointer_up(to);
+        for ev in comp.take_events() {
+            d.deliver(&ev)
+                .unwrap_or_else(|e| panic!("delivery failed: {e}"));
+        }
+    }
+
+    fn click_tag(comp: &mut Compositor, d: &mut Driver, tag: &str) {
+        let (_, x, y, w, h) = tagged_bounds(comp, d.root_id().expect("root"), tag, 0.0, 0.0)
+            .unwrap_or_else(|| panic!("tag {tag} painted"));
+        route_click(comp, d, render::Point::new(x + w / 2.0, y + h / 2.0));
+    }
+
+    #[test]
+    fn inspector_navigation_picks_edit_and_drop_deliver_through_the_compositor() {
+        // ADR-0289/0290/0291/0292 through the real delivery path: the
+        // select toggle, a drag-cell drop activating the root screen, screen
+        // picker switch to the dark screen and back, the grid-packed morph
+        // picker selecting another roster morph (value untouched), the view
+        // cell picker and plus add, and the explicit edit route.
+        let mut d = driver();
+        let mut comp = Compositor::new();
+        render_into(&mut d, &mut comp);
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let root = id(&d.machine, "ui.screen.root").expect("root");
+        let dark = id(&d.machine, "ui.screen.root.dark").expect("dark");
+
+        // arm select mode
+        click_tag(&mut comp, &mut d, "select");
+        render_into(&mut d, &mut comp);
+        let mode_attr = ids.screen_mode;
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(root, mode_attr)
+                .into_iter()
+                .any(|v| ref_of(&v) == ids.mode_select),
+            "select mode armed"
+        );
+
+        // Drag the screen cell onto its own region: the pane drop clause
+        // accepts the screen ref and activates it (root marker written).
+        let (_, sx, sy, sw, sh) =
+            tagged_bounds(&comp, d.root_id().expect("root"), "screen", 0.0, 0.0)
+                .expect("screen cell painted");
+        route_drag(
+            &mut comp,
+            &mut d,
+            render::Point::new(sx + 18.0, sy + sh / 2.0),
+            render::Point::new(sx + sw - 18.0, sy + sh / 2.0),
+        );
+        let active_attr = ids.screen_active;
+        assert_eq!(
+            d.machine.checkout.entities_with(active_attr),
+            vec![root],
+            "the drop activated the root screen"
+        );
+        let last_tx = *d.machine.db.tx_order().last().expect("drop commit");
+        let stamp = d
+            .machine
+            .checkout
+            .datoms(Some(last_tx), Some(crate::idents::DB_TX_COMMAND), None)
+            .next()
+            .expect("the accepted drop stamps its command");
+        let activate_id = id(&d.machine, "ui.screen.activate").expect("activate");
+        assert_eq!(
+            stamp.value,
+            Value::box_(activate_id, vec![Value::box_(root, Vec::new())]),
+            "the accepted drop stamps ui.screen.activate(root)"
+        );
+
+        render_into(&mut d, &mut comp);
+
+        // The screen cell is also a click (ADR-0273 zero-delta tear click):
+        // it opens the screen picker.
+        click_tag(&mut comp, &mut d, "screen");
+        render_into(&mut d, &mut comp);
+        let screen_sel_attr = ids.screen_selected;
+        let picker = d
+            .machine
+            .checkout
+            .attr_values(root, screen_sel_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("screen picker mounts selected");
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(picker, ids.morph_view)
+                .into_iter()
+                .next()
+                .map(|v| ref_of(&v)),
+            Some(id(&d.machine, "ui.picker").expect("ui.picker")),
+            "the screen picker is a ui.picker"
+        );
+        // Pick the dark screen (second roster row; rows sorted by entity id).
+        let frame = *d.frame_of.get(&picker).expect("picker frame");
+        let rect = comp.section(frame).expect("picker frame section").position;
+        route_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(rect.x + 100.0, rect.y + 4.0 + 14.0 + 7.0),
+        );
+        render_into(&mut d, &mut comp);
+        assert_eq!(
+            d.machine.checkout.entities_with(active_attr),
+            vec![dark],
+            "the pick activated the dark screen"
+        );
+        let dark_chrome = id(&d.machine, "demo.morph.chrome.dark").expect("dark chrome");
+        assert!(
+            d.frame_of.contains_key(&dark_chrome),
+            "the dark screen's own chrome renders"
+        );
+        assert!(
+            !d.frame_of
+                .contains_key(&id(&d.machine, "demo.morph.chrome").expect("chrome")),
+            "the root chrome leaves with its screen"
+        );
+
+        // The dark screen keeps its own state (mode absent = browse); its
+        // screen cell click opens the picker and picks root back.
+        click_tag(&mut comp, &mut d, "screen");
+        render_into(&mut d, &mut comp);
+        let picker2 = d
+            .machine
+            .checkout
+            .attr_values(dark, screen_sel_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("dark screen picker");
+        let frame2 = *d.frame_of.get(&picker2).expect("picker2 frame");
+        let rect2 = comp
+            .section(frame2)
+            .expect("picker2 frame section")
+            .position;
+        route_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(rect2.x + 100.0, rect2.y + 4.0 + 7.0),
+        );
+        render_into(&mut d, &mut comp);
+        assert_eq!(
+            d.machine.checkout.entities_with(active_attr),
+            vec![root],
+            "the pick re-activated the root screen"
+        );
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(root, mode_attr)
+                .into_iter()
+                .any(|v| ref_of(&v) == ids.mode_select),
+            "per-screen state rides along: root is still select"
+        );
+
+        // Select the first roster morph directly, then open the morph
+        // picker through the value cell and pick the second roster row.
+        let rows = ask_rows(
+            &mut d.machine,
+            "db.query.run(rows, demo.morph.query(ui.screen.root()))",
+        );
+        assert!(rows.len() >= 2, "home roster has multiple morphs");
+        let old = rows[0];
+        let target = rows[1];
+        let old_value = d
+            .machine
+            .checkout
+            .attr_values(old, ids.morph_value)
+            .into_iter()
+            .next()
+            .expect("old morph value");
+        let sel_cmd = Value::box_(
+            ids.screen_select,
+            vec![Value::box_(root, Vec::new()), Value::box_(old, Vec::new())],
+        );
+        machinery_execute(&mut d.machine, sel_cmd).expect("selection commits");
+        render_into(&mut d, &mut comp);
+
+        click_tag(&mut comp, &mut d, "value");
+        render_into(&mut d, &mut comp);
+        let mpicker = d
+            .machine
+            .checkout
+            .attr_values(root, screen_sel_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("morph picker selected");
+        assert!(mpicker != old);
+        let mframe = *d.frame_of.get(&mpicker).expect("morph picker frame");
+        let mrect = comp
+            .section(mframe)
+            .expect("morph picker frame section")
+            .position;
+        // two-column grid: index 1 -> column 0, row 1 (or column 1 row 0
+        // when the roster has only two rows).
+        let per = (rows.len() + 1) / 2;
+        let idx = rows
+            .iter()
+            .position(|r| *r == target)
+            .expect("target in roster");
+        let col = idx / per.max(1);
+        let row = idx % per.max(1);
+        route_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(
+                mrect.x + col as f64 * 120.0 + 60.0,
+                mrect.y + 4.0 + row as f64 * 14.0 + 7.0,
+            ),
+        );
+        render_into(&mut d, &mut comp);
+        let selected = d
+            .machine
+            .checkout
+            .attr_values(root, screen_sel_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("target selected");
+        assert_eq!(selected, target, "the morph pick selected the roster row");
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(old, ids.morph_value)
+                .into_iter()
+                .next(),
+            Some(old_value.clone()),
+            "the pick never writes the selection's value"
+        );
+        let target_value = d
+            .machine
+            .checkout
+            .attr_values(target, ids.morph_value)
+            .into_iter()
+            .next()
+            .expect("target value");
+        assert!(
+            !d.machine
+                .checkout
+                .attr_values(mpicker, ids.morph_view)
+                .into_iter()
+                .next()
+                .is_some(),
+            "the picker closed"
+        );
+
+        // View cell opens the view picker; a row pick closes it and returns
+        // selection to the target.
+        click_tag(&mut comp, &mut d, "view");
+        render_into(&mut d, &mut comp);
+        let vpicker = d
+            .machine
+            .checkout
+            .attr_values(root, screen_sel_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("view picker selected");
+        let vframe = *d.frame_of.get(&vpicker).expect("view picker frame");
+        let vrect = comp.section(vframe).expect("view picker frame").position;
+        route_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(vrect.x + 100.0, vrect.y + 4.0 + 7.0),
+        );
+        render_into(&mut d, &mut comp);
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(root, screen_sel_attr)
+                .into_iter()
+                .next()
+                .map(|v| ref_of(&v)),
+            Some(target),
+            "the view pick returns selection to the target"
+        );
+        // The plus opens the same picker with the add intent; picking adds
+        // a fresh presentation at the picker's frame and selects it.
+        click_tag(&mut comp, &mut d, "+");
+        render_into(&mut d, &mut comp);
+        let apicker = d
+            .machine
+            .checkout
+            .attr_values(root, screen_sel_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("add picker selected");
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(apicker, ids.morph_view)
+                .into_iter()
+                .next()
+                .map(|v| ref_of(&v)),
+            Some(id(&d.machine, "ui.picker").expect("picker")),
+            "the add picker opens"
+        );
+        let a_frame = *d.frame_of.get(&apicker).expect("add picker frame");
+        let a_rect = comp.section(a_frame).expect("add picker frame").position;
+        route_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(a_rect.x + 100.0, a_rect.y + 4.0 + 7.0),
+        );
+        render_into(&mut d, &mut comp);
+        let added = d
+            .machine
+            .checkout
+            .attr_values(root, screen_sel_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("added morph selected");
+        assert!(added != target, "the plus adds a fresh morph");
+        assert!(added != apicker);
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(added, ids.morph_value)
+                .into_iter()
+                .next(),
+            Some(target_value.clone()),
+            "the fresh presentation carries the target's value"
+        );
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(target, ids.morph_value)
+                .into_iter()
+                .next(),
+            Some(target_value),
+            "the source stays untouched"
+        );
+
+        // The edit route edits the selected morph entity (its own editor),
+        // never routing through the old value editor branch.
+        click_tag(&mut comp, &mut d, "edit");
+        render_into(&mut d, &mut comp);
+        let editor = d
+            .machine
+            .checkout
+            .attr_values(root, screen_sel_attr)
+            .into_iter()
+            .next()
+            .map(|v| ref_of(&v))
+            .expect("editor selected");
+        assert!(editor != added);
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(editor, ids.morph_view)
+                .into_iter()
+                .next()
+                .map(|v| ref_of(&v)),
+            Some(id(&d.machine, "db.entity.editor").expect("db.entity.editor")),
+            "edit opens db.entity.editor over the selected morph"
+        );
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(editor, ids.morph_value)
+                .into_iter()
+                .next()
+                .map(|v| ref_of(&v)),
+            Some(added),
+            "the editor's subject is the selected morph"
+        );
     }
 }
 

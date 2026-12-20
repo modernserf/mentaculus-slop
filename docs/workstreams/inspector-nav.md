@@ -51,4 +51,4 @@ The fixed tier becomes: mode toggle; screen picker; board picker (history, for n
 - ADR amendments as the records direct (at least ADR-0147/0148/0149/0150/0186/0187; ADR-0054 for the active-screen read).
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/inspector-nav.md` is this charter (status recorded at merge).
 
-Status: open.
+Status: merged into main on 2026-12-20.
