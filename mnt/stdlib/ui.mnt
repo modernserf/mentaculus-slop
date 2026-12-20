@@ -3453,32 +3453,6 @@ ui.field.multiline.caret(
 )
 
 // Refs: adr/0247-the-multiline-field.md (ADR-0247)
-ui.field.multiline.clamp_scroll(
-    db.id("d28fee5c-6526-457f-a3e0-7da26b17b893")
-    db.doc([
-        text.para([
-            "The scroll clamp: "
-            text.code("ui.field.multiline.clamp_scroll(out, scroll, lines, rows)")
-            " binds out to scroll clamped to [0, max(0, lines - rows)] -- scroll counts visual lines from the top, the first visible line leading."
-        ])
-    ])
-    db.schema(predicate())
-
-    [out, scroll, lines, rows]::
-        raw = lines - rows
-        try raw < 0 then maxs = 0 else maxs = raw end
-        try scroll < 0 then out = 0 or scroll > maxs then out = maxs else out = scroll end
-    end
-
-    test()::
-        test.eq(0, @ui.field.multiline.clamp_scroll(-2, 10, 3))
-        test.eq(7, @ui.field.multiline.clamp_scroll(9, 10, 3))
-        test.eq(0, @ui.field.multiline.clamp_scroll(4, 2, 3))
-        test.eq(2, @ui.field.multiline.clamp_scroll(2, 10, 3))
-    end
-)
-
-// Refs: adr/0247-the-multiline-field.md (ADR-0247)
 ui.field.multiline.edit(
     db.id("10ed0523-205a-4cb0-b4b4-e2e324a1168c")
     db.doc([
@@ -3501,7 +3475,9 @@ ui.field.multiline.edit(
             text.code("ok(x)")
             " for a remembered preferred x or "
             text.code("fail()")
-            " when absent. The scroll is caret-followed over the same wrap walk; pure, the caller's handler executes its edit command."
+            " when absent. Scroll is the pixel y-offset in content space (a float); the result's nscroll is the revealed pixel y clamped to the content extent through "
+            text.link(ui.morph.scroll.reveal())
+            " over the same wrap walk. Pure, the caller's handler executes its edit command and writes the attribute."
         ])
         text.para([
             "One clause, on purpose: the dispatch is a single-solution try chain (the single-line "
@@ -3805,14 +3781,20 @@ ui.field.multiline.edit(
     end
 )
 
-// Refs: adr/0247-the-multiline-field.md (ADR-0247)
+// Refs: adr/0247-the-multiline-field.md (ADR-0247); adr/0279-the-morph-scroll-offset.md (ADR-0279)
 ui.field.multiline.follow(
     db.id("17ecab75-104d-4155-b8a8-01c8bc502226")
     db.doc([
         text.para([
-            "Caret-follow scroll: "
+            "Caret-follow scroll in pixel space: "
             text.code("ui.field.multiline.follow(out, scroll, lines, c, style, height, lh)")
-            " clamps the standing scroll and then shifts it minimally so caret c's visual line is inside the visible rows -- the pure edit command's scroll arithmetic over the same wrap walk. A caret already visible leaves the clamped scroll unchanged."
+            " reveals caret c's visual-line band "
+            text.code("[3 + line·lh, 3 + (line+1)·lh]")
+            " through "
+            text.link(ui.morph.scroll.reveal())
+            " and clamps the result to the content extent's no-slack range "
+            text.code("[0, max(0, (6 + nlines·lh) - height)]")
+            " — the pure edit command's scroll arithmetic over the same wrap walk. Scroll and out are pixel y-offsets; a visible caret leaves the clamped scroll unchanged."
         ])
     ])
     db.schema(predicate())
@@ -3820,12 +3802,15 @@ ui.field.multiline.follow(
     // lint:allow splat-idiom
     [out, scroll, lines, c, style, height, lh]::
         list.length(n, lines)
-        ui.field.multiline.rows(rows, height, lh)
-        ui.field.multiline.clamp_scroll(sc, scroll, n, rows)
         ui.field.multiline.caret(caret, lines, c, style)
         caret = [li, _, _, _, _, _]
-        try li < sc then raw = li or li >= sc + rows then raw = li - rows + 1 else raw = sc end
-        ui.field.multiline.clamp_scroll(out, raw, n, rows)
+        top = 3.0 + li * lh
+        bottom = top + lh
+        ui.morph.scroll.reveal(raw, scroll, top, bottom, height)
+        extent = 6.0 + n * lh
+        raw_max = extent - height
+        try raw_max < 0.0 then maxs = 0.0 else maxs = raw_max end
+        try raw < 0.0 then out = 0.0 or raw > maxs then out = maxs else out = raw end
     end
 
     // lint:allow splat-idiom
@@ -3834,23 +3819,29 @@ ui.field.multiline.follow(
         list.length(nl, ls)
         test.ok(nl >= 3)
         string.length(nc, "one two three four five")
-        s0 = @ui.field.multiline.follow(0, ls, 0, ui.doc.style.body(), 34.0, 14.0)
-        test.eq(s0, 0)
-        ui.field.multiline.follow(sc, 0, ls, nc, ui.doc.style.body(), 34.0, 14.0)
+        s0 = @ui.field.multiline.follow(0.0, ls, 0, ui.doc.style.body(), 34.0, 14.0)
+        test.eq(s0, 0.0)
+        ui.field.multiline.follow(sc, 0.0, ls, nc, ui.doc.style.body(), 34.0, 14.0)
         ui.field.multiline.caret(ci, ls, nc, ui.doc.style.body())
         ci = [li, _, _, _, _, _]
-        test.eq(li - 1, sc)
+        test.ok(sc > 0.0)
+        test.ok(3.0 + li * 14.0 >= sc)
+        test.ok(3.0 + (li + 1) * 14.0 <= sc + 34.0)
     end
 )
 
-// Refs: adr/0247-the-multiline-field.md (ADR-0247)
+// Refs: adr/0247-the-multiline-field.md (ADR-0247); adr/0279-the-morph-scroll-offset.md (ADR-0279)
 ui.field.multiline.hit(
     db.id("1deb21c1-2de0-400a-972f-b82d64cacd3c")
     db.doc([
         text.para([
             "The pointer-to-caret inversion: "
             text.code("ui.field.multiline.hit(out, lines, px, py, scroll, lh, style)")
-            " binds out to the source grapheme index nearest the field-local point (px, py) over the visual lines scrolled by scroll at line height lh -- the row is the floor of py over lh (clamped to the line list), the column reuses "
+            " binds out to the source grapheme index nearest the field-local point (px, py) over the visual lines translated by the pixel y-offset scroll at line height lh — the content y is "
+            text.code("py + scroll")
+            ", the row is the floor of "
+            text.code("(content_y - 3) / lh")
+            " clamped to the line list, and the column reuses "
             text.link(ui.field.index.at())
             " over that line's text after the 4-pixel gutter. Shared by press and drag."
         ])
@@ -3860,7 +3851,7 @@ ui.field.multiline.hit(
     // lint:allow splat-idiom
     [out, lines, px, py, scroll, lh, style]::
         list.length(n, lines)
-        raw = @float.floor(py / lh) + scroll
+        raw = @float.floor((py + scroll - 3.0) / lh)
         try raw < 0 then idx = 0 or raw >= n then idx = n - 1 else idx = raw end
         list.at(line, lines, idx)
         ui.field.line(st, _, text) = line
@@ -3871,11 +3862,14 @@ ui.field.multiline.hit(
     // lint:allow splat-idiom
     test()::
         ui.field.wrap(ls, "hello\nworld", 500.0, ui.doc.style.body())
-        test.eq(0, @ui.field.multiline.hit(ls, 4.0, 3.0, 0, 14.0, ui.doc.style.body()))
+        test.eq(0, @ui.field.multiline.hit(ls, 4.0, 3.0, 0.0, 14.0, ui.doc.style.body()))
         font.measure(mh, "hello", ui.doc.style.body())
-        test.eq(5, @ui.field.multiline.hit(ls, 4.0 + mh, 3.0, 0, 14.0, ui.doc.style.body()))
-        test.eq(6, @ui.field.multiline.hit(ls, 4.0, 20.0, 0, 14.0, ui.doc.style.body()))
-        test.eq(11, @ui.field.multiline.hit(ls, 9999.0, 20.0, 0, 14.0, ui.doc.style.body()))
+        test.eq(5, @ui.field.multiline.hit(ls, 4.0 + mh, 3.0, 0.0, 14.0, ui.doc.style.body()))
+        test.eq(6, @ui.field.multiline.hit(ls, 4.0, 20.0, 0.0, 14.0, ui.doc.style.body()))
+        test.eq(11, @ui.field.multiline.hit(ls, 9999.0, 20.0, 0.0, 14.0, ui.doc.style.body()))
+        // pixel offset translates the pointer into content space
+        test.eq(6, @ui.field.multiline.hit(ls, 4.0, 3.0, 14.0, 14.0, ui.doc.style.body()))
+        test.eq(0, @ui.field.multiline.hit(ls, 4.0, 2.0, 14.0, 14.0, ui.doc.style.body()))
     end
 )
 
@@ -4005,6 +3999,7 @@ ui.field.multiline.vertical(
 )
 
 // Refs: adr/0247-the-multiline-field.md (ADR-0247); adr-0053-text-editing-gesture.md (ADR-0053)
+//   adr/0279-the-morph-scroll-offset.md (ADR-0279)
 ui.field.multiline.view(
     db.id("072f8bd4-8f22-467d-93ea-be56693a7544")
     db.doc([
@@ -4015,13 +4010,17 @@ ui.field.multiline.view(
             )
             " lays the buffer through "
             text.link(ui.field.wrap())
-            " at the content column (width less the 4-pixel side gutters), renders the visible rows scrolled by scroll at line height lh with the 3-pixel vertical pads, draws one selection rectangle per visual line fragment in "
+            " at the content column (width less the 4-pixel side gutters), lays the lines overlapping the pixel y-offset scroll's window at their content positions (3 + line·lh, translated by the armed section), draws one selection rectangle per visual line fragment in "
             text.code("sel_style")
-            " when anchor and caret differ, and stamps one "
+            " when anchor and caret differ, stamps one "
             text.link(ui.section.caret())
-            " at the caret's visual line and measured x when that line is visible. The section captures the multiline editing set "
+            " at the caret's visual line and measured x in content coordinates when that line is in the window, and carries an extent spacer child section spanning "
+            text.code("(w, 6 + nlines·lh)")
+            " so the assembly derives the full content extent. The section captures the multiline editing set "
             text.code("{pointer.down, pointer.move, key, text}")
-            " and sizes to (w, h); pure, all geometry over "
+            " and stamps "
+            text.link(ui.section.scrolling())
+            "; it sizes to (w, h); pure, all geometry over "
             text.link(font.measure())
             "."
         ])
@@ -4034,20 +4033,23 @@ ui.field.multiline.view(
         try raw_w < 0.0 then ww = 0.0 else ww = raw_w end
         ui.field.wrap(lines, s, ww, text_style)
         list.length(nlines, lines)
-        ui.field.multiline.rows(rows, h, lh)
-        ui.field.multiline.clamp_scroll(sc, scroll, nlines, rows)
-        tend = sc + rows
-        try tend > nlines then vis_end = nlines else vis_end = tend end
+        // the visible window from the pixel offset: first line = floor((scroll-3)/lh)
+        float.floor(q0, (scroll - 3.0) / lh)
+        try q0 < 0 then first = 0 or q0 > nlines then first = nlines else first = q0 end
+        float.floor(q1, (scroll + h - 3.0) / lh)
+        try 3.0 + q1 * lh < scroll + h then e0 = q1 + 1 else e0 = q1 end
+        try e0 > nlines then last = nlines else last = e0 end
+        try last < first then last = first else ok() end
         ord.min(lo, a, c)
         ord.max(hi, a, c)
         sel_rects = [
             ui.rect({
-                ui.rect.position() => point(4.0 + x0, 3.0 + (i - sc) * lh)
+                ui.rect.position() => point(4.0 + x0, 3.0 + i * lh)
                 ui.rect.size() => size(x1 - x0, lh)
                 ui.rect.style() => sel_style
             })
             for
-                range.to(i, sc, vis_end)
+                range.to(i, first, last)
                 list.at(vline, lines, i)
                 ui.field.line(st, en, ltext) = vline
                 hi > lo
@@ -4060,18 +4062,21 @@ ui.field.multiline.view(
         ]
         text_els = [
             ui.text(
-                {
-                    ui.text.position() => point(4.0, 3.0 + (i - sc) * lh)
-                    ui.text.style() => text_style
-                }
+                {ui.text.position() => point(4.0, 3.0 + i * lh), ui.text.style() => text_style}
                 ltext
             )
             for
-                range.to(i, sc, vis_end)
+                range.to(i, first, last)
                 list.at(eline, lines, i)
                 ui.field.line(_, _, ltext) = eline
         ]
-        list.append(kids, sel_rects, text_els)
+        content_h = 6.0 + nlines * lh
+        extent_sec = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, content_h)
+        }, [])
+        list.append(prims, sel_rects, text_els)
+        list.append(kids, prims, [extent_sec])
         ui.field.multiline.caret(here, lines, c, text_style)
         here = [li, _, _, _, _, cx]
         base_props = {
@@ -4080,16 +4085,17 @@ ui.field.multiline.view(
             ui.section.capture() => ui.capture(
                 {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key(), ui.event.text()}
             )
+            ui.section.scrolling() => ui.section.scrolling()
         }
         try
-            li >= sc
-            li < vis_end
+            li >= first
+            li < last
         then
             map.put(
                 props
                 base_props
                 ui.section.caret()
-                ui.caret(point(4.0 + cx, 3.0 + (li - sc) * lh), lh)
+                ui.caret(point(4.0 + cx, 3.0 + li * lh), lh)
             )
         else
             props = base_props
@@ -4120,10 +4126,13 @@ ui.field.multiline.view(
             {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key(), ui.event.text()}
             kinds
         )
+        map.get(ok(ui.section.scrolling()), props, ui.section.scrolling())
         map.get(ok(ui.caret(cp, 14.0)), props, ui.section.caret())
         font.measure(m1, "h", ui.doc.style.body())
         test.eq(cp, point(4.0 + m1, 3.0))
-        kids = [sel, txt]
+        // primitives (selection + text), then the extent spacer section
+        list.length(3, kids)
+        kids = [sel, txt, spacer]
         ui.rect(rprops) = sel
         font.measure(mh, "h", ui.doc.style.body())
         map.get(ok(point(4.0 + mh, 3.0)), rprops, ui.rect.position())
@@ -4133,7 +4142,9 @@ ui.field.multiline.view(
             ui.rect.size()
         )
         ui.text(_, "hello world") = txt
-        // scrolled: scroll=1 hides the first line and moves the caret line
+        ui.section(sprops, _) = spacer
+        map.get(ok(size(w1, 6.0 + 14.0)), sprops, ui.section.size())
+        // a pixel scroll offset 17 shows lines 1..3 at their content y
         ui.field.multiline.view(
             tree2
             "a\nb\nc\nd\ne"
@@ -4142,16 +4153,17 @@ ui.field.multiline.view(
             w1
             34.0
             14.0
-            2
+            17.0
             ui.doc.style.body()
             ui.style.field.select()
         )
         ui.section(_, kids2) = tree2
-        list.length(2, kids2)
-        ui.text(tp2, "c") = @list.first(kids2)
-        map.get(ok(point(4.0, 3.0)), tp2, ui.text.position())
-        ui.text(tp3, "d") = @list.at(kids2, 1)
-        map.get(ok(point(4.0, 17.0)), tp3, ui.text.position())
+        // b, c, d text primitives + extent spacer
+        list.length(4, kids2)
+        ui.text(tp2, "b") = @list.first(kids2)
+        map.get(ok(point(4.0, 17.0)), tp2, ui.text.position())
+        ui.text(tp3, "c") = @list.at(kids2, 1)
+        map.get(ok(point(4.0, 31.0)), tp3, ui.text.position())
         // line record selection across a soft wrap yields one rect per line
         ui.field.multiline.view(
             tree3
@@ -4166,7 +4178,9 @@ ui.field.multiline.view(
             ui.style.field.select()
         )
         ui.section(_, kids3) = tree3
-        list.length(6, kids3)
+        // width 30 wraps "aa bb cc" into 3 lines: 3 selection rects +
+        // 3 texts + the extent spacer
+        list.length(7, kids3)
     end
 )
 
@@ -5903,7 +5917,7 @@ ui.input.multiline(
             text.link(ui.input.height())
             " (optional, default three rows / 48 pixels), "
             text.link(ui.input.scroll())
-            " (optional, first visible visual line, default 0), "
+            " (optional, pixel y-offset, default 0), "
             text.link(ui.input.events())
             " (optional -- absent spells captureless-disabled through "
             text.link(ui.input.multiline.style.disabled())
@@ -5917,7 +5931,11 @@ ui.input.multiline(
             text.link(ui.event.text())
             " for paste ingress; the preset strips the walk's capture and stamps "
             text.code("ui.input.events()")
-            " on the outer section exactly as the one-line variants do. Height bands are owned by the caller's height key (default 48 = rows x line height + pads); the test attr pins the variant's tree and bands."
+            " on the outer section exactly as the one-line variants do, while the inner field's walk section carries "
+            text.link(ui.section.scrolling())
+            " so the assembly arms it for the morph's "
+            text.link(ui.morph.scroll())
+            ". Height bands are owned by the caller's height key (default 48 = rows x line height + pads); the test attr pins the variant's tree and bands."
         ])
     ])
     db.schema(ui.input.preset())
@@ -5926,7 +5944,7 @@ ui.input.multiline(
         map.get(ok(w), params, ui.input.width())
         map.get(ok(pos), params, ui.input.position())
         try map.get(ok(h), params, ui.input.height()) then ok() else h = 48.0 end
-        try map.get(ok(scroll), params, ui.input.scroll()) then ok() else scroll = 0 end
+        try map.get(ok(scroll), params, ui.input.scroll()) then ok() else scroll = 0.0 end
         state = [s, c, a]
         ui.section(walk_props, walk_kids)
         = @ui.field.multiline.view(
@@ -6023,13 +6041,15 @@ ui.input.multiline(
                 ui.input.position() => point(0.0, 0.0)
                 ui.input.width() => 120.0
                 ui.input.height() => 62.0
-                ui.input.scroll() => 1
+                ui.input.scroll() => 14.0
                 ui.input.events() => ui.capture({ui.event.key()})
             }
             ["a\nb\nc\nd\ne", 0, 0]
         )
-        ui.section(tprops2, _) = tall
+        ui.section(tprops2, tall_kids) = tall
         map.get(ok(size(120.0, 62.0)), tprops2, ui.section.size())
+        ui.section(tfprops, _) = @list.at(tall_kids, 1)
+        map.get(ok(ui.section.scrolling()), tfprops, ui.section.scrolling())
         // disabled spelling: absent events -> captureless, disabled chrome
         ui.input.multiline(
             off
@@ -6290,15 +6310,15 @@ ui.input.scroll(
     db.id("1bd6839a-4175-4a4b-ba64-389f9ba6e13c")
     db.doc([
         text.para([
-            "The multiline input preset's field-local scroll: the first visible visual line (0-based, absent = top), an optional "
-            text.code("ui.input.*")
-            " params key passed into the multiline layout walk's scroll clamp. The caret-follow arithmetic lives in the owning view's pure edit command over the same walk; no wheel capture, no scrollbar, no generalized inner-scroll vocabulary ("
-            text.link("backlog/18125cab0e0a-inner-scrolling-experience.md", ["#18125cab0e0a"])
-            ")."
+            "The multiline input preset's scroll plumbing key: the pixel y-offset in the field's content space (float, absent = 0), passed into the multiline layout walk. The view reads "
+            text.link(ui.morph.scroll())
+            " at render and passes its y here; the field's section stamps "
+            text.link(ui.section.scrolling())
+            " so the standard machinery wheel gesture commits the same attribute (the caret-follow edit command and the wheel are two writers of one state, ADR-0279)."
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(int())
+    db.attr.type(float())
     db.constraint(db.constraint.one())
 )
 
@@ -7983,14 +8003,18 @@ ui.picker(
             text.link(ui.style.card())
             " through "
             text.link(ui.picker.row_sections())
-            ": a 4-pixel top pad, rows starting at x 10 past the 4x10 mark swatch gutter, labels in "
+            " inside one armed roster section carrying "
+            text.link(ui.section.scrolling())
+            " (fixed card, scrolling roster; no header above the roster, the 4-pixel top pad is roster content): rows start at x 10 past the 4x10 mark swatch gutter, labels in "
             text.link(ui.doc.style.body())
             " and stamped as the row section's tag (ADR-0159). One card-spanning section captures "
             text.code("{pointer.down, click}")
-            "; the handler ignores the top pad, re-runs the rows pipeline, hit-tests with "
+            "; the handler reads "
+            text.link(ui.morph.scroll())
+            " (absent (0.0, 0.0)), adds its y to the release point, ignores content above the 4-pixel top pad, re-runs the rows pipeline, hit-tests with "
             text.link(db.query.row_at())
             " on "
-            text.code("y - 4.0")
+            text.code("y + scroll_y - 4.0")
             ", and executes the pick through "
             text.link(ui.picker.run())
             " -- one stamped transaction that closes the picker and applies the pick command's own batch. With "
@@ -8016,25 +8040,26 @@ ui.picker(
         db.datom(ui.morph.value(morph, subject))
         ui.picker.query(rq, @ui.view.param.of(morph, ui.picker.rows()), subject)
         ui.picker.row_sections(secs, @db.query.run(rq), w, 4.0, morph, subject)
-        list.append(
-            kids
-            [
-                ui.rect({
-                    ui.rect.position() => point(0.0, 0.0)
-                    ui.rect.size() => size(w, h)
-                    ui.rect.style() => ui.style.card()
-                })
-            ]
-            secs
-        )
-        tree = ui.section(
+        roster = ui.section(
             {
                 ui.section.position() => point(0.0, 0.0)
                 ui.section.size() => size(w, h)
-                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.section.scrolling() => ui.section.scrolling()
             }
-            kids
+            secs
         )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+            ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+        }, [
+            ui.rect({
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => ui.style.card()
+            })
+            roster
+        ])
     end
 
     // lint:allow splat-idiom
@@ -8043,14 +8068,16 @@ ui.picker(
             event = ui.event.click(p)
         then
             point(_, y) = p
+            try db.datom(ui.morph.scroll(morph, point(_sx, sy))) then ok() else sy = 0.0 end
+            cy = y + sy
             try
-                y < 4.0
+                cy < 4.0
             then
                 ok()
             else
                 db.datom(ui.morph.value(morph, subject))
                 ui.picker.query(rq, @ui.view.param.of(morph, ui.picker.rows()), subject)
-                db.query.row_at(chosen, @db.query.run(rq), y - 4.0)
+                db.query.row_at(chosen, @db.query.run(rq), cy - 4.0)
                 try
                     ui.view.param.of(spec, morph, ui.picker.select())
                 then
@@ -8090,8 +8117,11 @@ ui.picker(
         ui.section(props, kids) = tree
         map.get(ok(ui.capture(kinds)), props, ui.section.capture())
         test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
-        list.length(3, kids)
-        list.rest(rows, kids)
+        list.length(2, kids)
+        kids = [_card, roster]
+        ui.section(rprops, rows) = roster
+        map.get(ok(ui.section.scrolling()), rprops, ui.section.scrolling())
+        list.length(2, rows)
         ui.section(p1, k1) = @list.first(rows)
         map.get(ok("alpha"), p1, ui.section.tag())
         k1 = [t1]
@@ -8177,6 +8207,36 @@ ui.picker(
         test.fail(picked = m)
         stamps = [st for db.datom(_tx, db.tx.command(), st)]
         test.ok(list.member(ui.screen.select(s, picked), stamps))
+    end
+
+    // lint:allow splat-idiom
+    test("a scrolled roster maps clicks through the morph's stored offset")::
+        test.screen(s, _b, 280.0, 140.0)
+        uuid.now(m)
+        uuid.now(parent)
+        uuid.now(a)
+        uuid.now(b2)
+        db.transact(
+            _
+            [
+                [a, ui.morph.parent(), parent]
+                [a, db.label(), "alpha"]
+                [b2, ui.morph.parent(), parent]
+                [b2, db.label(), "beta"]
+                [m, ui.morph.view(), ui.picker()]
+                [m, ui.morph.value(), parent]
+                [m, ui.morph.position(), point(10.0, 10.0)]
+                [m, ui.morph.size(), size(200.0, 36.0)]
+                [m, ui.morph.parent(), s]
+                [m, ui.picker.rows(), example.query()]
+                [m, ui.picker.select(), example.pick()]
+                [m, ui.morph.scroll(), point(0.0, 14.0)]
+            ]
+        )
+        // viewport y 11 -> content y 25 -> past the 4px pad at row 1
+        test.deliver(m, ui.event.click(point(100.0, 11.0)))
+        test.fail(db.datom(ui.morph.view(m, _)))
+        test.ok(db.datom(db.doc(b2, "picked")))
     end
 )
 
@@ -8418,23 +8478,69 @@ ui.picker.mount(
             text.link("adr/0187-view-as-to-add.md", ["ADR-0187"])
             "). Shared: the presenting screen parent, the cascade position (the screen's origin + 12 + 20 per "
             text.link(ui.picker())
-            " menu already mounted on that screen), the height fit to the completed rows query's row count (8 + 14 each, the query runs at mount -- pure), the "
+            " menu already mounted on that screen), the height fit to the completed rows query's row count (8 + 14 each) capped to the available viewport height (screen height minus the cascaded y, floored at 22) so an oversized roster overflows its own armed section and scrolls in place, the "
             text.link(ui.picker.rows())
             " config assert plus every extra "
             text.code("[attr, value]")
-            " pair in config, and the selection of the picker (retract-carried). Per-consumer: the subject value (what the picker is about), the width, the rows query box, and the config pairs (select, label, mark). One stamped command applies the expansion; the picker is a regular screen window and its rows stay interactive in every mode, so no selection handoff is needed."
+            " pair in config, the selection of the picker (retract-carried), and — when a mark query config is present — a revealed scroll offset computed through "
+            text.link(ui.morph.scroll.reveal())
+            " so the marked row is visible at mount (written to "
+            text.link(ui.morph.scroll())
+            " only when non-zero). Per-consumer: the subject value (what the picker is about), the width, the rows query box, and the config pairs (select, label, mark). One stamped command applies the expansion; the picker is a regular screen window and its rows stay interactive in every mode, so no selection handoff is needed."
         ])
     ])
     db.schema(predicate())
 
+    // lint:allow splat-idiom
     [batch, picker, screen, subject, w, rows, config]::
         db.query.run(row_values, @ui.picker.query(rows, subject))
-        h = 8.0 + 14.0 * @list.length(row_values)
+        list.length(nrows, row_values)
+        h0 = 8.0 + 14.0 * nrows
         ns = [1 for db.datom(ui.morph.parent(em, screen)), db.datom(ui.morph.view(em, ui.picker()))]
         list.length(np, ns)
         db.datom(ui.screen.origin(screen, point(ox, oy)))
         px = ox + 12.0 + 20.0 * np
         py = oy + 12.0 + 20.0 * np
+        // cap the frame height to the viewport budget below the cascade
+        // position so an oversized roster scrolls inside its own frame
+        try
+            db.datom(ui.screen.size(screen, size(_vw, vh)))
+        then
+            avail = vh - py
+            try avail < 22.0 then cap = 22.0 else cap = avail end
+            try h0 > cap then h = cap else h = h0 end
+        else
+            h = h0
+        end
+        // reveal the first marked row at mount through the standard helper
+        marks = [mq for list.member([attr, mq], config), attr = ui.picker.mark()]
+        try
+            list.first(mq, marks)
+        then
+            db.query.run(marked, @ui.picker.query(mq, subject))
+        else
+            marked = []
+        end
+        idxs = [
+            i
+            for
+                range.to(i, 0, nrows)
+                list.at(row, row_values, i)
+                try list.member(row, marked) then ok() else fail() end
+        ]
+        try list.first(mi, idxs) then ok() else mi = -1 end
+        try
+            mi >= 0
+        then
+            top = 4.0 + 14.0 * mi
+            bottom = top + 14.0
+            ui.morph.scroll.reveal(ry, 0.0, top, bottom, h)
+            raw_max = 4.0 + 14.0 * nrows - h
+            try raw_max < 0.0 then maxs = 0.0 else maxs = raw_max end
+            try ry < 0.0 then sy = 0.0 or ry > maxs then sy = maxs else sy = ry end
+        else
+            sy = 0.0
+        end
         config_moves = [[db.op.assert(), picker, attr, val] for [attr, val] = @list.member(config)]
         datoms = [
             [db.op.assert(), picker, ui.morph.value(), subject]
@@ -8444,7 +8550,15 @@ ui.picker.mount(
             [db.op.assert(), picker, ui.morph.size(), size(w, h)]
             [db.op.assert(), picker, ui.picker.rows(), rows]
         ]
-        list.append(all, datoms, config_moves)
+        list.append(with_config, datoms, config_moves)
+        try
+            sy > 0.0
+        then
+            scroll_moves = [[db.op.assert(), picker, ui.morph.scroll(), point(0.0, sy)]]
+        else
+            scroll_moves = []
+        end
+        list.append(all, with_config, scroll_moves)
         try
             db.datom(ui.screen.selected(screen, old))
         then
@@ -8506,6 +8620,42 @@ ui.picker.mount(
         test.eq(p2x, p1x + 20.0)
         test.eq(p2y, p1y + 20.0)
         test.ok(db.datom(ui.screen.selected(s, m2)))
+    end
+
+    // lint:allow splat-idiom
+    test("an overflowing roster caps to the viewport budget")::
+        test.screen(s, _b, 280.0, 60.0)
+        uuid.now(parent)
+        uuid.now(m)
+        uuid.now(c1)
+        uuid.now(c2)
+        uuid.now(c3)
+        uuid.now(c4)
+        uuid.now(c5)
+        db.transact(
+            _
+            [
+                [c1, ui.morph.parent(), parent]
+                [c2, ui.morph.parent(), parent]
+                [c3, ui.morph.parent(), parent]
+                [c4, ui.morph.parent(), parent]
+                [c5, ui.morph.parent(), parent]
+            ]
+        )
+        config = []
+        db.command.commit(
+            _
+            example.pick()
+            @ui.picker.mount(m, s, parent, 200.0, example.query(), config)
+        )
+        // 5 rows fit at 78px, but only 48px remain below the cascade y 12
+        test.ok(db.datom(ui.morph.size(m, size(200.0, 48.0))))
+        db.datom(ui.view.render(ui.picker(), rclause))
+        apply([tree, m], rclause)
+        ui.section(_, [_, roster]) = tree
+        ui.section(rprops, rkids) = roster
+        map.get(ok(ui.section.scrolling()), rprops, ui.section.scrolling())
+        list.length(5, rkids)
     end
 )
 

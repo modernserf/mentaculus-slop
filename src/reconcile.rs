@@ -503,10 +503,7 @@ fn is_section(m: &Machine, v: &Value) -> Result<bool, String> {
 }
 
 impl<'m> Resolver<'m> {
-    fn new(
-        m: &'m Machine,
-        scroll: &'m HashMap<Vec<usize>, crate::render::scene::Scroll>,
-    ) -> Self {
+    fn new(m: &'m Machine, scroll: &'m HashMap<Vec<usize>, crate::render::scene::Scroll>) -> Self {
         Self {
             m,
             res: HashMap::new(),

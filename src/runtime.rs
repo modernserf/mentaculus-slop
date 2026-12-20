@@ -2969,10 +2969,7 @@ fn add_capture_kind(
         _ => {
             let mut set = im::OrdMap::new();
             set.insert(kind_box, None);
-            Ok(Some(Value::box_(
-                ids.ui_capture,
-                vec![Value::map(set)],
-            )))
+            Ok(Some(Value::box_(ids.ui_capture, vec![Value::map(set)])))
         }
     }
 }
@@ -3168,7 +3165,10 @@ fn scroll_thumb_section(
     let thumb_h = (track_h * track_h / extent_h).clamp(0.0, track_h);
     let raw_top = (offset.1.max(0.0) / extent_h * track_h).clamp(0.0, (track_h - thumb_h).max(0.0));
     let mut props = PropBuilder::new();
-    props.set(ids.sec_position, geometry(ids.point, px + fw + s, py + armed.position.1));
+    props.set(
+        ids.sec_position,
+        geometry(ids.point, px + fw + s, py + armed.position.1),
+    );
     props.set(ids.sec_size, geometry(ids.size, d, track_h));
     let mut rect = PropBuilder::new();
     rect.set(ids.rect_position, geometry(ids.point, 0.0, raw_top));
@@ -3513,9 +3513,7 @@ fn assemble_morph_frame(
     // L band, whenever an armed section overflows vertically.
     if let Some(a) = armed.iter().find(|a| a.overflow_y) {
         let tone = ctx.selected == Some(morph);
-        if let Some(thumb) =
-            scroll_thumb_section(ids, a, (px, py, w, h), (sox, soy), tone)
-        {
+        if let Some(thumb) = scroll_thumb_section(ids, a, (px, py, w, h), (sox, soy), tone) {
             children.push(thumb);
             table.push(None, false, None);
         }
@@ -5422,7 +5420,8 @@ mod driver_tests {
         comp.apply_log(d.log());
         assert!(comp.take_warnings().is_empty(), "clean paint");
         let frame = d.frame_of[&morph];
-        let armed = comp.section(frame).expect("frame").children[0];
+        let view_root = comp.section(frame).expect("frame").children[0];
+        let armed = comp.section(view_root).expect("view root").children[0];
         let scroll = comp
             .section(armed)
             .expect("armed section")
@@ -5442,7 +5441,10 @@ mod driver_tests {
         // + ring stroke, width the shadow outset, beside the armed viewport.
         let plane = d.board_plane_id().expect("plane");
         let plane_kids = comp.section(plane).expect("plane").children.clone();
-        let pos = plane_kids.iter().position(|id| *id == frame).expect("frame in plane");
+        let pos = plane_kids
+            .iter()
+            .position(|id| *id == frame)
+            .expect("frame in plane");
         let thumb_id = plane_kids[pos + 1];
         let thumb_sec = comp.section(thumb_id).expect("thumb sibling");
         assert_eq!(thumb_sec.position, render::Point::new(154.0, 40.0));
@@ -5467,7 +5469,9 @@ mod driver_tests {
         let events = comp.take_events();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].section, armed);
-        d.deliver(&events[0]).expect("delivery").delivered_or_panic();
+        d.deliver(&events[0])
+            .expect("delivery")
+            .delivered_or_panic();
         let ids = Ids::resolve(&d.machine).expect("ids");
         let stored = d
             .machine
@@ -5502,7 +5506,86 @@ mod driver_tests {
         })
         .expect("delivery")
         .delivered_or_panic();
-        assert_eq!(d.machine.db.tx_order().len(), txs_before, "no-op suppressed");
+        assert_eq!(
+            d.machine.db.tx_order().len(),
+            txs_before,
+            "no-op suppressed"
+        );
+    }
+
+    #[test]
+    fn scroll_thumb_tone_follows_selection_in_select_mode() {
+        // ADR-0280: the thumb uses the bar's tint/tone split (tone when the
+        // morph is selected), paints in select mode as well as browse, and
+        // remains capture-nothing beside the ring.
+        let mut d = driver();
+        let seed = fixture_entities(&d.machine).expect("fixture entities");
+        let morph = add_morph(
+            &mut d,
+            "fixture.board",
+            "fixture.scroll.view",
+            "x",
+            30.0,
+            40.0,
+            120.0,
+            40.0,
+        );
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        d.machine
+            .transact(
+                vec![
+                    (
+                        crate::db::Op::Assert,
+                        seed.screen,
+                        ids.screen_mode,
+                        Value::box_(ids.mode_select, Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        seed.screen,
+                        ids.screen_selected,
+                        Value::box_(morph, Vec::new()),
+                    ),
+                ],
+                Value::string("select the scroll fixture".into()),
+            )
+            .expect("select commits");
+        d.render().expect("warm render");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let frame = d.frame_of[&morph];
+        let plane = d.board_plane_id().expect("plane");
+        let plane_kids = comp.section(plane).expect("plane").children.clone();
+        let frame_pos = plane_kids
+            .iter()
+            .position(|id| *id == frame)
+            .expect("frame in plane");
+        // frame is followed by the ring and then the thumb sibling
+        let mut thumb_id = 0;
+        for id in &plane_kids[frame_pos + 1..] {
+            let s = comp.section(*id).expect("sibling");
+            if s.position == render::Point::new(154.0, 40.0)
+                && s.size == render::Size::new(4.0, 40.0)
+            {
+                thumb_id = *id;
+                assert!(
+                    s.capture.is_empty(),
+                    "thumb captures nothing in select mode"
+                );
+                break;
+            }
+        }
+        assert_ne!(thumb_id, 0, "the thumb sibling emits in select mode");
+        let tone_id = d
+            .reconciler
+            .resource_id(ids.bar_tone)
+            .expect("bar tone resource");
+        match &comp.section_ops(thumb_id).expect("thumb draw")[0] {
+            render::DrawOp::Rect { style, .. } => {
+                assert_eq!(*style, tone_id, "selected thumb takes the bar's tone");
+            }
+            other => panic!("expected thumb rect, got {other:?}"),
+        }
     }
 
     #[test]
@@ -5525,7 +5608,8 @@ mod driver_tests {
         let mut comp = Compositor::new();
         comp.apply_log(d.log());
         let frame = d.frame_of[&fitted];
-        let armed = comp.section(frame).expect("frame").children[0];
+        let view_root = comp.section(frame).expect("frame").children[0];
+        let armed = comp.section(view_root).expect("view root").children[0];
         assert!(comp.section(armed).expect("armed").scroll.is_some());
         assert!(
             !comp

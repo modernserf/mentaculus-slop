@@ -4183,15 +4183,19 @@ string.editor(
             text.link(string.editor.submit())
             " is Commit (the draft becomes the morph's value, the draft state disposed), and "
             text.link(string.editor.reset())
-            " disposes the draft without touching the subject. There is no rejection branch: a string is always a valid string value. Params: buffer, caret, anchor, scroll, column."
+            " disposes the draft without touching the subject. There is no rejection branch: a string is always a valid string value. Params: buffer, caret, anchor, column; the scroll state is the standard "
+            text.link(ui.morph.scroll())
+            " attribute on the morph (absent reads (0.0, 0.0), pixel y in the field content space)."
         ])
         text.para([
             "Enter inserts a newline (not a submit -- Commit is the inspector's gesture); paste arrives through "
             text.link(ui.event.text())
-            " and normalizes CRLF/CR to LF. The field-local scroll is "
-            text.link(string.editor.scroll())
-            ", owned as a declared param and caret-followed in the pure edit command over the shared wrap walk -- no wheel capture and no scrollbar (standard inner scrolling is "
-            text.link("backlog/18125cab0e0a-inner-scrolling-experience.md", ["#18125cab0e0a"])
+            " and normalizes CRLF/CR to LF. Scroll is the standard "
+            text.link(ui.morph.scroll())
+            " pixel y-offset: the view reads it at render and passes it through "
+            text.link(ui.input.scroll())
+            ", the multiline walk translates by it, and the wheel and the edit command's caret-follow write the same attribute (two writers, one state; the field's section is armed by "
+            text.link(ui.input.multiline())
             "). The preferred x for vertical navigation is "
             text.link(string.editor.column())
             "."
@@ -4202,7 +4206,6 @@ string.editor(
     ui.view.param(ui.view.param(string.editor.buffer()))
     ui.view.param(ui.view.param(string.editor.caret(), 0))
     ui.view.param(ui.view.param(string.editor.anchor(), 0))
-    ui.view.param(ui.view.param(string.editor.scroll(), 0))
     ui.view.param(ui.view.param(string.editor.column()))
 
     // lint:allow splat-idiom
@@ -4211,7 +4214,7 @@ string.editor(
         string.editor.text(s, morph)
         ui.view.param.of(c, morph, string.editor.caret())
         ui.view.param.of(a, morph, string.editor.anchor())
-        ui.view.param.of(sc, morph, string.editor.scroll())
+        try db.datom(ui.morph.scroll(morph, point(_sx, sc))) then ok() else sc = 0.0 end
         ui.input.multiline(
             tree
             {
@@ -4238,7 +4241,7 @@ string.editor(
         string.editor.text(s, morph)
         ui.view.param.of(c, morph, string.editor.caret())
         ui.view.param.of(a, morph, string.editor.anchor())
-        ui.view.param.of(sc, morph, string.editor.scroll())
+        try db.datom(ui.morph.scroll(morph, point(_sx2, sc))) then ok() else sc = 0.0 end
         try
             db.datom(string.editor.column(morph, colx))
         then
@@ -4377,9 +4380,9 @@ string.editor(
         test.ok(db.datom(ui.morph.value(m, "hi!\na\nb")))
         test.fail(db.datom(string.editor.buffer(m, _)))
         test.fail(db.datom(string.editor.caret(m, _)))
-        test.fail(db.datom(string.editor.scroll(m, _)))
+        test.fail(db.datom(ui.morph.scroll(m, _)))
         // reset
-        db.command.execute(_, string.editor.edit(m, "draft", 5, 5, 0, fail()))
+        db.command.execute(_, string.editor.edit(m, "draft", 5, 5, 0.0, fail()))
         apply([cmd2, m, ui.event.click(point(20.0, 20.0), "reset")], hclause)
         test.eq(cmd2, string.editor.reset(m))
         db.command.execute(_, cmd2)
@@ -4404,13 +4407,13 @@ string.editor(
                 "one two three four five six seven eight nine ten"
                 nval
                 nval
-                0
+                0.0
                 fail()
             )
         )
         test.deliver(m2, ui.event.key("x", {}))
-        db.datom(string.editor.scroll(m2, sc2))
-        test.ok(sc2 > 0)
+        db.datom(ui.morph.scroll(m2, point(_scx, sc2)))
+        test.ok(sc2 > 0.0)
         // the registry declares the view for string values
         test.ok(db.datom(ui.view.of(string.editor(), string())))
     end
@@ -4481,7 +4484,11 @@ string.editor.edit(
         text.para([
             "One edit gesture's state update: "
             text.code("string.editor.edit(morph, buffer, caret, anchor, scroll, column)")
-            " retracts whatever draft params the morph carries and asserts the new ones -- the explicit-retraction discipline and no-op suppression are in the batch. Column is "
+            " retracts whatever draft params the morph carries and asserts the new ones -- the explicit-retraction discipline and no-op suppression are in the batch. The scroll argument is the revealed pixel y-offset written retract-carried to the morph's standard "
+            text.link(ui.morph.scroll())
+            " attribute as "
+            text.code("point(0.0, scroll)")
+            ". Column is "
             text.code("ok(x)")
             " to store the preferred x or "
             text.code("fail()")
@@ -4491,14 +4498,14 @@ string.editor.edit(
         ])
     ])
     db.schema(db.command())
-    db.shape([ui.morph(), string(), int(), int(), int(), value()])
+    db.shape([ui.morph(), string(), int(), int(), float(), value()])
 
     // lint:allow splat-idiom
     db.command.batch(batch, morph, buffer, caret, anchor, scroll, column)::
         string.editor.param.moves(bm, morph, string.editor.buffer(), buffer)
         string.editor.param.moves(cm, morph, string.editor.caret(), caret)
         string.editor.param.moves(am, morph, string.editor.anchor(), anchor)
-        string.editor.param.moves(sm, morph, string.editor.scroll(), scroll)
+        string.editor.param.moves(sm, morph, ui.morph.scroll(), point(0.0, scroll))
         try
             column = ok(x)
         then
@@ -4514,22 +4521,22 @@ string.editor.edit(
 
     test()::
         uuid.now(e)
-        db.command.execute(_, string.editor.edit(e, "hi", 2, 2, 0, fail()))
+        db.command.execute(_, string.editor.edit(e, "hi", 2, 2, 0.0, fail()))
         test.ok(db.datom(string.editor.buffer(e, "hi")))
         db.datom(string.editor.caret(e, c))
         test.eq(2, c)
         db.datom(string.editor.anchor(e, a))
         test.eq(2, a)
         test.fail(db.datom(string.editor.column(e, _)))
-        db.command.execute(_, string.editor.edit(e, "hi", 2, 2, 1, ok(12.0)))
-        test.ok(db.datom(string.editor.scroll(e, 1)))
+        db.command.execute(_, string.editor.edit(e, "hi", 2, 2, 14.0, ok(12.0)))
+        test.ok(db.datom(ui.morph.scroll(e, point(0.0, 14.0))))
         db.datom(string.editor.column(e, cx))
         test.eq(12.0, cx)
         db.datom(db.command.batch(string.editor.edit(), clause))
-        apply([batch, e, "hi", 2, 2, 1, ok(12.0)], clause)
-        test.eq([], batch)
+        apply([batch, e, "hi", 2, 2, 14.0, ok(12.0)], clause)
+        test.eq(batch, [])
         // fail() column retracts the stored preferred x
-        db.command.execute(_, string.editor.edit(e, "hi", 2, 2, 1, fail()))
+        db.command.execute(_, string.editor.edit(e, "hi", 2, 2, 14.0, fail()))
         test.fail(db.datom(string.editor.column(e, _)))
     end
 )
@@ -4621,7 +4628,9 @@ string.editor.reset(
         text.para([
             "The string editor's Reset command: "
             text.code("string.editor.reset(morph)")
-            " disposes the draft params -- buffer, caret, anchor, scroll, column -- without touching the morph's "
+            " disposes the draft params -- buffer, caret, anchor, column -- and retracts the standard "
+            text.link(ui.morph.scroll())
+            " attribute without touching the morph's "
             text.link(ui.morph.value())
             "; the next render re-derives the buffer from the subject at the top. An already-clean editor expands to the empty batch (no-op suppression)."
         ])
@@ -4634,7 +4643,7 @@ string.editor.reset(
         string.editor.param.dispose(bm, morph, string.editor.buffer())
         string.editor.param.dispose(cm, morph, string.editor.caret())
         string.editor.param.dispose(am, morph, string.editor.anchor())
-        string.editor.param.dispose(sm, morph, string.editor.scroll())
+        string.editor.param.dispose(sm, morph, ui.morph.scroll())
         string.editor.param.dispose(colm, morph, string.editor.column())
         list.append(t1, bm, cm)
         list.append(t2, t1, am)
@@ -4646,31 +4655,18 @@ string.editor.reset(
     test()::
         uuid.now(e)
         db.transact(_, [[e, ui.morph.value(), "subject"]])
-        db.command.execute(_, string.editor.edit(e, "draft", 3, 1, 2, ok(9.0)))
+        db.command.execute(_, string.editor.edit(e, "draft", 3, 1, 28.0, ok(9.0)))
         db.command.execute(_, string.editor.reset(e))
         test.ok(db.datom(ui.morph.value(e, "subject")))
         test.fail(db.datom(string.editor.buffer(e, _)))
         test.fail(db.datom(string.editor.caret(e, _)))
         test.fail(db.datom(string.editor.anchor(e, _)))
-        test.fail(db.datom(string.editor.scroll(e, _)))
+        test.fail(db.datom(ui.morph.scroll(e, _)))
         test.fail(db.datom(string.editor.column(e, _)))
         db.datom(db.command.batch(string.editor.reset(), clause))
         apply([batch, e], clause)
         test.eq([], batch)
     end
-)
-
-// Refs: adr-0248-the-string-editor.md (ADR-0248)
-string.editor.scroll(
-    db.id("bd39088f-a86b-4535-a19b-1fbc642a3fd0")
-    db.doc([
-        text.para([
-            "The string editor's field-local scroll: the first visible visual line (0-based; declared with the constant default 0). Passed into the multiline layout walk and written by the edit command's caret-follow arithmetic over the same wrap walk; Commit and Reset dispose it so the next render starts at the top."
-        ])
-    ])
-    db.schema(db.attr())
-    db.attr.type(int())
-    db.constraint(db.constraint.one())
 )
 
 // Refs: adr-0248-the-string-editor.md (ADR-0248)
@@ -4682,7 +4678,9 @@ string.editor.submit(
             text.code("string.editor.submit(morph)")
             " writes the buffer string to the morph's "
             text.link(ui.morph.value())
-            " retract-carried and disposes every draft param (buffer, caret, anchor, scroll, column). There is no rejection branch -- any string is a valid string value; a same-value write and a clean editor expand to nothing beyond the disposal moves."
+            " retract-carried and disposes every draft param (buffer, caret, anchor, column) plus the standard "
+            text.link(ui.morph.scroll())
+            " attribute (reopening at the top). There is no rejection branch -- any string is a valid string value; a same-value write and a clean editor expand to nothing beyond the disposal moves."
         ])
     ])
     db.schema(db.command())
@@ -4710,7 +4708,7 @@ string.editor.submit(
         string.editor.param.dispose(bm, morph, string.editor.buffer())
         string.editor.param.dispose(cm, morph, string.editor.caret())
         string.editor.param.dispose(am, morph, string.editor.anchor())
-        string.editor.param.dispose(sm, morph, string.editor.scroll())
+        string.editor.param.dispose(sm, morph, ui.morph.scroll())
         string.editor.param.dispose(colm, morph, string.editor.column())
         list.append(t1, vm, bm)
         list.append(t2, t1, cm)
@@ -4723,13 +4721,13 @@ string.editor.submit(
         uuid.now(e)
         db.transact(_, [[e, ui.morph.value(), "old"]])
         // same-value commit: no value move, disposal only
-        db.command.execute(_, string.editor.edit(e, "new", 3, 0, 1, ok(4.0)))
+        db.command.execute(_, string.editor.edit(e, "new", 3, 0, 14.0, ok(4.0)))
         db.command.execute(_, string.editor.submit(e))
         test.ok(db.datom(ui.morph.value(e, "new")))
         test.fail(db.datom(string.editor.buffer(e, _)))
         test.fail(db.datom(string.editor.caret(e, _)))
         test.fail(db.datom(string.editor.anchor(e, _)))
-        test.fail(db.datom(string.editor.scroll(e, _)))
+        test.fail(db.datom(ui.morph.scroll(e, _)))
         test.fail(db.datom(string.editor.column(e, _)))
         // a clean editor's commit is the empty batch
         db.datom(db.command.batch(string.editor.submit(), clause))

@@ -1393,6 +1393,7 @@ canvas.addEventListener(
     if (routed && comp.scrollSection(routed)) {
       const line0 = e.deltaMode === 1 ? 16 : 1;
       if (morphScroll.anchor !== routed || !morphScroll.base) {
+        if (morphScroll.anchor) comp.paintScroll(morphScroll.anchor, 0, 0);
         morphScroll.anchor = routed;
         morphScroll.base = {
           x: comp.scrollOffsetX(routed),

@@ -319,6 +319,9 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0277 — The tear-off landing policy — screen-parented default, decline falls through to the screen spawn, `ui.morph.spawn`'s parent union](adr/0277-the-tear-off-landing-policy.md)
 - [0278 — The tear-off sizing policy — `ui.view.tear.size`, per-stamp override, bounds fallback, and the ghost-grow anchor](adr/0278-the-tear-off-sizing-policy.md)
 - [0279 — The morph scroll offset — the scrolling section, machinery's wheel commit, and the virtualizing read](adr/0279-the-morph-scroll-offset.md)
+- [0280 — The scroll thumb — bar-style reuse and the shadow L's right band](adr/0280-the-scroll-thumb.md)
+- [0281 — Wheel plumbing and extent measurement — assembly-time bounding walk, wire scroll state, and the settle commit](adr/0281-wheel-plumbing-and-extent.md)
+- [0282 — The picker roster under the standard scroll — no header, viewport-capped mount, and marked-row reveal](adr/0282-the-picker-roster.md)
 
 ## Backlog
 

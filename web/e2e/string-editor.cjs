@@ -110,6 +110,21 @@ const {
     const scrolled = await waitForCanvasChange(page, pasted);
     check(state, 'string editor: arrow navigation scrolls the caret into view', true);
 
+    // Wheel over the overflowing field scrolls the field itself (ADR-0279):
+    // provisional paint per tick, one scrolled commit on settle.
+    const beforeWheel = await deltas(page);
+    const wheelX = box.x + (hit.x + hit.w / 2) * scale;
+    const wheelY = box.y + (hit.y + hit.h / 2) * scale;
+    await page.mouse.move(wheelX, wheelY);
+    await page.mouse.wheel(0, -28);
+    await waitForDeltasGE(page, beforeWheel + 1);
+    const wheelScrolled = await waitForCanvasChange(page, scrolled);
+    check(
+      state,
+      'string editor: wheel scrolls the overflowing field in place',
+      !!wheelScrolled,
+    );
+
     // Select the morph so the inspector extension mounts Commit/Reset, then
     // commit and check the peer converges by replay.
     await clickTag(page, 'select', 'demo.morph.chrome');

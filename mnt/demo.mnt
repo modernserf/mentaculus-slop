@@ -1411,10 +1411,15 @@ demo.morph.new.open(
         // (ADR-0232's geometry check, re-verified at nine rows once the
         // clock constructor landed -- a number, not a redesign)
         db.datom(ui.morph.size(m, size(w, h)))
+        db.datom(ui.morph.position(m, point(_px0, py0)))
+        db.datom(ui.screen.size(s, size(_sw0, sh0)))
         demo.create.constructors(cands)
         test.eq(9, @list.length(cands))
-        h = 8.0 + 14.0 * @list.length(cands)
-        test.eq(134.0, h)
+        h0 = 8.0 + 14.0 * @list.length(cands)
+        avail0 = sh0 - py0
+        try avail0 < 22.0 then cap0 = 22.0 else cap0 = avail0 end
+        try h0 > cap0 then h = cap0 else h = h0 end
+        test.eq(128.0, h)
         test.eq(200.0, w)
         // a second mount cascades and coexists -- the button is just a
         // button, not a toggle
@@ -6009,11 +6014,16 @@ demo.morph.view.as(
         test.ok(db.datom(ui.picker.mark(pk, demo.view.mark())))
         test.ok(db.datom(ui.screen.selected(s, pk)))
         test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
-        // the size fits the registry: the card's 8-pixel pad over one
-        // 14-pixel band per fitting view
+        // the size fits the rows, capped to the viewport budget below the
+        // cascade position (screen height minus the cascaded y)
         db.datom(ui.morph.size(pk, size(_w, h)))
+        db.datom(ui.morph.position(pk, point(_px, py)))
+        db.datom(ui.screen.size(s, size(_sw, sh)))
         db.query.run(cands, demo.view.query(target))
-        h = 8.0 + 14.0 * @list.length(cands)
+        h0 = 8.0 + 14.0 * @list.length(cands)
+        avail = sh - py
+        try avail < 22.0 then cap = 22.0 else cap = avail end
+        try h0 > cap then h = cap else h = h0 end
     end
 
     // lint:allow splat-idiom
@@ -6032,12 +6042,13 @@ demo.morph.view.as(
         db.command.execute(_, demo.morph.view.as(target, pk))
         db.datom(ui.view.render(ui.picker(), rclause))
         apply([tree, pk], rclause)
-        ui.section(_, kids) = tree
+        ui.section(_, [_, roster]) = tree
+        ui.section(_, kids) = roster
         db.query.run(cands, demo.view.query(target))
         list.length(nk, kids)
-        test.eq(@list.length(cands) + 1, nk)
+        test.eq(@list.length(cands), nk)
         demo.view.label(fname, @list.first(cands))
-        list.first(first_sec, @list.rest(kids))
+        list.first(first_sec, kids)
         ui.section(_, row_kids) = first_sec
         try
             list.length(2, row_kids)
@@ -6439,9 +6450,12 @@ demo.history.open(
         map.get(ok(capture), props, ui.section.capture())
         ui.capture(kinds) = capture
         test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
-        // the card rect paints first, then one row per stack entry
-        list.length(3, kids)
-        list.rest(after_card, kids)
+        // the card rect paints first, then the armed roster with one row
+        // per stack entry
+        list.length(2, kids)
+        kids = [_card, roster]
+        ui.section(_, after_card) = roster
+        list.length(2, after_card)
         ui.section(_, rkids) = @list.first(after_card)
         rkids = [text_el]
         ui.text(_, "?") = text_el
@@ -15860,11 +15874,12 @@ demo.slideshow.picker.open(
         db.command.execute(_, demo.slideshow.picker.open(anchor, show, menu))
         db.datom(ui.view.render(ui.picker(), rclause))
         apply([tree, menu], rclause)
-        ui.section(_, kids) = tree
+        ui.section(_, [_, roster]) = tree
+        ui.section(_, kids) = roster
         list.length(nk, kids)
         nc = @list.length([x for db.datom(x, db.schema(), ui.board()), db.datom(db.label(x, _))])
         - 1
-        test.eq(nc + 1, nk)
+        test.eq(nc, nk)
     end
 )
 

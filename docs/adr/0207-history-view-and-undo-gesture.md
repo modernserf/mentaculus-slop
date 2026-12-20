@@ -27,3 +27,7 @@ ADR-0068 made the stamped-command walk queryable and ADR-0150 opened the demo's 
 ## Amendment (2026-12-16, inspector undo button)
 
 The history view gets its demo wiring after all: the inspector's create row gains an **undo** button (`demo.inspector.create_row`, right column x 84–124, always enabled) whose dispatch mounts `db.tx.history.view` showing `db.tx.history()` screen-parented at the top-left, `size(240.0, 140.0)` — ten 14-pixel row bands — selected with the `ui.screen.mode` handoff riding (`demo.history.view.open`). Decision 5's "no demo wiring or goldens" is amended accordingly: the chrome change re-blesses the two screen goldens only. Find collapses to the middle column (x 46–82, 36 wide) beside new, per the ADR-0148 amendment below.
+
+## Amendment (2026-12-20, standard morph scroll virtualization)
+
+[ADR-0279](0279-the-morph-scroll-offset.md) (with [ADR-0281](0281-wheel-plumbing-and-extent.md) and [ADR-0282](0282-the-picker-roster.md)) supersedes the 2026-12-16 newest-rows-only amendment. `db.tx.history.view` reads `ui.morph.scroll` and renders only the rows whose 14-pixel bands intersect the offset window, under a fixed card with one armed roster section and an empty extent child spanning `14 · rows` so any row is scrollable; the stored query and full newest-first ordering are unchanged. Untagged clicks map `y + scroll_y` into `db.query.row_at`; tagged row clicks still use the rendered anchor tag. Render cost is bounded by the visible window regardless of log length.

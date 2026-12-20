@@ -6705,7 +6705,7 @@ db.tx.history.label(
     end
 )
 
-// Refs: adr-0207-history-view-and-undo-gesture.md (ADR-0207)
+// Refs: adr-0207-history-view-and-undo-gesture.md (ADR-0207); adr-0279-the-morph-scroll-offset.md (ADR-0279)
 db.tx.history.view(
     db.id("f08dffed-248f-4c61-9828-cff05b8f3543")
     db.doc([
@@ -6716,11 +6716,15 @@ db.tx.history.view(
             text.code("db.tx.history()")
             ". Render: the stored query runs through "
             text.link(db.query.run())
-            ", only the newest rows fitting the morph height ("
-            text.code("floor(h / 14.0)")
-            " at the 14-logical-pixel body band) are laid out newest-first, each labeled by "
+            " newest-first, and the view reads "
+            text.link(ui.morph.scroll())
+            " (absent (0.0, 0.0)) to lay only the rows in the offset window as one 14-logical-pixel band per row under a fixed full-bleed card — the roster section carries "
+            text.link(ui.section.scrolling())
+            " and an empty extent child spanning the full list height "
+            text.code("14 · rows")
+            " so any row is reachable by scrolling (virtualized rendering: the log's length is no longer taxed at render). Each row is labeled by "
             text.link(db.tx.history.label())
-            " (aggregate intent and effect summary), under a full-bleed card with one capturing section. Each row captures "
+            " (aggregate intent and effect summary), captures "
             text.code("{pointer.down, click}")
             ", stamps its anchor's uuid string as its tag, and carries the cell preset's pressed chrome so the grabbed row inverts while pressed (ADR-0139). Handle: a tagged row click parses the rendered anchor directly and executes "
             text.link(db.tx.undo.group())
@@ -6728,7 +6732,7 @@ db.tx.history.view(
             text.code("db.tx.undo(tx)")
             " for an ungrouped row in one gesture (ADR-0207, ADR-0267); an untagged click falls back to re-running the query and "
             text.link(db.query.row_at())
-            " over the release point. The tag keeps the click aimed at the painted row even when a crossing selection transaction lands before the click delivery. The no-op veto is silent (nothing commits, the handler succeeds), a conflicted undo throws "
+            " over the release point translated by the morph's stored scroll y. The tag keeps the click aimed at the painted row even when a crossing selection transaction lands before the click delivery. The no-op veto is silent (nothing commits, the handler succeeds), a conflicted undo throws "
             text.code("db.error.constraint")
             " at the boundary for v1 (explicit resolution lives on "
             text.link(db.tx.undo.group.resolve())
@@ -6743,14 +6747,20 @@ db.tx.history.view(
     // lint:allow splat-idiom
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(q)])
-        list.reverse(rows1, @db.query.run(q))
-        float.floor(cap, h / 14.0)
-        list.collect(rows, [tx]:: range.to(i, 0, cap), list.at(tx, rows1, i) end)
-        list.length(n, rows)
+        list.reverse(rows, @db.query.run(q))
+        list.length(nrows, rows)
+        try db.datom(ui.morph.scroll(morph, point(_sx, sy))) then ok() else sy = 0.0 end
+        // visible window: row bands are [14*i, 14*(i+1)) in content space
+        float.floor(q0, sy / 14.0)
+        try q0 < 0 then first = 0 or q0 > nrows then first = nrows else first = q0 end
+        float.floor(q1, (sy + h) / 14.0)
+        try 14.0 * q1 < sy + h then e0 = q1 + 1 else e0 = q1 end
+        try e0 > nrows then last = nrows else last = e0 end
+        try last < first then last = first else ok() end
         list.collect(
             secs
             [sec]::
-                range.to(i, 0, n)
+                range.to(i, first, last)
                 tx = @list.at(rows, i)
                 db.tx.history.label(s, tx)
                 uuid.format(tag, tx)
@@ -6778,25 +6788,31 @@ db.tx.history.view(
                 ])
             end
         )
-        list.append(
-            kids
-            [
-                ui.rect({
-                    ui.rect.position() => point(0.0, 0.0)
-                    ui.rect.size() => size(w, h)
-                    ui.rect.style() => ui.style.card()
-                })
-            ]
-            secs
-        )
-        tree = ui.section(
+        spacer = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, 14.0 * nrows)
+        }, [])
+        list.append(roster_kids, secs, [spacer])
+        roster = ui.section(
             {
                 ui.section.position() => point(0.0, 0.0)
                 ui.section.size() => size(w, h)
-                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.section.scrolling() => ui.section.scrolling()
             }
-            kids
+            roster_kids
         )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+            ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+        }, [
+            ui.rect({
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => ui.style.card()
+            })
+            roster
+        ])
     end
 
     // lint:allow splat-idiom
@@ -6810,11 +6826,10 @@ db.tx.history.view(
             else
                 event = ui.event.click(pt)
                 point(_, y) = pt
-                db.pull(morph, [ui.morph.size(size(_w, h)), ui.morph.value(q)])
-                list.reverse(rows1, @db.query.run(q))
-                float.floor(cap, h / 14.0)
-                list.collect(rows, [tx]:: range.to(i, 0, cap), list.at(tx, rows1, i) end)
-                db.query.row_at(tx, rows, y)
+                db.datom(ui.morph.value(morph, q))
+                list.reverse(rows, @db.query.run(q))
+                try db.datom(ui.morph.scroll(morph, point(_sx, sy))) then ok() else sy = 0.0 end
+                db.query.row_at(tx, rows, y + sy)
             end
         then
             try
@@ -6857,10 +6872,13 @@ db.tx.history.view(
         ui.section(props, kids) = tree
         map.get(ok(ui.capture(kinds)), props, ui.section.capture())
         test.eq({ui.event.pointer.down(), ui.event.click()}, kinds)
-        // one card rect + one row per stamped transaction; newest first
+        kids = [_card, roster]
+        ui.section(rprops, roster_kids) = roster
+        map.get(ok(ui.section.scrolling()), rprops, ui.section.scrolling())
+        // one row per stamped transaction plus the extent spacer; newest first
         list.reverse(rows_new, @db.query.run(db.tx.history()))
         list.length(nrows, rows_new)
-        test.eq(nrows + 1, @list.length(kids))
+        test.eq(nrows + 1, @list.length(roster_kids))
         // clicking tx1's row undoes it, keeping the later tx2 write live
         y1 = 14.0 * @list.index(tx1, rows_new) + 7.0
         test.deliver(m, ui.event.click(point(10.0, y1)))
@@ -6899,7 +6917,9 @@ db.tx.history.view(
         db.datom(ui.view.render(db.tx.history.view(), rclause))
         apply([tree, m], rclause)
         ui.section(_props, kids) = tree
-        kids = [_card, row1, _row2]
+        kids = [_card, roster]
+        ui.section(_rprops, rkids_all) = roster
+        rkids_all = [row1, _row2, _spacer]
         ui.section(rprops, rkids) = row1
         map.get(ok(capture), rprops, ui.section.capture())
         ui.capture(kinds) = capture
@@ -6969,12 +6989,63 @@ db.tx.history.view(
         db.datom(ui.view.render(db.tx.history.view(), rclause))
         apply([tree, m], rclause)
         ui.section(_, kids) = tree
-        // card + floor(28 / 14) = 2 newest rows
-        test.eq(3, @list.length(kids))
+        // card + the armed roster section
+        test.eq(2, @list.length(kids))
+        kids = [_card, roster]
+        ui.section(_, roster_kids) = roster
+        // floor(28 / 14) = 2 visible rows + extent spacer
+        test.eq(3, @list.length(roster_kids))
         // the second visible row is tx4; clicking it undoes tx4, not tx3
         test.deliver(m, ui.event.click(point(10.0, 21.0)))
         test.fail(db.datom(e, a, 4))
         test.ok(db.datom(e, a, 3))
+    end
+
+    // lint:allow splat-idiom
+    test("scrolling the history view reaches older rows and maps clicks through the offset")::
+        test.screen(_screen, board, 240.0, 160.0)
+        uuid.now(m)
+        uuid.now(e)
+        uuid.now(a)
+        db.transact(tx1, [[e, a, 1]])
+        db.transact(_, [[e, a, 2]])
+        db.transact(_, [[e, a, 3]])
+        db.transact(_, [[e, a, 4]])
+        db.transact(_, [[e, a, 5]])
+        // the morph setup transact adds one newer row, shifting every
+        // existing row down by one: predict the final index before seeding
+        list.reverse(rows0, @db.query.run(db.tx.history()))
+        list.index(idx0, tx1, rows0)
+        list.length(n0, rows0)
+        idx = idx0 + 1
+        nrows = n0 + 1
+        // reveal tx1's row: offset = its 14px band start, clamped to max
+        offset = 14.0 * idx
+        max_off = 14.0 * nrows - 28.0
+        try offset > max_off then sc = max_off else sc = offset end
+        db.transact(
+            _
+            [
+                [m, ui.morph.view(), db.tx.history.view()]
+                [m, ui.morph.value(), db.tx.history()]
+                [m, ui.morph.position(), point(10.0, 10.0)]
+                [m, ui.morph.size(), size(200.0, 28.0)]
+                [m, ui.morph.parent(), board]
+                [m, ui.morph.scroll(), point(0.0, sc)]
+            ]
+        )
+        db.datom(ui.view.render(db.tx.history.view(), rclause))
+        apply([tree, m], rclause)
+        ui.section(_, [_card, roster]) = tree
+        ui.section(_, roster_kids) = roster
+        // only the visible window's rows plus the extent spacer render
+        list.length(nk2, roster_kids)
+        test.ok(nk2 <= 4)
+        // click the viewport row whose content y is tx1's band
+        vis_y = 14.0 * idx - sc + 7.0
+        test.deliver(m, ui.event.click(point(10.0, vis_y)))
+        test.fail(db.datom(e, a, 1))
+        test.ok(db.datom(e, a, 5))
     end
 
     // lint:allow splat-idiom
