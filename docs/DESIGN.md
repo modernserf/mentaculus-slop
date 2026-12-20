@@ -307,6 +307,8 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0258 — Pan scroll slack — half a viewport of reachable board past the content](adr/0258-pan-scroll-slack.md)
 - [0259 — The caption header style](adr/0259-caption-header-style.md)
 - [0260 — Outset chrome shadows — the ring-bounds L, 4 px visible outset, the chrome-only capture-nothing sibling, and the `ui.rect.surface` retirement](adr/0260-outset-chrome-shadows.md)
+- [0261 — The post-commit fit pass — the trigger seam, the `ui.section.extent` measure, the `demo.inspector.fit` writer, and ADR-0145's deferred height question resolved](adr/0261-the-post-commit-fit-pass.md)
+- [0262 — The fit geometry — floor 190, the viewport-budget cap, the seed retirement for both chrome morphs, the viewport stance, and the golden/test churn inventory](adr/0262-the-depth-fit-geometry.md)
 - [0264 — Undo grouping — logged transaction groups, deterministic text bursts, and span compensation](adr/0264-undo-grouping.md)
 
 ## Backlog
@@ -382,7 +384,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#a9db5b59d14c — The bitmap resize form and bitmap.blit content transforms](backlog/a9db5b59d14c-bitmap-resize-form.md)
 - [#3a91096fcdc6 — Palette authoring and swappable rgba8 palettes](backlog/3a91096fcdc6-palette-authoring.md)
 - [#1ae114b06ae4 — Window chrome remainder: close box, z-order controls, and cursor affordances](backlog/1ae114b06ae4-window-chrome-remainder.md)
-- [#cfa020ef6d80 — The inspector pane's post-commit fit pass](backlog/cfa020ef6d80-inspector-fit-pass.md)
 - [#0f6ca5b1ed9e — Undo grouping: coalescing related transactions](backlog/0f6ca5b1ed9e-undo-effect-grouping.md)
 
 ### Dormant — reopen on trigger

@@ -620,6 +620,13 @@ pub struct Driver {
     /// [`TICK_FLOOR`]. `None` = no presented view subscribes; the browser
     /// shell disarms its timer. Recomputed from the assembly every pass.
     tick_ms: Option<u64>,
+    /// The high-water mark of transactions the post-commit fit pass has
+    /// already considered (ADR-0261). `None` — the pass has not run yet, so
+    /// the first render fits whatever a prior session's seed states. After
+    /// every fit pass the mark advances to the log's last transaction,
+    /// including the fit's own, so a quiet render (or a wake) never re-runs
+    /// the pass and the fit's own commit closes the loop.
+    fit_high_water: Option<uuid::Uuid>,
 }
 
 /// The wake floor (ADR-0231): `ui.view.tick(ms)` declarations below this
@@ -808,6 +815,7 @@ impl Driver {
             repl_high_water,
             repl_logs: Vec::new(),
             tick_ms: None,
+            fit_high_water: None,
         }
     }
 
@@ -933,9 +941,156 @@ impl Driver {
         self.render_at(unix)
     }
 
+    /// The post-commit fit pass (ADR-0261): when a committed batch landed
+    /// since the last pass, every screen's inspector morph is re-fitted by
+    /// executing the in-language `demo.inspector.fit` command over its
+    /// `demo.inspector.fit.height` target — but only when the target differs
+    /// from the stored size, so an unchanged fit stamps no transaction. Runs
+    /// before assembly (the fitted height is the height this pass paints),
+    /// covers hidden chrome and non-presented screens alike, and advances
+    /// its high-water mark past its own commits (closure).
+    fn fit_inspectors(&mut self) -> Result<Vec<String>, String> {
+        let last = self.machine.db.tx_order().last().copied();
+        if last.is_some() && self.fit_high_water == last {
+            return Ok(Vec::new());
+        }
+        let Some(inspector_view) = crate::emit::ident_of(&self.machine, "demo.inspector").ok()
+        else {
+            self.fit_high_water = last;
+            return Ok(Vec::new());
+        };
+        let Some(fit_head) = crate::emit::ident_of(&self.machine, "demo.inspector.fit").ok() else {
+            self.fit_high_water = last;
+            return Ok(Vec::new());
+        };
+        if crate::emit::ident_of(&self.machine, "demo.inspector.fit.height").is_err() {
+            self.fit_high_water = last;
+            return Ok(Vec::new());
+        }
+        let Ok(view_attr) = crate::emit::ident_of(&self.machine, "ui.morph.view") else {
+            self.fit_high_water = last;
+            return Ok(Vec::new());
+        };
+        let Ok(parent_attr) = crate::emit::ident_of(&self.machine, "ui.morph.parent") else {
+            self.fit_high_water = last;
+            return Ok(Vec::new());
+        };
+        let Ok(screen_size_attr) = crate::emit::ident_of(&self.machine, "ui.screen.size") else {
+            self.fit_high_water = last;
+            return Ok(Vec::new());
+        };
+        let Ok(size_attr) = crate::emit::ident_of(&self.machine, "ui.morph.size") else {
+            self.fit_high_water = last;
+            return Ok(Vec::new());
+        };
+        // Every morph presenting the inspector view whose parent is a screen
+        // (a screen carries ui.screen.size): the presented screen's chrome
+        // and the dark golden's twin alike.
+        let mut targets: Vec<uuid::Uuid> = self
+            .machine
+            .checkout
+            .entities_with(view_attr)
+            .into_iter()
+            .filter(|morph| {
+                let view_ok = self
+                    .machine
+                    .checkout
+                    .attr_values(*morph, view_attr)
+                    .into_iter()
+                    .next()
+                    .is_some_and(|v| ref_of(&v) == inspector_view);
+                if !view_ok {
+                    return false;
+                }
+                self.machine
+                    .checkout
+                    .attr_values(*morph, parent_attr)
+                    .into_iter()
+                    .next()
+                    .is_some_and(|p| {
+                        let parent = ref_of(&p);
+                        !self
+                            .machine
+                            .checkout
+                            .attr_values(parent, screen_size_attr)
+                            .is_empty()
+                    })
+            })
+            .collect();
+        targets.sort_unstable();
+        let mut diagnostics = Vec::new();
+        for morph in targets {
+            let current = self
+                .machine
+                .checkout
+                .attr_values(morph, size_attr)
+                .into_iter()
+                .next()
+                .and_then(|v| {
+                    v.resolve_box()
+                        .ok()
+                        .and_then(|(_, items)| items.get(1).and_then(|h| h.resolve_float().ok()))
+                });
+            let target = match self.fit_target_height(morph) {
+                Ok(target) => target,
+                Err(why) => {
+                    diagnostics.push(format!(
+                        "view runtime: inspector fit for morph {morph} failed ({why}); the stored size stands"
+                    ));
+                    continue;
+                }
+            };
+            let Some(target) = target else { continue };
+            let already = current.is_some_and(|h| (h - target).abs() < 1e-9);
+            if already {
+                continue;
+            }
+            let cmd = Value::box_(fit_head, vec![Value::box_(morph, Vec::new())]);
+            if let Err(why) = machinery_execute(&mut self.machine, cmd) {
+                diagnostics.push(format!(
+                    "view runtime: inspector fit for morph {morph} failed ({why}); the stored size stands"
+                ));
+            }
+        }
+        self.fit_high_water = self.machine.db.tx_order().last().copied();
+        Ok(diagnostics)
+    }
+
+    /// The in-language fit target for one inspector morph (`None` when the
+    /// pure helper produces no solution, the malformed-morph posture: the
+    /// pass leaves the stored size alone).
+    fn fit_target_height(&mut self, morph: uuid::Uuid) -> Result<Option<f64>, String> {
+        let out_id = VarId::fresh();
+        let out_var = Value::var_trail("h".to_string(), out_id.clone());
+        let goal = Predicate::Call {
+            head: "demo.inspector.fit.height".to_string(),
+            args: vec![
+                term(&self.machine, &out_var)?,
+                term(&self.machine, &Value::box_(morph, Vec::new()))?,
+            ],
+        };
+        let outcome = {
+            let mut sols = self.machine.ask(goal, vec![("h".to_string(), out_id)]);
+            match sols.next() {
+                None => Ok(None),
+                Some(Err(thrown)) => Err(thrown),
+                Some(Ok(sol)) => Ok(sol
+                    .bindings
+                    .iter()
+                    .find(|(n, _)| n == "h")
+                    .and_then(|(_, v)| v.resolve_float().ok())),
+            }
+        };
+        outcome.map_err(|thrown| throw_string(&mut self.machine, &thrown))
+    }
+
     /// The render pass body (assembles, invokes, reconciles).
     fn render_pass(&mut self) -> Result<Vec<Message>, String> {
         let render_t0 = crate::perf::phases_enabled().then(std::time::Instant::now);
+        // The post-commit fit pass (ADR-0261): runs over every committed
+        // batch before assembly, so the fitted frame height is what this
+        // pass paints (no clip flash) and a no-op suppresses to closure.
+        let fit_containment = self.fit_inspectors()?;
         let scroll_slack = self.scroll_slack;
         let m = &mut self.machine;
         let ids = Ids::resolve(m)?;
@@ -1024,7 +1179,7 @@ impl Driver {
         let chrome_hidden = hidden.contains(&ids.layer_chrome);
         let mut board_morphs: Vec<uuid::Uuid> = Vec::new();
         let mut screen_morphs: Vec<uuid::Uuid> = Vec::new();
-        let mut containment: Vec<String> = Vec::new();
+        let mut containment: Vec<String> = fit_containment;
         let mut tick_ms: Option<u64> = None;
         for e in m.checkout.entities_with(ids.morph_parent) {
             let parent = m
@@ -8948,6 +9103,163 @@ mod demo_boot_tests {
         assert_eq!(d.tick_ms(), None, "closing the clock disarms the timer");
         let after = d.wake(REFERENCE_UNIX + 3).expect("wake");
         assert!(after.is_empty(), "a closed clock's board does not wake");
+    }
+
+    /// Commits one selection on a screen (the fit tests' staging). The fit
+    /// tests also exercise the real compositor/delivery path; this stages the
+    /// out-of-band cases directly.
+    fn set_screen_selection(d: &mut Driver, screen: uuid::Uuid, picked: uuid::Uuid) {
+        let attr = id(&d.machine, "ui.screen.selected").expect("selected attr");
+        let mut batch = Vec::new();
+        if let Some(old) = d
+            .machine
+            .checkout
+            .attr_values(screen, attr)
+            .into_iter()
+            .next()
+        {
+            batch.push((crate::db::Op::Retract, screen, attr, old));
+        }
+        batch.push((
+            crate::db::Op::Assert,
+            screen,
+            attr,
+            Value::box_(picked, Vec::new()),
+        ));
+        d.machine
+            .transact(batch, Value::string("fit test: selection".into()))
+            .expect("selection commits");
+    }
+
+    fn fitted_height(d: &Driver, morph: uuid::Uuid) -> f64 {
+        expect::morph_geometry(&d.machine, morph, "ui.morph.size").1
+    }
+
+    #[test]
+    fn post_commit_fit_tracks_selections_param_writes_and_out_of_band_flips() {
+        let mut d = driver();
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let seed = demo_entities(&d.machine).expect("demo");
+        let screen = seed.screen;
+        let graphics = id(&d.machine, "demo.board.graphics").expect("graphics board");
+        present_board(&mut d, &ids, screen, graphics, "fit test: graphics").expect("present");
+        let mut comp = Compositor::new();
+        render_into(&mut d, &mut comp);
+        assert_eq!(
+            fitted_height(&d, seed.inspector),
+            190.0,
+            "the seed / no selection is the floor"
+        );
+        let dark_chrome = id(&d.machine, "demo.morph.chrome.dark").expect("dark chrome");
+        assert_eq!(
+            fitted_height(&d, dark_chrome),
+            190.0,
+            "the dark twin fits alongside the root"
+        );
+
+        // A selection change through the real compositor/delivery path:
+        // clicking a clause-less shape commits selection, and the fit pass
+        // no-ops (height already the floor, no transaction from the pass).
+        let fr = d
+            .frame_rects
+            .iter()
+            .find(|r| r.morph == seed.shape_a)
+            .expect("shape frame rect");
+        let at = render::Point::new(fr.x + fr.w / 2.0, fr.y + fr.h / 2.0);
+        route_click(&mut comp, &mut d, at);
+        let after_click = d.machine.db.tx_order().len();
+        render_into(&mut d, &mut comp);
+        assert_eq!(
+            d.machine.db.tx_order().len(),
+            after_click,
+            "a clause-less selection no-ops the fit: no transaction from the pass"
+        );
+        assert_eq!(fitted_height(&d, seed.inspector), 190.0);
+
+        // Present the bitmap board and select its editor (mono1: 190 + 88).
+        let bitmap_board = id(&d.machine, "demo.board.bitmap").expect("bitmap board");
+        present_board(&mut d, &ids, screen, bitmap_board, "fit test: bitmap").expect("present");
+        let editor = seed.bitmap_editor;
+        set_screen_selection(&mut d, screen, editor);
+        render_into(&mut d, &mut comp);
+        assert_eq!(
+            fitted_height(&d, seed.inspector),
+            278.0,
+            "mono1's inspector section measures 88"
+        );
+
+        // An extension param write through the routed click: zoom out; the
+        // fit does not change, so the pass stamps nothing extra.
+        let root = d.root_id().expect("root");
+        let (_, x, y, w, h) = tagged_bounds(&comp, root, "zoom out", 0.0, 0.0)
+            .expect("the mono1 extension paints zoom out");
+        route_click(
+            &mut comp,
+            &mut d,
+            render::Point::new(x + w / 2.0, y + h / 2.0),
+        );
+        let after_param = d.machine.db.tx_order().len();
+        render_into(&mut d, &mut comp);
+        assert_eq!(
+            d.machine.db.tx_order().len(),
+            after_param,
+            "a param write that leaves the fit unchanged stamps nothing from the pass"
+        );
+        assert_eq!(fitted_height(&d, seed.inspector), 278.0);
+
+        // An out-of-band batch: flipping the selected editor's subject to
+        // theme2 grows the section to 126 -> 316 (one fit transaction);
+        // flipping back to mono1 shrinks it to 278.
+        set_editor_bitmap(&mut d, editor, "bitmap.encoding.theme2", 4, 1, vec![0]);
+        let before_theme2 = d.machine.db.tx_order().len();
+        render_into(&mut d, &mut comp);
+        assert_eq!(
+            fitted_height(&d, seed.inspector),
+            316.0,
+            "theme2's inspector section measures 126"
+        );
+        assert_eq!(
+            d.machine.db.tx_order().len(),
+            before_theme2 + 1,
+            "a changing fit stamps exactly one transaction"
+        );
+        set_editor_bitmap(&mut d, editor, "bitmap.encoding.mono1", 4, 1, vec![0]);
+        render_into(&mut d, &mut comp);
+        assert_eq!(
+            fitted_height(&d, seed.inspector),
+            278.0,
+            "the encoding flip shrinks the frame"
+        );
+
+        // Hidden chrome still fits: state is truth.
+        toggle_layer(&mut d.machine, 1).expect("hide chrome");
+        set_screen_selection(&mut d, screen, seed.shape_a);
+        render_into(&mut d, &mut comp);
+        assert_eq!(
+            fitted_height(&d, seed.inspector),
+            190.0,
+            "hidden chrome still fits to its state"
+        );
+        toggle_layer(&mut d.machine, 0).expect("show chrome");
+        render_into(&mut d, &mut comp);
+        assert_eq!(fitted_height(&d, seed.inspector), 190.0);
+
+        // Every screen: a db.command selection on the dark screen fits its
+        // twin while the root chrome keeps its own fit.
+        let dark_screen = id(&d.machine, "ui.screen.root.dark").expect("dark screen");
+        let button = id(&d.machine, "demo.morph.home.link.text").expect("a db.command morph");
+        set_screen_selection(&mut d, dark_screen, button);
+        render_into(&mut d, &mut comp);
+        assert_eq!(
+            fitted_height(&d, dark_chrome),
+            318.0,
+            "the dark twin fits its own selection"
+        );
+        assert_eq!(
+            fitted_height(&d, seed.inspector),
+            190.0,
+            "the root chrome keeps its own fit"
+        );
     }
 
     #[test]

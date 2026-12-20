@@ -920,6 +920,131 @@ demo.inspector.extension.focus.at(
     end
 )
 
+// Refs: adr/0261-the-post-commit-fit-pass.md (ADR-0261); adr/0262-the-depth-fit-geometry.md (ADR-0262)
+demo.inspector.fit.height(
+    db.id("01a2b000-0000-7000-8000-000000000003")
+    db.doc([
+        text.para([
+            "The fit target: "
+            text.code("demo.inspector.fit.height(out, morph)")
+            " binds out to the inspector morph's true-fit height -- the fixed pane (190) plus the selected view's "
+            text.code("ui.view.inspector")
+            " section content extent ("
+            text.code("ui.section.extent")
+            ", extension-local; the clause is invoked exactly as the paint invokes it, first-solution and pure), floored at the fixed pane alone when there is no selection, no clause, or a failing clause, and capped at the viewport budget above the morph (the presenting screen's "
+            text.code("ui.screen.size")
+            " height minus the morph's y minus the ten-pixel bottom margin; a cap below the floor still yields the floor). One bottom padding constant: zero -- the frame's bottom edge is the measured content bottom. Reads the checkout, performs nothing."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, morph]::
+        db.pull(morph, [ui.morph.parent(s), ui.morph.position(point(_, py))])
+        db.datom(ui.screen.size(s, size(_vw, vh)))
+        try
+            db.datom(ui.screen.selected(s, sel))
+            db.datom(ui.morph.view(sel, vref))
+            db.datom(ui.view.inspector(vref, iclause))
+            apply([sec, sel], iclause)
+            ui.section.extent(ext, sec)
+        then
+            ok()
+        else
+            ext = 0.0
+        end
+        raw = 190.0 + ext
+        cap = vh - py - 10.0
+        try raw > cap then limited = cap else limited = raw end
+        try limited < 190.0 then out = 190.0 else out = limited end
+    end
+)
+
+// Refs: adr/0261-the-post-commit-fit-pass.md (ADR-0261); adr/0262-the-depth-fit-geometry.md (ADR-0262)
+//   adr/0145-the-pane-extension.md (ADR-0145 amendment)
+demo.inspector.fit(
+    db.id("01a2b000-0000-7000-8000-000000000004")
+    db.doc([
+        text.para([
+            "The inspector's true-fit writer: "
+            text.code("demo.inspector.fit(morph)")
+            " -- a demo-level typed command whose subject is the inspector morph ("
+            text.link(demo.morph.chrome())
+            " or its dark twin, or every screen's inspector). The batch reads "
+            text.link(demo.inspector.fit.height())
+            " and writes "
+            text.code("ui.morph.size")
+            " with the width preserved and the height fitted, retract-carried in one stamped transaction; an already-fitted size expands to the empty batch (no-op suppression). The post-commit display pass executes it machinery-side after every committed batch (ADR-0231's render pass, before assembly), so every write point -- selection, view re-point, param write, REPL/out-of-band transaction -- lands on the fitted height without per-write-point hooks; a fit that changes something stamps its own transaction after the gesture's (one gesture, two undo steps until "
+            text.link("backlog/0f6ca5b1ed9e-undo-effect-grouping.md", ["#0f6ca5b1ed9e"])
+            "). No selection or no clause floors to the fixed pane alone, retiring the EXT band; an overrun clips at the cap, the EXT failure mode living on as the cap's."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph()])
+
+    db.command.batch(batch, morph)::
+        demo.inspector.fit.height(target, morph)
+        db.datom(ui.morph.size(morph, size(w, h)))
+        try
+            h = target
+        then
+            batch = []
+        else
+            batch = [
+                [db.op.retract(), morph, ui.morph.size(), size(w, h)]
+                [db.op.assert(), morph, ui.morph.size(), size(w, target)]
+            ]
+        end
+    end
+
+    // lint:allow splat-idiom
+    test("the fit floors without a clause, measures the clause, and no-op suppresses")::
+        demo.test.inspector.world(screen, home, elsewhere, shape, insp)
+        test.eq(190.0, @demo.inspector.fit.height(insp))
+        db.datom(db.command.batch(demo.inspector.fit(), clause))
+        apply([batch0, insp], clause)
+        test.eq([], batch0)
+        // a clause-less selection stays at the floor
+        db.command.execute(_, ui.screen.select(screen, shape))
+        test.eq(190.0, @demo.inspector.fit.height(insp))
+        // the db.command editor's clause measures 128 -> 318 (under the 336 cap)
+        uuid.now(btn)
+        db.transact(
+            _
+            [
+                [btn, ui.morph.view(), db.command()]
+                [btn, ui.morph.parent(), elsewhere]
+                [btn, ui.morph.position(), point(20.0, 40.0)]
+                [btn, ui.morph.size(), size(96.0, 40.0)]
+                [btn, ui.morph.value(), ui.screen.navigate(home, {})]
+            ]
+        )
+        db.command.execute(_, ui.screen.select(screen, btn))
+        test.eq(318.0, @demo.inspector.fit.height(insp))
+        db.command.execute(tx, demo.inspector.fit(insp))
+        test.ok(db.datom(ui.morph.size(insp, size(136.0, 318.0))))
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(demo.inspector.fit(insp), stamp)
+        // already fitted: the empty batch, no-op suppressed
+        apply([batch1, insp], clause)
+        test.eq([], batch1)
+        // returning to a clause-less selection floors again
+        db.command.execute(_, ui.screen.select(screen, shape))
+        db.command.execute(_, demo.inspector.fit(insp))
+        test.ok(db.datom(ui.morph.size(insp, size(136.0, 190.0))))
+        // the cap: a smaller viewport budgets the height above the pane
+        db.retract(_, [[screen, ui.screen.size(), size(480.0, 354.0)]])
+        db.transact(_, [[screen, ui.screen.size(), size(480.0, 250.0)]])
+        db.command.execute(_, ui.screen.select(screen, btn))
+        test.eq(232.0, @demo.inspector.fit.height(insp))
+        db.command.execute(_, demo.inspector.fit(insp))
+        test.ok(db.datom(ui.morph.size(insp, size(136.0, 232.0))))
+        // a cap below the floor still yields the floor
+        db.retract(_, [[screen, ui.screen.size(), size(480.0, 250.0)]])
+        db.transact(_, [[screen, ui.screen.size(), size(480.0, 100.0)]])
+        test.eq(190.0, @demo.inspector.fit.height(insp))
+    end
+)
+
 // Refs: adr/0083-inspector-ladder-pane.md (ADR-0083)
 //   adr/0102-button-presets.md (ADR-0102)
 demo.inspector.toggle(
@@ -6528,13 +6653,17 @@ demo.inspector(
             " command one stamped transaction per gesture; the untagged declines stay the delivered no-op they always were."
         ])
         text.para([
-            "The pane morph is tall beyond its painted background: the seed grew it once to the fixed pane's height plus the fixed-and-generous extension ("
-            text.code("size(136.0, 318.0)")
-            " -- fixed 190, EXT 128; ADR-0145 grown once, ADR-0148's re-flow re-deriving the fixed height and the seed with it, the migration's one number exercised), the background rect staying at the fixed height -- the unpainted band below shows the screen's themed backdrop, no shadow dither (the chrome shadow is the outset L outside the ring, ADR-0260) -- no selection, or a selection whose view carries no "
+            "The pane's frame height is true-fit, derived and written by the post-commit fit pass (ADR-0261/0262): the seed is the fixed pane alone ("
+            text.code("size(136.0, 190.0)")
+            " -- a mere initial value, the old EXT band retired), the background rect stays at the fixed height, and after every committed batch the machinery executes "
+            text.link(demo.inspector.fit())
+            " in-language -- the selected view's "
             text.code("ui.view.inspector")
-            " clause, leaves the band as plain backdrop ("
+            " clause, measured through "
+            text.link(ui.section.extent())
+            ", sets the frame height to fixed pane + content extent, floored at 190 alone when there is no selection or no clause ("
             text.code("demo.inspector.morph_half")
-            "'s extension slot binds fail(), no wrapper mounts, the generic tier stands). A view with a clause gets its one section -- the view's own card -- wrapped in the mount section at (0, 190) sized to whatever the seed granted below the fixed pane -- extension-local coordinates, the pane translating on append, the clause author never hard-coding the pane's height -- and the handle's extension-band presses focus the pane (the same constant), so the view's fields take keys while it is elected."
+            "'s extension slot binds fail(), no wrapper mounts, the generic tier stands) and capped at the viewport budget above the pane (ten-pixel bottom margin), so an overrun clips at the mount -- the EXT failure mode living on as the cap's -- and no unpainted band sits below the content. A view with a clause gets its one section -- the view's own card -- wrapped in the mount section at (0, 190) sized to whatever the fitted height grants below the fixed pane -- extension-local coordinates, the pane translating on append, the clause author never hard-coding the pane's height -- and the handle's extension-band presses focus the pane (the same constant), so the view's fields take keys while it is elected."
         ])
     ])
     db.schema(ui.view())
@@ -7087,6 +7216,7 @@ demo.inspector(
             ]
         )
         db.command.execute(_, ui.screen.select(screen, btn))
+        db.command.execute(_, demo.inspector.fit(insp))
         apply([tree, insp], rclause)
         // the roster grows the extension's own tags (ADR-0159): the mount
         // wrapper plus the style picker's four preset rows
@@ -7293,7 +7423,7 @@ demo.test.inspector.world(
             text.code("demo.test.inspector.world(screen, home, elsewhere, shape, insp)")
             " mints the fixture screen (presenting a panned-away board labeled \"away\"), the home board, the inspector chrome at "
             text.code("point(336.0, 8.0)")
-            " sized for the fixed pane plus its extension (136x318 -- fixed 190 plus EXT 128, ADR-0148) with its home extra data, and one shape morph (\"alpha\", 96x40 at "
+            " seeded at the fixed pane alone (136x190 -- the initial floor; the fit pass derives the real height, ADR-0261/0262) with its home extra data, and one shape morph (\"alpha\", 96x40 at "
             text.code("point(112.0, 134.0)")
             " on the away board). The interaction behaviors re-stage it per described test (ADR-0118: the runner's rollback makes the shared fixture free); the extension tests stage their own "
             text.code("db.command")
@@ -7303,7 +7433,7 @@ demo.test.inspector.world(
     db.schema(predicate())
 
     [screen, home, elsewhere, shape, insp]::
-        test.screen(screen, board, 136.0, 256.0)
+        test.screen(screen, board, 480.0, 354.0)
         uuid.now(home)
         uuid.now(elsewhere)
         uuid.now(shape)
@@ -7322,7 +7452,7 @@ demo.test.inspector.world(
                 [home, db.label(), "home"]
                 [insp, ui.morph.view(), demo.inspector()]
                 [insp, ui.morph.position(), point(336.0, 8.0)]
-                [insp, ui.morph.size(), size(136.0, 318.0)]
+                [insp, ui.morph.size(), size(136.0, 190.0)]
                 [insp, ui.morph.parent(), screen]
                 [insp, demo.inspector.home(), home]
                 [shape, ui.morph.view(), demo.shape()]
@@ -8410,10 +8540,11 @@ demo.morph.chrome(
     db.schema(ui.morph())
     ui.morph.view(demo.inspector())
     ui.morph.position(point(336.0, 8.0))
-    // the fixed pane (190, ADR-0148's re-flow minus the retired grip band) plus the extension budget
-    // EXT = 128 (ADR-0145): the tall morph, the background staying at the
-    // fixed height
-    ui.morph.size(size(136.0, 318.0))
+    // the fixed pane alone (190, ADR-0148's re-flow minus the retired grip
+    // band): the initial floor -- the post-commit fit pass derives the real
+    // height from the selected view's ui.view.inspector section (ADR-0261/0262);
+    // the old EXT 128 seed band and its budget contract retired
+    ui.morph.size(size(136.0, 190.0))
     ui.morph.parent(ui.screen.root())
     ui.morph.value("inspector")
     demo.inspector.home(demo.board())
@@ -8430,7 +8561,7 @@ demo.morph.chrome.dark(
     db.schema(ui.morph())
     ui.morph.view(demo.inspector())
     ui.morph.position(point(336.0, 8.0))
-    ui.morph.size(size(136.0, 318.0))
+    ui.morph.size(size(136.0, 190.0))
     ui.morph.parent(ui.screen.root.dark())
     ui.morph.value("inspector")
     demo.inspector.home(demo.board())

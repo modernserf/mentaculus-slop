@@ -1391,11 +1391,12 @@ fn glossary_entry_count() {
     // route pairing vocabulary (ui.style.bar.*, ui.route.bar_for_frame,
     // ui.route.ring_for_frame, ui.route.parent, ui.route.press.gate,
     // ui.route.hit.captures.direct); ADR-0260 retired the surface marker;
-    // ADR-0259 added ui.doc.style.caption. Update this pin deliberately with
-    // any vocabulary growth.
+    // ADR-0259 added ui.doc.style.caption; ADR-0261 added ui.section.extent
+    // and ui.section.extent.walk. Update this pin deliberately with any
+    // vocabulary growth.
     assert_eq!(
         entries.len(),
-        811,
+        813,
         "glossary entry count changed; update this test deliberately"
     );
 }

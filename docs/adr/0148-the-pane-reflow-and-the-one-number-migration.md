@@ -69,3 +69,7 @@ The pane review's three looks, decided in place:
 ## Amendment (2026-12-16, undo button)
 
 The new + find row gains a third column: new stays x 12–44 (32), find collapses to the middle column x 46–82 (36), and the new undo button takes the right column x 84–124 (40), matching the pick/copy/close column grid below (`demo.inspector.create_row`; the undo button opens the history view, ADR-0207). Band y 94–112, the fixed height 208, and every other row are unchanged; the two screen goldens re-bless.
+
+## Amendment (2026-12-19, the fit pass and seed retirement)
+
+[ADR-0261](0261-the-post-commit-fit-pass.md)/[ADR-0262](0262-the-depth-fit-geometry.md) make the seed size a mere initial value: both chrome morphs seed 136×190 (the fixed pane alone; EXT retires as a contract), the post-commit fit pass derives the rest from the selected view's `ui.view.inspector` clause, and the fixed pane height 190, mount origin (0, 190), extension-local coordinate contract, and viewport 480×354 stand. Both screen goldens re-bless for the fitted chrome; board-carrier goldens stay byte-identical.

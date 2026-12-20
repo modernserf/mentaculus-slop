@@ -11500,6 +11500,112 @@ ui.section.drag(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0261-the-post-commit-fit-pass.md (ADR-0261); adr/0262-the-depth-fit-geometry.md (ADR-0262)
+ui.section.extent(
+    db.id("01a2b000-0000-7000-8000-000000000001")
+    db.doc([
+        text.para([
+            "The content extent of a section tree: "
+            text.code("ui.section.extent(out, tree)")
+            " binds out to the bottom-most extent, in the root section's coordinate frame -- the maximum of accumulated y + declared section height over the tree's descendant sections. The walk starts at the root section's children (the root's own declared size is the container's frame, not its content), accumulates every nested section's "
+            text.link(ui.section.position())
+            " y, and lets a child exceeding its parent's declared size contribute its own bottom; primitives carry no measured geometry and are skipped. An empty tree or a tree with no child sections has extent 0. Pure, deterministic, one solution for a well-formed section tree; a non-section value or malformed section props fails the predicate (the failure the fit guard floors)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, tree]::
+        ui.section(_props, kids) = tree
+        ui.section.extent.walk(out, kids, 0.0)
+    end
+
+    test("the extent folds descendant sections and ignores the root frame")::
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(200.0, 500.0)
+        }, [
+            ui.rect({ui.rect.position() => point(0.0, 0.0), ui.rect.size() => size(200.0, 500.0)})
+            ui.section({
+                ui.section.position() => point(10.0, 20.0)
+                ui.section.size() => size(100.0, 30.0)
+            }, [])
+            ui.section({
+                ui.section.position() => point(10.0, 60.0)
+                ui.section.size() => size(100.0, 20.0)
+            }, [
+                ui.section({
+                    ui.section.position() => point(0.0, 15.0)
+                    ui.section.size() => size(40.0, 10.0)
+                }, [])
+            ])
+        ])
+        // root declared 500 ignored; rect ignored; deepest child bottom 85
+        test.eq(85.0, @ui.section.extent(tree))
+        // a child exceeding its parent's declared size contributes its far edge
+        over = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(100.0, 50.0)
+        }, [
+            ui.section({
+                ui.section.position() => point(0.0, 40.0)
+                ui.section.size() => size(40.0, 30.0)
+            }, [])
+        ])
+        test.eq(70.0, @ui.section.extent(over))
+        // no child sections: 0
+        test.eq(
+            0.0
+            @ui.section.extent(ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(40.0, 90.0)
+            }, []))
+        )
+        // malformed / non-section values fail
+        test.fail(ui.section.extent(_, ui.text({}, "x")))
+    end
+)
+
+// Refs: adr/0261-the-post-commit-fit-pass.md (ADR-0261)
+ui.section.extent.walk(
+    db.id("01a2b000-0000-7000-8000-000000000002")
+    db.doc([
+        text.para([
+            "The walk behind "
+            text.link(ui.section.extent())
+            ": "
+            text.code("ui.section.extent.walk(out, kids, y)")
+            " folds a child list at parent-origin y, taking the maximum of each child section's accumulated bottom (and its own children's bottoms) against the rest of the list; primitives and the empty list contribute the baseline y. Pure, deterministic, one solution."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, kids, y]::
+        try
+            kids = []
+        then
+            out = y
+        else
+            list.cons(kids, kid, rest)
+            try
+                ui.section(props, ckids) = kid
+            then
+                map.get(ok(pos), props, ui.section.position())
+                point(_, py) = pos
+                map.get(ok(sz), props, ui.section.size())
+                size(_, ph) = sz
+                base = y + py
+                bottom = base + ph
+                below = @ui.section.extent.walk(ckids, base)
+                ord.max(here, bottom, below)
+            else
+                here = y
+            end
+            tail = @ui.section.extent.walk(rest, y)
+            out = @ord.max(here, tail)
+        end
+    end
+)
+
 // Refs: adr/0183-the-playback-spine.md (ADR-0183); adr/0185-the-transport-and-the-seam.md (ADR-0185)
 ui.section.playhead(
     db.id("01a2722f-777d-73b5-b46a-9f1c5f7f1c29")

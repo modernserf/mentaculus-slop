@@ -43,4 +43,4 @@ The chrome morph is seeded once at 136×318 (fixed pane 190 + EXT 128, ADR-0145/
 - `src/runtime.rs` — the machinery hook and tests. `mnt/stdlib/ui.mnt` — the measure helper (lean). `mnt/demo.mnt` — the fit command, the seed re-point, the pinned-test re-points. `docs/screenshots/` — the two screen goldens re-blessed.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/inspector-fit.md` is this charter (status recorded at merge).
 
-Status: active.
+Status: merged into main on 2026-12-20.
