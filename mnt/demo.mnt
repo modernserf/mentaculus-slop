@@ -1058,6 +1058,35 @@ demo.inspector.fit(
         db.command.execute(_, ui.screen.select(screen, shape))
         db.command.execute(_, demo.inspector.fit(insp))
         test.ok(db.datom(ui.morph.size(insp, size(136.0, 190.0))))
+        // the new param sections fit under the cap: the doc style pickers
+        // measure 144 -> 334 (190 + 144), two pixels under the 336 ceiling
+        uuid.now(docm)
+        db.transact(
+            _
+            [
+                [docm, ui.morph.view(), db.doc.view()]
+                [docm, ui.morph.parent(), elsewhere]
+                [docm, ui.morph.position(), point(20.0, 40.0)]
+                [docm, ui.morph.size(), size(200.0, 100.0)]
+                [docm, ui.morph.value(), "plain"]
+            ]
+        )
+        db.command.execute(_, ui.screen.select(screen, docm))
+        test.eq(334.0, @demo.inspector.fit.height(insp))
+        // the query limit section measures 42 -> 232
+        uuid.now(qm)
+        db.transact(
+            _
+            [
+                [qm, ui.morph.view(), db.query()]
+                [qm, ui.morph.parent(), elsewhere]
+                [qm, ui.morph.position(), point(20.0, 140.0)]
+                [qm, ui.morph.size(), size(96.0, 48.0)]
+                [qm, ui.morph.value(), example.query()]
+            ]
+        )
+        db.command.execute(_, ui.screen.select(screen, qm))
+        test.eq(232.0, @demo.inspector.fit.height(insp))
         // the cap: a smaller viewport budgets the height above the pane
         db.retract(_, [[screen, ui.screen.size(), size(480.0, 354.0)]])
         db.transact(_, [[screen, ui.screen.size(), size(480.0, 250.0)]])
@@ -12119,7 +12148,15 @@ demo.editor.pattern(
             text.link(demo.pattern.editor.stroke.end())
             " / "
             text.link(demo.pattern.editor.toggle())
-            "."
+            ". Its inspector section mounts the standard 136x40 zoom row over "
+            text.link(pattern.scale())
+            " (declared default 8): `-`/`+` mini steppers walking 1..32 by "
+            text.link(pattern.scale.down())
+            " / "
+            text.link(pattern.scale.up())
+            ", one "
+            text.link(ui.view.param.set())
+            " per click."
         ])
     ])
     db.schema(ui.view())
@@ -12211,6 +12248,77 @@ demo.editor.pattern(
         end
     end
 
+    // lint:allow splat-idiom
+    ui.view.inspector(sec, morph)::
+        ui.view.param.of(s, morph, pattern.scale())
+        string.concat(slabel, @string.render(s), "x")
+        card = ui.rect({
+            ui.rect.position() => point(0.0, 0.0)
+            ui.rect.size() => size(136.0, 40.0)
+            ui.rect.style() => ui.style.panel()
+        })
+        cap = ui.section({
+            ui.section.position() => point(12.0, 6.0)
+            ui.section.size() => size(112.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
+                "zoom"
+            )
+        ])
+        ui.button.mini(
+            sdown
+            {
+                ui.button.position() => point(12.0, 22.0)
+                ui.button.width() => 24.0
+                ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.button.tag() => "zoom out"
+            }
+            "-"
+        )
+        sval = ui.section({
+            ui.section.position() => point(44.0, 24.0)
+            ui.section.size() => size(52.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 1.0), ui.text.style() => ui.doc.style.body()}
+                slabel
+            )
+        ])
+        ui.button.mini(
+            sup
+            {
+                ui.button.position() => point(100.0, 22.0)
+                ui.button.width() => 24.0
+                ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.button.tag() => "zoom in"
+            }
+            "+"
+        )
+        sec = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(136.0, 40.0)
+        }, [card, cap, sdown, sval, sup])
+    end
+
+    ui.view.inspector_handle(cmd, morph, event)::
+        try
+            event = ui.event.click(_, "zoom out")
+        then
+            ui.view.param.of(s, morph, pattern.scale())
+            pattern.scale.down(s2, s)
+            cmd = ui.view.param.set(morph, pattern.scale(), s2)
+        or
+            event = ui.event.click(_, "zoom in")
+        then
+            ui.view.param.of(s, morph, pattern.scale())
+            pattern.scale.up(s2, s)
+            cmd = ui.view.param.set(morph, pattern.scale(), s2)
+        else
+            fail()
+        end
+    end
+
     test("the editor renders the card, the grid, and the capture set")::
         uuid.now(p)
         uuid.now(m)
@@ -12241,6 +12349,38 @@ demo.editor.pattern(
         test.eq(7, @list.length(ckids))
         // absent zoom: the editor's declared default 8 reads
         test.eq(8, @ui.view.param.of(m, pattern.scale()))
+    end
+
+    // lint:allow splat-idiom
+    test("the pattern editor's inspector steps its declared working zoom")::
+        uuid.now(p2)
+        uuid.now(m2)
+        db.transact(
+            _
+            [
+                [p2, db.schema(), pattern()]
+                [p2, pattern.size(), bitmap.size(2, 2)]
+                [p2, pattern.data(), $80_00]
+                [m2, ui.morph.view(), demo.editor.pattern()]
+                [m2, ui.morph.size(), size(32.0, 52.0)]
+                [m2, ui.morph.value(), p2]
+            ]
+        )
+        db.datom(ui.view.inspector(demo.editor.pattern(), iclause))
+        apply([sec0, m2], iclause)
+        ui.section(sp0, _) = sec0
+        map.get(ok(size(136.0, 40.0)), sp0, ui.section.size())
+        test.eq({"zoom out", "zoom in"}, @ui.tree.tags(sec0))
+        db.datom(ui.view.inspector_handle(demo.editor.pattern(), hclause))
+        apply([cmd0, m2, ui.event.click(point(20.0, 30.0), "zoom out")], hclause)
+        test.eq(ui.view.param.set(m2, pattern.scale(), 4), cmd0)
+        db.command.execute(_, cmd0)
+        test.ok(db.datom(pattern.scale(m2, 4)))
+        apply([cmd1, m2, ui.event.click(point(110.0, 30.0), "zoom in")], hclause)
+        test.eq(ui.view.param.set(m2, pattern.scale(), 8), cmd1)
+        test.fail(apply([_, m2, ui.event.click(point(20.0, 30.0), "browse")], hclause))
+        test.fail(db.command.execute(_, ui.view.param.set(m2, bitmap.scale(), 2)))
+        test.fail(db.datom(bitmap.scale(m2, _)))
     end
 )
 
@@ -13530,6 +13670,49 @@ demo.db.entity.table.column(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
+demo.db.entity.table.column.down(
+    db.id("0b6a8f42-7a7d-7419-9a8a-8f5c3d0d6a21")
+    db.doc([
+        text.para([
+            "The entity table's column-width stepper decrement: narrows the attr column by 10 logical pixels, floored at 40."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, w]::
+        try w > 40.0 then x = w - 10.0, ord.max(out, 40.0, x) else out = 40.0 end
+    end
+
+    test()::
+        test.eq(90.0, @demo.db.entity.table.column.down(100.0))
+        test.eq(40.0, @demo.db.entity.table.column.down(40.0))
+        test.eq(40.0, @demo.db.entity.table.column.down(45.0))
+    end
+)
+
+// Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
+demo.db.entity.table.column.up(
+    db.id("0b6a8f42-7a7d-7419-9a8a-8f5c3d0d6a22")
+    db.doc([
+        text.para([
+            "The entity table's column-width stepper increment: widens the attr column by 10 logical pixels, capped at 200."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, w]::
+        try w < 200.0 then x = w + 10.0, ord.min(out, 200.0, x) else out = 200.0 end
+    end
+
+    test()::
+        test.eq(110.0, @demo.db.entity.table.column.up(100.0))
+        test.eq(200.0, @demo.db.entity.table.column.up(200.0))
+        test.eq(200.0, @demo.db.entity.table.column.up(195.0))
+    end
+)
+
 // Refs: adr/0142-the-drop-clause-and-the-release-rule.md (ADR-0142)
 demo.db.entity.table.set(
     db.id("01a27214-0000-7000-8000-000000000006")
@@ -13754,6 +13937,17 @@ demo.db.entity.table(
             text.code("demo.db.entity.table.set")
             ": the attr's whole set replaced by the dropped value (the per-attr wholesale shape, ADR-0082). A non-fitting drop commits nothing -- zero solutions, the silent decline, no fall-through to spawn."
         ])
+        text.para([
+            "Its inspector section mounts a 136x42 panel card stepping "
+            text.link(demo.db.entity.table.column())
+            " by 10 logical pixels (clamped 40..200 through "
+            text.code("demo.db.entity.table.column.down")
+            " / "
+            text.code(".up")
+            "), the floored width read out in the body face and one "
+            text.link(ui.view.param.set())
+            " per click."
+        ])
     ])
     db.schema(ui.view())
     ui.view.of(value())
@@ -13799,6 +13993,78 @@ demo.db.entity.table(
         db.datom(db.attr.type(a, t))
         type.check(t, value)
         cmd = demo.db.entity.table.set(e, a, value)
+    end
+
+    // lint:allow splat-idiom
+    ui.view.inspector(sec, morph)::
+        ui.view.param.of(col, morph, demo.db.entity.table.column())
+        float.floor(iw, col)
+        string.render(clabel, iw)
+        card = ui.rect({
+            ui.rect.position() => point(0.0, 0.0)
+            ui.rect.size() => size(136.0, 42.0)
+            ui.rect.style() => ui.style.panel()
+        })
+        cap = ui.section({
+            ui.section.position() => point(12.0, 8.0)
+            ui.section.size() => size(112.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
+                "column"
+            )
+        ])
+        ui.button.mini(
+            cdown
+            {
+                ui.button.position() => point(12.0, 24.0)
+                ui.button.width() => 24.0
+                ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.button.tag() => "column narrower"
+            }
+            "-"
+        )
+        cval = ui.section({
+            ui.section.position() => point(44.0, 26.0)
+            ui.section.size() => size(52.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 1.0), ui.text.style() => ui.doc.style.body()}
+                clabel
+            )
+        ])
+        ui.button.mini(
+            cup
+            {
+                ui.button.position() => point(100.0, 24.0)
+                ui.button.width() => 24.0
+                ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.button.tag() => "column wider"
+            }
+            "+"
+        )
+        sec = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(136.0, 42.0)
+        }, [card, cap, cdown, cval, cup])
+    end
+
+    ui.view.inspector_handle(cmd, morph, event)::
+        try
+            event = ui.event.click(_, "column narrower")
+        then
+            ui.view.param.of(col, morph, demo.db.entity.table.column())
+            demo.db.entity.table.column.down(c2, col)
+            cmd = ui.view.param.set(morph, demo.db.entity.table.column(), c2)
+        or
+            event = ui.event.click(_, "column wider")
+        then
+            ui.view.param.of(col, morph, demo.db.entity.table.column())
+            demo.db.entity.table.column.up(c2, col)
+            cmd = ui.view.param.set(morph, demo.db.entity.table.column(), c2)
+        else
+            fail()
+        end
     end
 
     test()::
@@ -13928,6 +14194,35 @@ demo.db.entity.table(
         test.eq(demo.db.entity.table.set(demo.drop.specimen(), demo.drop.attr.count(), 9), cmd3)
         // dropping a string onto the count cell declines
         test.fail(apply([_, m, point(50.0, 64.0), "words"], dclause))
+    end
+
+    // lint:allow splat-idiom
+    test("the entity table's inspector steps the declared attr-column width")::
+        uuid.now(m)
+        db.transact(
+            _
+            [
+                [m, ui.morph.view(), demo.db.entity.table()]
+                [m, ui.morph.position(), point(10.0, 10.0)]
+                [m, ui.morph.size(), size(300.0, 130.0)]
+                [m, ui.morph.value(), demo.drop.specimen()]
+            ]
+        )
+        db.datom(ui.view.inspector(demo.db.entity.table(), iclause))
+        apply([sec0, m], iclause)
+        ui.section(sp0, _) = sec0
+        map.get(ok(size(136.0, 42.0)), sp0, ui.section.size())
+        test.eq({"column narrower", "column wider"}, @ui.tree.tags(sec0))
+        db.datom(ui.view.inspector_handle(demo.db.entity.table(), hclause))
+        apply([cmd0, m, ui.event.click(point(20.0, 30.0), "column narrower")], hclause)
+        test.eq(ui.view.param.set(m, demo.db.entity.table.column(), 90.0), cmd0)
+        db.command.execute(_, cmd0)
+        test.ok(db.datom(demo.db.entity.table.column(m, 90.0)))
+        apply([cmd1, m, ui.event.click(point(110.0, 30.0), "column wider")], hclause)
+        test.eq(ui.view.param.set(m, demo.db.entity.table.column(), 100.0), cmd1)
+        test.fail(apply([_, m, ui.event.click(point(20.0, 30.0), "browse")], hclause))
+        test.fail(db.command.execute(_, ui.view.param.set(m, bitmap.scale(), 2)))
+        test.fail(db.datom(bitmap.scale(m, _)))
     end
 )
 

@@ -40,3 +40,5 @@ Views own state through declared params (ADR-0080) and can mount their own edito
 - `docs/stdlib.md` — gloss rows for entries whose doc prose changed.
 - `mnt/stdlib/*.mnt` — the `ui.view.inspector`/`ui.view.inspector_handle` clauses and params per the record; `mnt/demo.mnt` — demo-view sections per the record; `docs/screenshots/` — re-blessed goldens per drift.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/param-inspector.md` is this charter (status recorded at merge).
+
+Status: merged into main on 2026-12-20.

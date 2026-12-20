@@ -313,6 +313,8 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0265 — Transaction groups and span undo — `db.tx.group`, grouped execute/commit, and `db.tx.undo.group`](adr/0265-transaction-groups-and-span-undo.md)
 - [0266 — Text bursts and gesture tokens — the shared deterministic burst helper](adr/0266-text-bursts-and-gesture-tokens.md)
 - [0267 — History undo-unit rows — collapsed group rows and aggregate labels](adr/0267-history-undo-unit-rows-and-labels.md)
+- [0270 — The view-param inspector pass — the adjustable contract, the inventory, and the excluded families](adr/0270-the-view-param-inspector-contract.md)
+- [0271 — The standard-view param inspector sections — geometry, the style pickers, and the test and golden record](adr/0271-standard-view-param-inspector-sections.md)
 
 ## Backlog
 
@@ -391,7 +393,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#3a91096fcdc6 — Palette authoring and swappable rgba8 palettes](backlog/3a91096fcdc6-palette-authoring.md)
 - [#1ae114b06ae4 — Window chrome remainder: close box, z-order controls, and cursor affordances](backlog/1ae114b06ae4-window-chrome-remainder.md)
 - [#370f88a12d6c — History group rows: per-member expansion](backlog/370f88a12d6c-history-per-member-expansion.md)
-- [#c8649c827837 — Surface declared view params in inspector sections](backlog/c8649c827837-view-param-inspector-pass.md)
 - [#0bc4de95e55b — The find seat's omnibox: enumerate and create from existing values](backlog/0bc4de95e55b-find-omnibox.md)
 
 ### Dormant — reopen on trigger
