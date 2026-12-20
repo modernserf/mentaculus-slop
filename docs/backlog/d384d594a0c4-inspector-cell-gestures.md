@@ -1,31 +1,33 @@
-# #d384d594a0c4 — Inspector cells: board/view selects, the value input, and drag/drop
+# #d384d594a0c4 — The inspector interface: the screen/board/morph/view navigator and cell gestures
 
-- **Kind**: undecided
+- **Kind**: decided, unbuilt
 - **Status**: open
-- **Origin**: ADR-0147 (the cell preset), ADR-0148, ADR-0149 (the pane reflow and cell actions), ADR-0141/0142 (the tear-off and drop machinery); the abandoned first pass of the `cell-gestures` workstream; `docs/browser.md`
-- **Depends on**: #789314146e4e (the editable entity table's select-versus-input vocabulary and buffered edit state; retry after it lands)
+- **Origin**: ADR-0147 (the cell preset), ADR-0148, ADR-0149 (the pane reflow and cell actions), ADR-0141/0142 (the tear-off and drop machinery), ADR-0083/0085/0186/0187; the abandoned first pass of the `cell-gestures` workstream; the triage discussion superseding it; `docs/browser.md`
+- **Depends on**: the `inspector-nav` workstream; the picker roster's overflow handling at home density rides the `morph-scroll` workstream's ADR-0279 picker-roster slice (or the ADR-approved alternative)
 - **Blocks**: —
 
-## Question
+## Task
 
-The inspector's morph-tier cells are click-only glass in a system with a general tear-off/drop machinery. The `cell-gestures` first pass implemented a design where the value cell's click opened a value picker; that interaction model was rejected and the workstream abandoned. The insight that rejected it comes from the editable entity table (#789314146e4e): the **board and view cells should be selects/dropdowns**, while the **value cell should be an input**. What does each cell's click, edit, drag, and drop contract become under that model, and which pieces of the first pass survive?
+The inspector's fixed tier becomes the one **navigator for the presentation hierarchy** — screen → board → morph → view — with each level a picker bound to one state atom, and mutation on explicit controls rather than on the pickers. The rejected `cell-gestures` first pass re-pointed `ui.morph.value` from a value picker; this model separates navigation from mutation: pickers choose what is presented/selected, `edit` and `+` are the routes to modifying the selected morph's contents.
 
-### What landed from the first pass
+### Ruled at triage
 
-- **The zero-delta tear click (ADR-0273).** A zero-delta tear release delivers the grabber-addressed `ui.event.click` when the grabber captures `ui.event.click`; a captureless stamped section still commits nothing. The machinery half of the aborted work landed independently and lets a clickable cell also be a drag source ([ADR-0273](../adr/0273-the-zero-delta-tear-click.md), amending ADR-0141).
-- **Drops onto the pane remain view-side only.** The release fold already ranks chrome frames above planes and runs the deepest frame's view's `ui.view.drop` clause; `demo.inspector` carries no clause today. Drops onto the pane need no machinery change, only a view clause and per-region commands.
+- **The row order is the contract.** Mode toggle; screen picker row; board picker row; back/home/forward; new/find/undo; rule; value picker + `edit`; put/copy/close; view picker + `+`; extension below. Exact coordinates, widths, bands, and rules are decided in the workstream's layout ADR.
+- **Screen is a real tier.** The screen row is a picker over screens; the active screen is stored in the database as a presence marker attr (`db.constraint.one` + `db.constraint.unique`, value the attr's own 0-item box, so at most one entity carries it). Absent means `ui.screen.root`. Switching is one stamped transaction carrying the retract/assert swap (same-transaction swap is allowed by `check_constraint_unique`); the driver reads the marker per assembly, keeping `set_presented` as the test/golden override. Per-screen state (board, selection, mode, history, origin, theme, hidden layers) rides along because it already lives on the screen entity. Each screen owns its chrome morph; screen creation is out of scope.
+- **Board stays history for now.** The board row keeps ADR-0150's history menu; back/home/forward are unchanged. An all-boards roster is deferred to its own backlog item.
+- **Value cell = morph picker, not an editor.** Its click opens a picker over the **selectable morphs** — everything selectable in select mode: screen-parented morphs, the presented board's morphs, and (recursively) morphs of boards actually embedded under `ui.board` — excluding `ui.view.palette`-skipped views and cycle-degraded embeds. A pick runs `ui.screen.select` (the selection moves); it never changes the selected morph's `ui.morph.value`. The field displays the selected morph's value (`string.render`) as today.
+- **`edit` and `view +` are explicit content routes.** `edit` edits the selected morph entity (its attrs, `ui.morph.value` included — `demo.morph.edit`'s `db.entity.editor` target). `view +` stays ADR-0187's add-presentation: a new morph with the same value under the chosen view; choosing an editor view is one workflow among many, not a special case. No editor detection or value-entity editor branch remains: `demo.value.edit` and its dispatch clause retire.
+- **View cell unchanged.** The view cell still re-points the selected morph's view (ADR-0172) and `+` still adds a presentation over the same value (ADR-0187).
+- **Drag/drop stays in scope as the cells' second gesture.** ADR-0273's zero-delta tear click is landed, and drops onto the pane remain view-side (`ui.view.drop`); the per-cell drag payloads and per-region accept commands are decided in an ADR. Drops do not re-enter the rejected value-repoint model unless the ADR explicitly rules otherwise.
+- **Mode-free activeness holds.** Controls are active by state/selection, never mode; damaged selections stay enabled and no-op one read deep; the empty state is painted by the cells/controls themselves (the ADR-0085/0148 posture). The find seat stays reserved/captureless-disabled (#0bc4de95e55b).
 
-### The revised lean (to decide at the retry's triage)
+### Still open (workstream ADRs)
 
-- **Board cell = select.** Click opens the board picker/history menu; a pick changes the presented board.
-- **View cell = select.** Click opens the view-as picker; a pick replaces the selection's view (and `+` keeps the add intent, [ADR-0187](../adr/0187-view-as-to-add.md)).
-- **Value cell = input.** Click places a caret and typing edits the value (the expression round-trip, `string.parse.value`), not a value picker. Where its edit state lives (a morph-level draft vs. the presenting morph's value), how Commit/Reset reach it (the view's inspector extension section is the standard Commit/Reset home, [ADR-0248](../adr/0248-the-string-editor.md)), and type-checking/error display are open.
-- **Drag/drop.** Cells may still accept drops and be drag sources (the zero-delta click removes the click conflict); per-region accept contracts need re-ruling against the select/input model.
-- **Superseded from the first pass.** The value-picker roster click (`demo.morph.value.open`/`demo.value.apply`), the editor-path subject amendment (`+` pick mounts a subject editor), and the find seat's flat-roster dispatch are not landed and are not assumed here. The `db.query.limit` picker cap and the pane drop clause may be reusable where they still fit. Search and broader value enumeration remain [#0bc4de95e55b](0bc4de95e55b-find-omnibox.md)'s task; scrolling remains [#18125cab0e0a](18125cab0e0a-inner-scrolling-experience.md).
+- **Screen tier:** active attr/command naming; screen roster membership (stamp `db.schema(ui.screen())` on real screens, or another marker); zero-marker fallback and malformed multi-marker posture; the driver read seam and its browser/wasm consequences; screen row content; chrome-per-screen behavior when a screen has no inspector morph; whether `activate` normalizes the marker.
+- **Layout and visual grammar:** selector vs action chrome (chevron selectors vs rounded buttons; bundled-face glyph availability); field/button widths and the value+edit split; labels (`edit` vs `edit morph`, label-is-tag keying); rules/gaps; whether the fixed 190 pane holds (both layouts are eight rows) and the extension origin/fit; chrome seeds; all pinned coordinates, tests, and screen goldens.
+- **Morph picker roster:** the exact closure walk and order (screen chrome vs board vs embed grouping), row labeling (the ADR-0257 window-bar label walk versus value rendering), duplicate disambiguation, whether the inspector lists itself, current-row marking and no-selection rows, the standard-picker config/mount/pick semantics, and overflow density (home has ~30+ morphs) — coordinated with the `morph-scroll` picker scrolling or the approved alternative.
+- **Drag/drop contracts:** which cells stamp `ui.section.drag` and what each drags (screen/morph/value/view references); each region's drop accept command (navigation/selection/re-point versus mutation); the pane's `ui.view.drop` clause and region geometry; decline over dead space and composition with screen landing; zero-delta click coexistence; undo/audit stamps.
 
-### Open facets for the retry
+### Superseded from the abandoned first pass
 
-- The visual language distinguishing a select cell (board/view) from an input cell (value), consistent with the entity table's attr-select/value-input distinction (#789314146e4e).
-- Whether cell edits share the entity table's whole-draft Commit/Reset model or each editor commits on its own; reachability when chrome is hidden waits on shortcut systematization (no new keyboard chords).
-- The per-region drop accept commands and whether cell drag sources are value-only or apply to the select cells too.
-- What the panel geometry/goldens change (the first pass did not move them; the select/input chrome may).
+The value picker that re-pointed `ui.morph.value`, the value-cell input model, the editor-ness marker and subject-editor add-product amendment, and the find seat's flat-roster dispatch are not carried forward. The landed zero-delta tear click (ADR-0273) and the view-side drop observation remain; the pane drop clause and per-region commands are re-derived under the new model.

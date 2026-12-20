@@ -361,7 +361,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#2f77a0446d1a — Text clipboard copy/cut and modifier-chord forwarding](backlog/2f77a0446d1a-text-clipboard-chords.md)
 - [#11420cbb9e00 — The inspector's fixed-pane shrink and the mid-slot question](backlog/11420cbb9e00-pane-shrink-mid-slot.md)
 - [#1919725c98bb — Derive screen navigation history from the command log](backlog/1919725c98bb-browse-history-from-command-log.md)
-- [#d384d594a0c4 — Inspector cells: board/view selects, the value input, and drag/drop](backlog/d384d594a0c4-inspector-cell-gestures.md)
+- [#85ca66ec3ac0 — The inspector board picker: the all-boards roster](backlog/85ca66ec3ac0-board-picker-all-boards.md)
 
 ### Decided, not built
 
@@ -397,6 +397,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#0bc4de95e55b — The find seat's omnibox: enumerate and create from existing values](backlog/0bc4de95e55b-find-omnibox.md)
 - [#789314146e4e — Consolidate db.entity and db.entity.editor into one editable table](backlog/789314146e4e-editable-entity-table.md)
 - [#94f57b4d9dd7 — Board templates — instantiate a marked board as a closure copy with an identity map](backlog/94f57b4d9dd7-board-templates.md)
+- [#d384d594a0c4 — The inspector interface: the screen/board/morph/view navigator and cell gestures](backlog/d384d594a0c4-inspector-cell-gestures.md)
 
 ### Dormant — reopen on trigger
 
