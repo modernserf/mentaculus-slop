@@ -317,6 +317,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0271 — The standard-view param inspector sections — geometry, the style pickers, and the test and golden record](adr/0271-standard-view-param-inspector-sections.md)
 - [0277 — The tear-off landing policy — screen-parented default, decline falls through to the screen spawn, `ui.morph.spawn`'s parent union](adr/0277-the-tear-off-landing-policy.md)
 - [0278 — The tear-off sizing policy — `ui.view.tear.size`, per-stamp override, bounds fallback, and the ghost-grow anchor](adr/0278-the-tear-off-sizing-policy.md)
+- [0279 — The morph scroll offset — the scrolling section, machinery's wheel commit, and the virtualizing read](adr/0279-the-morph-scroll-offset.md)
 
 ## Backlog
 
