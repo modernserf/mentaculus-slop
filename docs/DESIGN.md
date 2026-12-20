@@ -357,12 +357,10 @@ The backlog is the single home for work not yet done — both undecided question
 - [#7fd125ee7bd3 — Doc layout source map: selectable rich docs and value drop targets](backlog/7fd125ee7bd3-doc-layout-source-map.md)
 - [#3b636c2883bd — Structured-text editing for db.doc: edit model and operations](backlog/3b636c2883bd-structured-text-editing.md)
 - [#18125cab0e0a — Inner-scrolling regions and the scroll-offset vocabulary](backlog/18125cab0e0a-inner-scrolling-experience.md)
-- [#6df006a61586 — Move the entity editor's action bar into inspector controls](backlog/6df006a61586-entity-editor-inspector-bar.md)
 - [#2f77a0446d1a — Text clipboard copy/cut and modifier-chord forwarding](backlog/2f77a0446d1a-text-clipboard-chords.md)
 - [#11420cbb9e00 — The inspector's fixed-pane shrink and the mid-slot question](backlog/11420cbb9e00-pane-shrink-mid-slot.md)
 - [#1919725c98bb — Derive screen navigation history from the command log](backlog/1919725c98bb-browse-history-from-command-log.md)
 - [#d384d594a0c4 — Inspector cells as drag and drop targets, and the value-cell click](backlog/d384d594a0c4-inspector-cell-gestures.md)
-- [#789314146e4e — Consolidate db.entity and db.entity.editor into one editable table](backlog/789314146e4e-editable-entity-table.md)
 
 ### Decided, not built
 
@@ -396,6 +394,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#1ae114b06ae4 — Window chrome remainder: close box, z-order controls, and cursor affordances](backlog/1ae114b06ae4-window-chrome-remainder.md)
 - [#370f88a12d6c — History group rows: per-member expansion](backlog/370f88a12d6c-history-per-member-expansion.md)
 - [#0bc4de95e55b — The find seat's omnibox: enumerate and create from existing values](backlog/0bc4de95e55b-find-omnibox.md)
+- [#789314146e4e — Consolidate db.entity and db.entity.editor into one editable table](backlog/789314146e4e-editable-entity-table.md)
 
 ### Dormant — reopen on trigger
 
