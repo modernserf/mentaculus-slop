@@ -1394,11 +1394,13 @@ fn glossary_entry_count() {
     // ADR-0259 added ui.doc.style.caption; ADR-0261 added ui.section.extent
     // and ui.section.extent.walk; ADR-0265/0266/0267 added
     // db.tx.group, the span/group undo vocabulary, the ui.field.burst.*
-    // helper, and ui.gesture.token. Update this pin deliberately with any
-    // vocabulary growth.
+    // helper, and ui.gesture.token; ADR-0270/0271 added bitmap.scale.down/up,
+    // pattern.scale.down/up, ui.view.param.unset, and the db.doc.view style
+    // rosters and row walk (body/card/heading.styles, style.rows). Update this
+    // pin deliberately with any vocabulary growth.
     assert_eq!(
         entries.len(),
-        833,
+        842,
         "glossary entry count changed; update this test deliberately"
     );
 }

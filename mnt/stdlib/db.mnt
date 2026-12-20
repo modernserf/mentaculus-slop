@@ -1258,6 +1258,33 @@ db.doc.view(
             "'s 4-arg body-style forms). The defaults render byte-identically to the pre-param view; a generated create writer sets no params, so browsing is unchanged."
         ])
         text.para([
+            "Its inspector section is a 136x144 panel card carrying one row-table style picker per declared slot: card rows over "
+            text.link(db.doc.view.card.styles())
+            " ("
+            text.link(ui.style.card())
+            " / "
+            text.link(ui.style.panel())
+            "), heading rows over "
+            text.link(db.doc.view.heading.styles())
+            " ("
+            text.link(ui.doc.style.heading())
+            " / "
+            text.link(ui.doc.style.caption())
+            "), and body rows over "
+            text.link(db.doc.view.body.styles())
+            " ("
+            text.link(ui.doc.style.body())
+            " / "
+            text.link(ui.doc.style.code())
+            " / "
+            text.link(ui.doc.style.link())
+            "). The rows use "
+            text.link(db.doc.view.style.rows())
+            " (14px bands, the current style highlighted, tags the style's full ident), the rosters are disjoint so a tag names one slot, and each row click expands one declaration-guarded "
+            text.link(ui.view.param.set())
+            ". The fitted height is 334."
+        ])
+        text.para([
             "Only the entity browser makes entity links live: "
             text.link(ui.doc.links())
             " supplies each link fragment's target and rect, and every fragment whose target is a 0-item entity box gains two sibling overlay sections at that rect -- a browse click section stamping "
@@ -1414,6 +1441,93 @@ db.doc.view(
                     [[ui.morph.size(), size(w, h)]]
                 )
             )
+        else
+            fail()
+        end
+    end
+
+    // lint:allow splat-idiom
+    ui.view.inspector(sec, morph)::
+        ui.view.param.of(cur_card, morph, db.doc.view.card.style())
+        ui.view.param.of(cur_heading, morph, db.doc.view.heading.style())
+        ui.view.param.of(cur_body, morph, db.doc.view.body.style())
+        db.doc.view.card.styles(card_styles)
+        db.doc.view.heading.styles(heading_styles)
+        db.doc.view.body.styles(body_styles)
+        db.doc.view.style.rows(card_rows, card_styles, cur_card, 18.0)
+        db.doc.view.style.rows(heading_rows, heading_styles, cur_heading, 60.0)
+        db.doc.view.style.rows(body_rows, body_styles, cur_body, 102.0)
+        card_cap = ui.section({
+            ui.section.position() => point(12.0, 4.0)
+            ui.section.size() => size(112.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
+                "card"
+            )
+        ])
+        heading_cap = ui.section({
+            ui.section.position() => point(12.0, 46.0)
+            ui.section.size() => size(112.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
+                "heading"
+            )
+        ])
+        body_cap = ui.section({
+            ui.section.position() => point(12.0, 88.0)
+            ui.section.size() => size(112.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
+                "body"
+            )
+        ])
+        list.append(kids1, [card_cap], card_rows)
+        list.append(kids2, kids1, @list.append([heading_cap], heading_rows))
+        list.append(kids3, kids2, @list.append([body_cap], body_rows))
+        list.append(
+            kids4
+            [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(136.0, 144.0)
+                    ui.rect.style() => ui.style.panel()
+                })
+            ]
+            kids3
+        )
+        sec = ui.section(
+            {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(136.0, 144.0)}
+            kids4
+        )
+    end
+
+    // lint:allow splat-idiom
+    ui.view.inspector_handle(cmd, morph, event)::
+        try
+            event = ui.event.click(_, tag)
+        then
+            db.datom(style, db.ident(), tag)
+            db.doc.view.card.styles(card_styles)
+            db.doc.view.heading.styles(heading_styles)
+            db.doc.view.body.styles(body_styles)
+            try
+                list.member(style, card_styles)
+            then
+                cmd = ui.view.param.set(morph, db.doc.view.card.style(), style)
+            or
+                list.member(style, heading_styles)
+            then
+                cmd = ui.view.param.set(morph, db.doc.view.heading.style(), style)
+            or
+                list.member(style, body_styles)
+            then
+                cmd = ui.view.param.set(morph, db.doc.view.body.style(), style)
+            else
+                fail()
+            end
         else
             fail()
         end
@@ -1754,6 +1868,57 @@ db.doc.view(
         test.fail(test.deliver(orphan_m, ui.event.click(point(1.0, 1.0), "0")))
         test.ok(db.datom(ui.morph.value(orphan_m, a)))
     end
+
+    // lint:allow splat-idiom
+    test("the doc browser's inspector picks per-slot styles through param.set")::
+        uuid.now(m)
+        db.transact(
+            _
+            [
+                [m, ui.morph.view(), db.doc.view()]
+                [m, ui.morph.position(), point(10.0, 10.0)]
+                [m, ui.morph.size(), size(200.0, 100.0)]
+                [m, ui.morph.value(), "not an entity"]
+            ]
+        )
+        db.datom(ui.view.inspector(db.doc.view(), iclause))
+        apply([sec0, m], iclause)
+        ui.section(sp0, _) = sec0
+        map.get(ok(size(136.0, 144.0)), sp0, ui.section.size())
+        db.datom(ui.style.panel(), db.ident(), panel_tag)
+        db.datom(ui.doc.style.caption(), db.ident(), caption_tag)
+        db.datom(ui.doc.style.code(), db.ident(), code_tag)
+        test.eq(
+            {
+                "ui.style.card"
+                "ui.style.panel"
+                "ui.doc.style.heading"
+                "ui.doc.style.caption"
+                "ui.doc.style.body"
+                "ui.doc.style.code"
+                "ui.doc.style.link"
+            }
+            @ui.tree.tags(sec0)
+        )
+        db.datom(ui.view.inspector_handle(db.doc.view(), hclause))
+        // each slot's tagged row expands the declaration-guarded set on that slot
+        apply([cmd1, m, ui.event.click(point(60.0, 25.0), panel_tag)], hclause)
+        test.eq(ui.view.param.set(m, db.doc.view.card.style(), ui.style.panel()), cmd1)
+        db.command.execute(_, cmd1)
+        test.ok(db.datom(db.doc.view.card.style(m, ui.style.panel())))
+        apply([cmd2, m, ui.event.click(point(60.0, 70.0), caption_tag)], hclause)
+        test.eq(ui.view.param.set(m, db.doc.view.heading.style(), ui.doc.style.caption()), cmd2)
+        db.command.execute(_, cmd2)
+        test.ok(db.datom(db.doc.view.heading.style(m, ui.doc.style.caption())))
+        apply([cmd3, m, ui.event.click(point(60.0, 112.0), code_tag)], hclause)
+        test.eq(ui.view.param.set(m, db.doc.view.body.style(), ui.doc.style.code()), cmd3)
+        db.command.execute(_, cmd3)
+        test.ok(db.datom(db.doc.view.body.style(m, ui.doc.style.code())))
+        // unclaimed tag declines; declaration guard rejects an undeclared attr
+        test.fail(apply([_, m, ui.event.click(point(60.0, 25.0), "browse")], hclause))
+        test.fail(db.command.execute(_, ui.view.param.set(m, bitmap.scale(), 2)))
+        test.fail(db.datom(bitmap.scale(m, _)))
+    end
 )
 
 // Refs: adr-0254-doc-view-param-contract.md (ADR-0254)
@@ -1777,6 +1942,33 @@ db.doc.view.body.style(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
+db.doc.view.body.styles(
+    db.id("0b6a8f42-7a7d-7419-9a8a-8f5c3d0d6a11")
+    db.doc([
+        text.para([
+            "The body-style roster: the three doc body-role text styles the browser's body slot enumerates -- "
+            text.link(ui.doc.style.body())
+            ", "
+            text.link(ui.doc.style.code())
+            ", and "
+            text.link(ui.doc.style.link())
+            ". The curated roster keeps the picker to the doc-family styles and inside the pane's extension budget; the slot still accepts any "
+            text.code("ui.text.style()")
+            " through the param declaration."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out]::
+        out = [ui.doc.style.body(), ui.doc.style.code(), ui.doc.style.link()]
+    end
+
+    test()::
+        test.eq(3, @list.length(@db.doc.view.body.styles()))
+    end
+)
+
 // Refs: adr-0254-doc-view-param-contract.md (ADR-0254)
 db.doc.view.card.style(
     db.id("8c9970ce-6bf0-4104-b70e-e72a1acc1c15")
@@ -1792,6 +1984,31 @@ db.doc.view.card.style(
     db.schema(db.attr())
     db.attr.type(ui.rect.style())
     db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
+db.doc.view.card.styles(
+    db.id("0b6a8f42-7a7d-7419-9a8a-8f5c3d0d6a12")
+    db.doc([
+        text.para([
+            "The card-style roster: the two doc-card "
+            text.link(ui.rect.style())
+            " members the browser's card slot enumerates -- "
+            text.link(ui.style.card())
+            " (the full-bleed backdrop) and "
+            text.link(ui.style.panel())
+            " (the bordered panel)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out]::
+        out = [ui.style.card(), ui.style.panel()]
+    end
+
+    test()::
+        test.eq([ui.style.card(), ui.style.panel()], @db.doc.view.card.styles())
+    end
 )
 
 // Refs: adr-0254-doc-view-param-contract.md (ADR-0254)
@@ -1811,6 +2028,113 @@ db.doc.view.heading.style(
     db.schema(db.attr())
     db.attr.type(ui.text.style())
     db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
+db.doc.view.heading.styles(
+    db.id("0b6a8f42-7a7d-7419-9a8a-8f5c3d0d6a13")
+    db.doc([
+        text.para([
+            "The heading-style roster: the two doc-header text styles the browser's heading slot enumerates -- "
+            text.link(ui.doc.style.heading())
+            " (the 32px page heading) and "
+            text.link(ui.doc.style.caption())
+            " (the 16px compact caption header, ADR-0259)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out]::
+        out = [ui.doc.style.heading(), ui.doc.style.caption()]
+    end
+
+    test()::
+        test.eq([ui.doc.style.heading(), ui.doc.style.caption()], @db.doc.view.heading.styles())
+    end
+)
+
+// Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
+db.doc.view.style.rows(
+    db.id("0b6a8f42-7a7d-7419-9a8a-8f5c3d0d6a14")
+    db.doc([
+        text.para([
+            "The doc-browser style picker's row walk: "
+            text.code("db.doc.view.style.rows(secs, styles, current, y)")
+            " -- one 14-logical-pixel band section per style at the running y, the label the style's "
+            text.link(db.label_of())
+            " display name, the current style's row carrying the "
+            text.link(ui.style.selected())
+            " highlight under its text, each row capturing "
+            text.code("{pointer.down, click}")
+            " and stamping its "
+            text.link(db.ident())
+            " name as the tag (the ADR-0146 style-picker precedent). The rosters are disjoint, so a row's tag names one slot's entity unambiguously."
+        ])
+    ])
+    db.schema(predicate())
+
+    [secs, styles, current, y]::
+        try
+            styles = []
+        then
+            secs = []
+        else
+            list.cons(styles, style, rest)
+            try db.datom(style, db.ident(), tag) then ok() else string.render(tag, style()) end
+            db.label_of(name, style)
+            try
+                style = current
+            then
+                mark = ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(112.0, 14.0)
+                    ui.rect.style() => ui.style.selected()
+                })
+                kids = [mark]
+            else
+                kids = []
+            end
+            list.append(
+                kids1
+                kids
+                [
+                    ui.text(
+                        {
+                            ui.text.position() => point(4.0, 1.0)
+                            ui.text.style() => ui.doc.style.body()
+                        }
+                        name
+                    )
+                ]
+            )
+            sec = ui.section(
+                {
+                    ui.section.position() => point(12.0, y)
+                    ui.section.size() => size(112.0, 14.0)
+                    ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                    ui.section.tag() => tag
+                }
+                kids1
+            )
+            list.append(secs, [sec], @db.doc.view.style.rows(rest, current, y + 14.0))
+        end
+    end
+
+    test()::
+        db.doc.view.style.rows(rows, @db.doc.view.card.styles(), ui.style.card(), 18.0)
+        list.length(2, rows)
+        ui.section(fp, fk) = @list.first(rows)
+        map.get(ok(point(12.0, 18.0)), fp, ui.section.position())
+        db.datom(ui.style.card(), db.ident(), card_tag)
+        map.get(ok(card_tag), fp, ui.section.tag())
+        ui.rect(mp) = @list.first(fk)
+        map.get(ok(ui.style.selected()), mp, ui.rect.style())
+        ui.section(sp, sk) = @list.at(rows, 1)
+        map.get(ok(point(12.0, 32.0)), sp, ui.section.position())
+        db.datom(ui.style.panel(), db.ident(), panel_tag)
+        map.get(ok(panel_tag), sp, ui.section.tag())
+        ui.text(_, "panel") = @list.first(sk)
+    end
 )
 
 // Refs: adr/0077-pretty-printing.md (ADR-0077)
@@ -4921,6 +5245,27 @@ db.query(
             ". The query value names what to ask; the morph's params decide how this presentation narrows and displays it -- the CQRS division of labor."
         ])
         text.para([
+            "The inspector section mounts a 136x42 panel card for the limit alone: "
+            text.code("-")
+            "/"
+            text.code("+")
+            " mini steppers (tags "
+            text.code("limit down")
+            "/"
+            text.code("limit up")
+            ", floor 1, step 1; "
+            text.code("+")
+            " starts a bound at 1 from absence) and an "
+            text.code("all")
+            " button (tag "
+            text.code("limit all")
+            ") clearing the attr through "
+            text.link(ui.view.param.unset())
+            " back to unbounded; absence displays "
+            text.code("all")
+            ", and the down/all controls are captureless-disabled at rest. Filter and select stay out by contract -- query authoring belongs to the stored-query editor (backlog #8b865df6910d)."
+        ])
+        text.para([
             "The declared param interface"
             ": "
             text.link(db.query.filter())
@@ -5000,6 +5345,128 @@ db.query(
             db.command.execute(_, cmd)
         else
             ok()
+        end
+    end
+
+    // lint:allow splat-idiom
+    ui.view.inspector(sec, morph)::
+        try
+            db.datom(db.query.limit(morph, n))
+        then
+            bounded = ok()
+            string.render(limit_label, n)
+            try n > 1 then down_on = ok() else down_on = fail() end
+        else
+            bounded = fail()
+            limit_label = "all"
+            down_on = fail()
+        end
+        card = ui.rect({
+            ui.rect.position() => point(0.0, 0.0)
+            ui.rect.size() => size(136.0, 42.0)
+            ui.rect.style() => ui.style.panel()
+        })
+        cap = ui.section({
+            ui.section.position() => point(12.0, 8.0)
+            ui.section.size() => size(112.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
+                "limit"
+            )
+        ])
+        try
+            down_on = ok()
+        then
+            ui.button.mini(
+                down
+                {
+                    ui.button.position() => point(12.0, 24.0)
+                    ui.button.width() => 24.0
+                    ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                    ui.button.tag() => "limit down"
+                }
+                "-"
+            )
+        else
+            ui.button.mini(
+                down
+                {
+                    ui.button.position() => point(12.0, 24.0)
+                    ui.button.width() => 24.0
+                    ui.button.tag() => "limit down"
+                }
+                "-"
+            )
+        end
+        readout = ui.section({
+            ui.section.position() => point(38.0, 26.0)
+            ui.section.size() => size(32.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 1.0), ui.text.style() => ui.doc.style.body()}
+                limit_label
+            )
+        ])
+        ui.button.mini(
+            up
+            {
+                ui.button.position() => point(72.0, 24.0)
+                ui.button.width() => 24.0
+                ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.button.tag() => "limit up"
+            }
+            "+"
+        )
+        try
+            bounded = ok()
+        then
+            ui.button.mini(
+                clear
+                {
+                    ui.button.position() => point(98.0, 24.0)
+                    ui.button.width() => 26.0
+                    ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                    ui.button.tag() => "limit all"
+                }
+                "all"
+            )
+        else
+            ui.button.mini(
+                clear
+                {
+                    ui.button.position() => point(98.0, 24.0)
+                    ui.button.width() => 26.0
+                    ui.button.tag() => "limit all"
+                }
+                "all"
+            )
+        end
+        sec = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(136.0, 42.0)
+        }, [card, cap, down, readout, up, clear])
+    end
+
+    ui.view.inspector_handle(cmd, morph, event)::
+        try
+            event = ui.event.click(_, "limit down")
+        then
+            db.datom(db.query.limit(morph, n))
+            n > 1
+            n2 = n - 1
+            cmd = ui.view.param.set(morph, db.query.limit(), n2)
+        or
+            event = ui.event.click(_, "limit up")
+        then
+            try db.datom(db.query.limit(morph, n)) then n2 = n + 1 else n2 = 1 end
+            cmd = ui.view.param.set(morph, db.query.limit(), n2)
+        or
+            event = ui.event.click(_, "limit all")
+        then
+            cmd = ui.view.param.unset(morph, db.query.limit())
+        else
+            fail()
         end
     end
 
@@ -5092,6 +5559,48 @@ db.query(
         db.transact(_, [[morph, db.query.select(), example.select()]])
         test.deliver(morph, ui.event.click(point(10.0, 0.0)))
         test.ok(db.datom(db.doc(screen, a)))
+    end
+
+    // lint:allow splat-idiom
+    test("the query inspector steps the limit and clears it to unbounded")::
+        uuid.now(m)
+        db.transact(
+            _
+            [
+                [m, ui.morph.view(), db.query()]
+                [m, ui.morph.position(), point(10.0, 10.0)]
+                [m, ui.morph.size(), size(96.0, 48.0)]
+                [m, ui.morph.value(), example.query()]
+            ]
+        )
+        db.datom(ui.view.inspector(db.query(), iclause))
+        apply([sec0, m], iclause)
+        ui.section(sp0, _) = sec0
+        map.get(ok(size(136.0, 42.0)), sp0, ui.section.size())
+        test.eq({"limit down", "limit up", "limit all"}, @ui.tree.tags(sec0))
+        // absent limit reads "all"; down is captureless-disabled
+        db.datom(ui.view.inspector_handle(db.query(), hclause))
+        test.fail(apply([_, m, ui.event.pointer.move(point(20.0, 30.0))], hclause))
+        test.fail(apply([_, m, ui.event.click(point(20.0, 30.0), "limit down")], hclause))
+        apply([cmd1, m, ui.event.click(point(80.0, 30.0), "limit up")], hclause)
+        test.eq(ui.view.param.set(m, db.query.limit(), 1), cmd1)
+        db.command.execute(_, cmd1)
+        test.ok(db.datom(db.query.limit(m, 1)))
+        apply([cmd2, m, ui.event.click(point(80.0, 30.0), "limit up")], hclause)
+        test.eq(ui.view.param.set(m, db.query.limit(), 2), cmd2)
+        db.command.execute(_, cmd2)
+        test.ok(db.datom(db.query.limit(m, 2)))
+        apply([cmd3, m, ui.event.click(point(20.0, 30.0), "limit down")], hclause)
+        test.eq(ui.view.param.set(m, db.query.limit(), 1), cmd3)
+        db.command.execute(_, cmd3)
+        test.ok(db.datom(db.query.limit(m, 1)))
+        apply([cmd4, m, ui.event.click(point(110.0, 30.0), "limit all")], hclause)
+        test.eq(ui.view.param.unset(m, db.query.limit()), cmd4)
+        db.command.execute(_, cmd4)
+        test.fail(db.datom(db.query.limit(m, _)))
+        test.fail(apply([_, m, ui.event.click(point(20.0, 30.0), "browse")], hclause))
+        test.fail(db.command.execute(_, ui.view.param.set(m, bitmap.scale(), 2)))
+        test.fail(db.datom(bitmap.scale(m, _)))
     end
 )
 

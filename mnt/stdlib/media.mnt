@@ -55,7 +55,13 @@ bitmap(
             "The declared param interface"
             ": "
             text.link(bitmap.scale())
-            " with constant default 1 -- the default stays live: editing the declaration re-defaults every absent-param morph."
+            " with constant default 1 -- the default stays live: editing the declaration re-defaults every absent-param morph. Selecting the view mounts its inspector section: a 136x40 panel card with the zoom row -- `-` and `+` mini steppers (tags `zoom out` / `zoom in`) walking 1..32 by "
+            text.link(bitmap.scale.down())
+            " / "
+            text.link(bitmap.scale.up())
+            ", one "
+            text.link(ui.view.param.set())
+            " per click; read-only morphs keep their render."
         ])
     ])
     db.schema(db.schema())
@@ -80,6 +86,77 @@ bitmap(
                 ui.image.scale() => @ui.view.param.of(morph, bitmap.scale())
             })
         ])
+    end
+
+    // lint:allow splat-idiom
+    ui.view.inspector(sec, morph)::
+        ui.view.param.of(z, morph, bitmap.scale())
+        string.concat(zlabel, @string.render(z), "x")
+        card = ui.rect({
+            ui.rect.position() => point(0.0, 0.0)
+            ui.rect.size() => size(136.0, 40.0)
+            ui.rect.style() => ui.style.panel()
+        })
+        cap = ui.section({
+            ui.section.position() => point(12.0, 6.0)
+            ui.section.size() => size(112.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
+                "zoom"
+            )
+        ])
+        ui.button.mini(
+            zdown
+            {
+                ui.button.position() => point(12.0, 22.0)
+                ui.button.width() => 24.0
+                ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.button.tag() => "zoom out"
+            }
+            "-"
+        )
+        zval = ui.section({
+            ui.section.position() => point(44.0, 24.0)
+            ui.section.size() => size(52.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 1.0), ui.text.style() => ui.doc.style.body()}
+                zlabel
+            )
+        ])
+        ui.button.mini(
+            zup
+            {
+                ui.button.position() => point(100.0, 22.0)
+                ui.button.width() => 24.0
+                ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.button.tag() => "zoom in"
+            }
+            "+"
+        )
+        sec = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(136.0, 40.0)
+        }, [card, cap, zdown, zval, zup])
+    end
+
+    ui.view.inspector_handle(cmd, morph, event)::
+        try
+            event = ui.event.click(_, "zoom out")
+        then
+            ui.view.param.of(z, morph, bitmap.scale())
+            bitmap.scale.down(z2, z)
+            cmd = ui.view.param.set(morph, bitmap.scale(), z2)
+        or
+            event = ui.event.click(_, "zoom in")
+        then
+            ui.view.param.of(z, morph, bitmap.scale())
+            bitmap.scale.up(z2, z)
+            cmd = ui.view.param.set(morph, bitmap.scale(), z2)
+        else
+            fail()
+        end
     end
 
     test()::
@@ -127,6 +204,46 @@ bitmap(
         ui.image(default_props) = @list.first(kids_default)
         map.get(ok(default_zoom), default_props, ui.image.scale())
         test.eq(default_zoom, 1)
+    end
+
+    // lint:allow splat-idiom
+    test("the bitmap inspector steps the declared zoom through param.set")::
+        uuid.now(bmp2)
+        uuid.now(m2)
+        db.transact(
+            _
+            [
+                [bmp2, bitmap.size(), bitmap.size(2, 2)]
+                [bmp2, bitmap.encoding(), bitmap.encoding.mono1()]
+                [bmp2, bitmap.data(), $A0_80]
+                [m2, ui.morph.view(), bitmap()]
+                [m2, ui.morph.value(), bmp2]
+                [m2, ui.morph.size(), size(200.0, 100.0)]
+            ]
+        )
+        db.datom(ui.view.inspector(bitmap(), iclause))
+        apply([sec0, m2], iclause)
+        ui.section(sp0, _) = sec0
+        map.get(ok(size(136.0, 40.0)), sp0, ui.section.size())
+        test.eq({"zoom out", "zoom in"}, @ui.tree.tags(sec0))
+        db.datom(ui.view.inspector_handle(bitmap(), hclause))
+        // absent scale reads the declared default 1: down clamps, up doubles
+        apply([cmd0, m2, ui.event.click(point(20.0, 30.0), "zoom out")], hclause)
+        test.eq(ui.view.param.set(m2, bitmap.scale(), 1), cmd0)
+        apply([cmd1, m2, ui.event.click(point(110.0, 30.0), "zoom in")], hclause)
+        test.eq(ui.view.param.set(m2, bitmap.scale(), 2), cmd1)
+        db.command.execute(_, cmd1)
+        test.ok(db.datom(bitmap.scale(m2, 2)))
+        apply([cmd2, m2, ui.event.click(point(110.0, 30.0), "zoom in")], hclause)
+        test.eq(ui.view.param.set(m2, bitmap.scale(), 4), cmd2)
+        db.command.execute(_, cmd2)
+        apply([cmd3, m2, ui.event.click(point(20.0, 30.0), "zoom out")], hclause)
+        test.eq(ui.view.param.set(m2, bitmap.scale(), 2), cmd3)
+        // an unclaimed tag declines, and the declaration guard refuses an
+        // attr this view does not declare
+        test.fail(apply([_, m2, ui.event.click(point(20.0, 30.0), "browse")], hclause))
+        test.fail(db.command.execute(_, ui.view.param.set(m2, pattern.scale(), 2)))
+        test.fail(db.datom(pattern.scale(m2, _)))
     end
 )
 
@@ -1145,6 +1262,53 @@ bitmap.scale(
     ])
     db.schema(db.attr())
     db.attr.type(int())
+)
+
+// Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
+bitmap.scale.down(
+    db.id("0b6a8f42-7a7d-7419-9a8a-8f5c3d0d6a01")
+    db.doc([
+        text.para([
+            "The bitmap zoom stepper's decrement: halves the integer zoom, floored at 1 ("
+            text.code("bitmap.scale.down(out, z)")
+            ")."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, z]::
+        try z > 1 then int.div(q, z, 2), ord.max(out, 1, q) else out = 1 end
+    end
+
+    test()::
+        test.eq(@bitmap.scale.down(8), 4)
+        test.eq(@bitmap.scale.down(1), 1)
+        test.eq(@bitmap.scale.down(3), 1)
+    end
+)
+
+// Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
+bitmap.scale.up(
+    db.id("0b6a8f42-7a7d-7419-9a8a-8f5c3d0d6a02")
+    db.doc([
+        text.para([
+            "The bitmap zoom stepper's increment: doubles the integer zoom, capped at 32 ("
+            text.code("bitmap.scale.up(out, z)")
+            ")."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, z]::
+        try z < 32 then n = z * 2, ord.min(out, 32, n) else out = 32 end
+    end
+
+    test()::
+        test.eq(@bitmap.scale.up(8), 16)
+        test.eq(@bitmap.scale.up(32), 32)
+        test.eq(@bitmap.scale.up(20), 32)
+    end
 )
 
 // Refs: adr/0059-typed-commands.md (ADR-0059); adr/0075-bitmap-values.md (ADR-0075)
@@ -3347,7 +3511,13 @@ pattern(
             text.code("W×H")
             " caption line in the body face beneath the tile field. The geometry is the shared predicate "
             text.link(pattern.view.tiles())
-            " -- render and tests read the same tiling arithmetic. A value that is not a pattern, or a pattern whose size is non-square or malformed, degrades to the empty card rather than stretching. Captures nothing -- read-only and event-transparent, the standard-view posture. The demo's tile editor is "
+            " -- render and tests read the same tiling arithmetic. A value that is not a pattern, or a pattern whose size is non-square or malformed, degrades to the empty card rather than stretching. Captures nothing -- read-only and event-transparent, the standard-view posture. Its inspector section mounts a 136x40 zoom row: `-`/`+` mini steppers (tags `zoom out`/`zoom in`) walking 1..32 by "
+            text.link(pattern.scale.down())
+            " / "
+            text.link(pattern.scale.up())
+            ", one "
+            text.link(ui.view.param.set())
+            " per click. The demo's tile editor is "
             text.code("demo.editor.pattern")
             "."
         ])
@@ -3415,6 +3585,77 @@ pattern(
             {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
             all
         )
+    end
+
+    // lint:allow splat-idiom
+    ui.view.inspector(sec, morph)::
+        ui.view.param.of(s, morph, pattern.scale())
+        string.concat(slabel, @string.render(s), "x")
+        card = ui.rect({
+            ui.rect.position() => point(0.0, 0.0)
+            ui.rect.size() => size(136.0, 40.0)
+            ui.rect.style() => ui.style.panel()
+        })
+        cap = ui.section({
+            ui.section.position() => point(12.0, 6.0)
+            ui.section.size() => size(112.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
+                "zoom"
+            )
+        ])
+        ui.button.mini(
+            sdown
+            {
+                ui.button.position() => point(12.0, 22.0)
+                ui.button.width() => 24.0
+                ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.button.tag() => "zoom out"
+            }
+            "-"
+        )
+        sval = ui.section({
+            ui.section.position() => point(44.0, 24.0)
+            ui.section.size() => size(52.0, 14.0)
+        }, [
+            ui.text(
+                {ui.text.position() => point(0.0, 1.0), ui.text.style() => ui.doc.style.body()}
+                slabel
+            )
+        ])
+        ui.button.mini(
+            sup
+            {
+                ui.button.position() => point(100.0, 22.0)
+                ui.button.width() => 24.0
+                ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.button.tag() => "zoom in"
+            }
+            "+"
+        )
+        sec = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(136.0, 40.0)
+        }, [card, cap, sdown, sval, sup])
+    end
+
+    ui.view.inspector_handle(cmd, morph, event)::
+        try
+            event = ui.event.click(_, "zoom out")
+        then
+            ui.view.param.of(s, morph, pattern.scale())
+            pattern.scale.down(s2, s)
+            cmd = ui.view.param.set(morph, pattern.scale(), s2)
+        or
+            event = ui.event.click(_, "zoom in")
+        then
+            ui.view.param.of(s, morph, pattern.scale())
+            pattern.scale.up(s2, s)
+            cmd = ui.view.param.set(morph, pattern.scale(), s2)
+        else
+            fail()
+        end
     end
 
     test("the pattern view renders the tiled mask, its caption, and the registry stamp")::
@@ -3487,6 +3728,40 @@ pattern(
         map.get(ok(ecstyle), ecp, ui.rect.style())
         test.eq(ui.style.card(), ecstyle)
         test.ok(db.datom(ui.view.of(pattern(), pattern())))
+    end
+
+    // lint:allow splat-idiom
+    test("the pattern inspector steps the declared zoom through param.set")::
+        uuid.now(p2)
+        uuid.now(m4)
+        db.transact(
+            _
+            [
+                [p2, db.schema(), pattern()]
+                [p2, pattern.size(), bitmap.size(2, 2)]
+                [p2, pattern.data(), $80_00]
+                [m4, ui.morph.view(), pattern()]
+                [m4, ui.morph.size(), size(16.0, 28.0)]
+                [m4, ui.morph.value(), p2]
+            ]
+        )
+        db.datom(ui.view.inspector(pattern(), iclause))
+        apply([sec0, m4], iclause)
+        ui.section(sp0, _) = sec0
+        map.get(ok(size(136.0, 40.0)), sp0, ui.section.size())
+        test.eq({"zoom out", "zoom in"}, @ui.tree.tags(sec0))
+        db.datom(ui.view.inspector_handle(pattern(), hclause))
+        apply([cmd0, m4, ui.event.click(point(20.0, 30.0), "zoom out")], hclause)
+        test.eq(ui.view.param.set(m4, pattern.scale(), 1), cmd0)
+        apply([cmd1, m4, ui.event.click(point(110.0, 30.0), "zoom in")], hclause)
+        test.eq(ui.view.param.set(m4, pattern.scale(), 2), cmd1)
+        db.command.execute(_, cmd1)
+        test.ok(db.datom(pattern.scale(m4, 2)))
+        apply([cmd2, m4, ui.event.click(point(20.0, 30.0), "zoom out")], hclause)
+        test.eq(ui.view.param.set(m4, pattern.scale(), 1), cmd2)
+        test.fail(apply([_, m4, ui.event.click(point(20.0, 30.0), "browse")], hclause))
+        test.fail(db.command.execute(_, ui.view.param.set(m4, bitmap.scale(), 2)))
+        test.fail(db.datom(bitmap.scale(m4, _)))
     end
 
     test("pattern.view.tiles pins the tiling arithmetic")::
@@ -3610,6 +3885,53 @@ pattern.scale(
     ])
     db.schema(db.attr())
     db.attr.type(int())
+)
+
+// Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
+pattern.scale.down(
+    db.id("0b6a8f42-7a7d-7419-9a8a-8f5c3d0d6a03")
+    db.doc([
+        text.para([
+            "The pattern zoom stepper's decrement: halves the integer zoom, floored at 1 ("
+            text.code("pattern.scale.down(out, z)")
+            ")."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, z]::
+        try z > 1 then int.div(q, z, 2), ord.max(out, 1, q) else out = 1 end
+    end
+
+    test()::
+        test.eq(@pattern.scale.down(8), 4)
+        test.eq(@pattern.scale.down(1), 1)
+        test.eq(@pattern.scale.down(3), 1)
+    end
+)
+
+// Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
+pattern.scale.up(
+    db.id("0b6a8f42-7a7d-7419-9a8a-8f5c3d0d6a04")
+    db.doc([
+        text.para([
+            "The pattern zoom stepper's increment: doubles the integer zoom, capped at 32 ("
+            text.code("pattern.scale.up(out, z)")
+            ")."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, z]::
+        try z < 32 then n = z * 2, ord.min(out, 32, n) else out = 32 end
+    end
+
+    test()::
+        test.eq(@pattern.scale.up(8), 16)
+        test.eq(@pattern.scale.up(32), 32)
+        test.eq(@pattern.scale.up(20), 32)
+    end
 )
 
 // Refs: adr/0216-the-pattern-view.md (ADR-0216); adr/0059-typed-commands.md (ADR-0059)

@@ -1588,6 +1588,7 @@ ui.doc.links(
 // Refs: browser.md
 ui.doc.style.body(
     db.id("01a1f02b-1fe5-7088-a294-e2f89f25bf28")
+    db.label("body")
     db.doc([
         text.para([
             "The doc view's body role style: the body face at 1× (14px, its native line height), foreground. The role-to-style table is glossary data on purpose -- markup is semantic, never visual (see "
@@ -1604,6 +1605,7 @@ ui.doc.style.body(
 // Refs: adr/0259-caption-header-style.md (ADR-0259)
 ui.doc.style.caption(
     db.id("e79be085-a1c7-4496-9f43-dfc63510e02e")
+    db.label("caption")
     db.doc([
         text.para([
             "The caption header role style: the headline face at 1x (16px, its native line height), foreground -- the same voice as "
@@ -1630,6 +1632,7 @@ ui.doc.style.caption(
 // Refs: browser.md
 ui.doc.style.code(
     db.id("01a1f02b-1fe5-7088-a294-e2fabef1aad6")
+    db.label("code")
     db.doc([
         text.para([
             "The doc view's code role style: the body face at 1× (14px), tone -- the retro-terminal color. Verbatim strings wrap physically like any text (the wrap rule breaks on spaces of the flattened line); verbatim-ness is presentation, not wrapping semantics."
@@ -1644,6 +1647,7 @@ ui.doc.style.code(
 // Refs: browser.md
 ui.doc.style.heading(
     db.id("01a1f02b-1fe5-7088-a294-e2f93bc05277")
+    db.label("heading")
     db.doc([
         text.para([
             "The doc view's heading role style: the headline family's large cut at its native 1x (32px, the large instance's own line height), foreground. One heading level per "
@@ -1660,6 +1664,7 @@ ui.doc.style.heading(
 // Refs: browser.md
 ui.doc.style.link(
     db.id("01a1f02b-1fe5-7088-a294-e2fbbcd34e15")
+    db.label("link")
     db.doc([
         text.para([
             "The doc view's link role style: the body face at 1× (14px), tone, plus the provisional underline ("
@@ -13008,6 +13013,7 @@ ui.style.bar.tone(
 //   adr/0002-color-and-patterns.md (ADR-0002)
 ui.style.card(
     db.id("01a2333a-de57-76a6-8975-0d6afb004e94")
+    db.label("card")
     db.doc([
         text.para([
             "The query view's card chrome: background fill, no stroke -- the full-bleed rect the card paints under its rows ("
@@ -13167,6 +13173,7 @@ ui.style.mark(
 // Refs: adr/0148-the-pane-reflow-and-the-one-number-migration.md (ADR-0148, the restyle pass)
 ui.style.panel(
     db.id("01a2760b-0000-7000-8000-00000000000e")
+    db.label("panel")
     db.doc([
         text.para([
             "The bordered panel chrome: background fill, a 2px stroke in the theme's tone slot -- the pane surface: the inspector pane's background and the "
@@ -14248,7 +14255,9 @@ ui.view.param.set(
             " commits it, one stamped transaction, the no-op suppression the command's own batch: a same-value write expands to nothing)."
         ])
         text.para([
-            "The guard matches both declaration arities: the morph's view must declare the attr -- 1-item (absence meaningful) or 2-item (constant default) -- and a morph whose view does not declare it vetoes the command (zero solutions, no transaction -- the silent decline: a write aimed at a morph whose view does not carry the param is a clean no-op, the stale-control posture). The declaration is the only gate, the ADR-0080 boundary honestly drawn: the declaration is the contract, the clause the presentation. Pure, the batch-clause contract: reads the checkout, performs nothing."
+            "The guard matches both declaration arities: the morph's view must declare the attr -- 1-item (absence meaningful) or 2-item (constant default) -- and a morph whose view does not declare it vetoes the command (zero solutions, no transaction -- the silent decline: a write aimed at a morph whose view does not carry the param is a clean no-op, the stale-control posture). The declaration is the only gate, the ADR-0080 boundary honestly drawn: the declaration is the contract, the clause the presentation. Pure, the batch-clause contract: reads the checkout, performs nothing. Its retract sibling is "
+            text.link(ui.view.param.unset())
+            ", which clears a param back to its declared absence."
         ])
     ])
     db.schema(db.command())
@@ -14302,6 +14311,70 @@ ui.view.param.set(
         test.fail(db.datom(db.ident(m, "x")))
         // a morph on no view: nowhere to land
         test.fail(db.command.execute(_, ui.view.param.set(undeclared, bitmap.scale(), 1)))
+    end
+)
+
+// Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
+ui.view.param.unset(
+    db.id("01a2688e-bdd7-73a0-b507-49d6c036e433")
+    db.doc([
+        text.para([
+            "The declaration-guarded param clear: "
+            text.code("ui.view.param.unset(morph, attr)")
+            " retracts attr from the morph, guarded by the same "
+            text.link(ui.view.param())
+            " declaration as "
+            text.link(ui.view.param.set())
+            " -- the retract sibling a no-default param needs to return to its declared absence (a cleared limit is unbounded again). The guard matches both declaration arities; an undeclared attr or a viewless morph vetoes (zero solutions, no transaction). Cleared absence expands to the empty batch (no-op suppression); one stamped transaction through "
+            text.link(db.command.execute())
+            "."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), db.attr()])
+
+    db.command.batch(batch, morph, attr)::
+        db.datom(ui.morph.view(morph, view))
+        db.datom(ui.view.param(view, decl))
+        box(decl, _, items)
+        list.member(attr, items)
+        try
+            db.datom(morph, attr, old)
+        then
+            batch = [[db.op.retract(), morph, attr, old]]
+        else
+            batch = []
+        end
+    end
+
+    test()::
+        uuid.now(v)
+        uuid.now(m)
+        uuid.now(undeclared)
+        db.transact(
+            _
+            [
+                [v, ui.view.param(), ui.view.param(bitmap.scale(), 1)]
+                [v, ui.view.param(), ui.view.param(db.query.limit())]
+                [m, ui.morph.view(), v]
+                [m, bitmap.scale(), 4]
+                [m, db.query.limit(), 10]
+            ]
+        )
+        db.command.execute(tx, ui.view.param.unset(m, bitmap.scale()))
+        test.fail(db.datom(bitmap.scale(m, _)))
+        db.datom(db.tx.command(tx, ui.view.param.unset(m, bitmap.scale())))
+        // the no-default declaration clears the same way
+        db.command.execute(_, ui.view.param.unset(m, db.query.limit()))
+        test.fail(db.datom(db.query.limit(m, _)))
+        // clearing an absent param leaves it absent (the empty-batch no-op)
+        db.command.execute(_, ui.view.param.unset(m, db.query.limit()))
+        test.fail(db.datom(db.query.limit(m, _)))
+        // the veto: undeclared attr and viewless morph
+        db.command.execute(_, ui.view.param.set(m, bitmap.scale(), 4))
+        test.fail(db.command.execute(_, ui.view.param.unset(m, db.ident())))
+        test.ok(db.datom(bitmap.scale(m, 4)))
+        test.fail(db.command.execute(_, ui.view.param.unset(undeclared, bitmap.scale())))
     end
 )
 
