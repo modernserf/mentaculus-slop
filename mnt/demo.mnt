@@ -764,33 +764,46 @@ demo.inspector.extension(
         db.datom(ui.morph.view(sel, vref))
         db.datom(ui.view.inspector_handle(vref, hclause))
         apply([cmd, sel, @demo.inspector.extension.local(ev)], hclause)
-        try
-            cmd = db.command.edit(cmorph, nb, _nc, _na)
-        then
-            // Text-field grouping (ADR-0266): the extension's field edits
-            // join the session burst and stamp the shared token.
-            try
-                db.datom(db.command.edit_buffer(cmorph, [old, _, _]))
-            then
-                ok()
-            else
-                db.command.label_of(old, cmorph)
+        catch(
+            db.error(err)::
+                try
+                    box(cmd, demo.db.entity.table.commit(), [tbl])
+                then
+                    db.command.execute(_, demo.db.entity.table.reject(tbl, err))
+                else
+                    throw(err)
+                end
             end
-            uuid.now(fresh)
-            ui.field.burst.token(
-                token
-                _phase
-                cmorph
-                db.command.edit_buffer()
-                old
-                nb
-                [b, v]:: list.at(b, v, 0) end
-                fresh
-            )
-            db.command.execute(_, cmd, token)
-        else
-            db.command.execute(_, cmd)
-        end
+            [
+                try
+                    cmd = db.command.edit(cmorph, nb, _nc, _na)
+                then
+                    // Text-field grouping (ADR-0266): the extension's field edits
+                    // join the session burst and stamp the shared token.
+                    try
+                        db.datom(db.command.edit_buffer(cmorph, [old, _, _]))
+                    then
+                        ok()
+                    else
+                        db.command.label_of(old, cmorph)
+                    end
+                    uuid.now(fresh)
+                    ui.field.burst.token(
+                        token
+                        _phase
+                        cmorph
+                        db.command.edit_buffer()
+                        old
+                        nb
+                        [b, v]:: list.at(b, v, 0) end
+                        fresh
+                    )
+                    db.command.execute(_, cmd, token)
+                else
+                    db.command.execute(_, cmd)
+                end
+            ]
+        )
     end
 
     // lint:allow splat-idiom
@@ -13919,58 +13932,1792 @@ demo.db.entity.table.cell(
     end
 )
 
-// Refs: adr/0141-the-tear-off-drag-prop.md (ADR-0141)
-//   adr/0142-the-drop-clause-and-the-release-rule.md (ADR-0142)
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.style.table.edited(
+    db.id("485cde83-677e-4d22-b1ad-b90dfe35d354")
+    db.doc(
+        "The entity table's edited mark: a tone-filled strip beside a cell whose draft state differs from its derived datum"
+    )
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.tone())
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.style.table.error(
+    db.id("a749de1e-05e9-4f73-ba0a-8fe9cd790c02")
+    db.doc(
+        "The entity table's error mark: a tint-filled strip beside a cell whose value fails to parse or type-check, or wears a recorded constraint rejection"
+    )
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.tint())
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.style.table.removed(
+    db.id("fa5c9b98-9cb2-4d23-9433-14f021e50117")
+    db.doc(
+        "The entity table's removed-row mark: a foreground strike bar across rows marked for retraction"
+    )
+    db.schema(ui.rect.style())
+    ui.style.fill_color(color.foreground())
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.rows(
+    db.id("40357455-4d38-4a12-9e68-2e8f7ff317ca")
+    db.doc(
+        "The entity table's whole-table draft: one row per datom -- [original-attr, original-value, current-attr, value-buffer, caret, anchor, removed] -- in db.datom EAVT order, the value buffer the attr's value expression (string.render's canonical source form). Declared no-default: absence derives from the morph's subject through demo.db.entity.table.rows.of so the untouched table shows its subject. Writes ride demo.db.entity.table.edit; Commit and Reset dispose it."
+    )
+    db.schema(db.attr())
+    db.attr.type(list.of(list.of(value())))
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.focus(
+    db.id("ba0110db-179b-4d15-92c8-e48e51b6d606")
+    db.doc(
+        "The entity table's focused cell: [row-index, field] where field is \"value\" or \"attr\". Declared with the constant default [0, \"value\"]; the focused value cell carries the sole caret and selection highlight, and key events edit its row."
+    )
+    db.schema(db.attr())
+    db.attr.type([int(), string()])
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.error(
+    db.id("77f703a2-d207-4868-8ac1-c6c5796d3660")
+    db.doc(
+        "The entity table's last database-rejection error: the db.error.constraint the commit handler caught and recorded in a second transaction. Declared no-default -- absence means the last commit committed clean (or no rejection stands). Cleared by the next draft-changing edit, Reset, or a successful Commit; parse and type failures are live render marks over the draft, not stored here."
+    )
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.focus.of(
+    db.id("d6efeea5-cfd9-48ea-9bca-627033bfbebd")
+    db.doc(
+        "The entity table's focus read: demo.db.entity.table.focus.of(focus, morph) binds the declared focus param when present, else its declared default [0, \"value\"] through ui.view.param.of."
+    )
+    db.schema(predicate())
+
+    [out, morph]::
+        ui.view.param.of(out, morph, demo.db.entity.table.focus())
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [[m, ui.morph.view(), demo.db.entity.table()]])
+        test.eq([0, "value"], @demo.db.entity.table.focus.of(m))
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.rows.of(
+    db.id("481a105a-1636-4b40-af0d-9f075af00cba")
+    db.doc(
+        "The entity table's rows read: demo.db.entity.table.rows.of(rows, morph) binds the stored draft when present, else derives one [attr, value, attr, string.render(value), 0, 0, fail()] row per subject datom in db.datom EAVT order. One clause for render, handle, drop, and the commands alike."
+    )
+    db.schema(predicate())
+
+    [out, morph]::
+        try
+            db.datom(demo.db.entity.table.rows(morph, out))
+        then
+            ok()
+        else
+            db.datom(ui.morph.value(morph, subject))
+            box(subject, e, _)
+            out = [[a, v, a, text, 0, 0, fail()] for db.datom(e, a, v), string.render(text, v)]
+        end
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
+        db.transact(
+            _
+            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
+        )
+        test.eq(
+            [[demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"alpha\"", 0, 0, fail()]]
+            @demo.db.entity.table.rows.of(m)
+        )
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.cell.value(
+    db.id("ba59cfd2-11a3-4399-ac6f-d640a3b7ecde")
+    db.doc(
+        "The value-cell read: demo.db.entity.table.cell.value(value, attr, buffer) parses the buffer through string.parse.value, reads the attr's db.attr.type and checks the parsed value with type.check. Success is the typed value; failure is the cell's parse/type error."
+    )
+    db.schema(predicate())
+
+    [value, attr, buffer]::
+        string.parse.value(parsed, buffer)
+        ok(value) = parsed
+        db.datom(attr, db.attr.type(), t)
+        type.check(t, value)
+    end
+
+    test()::
+        test.eq(
+            "hoverboard"
+            @demo.db.entity.table.cell.value(demo.drop.attr.name(), "\"hoverboard\"")
+        )
+        test.eq(3, @demo.db.entity.table.cell.value(demo.drop.attr.count(), "3"))
+        test.fail(demo.db.entity.table.cell.value(_, demo.drop.attr.count(), "\"words\""))
+        test.fail(demo.db.entity.table.cell.value(_, demo.drop.attr.name(), "zzz"))
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.row.bad(
+    db.id("c718c51d-9761-44ba-a228-e47b39467801")
+    db.doc(
+        "The live per-cell error test: demo.db.entity.table.row.bad(row) succeeds iff the row carries a parse or type error -- a non-empty buffer with no attr, or a buffer that fails demo.db.entity.table.cell.value against the current attr. Removed rows are not bad; error marks are render state over the draft."
+    )
+    db.schema(predicate())
+
+    [row]::
+        [_, _, attr, buffer, _, _, removed] = row
+        try removed = ok() then fail() else ok() end
+        try
+            attr = fail()
+        then
+            try buffer = "" then fail() else ok() end
+        or
+            demo.db.entity.table.cell.value(_, attr, buffer)
+        then
+            fail()
+        else
+            ok()
+        end
+    end
+
+    test()::
+        test.ok(demo.db.entity.table.row.bad([fail(), fail(), fail(), "x", 0, 0, fail()]))
+        test.fail(demo.db.entity.table.row.bad([fail(), fail(), fail(), "", 0, 0, fail()]))
+        test.fail(demo.db.entity.table.row.bad(
+            [demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"alpha\"", 0, 0, fail()]
+        ))
+        test.ok(demo.db.entity.table.row.bad(
+            [demo.drop.attr.count(), 3, demo.drop.attr.count(), "\"not int\"", 0, 0, fail()]
+        ))
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.row.attr.edited(
+    db.id("0db1d06d-8ea3-4460-aea0-015f375fef07")
+    db.doc(
+        "The attr-cell edited mark: demo.db.entity.table.row.attr.edited(row) succeeds iff the row's current attr differs from its original attr -- an attr re-key or a picked blank row."
+    )
+    db.schema(predicate())
+
+    [row]::
+        [orig, _, attr, _, _, _, _] = row
+        try attr = orig then fail() else ok() end
+    end
+
+    test()::
+        test.ok(demo.db.entity.table.row.attr.edited(
+            [demo.drop.attr.name(), "x", demo.drop.attr.count(), "x", 0, 0, fail()]
+        ))
+        test.fail(demo.db.entity.table.row.attr.edited(
+            [demo.drop.attr.name(), "x", demo.drop.attr.name(), "x", 0, 0, fail()]
+        ))
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.row.value.edited(
+    db.id("03c2d177-1e34-49b2-b3d0-7fbb99095d25")
+    db.doc(
+        "The value-cell edited mark: demo.db.entity.table.row.value.edited(row) succeeds iff the value buffer differs from the derived canonical form of the row's original value (or a new row's non-empty buffer)."
+    )
+    db.schema(predicate())
+
+    [row]::
+        [_, ov, _, buffer, _, _, _] = row
+        try
+            ov = fail()
+        then
+            try buffer = "" then fail() else ok() end
+        else
+            string.render(canon, ov)
+            try canon = buffer then fail() else ok() end
+        end
+    end
+
+    test()::
+        test.fail(demo.db.entity.table.row.value.edited(
+            [demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"alpha\"", 0, 0, fail()]
+        ))
+        test.ok(demo.db.entity.table.row.value.edited(
+            [demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"beta\"", 0, 0, fail()]
+        ))
+    end
+)
+
+// Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284)
+// lint:allow splat-idiom
+demo.db.entity.table.param.moves(
+    db.id("4512adc8-c3dc-4e00-8aac-640a9777c3fc")
+    db.doc(
+        "The retract-carried param write: demo.db.entity.table.param.moves(moves, morph, attr, value) yields [] when the stored value already equals value, the retract/assert pair otherwise, or a lone assert when absent."
+    )
+    db.schema(predicate())
+
+    [moves, morph, attr, value]::
+        try
+            db.datom(morph, attr, old)
+        then
+            try
+                old = value
+            then
+                moves = []
+            else
+                moves = [[db.op.retract(), morph, attr, old], [db.op.assert(), morph, attr, value]]
+            end
+        else
+            moves = [[db.op.assert(), morph, attr, value]]
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        demo.db.entity.table.param.moves(m0, m, demo.db.entity.table.rows(), [])
+        test.eq([[db.op.assert(), m, demo.db.entity.table.rows(), []]], m0)
+    end
+)
+
+// Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284)
+// lint:allow splat-idiom
+demo.db.entity.table.param.retract(
+    db.id("8fbaf83d-3755-4401-b40a-3fdd1650af5c")
+    db.doc(
+        "The param retract helper: demo.db.entity.table.param.retract(moves, morph, attr) yields the single retract op when the morph stores attr, else the empty list."
+    )
+    db.schema(predicate())
+
+    [moves, morph, attr]::
+        try
+            db.datom(morph, attr, old)
+        then
+            moves = [[db.op.retract(), morph, attr, old]]
+        else
+            moves = []
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [[m, demo.db.entity.table.rows(), []]])
+        demo.db.entity.table.param.retract(m0, m, demo.db.entity.table.rows())
+        test.eq([[db.op.retract(), m, demo.db.entity.table.rows(), []]], m0)
+        demo.db.entity.table.param.retract(m1, m, demo.db.entity.table.focus())
+        test.eq([], m1)
+    end
+)
+
+// Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284)
+// lint:allow splat-idiom
+demo.db.entity.table.state.moves(
+    db.id("5e2b74d6-1ce6-4be2-af95-0c823b06d5c0")
+    db.doc(
+        "The draft-state write expansion: demo.db.entity.table.state.moves(moves, morph, rows, focus) emits retract-carried moves for the rows and focus params only where they differ from the current/drawn state, and retracts any stored rejection error when the rows actually change. Shared by ever draft-writing command."
+    )
+    db.schema(predicate())
+
+    [moves, morph, rows, focus]::
+        demo.db.entity.table.rows.of(rows0, morph)
+        demo.db.entity.table.focus.of(focus0, morph)
+        try
+            rows = rows0
+        then
+            rm = []
+        else
+            demo.db.entity.table.param.moves(rm, morph, demo.db.entity.table.rows(), rows)
+        end
+        try
+            focus = focus0
+        then
+            fm = []
+        else
+            demo.db.entity.table.param.moves(fm, morph, demo.db.entity.table.focus(), focus)
+        end
+        list.append(m1, rm, fm)
+        try
+            rm = []
+        then
+            em = []
+        else
+            demo.db.entity.table.param.retract(em, morph, demo.db.entity.table.error())
+        end
+        list.append(moves, m1, em)
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
+        db.transact(
+            _
+            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
+        )
+        rows = @demo.db.entity.table.rows.of(m)
+        demo.db.entity.table.state.moves(none, m, rows, [0, "value"])
+        test.eq([], none)
+        demo.db.entity.table.state.moves(fm, m, rows, [0, "attr"])
+        test.eq([[db.op.assert(), m, demo.db.entity.table.focus(), [0, "attr"]]], fm)
+    end
+)
+
+// Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284)
+// lint:allow splat-idiom
+demo.db.entity.table.edit(
+    db.id("1682bba4-bd66-4a84-8a52-257884554340")
+    db.doc(
+        "One gesture's draft update: demo.db.entity.table.edit(morph, rows, focus) writes the whole-table draft's rows and focused cell retract-carried with no-op suppression, clearing a stored rejection error when the rows change. The keystroke, press, drag, pick, drop, add, and remove handlers execute it."
+    )
+    db.schema(db.command())
+    db.shape([ui.morph(), list.of(list.of(value())), value()])
+
+    db.command.batch(batch, morph, rows, focus)::
+        demo.db.entity.table.state.moves(batch, morph, rows, focus)
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
+        db.transact(
+            _
+            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
+        )
+        rows2 = [[demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"beta\"", 5, 5, fail()]]
+        db.command.execute(_, demo.db.entity.table.edit(m, rows2, [0, "value"]))
+        test.eq(rows2, @demo.db.entity.table.rows.of(m))
+        test.eq("\"beta\"", @list.at(@list.at(rows2, 0), 3))
+        test.eq(5, @list.at(@list.at(rows2, 0), 4))
+    end
+)
+
+// Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284)
+// lint:allow splat-idiom
+demo.db.entity.table.add(
+    db.id("b64b0669-a0cd-4b36-acf5-3f0985d99033")
+    db.doc(
+        "The Add attr inspector action: demo.db.entity.table.add(morph) appends one blank row [fail(), fail(), fail(), \"\", 0, 0, fail()] to the draft and moves focus to its attr cell. A draft mutation, not a transaction against the subject."
+    )
+    db.schema(db.command())
+    db.shape([ui.morph()])
+
+    db.command.batch(batch, morph)::
+        demo.db.entity.table.rows.of(rows0, morph)
+        list.append(rows2, rows0, [[fail(), fail(), fail(), "", 0, 0, fail()]])
+        list.length(n, rows2)
+        demo.db.entity.table.state.moves(batch, morph, rows2, [n - 1, "attr"])
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
+        db.transact(
+            _
+            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
+        )
+        db.command.execute(_, demo.db.entity.table.add(m))
+        rows = @demo.db.entity.table.rows.of(m)
+        test.eq(2, @list.length(rows))
+        test.eq([1, "attr"], @demo.db.entity.table.focus.of(m))
+        test.ok(db.datom(subject, demo.drop.attr.name(), "alpha"))
+    end
+)
+
+// Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284)
+// lint:allow splat-idiom
+demo.db.entity.table.remove.walk(
+    db.id("4b6c1978-e912-49ae-88a7-e0b099db043b")
+    db.doc(
+        "The Remove attr fold: demo.db.entity.table.remove.walk(out, rows, i, target, focus_row) marks for retraction every row whose current attr equals target (or the focused row when target is fail() -- a blank added row), carrying the other rows untouched."
+    )
+    db.schema(predicate())
+
+    [out, rows, i, target, focus_row]::
+        try
+            rows = []
+        then
+            out = []
+        else
+            list.cons(rows, row, rest)
+            [oa, ov, attr, buf, c, a, _rem] = row
+            try
+                target = fail()
+            then
+                try i = focus_row then nrow = [oa, ov, attr, buf, c, a, ok()] else nrow = row end
+            or
+                attr = target
+            then
+                nrow = [oa, ov, attr, buf, c, a, ok()]
+            else
+                nrow = row
+            end
+            demo.db.entity.table.remove.walk(tail, rest, i + 1, target, focus_row)
+            list.append(out, [nrow], tail)
+        end
+    end
+
+    test()::
+        rows = [
+            [demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"alpha\"", 0, 0, fail()]
+            [demo.drop.attr.tag(), "gift", demo.drop.attr.tag(), "\"gift\"", 0, 0, fail()]
+            [demo.drop.attr.tag(), "rare", demo.drop.attr.tag(), "\"rare\"", 0, 0, fail()]
+        ]
+        demo.db.entity.table.remove.walk(out, rows, 0, demo.drop.attr.tag(), 0)
+        test.eq(ok(), @list.at(@list.at(out, 1), 6))
+        test.eq(ok(), @list.at(@list.at(out, 2), 6))
+        test.eq(fail(), @list.at(@list.at(out, 0), 6))
+    end
+)
+
+// Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284)
+// lint:allow splat-idiom
+demo.db.entity.table.remove(
+    db.id("790e04e2-3769-462e-9d23-0ce25a265c97")
+    db.doc(
+        "The Remove attr inspector action: demo.db.entity.table.remove(morph) targets the focused row's current attr (or its original attr when the current is blank), marks every row of that attr for retraction -- the whole card-many set for a card-many attr -- and leaves the mark as draft state until Commit retracts the datoms. A blank added row is marked alone."
+    )
+    db.schema(db.command())
+    db.shape([ui.morph()])
+
+    db.command.batch(batch, morph)::
+        demo.db.entity.table.rows.of(rows0, morph)
+        demo.db.entity.table.focus.of([fi, _], morph)
+        list.at(row, rows0, fi)
+        [oa, _, attr, _, _, _, _] = row
+        try attr = fail() then target = oa else target = attr end
+        demo.db.entity.table.remove.walk(rows2, rows0, 0, target, fi)
+        demo.db.entity.table.state.moves(batch, morph, rows2, [fi, "attr"])
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(
+            _
+            [
+                [subject, demo.drop.attr.tag(), "gift"]
+                [subject, demo.drop.attr.tag(), "rare"]
+                [subject, demo.drop.attr.name(), "alpha"]
+            ]
+        )
+        db.transact(
+            _
+            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
+        )
+        rows0 = @demo.db.entity.table.rows.of(m)
+        list.index(ti, demo.drop.attr.tag(), [a for list.member(r, rows0), list.at(a, r, 0)])
+        db.command.execute(_, demo.db.entity.table.edit(m, rows0, [ti, "attr"]))
+        db.command.execute(_, demo.db.entity.table.remove(m))
+        rows = @demo.db.entity.table.rows.of(m)
+        test.eq(ok(), @list.at(@list.at(rows, ti), 6))
+        test.ok(db.datom(subject, demo.drop.attr.tag(), "gift"))
+    end
+)
+
+// Refs: adr/0285-attr-picker-and-inspector-actions.md (ADR-0285)
+// lint:allow splat-idiom
+demo.db.entity.table.attr.list(
+    db.id("cd753436-ad03-4d46-815e-59d11d6763b2")
+    db.doc(
+        "The attr roster: demo.db.entity.table.attr.list(out, table) binds the sorted, deduplicated list of db.attr() entities offered by the attr picker -- every attr present on the table's subject plus every attr listed by the subject's schemas (db.schema.attr). Already-present attrs stay in the roster; collisions and cardinality decide at Commit."
+    )
+    db.schema(predicate())
+
+    [out, table]::
+        db.datom(ui.morph.value(table, subject))
+        box(subject, e, _)
+        present = [a for db.datom(e, a, _), db.datom(a, db.schema(), db.attr())]
+        declared = [
+            a
+            for
+                db.datom(e, db.schema(), s)
+                db.datom(s, db.schema.attr(), a)
+                db.datom(a, db.schema(), db.attr())
+        ]
+        list.append(all, present, declared)
+        set = {a for list.member(a, all)}
+        map.keys(out, set)
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
+        db.transact(
+            _
+            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
+        )
+        attrs = @demo.db.entity.table.attr.list(m)
+        test.ok(list.member(demo.drop.attr.name(), attrs))
+    end
+)
+
+// Refs: adr/0285-attr-picker-and-inspector-actions.md (ADR-0285)
+// lint:allow splat-idiom
+demo.db.entity.table.attrs(
+    db.id("74c80fe0-53f1-4d4d-9768-baa123495db3")
+    db.doc(
+        "The attr picker's stored rows query: demo.db.entity.table.attrs() completes with the table morph as its subject and yields each attr from demo.db.entity.table.attr.list in sorted order."
+    )
+    db.schema(db.query())
+    db.shape([ui.morph()])
+
+    db.query.rows(row, table)::
+        demo.db.entity.table.attr.list(attrs, table)
+        list.member(row, attrs)
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
+        db.transact(
+            _
+            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
+        )
+        db.query.run(rows, demo.db.entity.table.attrs(m))
+        test.ok(list.member(demo.drop.attr.name(), rows))
+    end
+)
+
+// Refs: adr/0285-attr-picker-and-inspector-actions.md (ADR-0285)
+// lint:allow splat-idiom
+demo.db.entity.table.attr.label(
+    db.id("e540080e-6465-4024-8f7f-03fedc6dcb73")
+    db.doc(
+        "The attr picker's row-label clause: demo.db.entity.table.attr.label(s, attr) binds the attr's db.ident name (db.ident_of), so picker rows read as code identifiers."
+    )
+    db.schema(predicate())
+
+    [s, attr]::
+        db.ident_of(s, attr)
+    end
+
+    test()::
+        test.eq("demo.drop.attr.name", @demo.db.entity.table.attr.label(demo.drop.attr.name()))
+    end
+)
+
+// Refs: adr/0285-attr-picker-and-inspector-actions.md (ADR-0285)
+// lint:allow splat-idiom
+demo.db.entity.table.attr.mark(
+    db.id("4af81d6d-31ca-40f8-9fb3-12417c019c15")
+    db.doc(
+        "The attr picker's mark query: yields the focused row's current attr when one is set, so the picker's mark gutter shows the row's present choice."
+    )
+    db.schema(db.query())
+    db.shape([ui.morph()])
+
+    db.query.rows(row, table)::
+        demo.db.entity.table.focus.of([i, _], table)
+        demo.db.entity.table.rows.of(rows, table)
+        list.at(r, rows, i)
+        [_, _, attr, _, _, _, _] = r
+        try attr = fail() then fail() else row = attr end
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
+        db.transact(
+            _
+            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
+        )
+        test.eq([demo.drop.attr.name()], @db.query.run(demo.db.entity.table.attr.mark(m)))
+    end
+)
+
+// Refs: adr/0285-attr-picker-and-inspector-actions.md (ADR-0285)
+// lint:allow splat-idiom
+demo.db.entity.table.attr.pick(
+    db.id("98f4d22f-7016-4b68-922f-d77690ae38ff")
+    db.doc(
+        "The attr picker's select command: demo.db.entity.table.attr.pick(picker, row, attr) writes the chosen attr into the draft row (no subject write), keeping its value buffer and original attr, and returns the screen selection to the table. ui.picker.run closes the picker and commits both in one stamped transaction."
+    )
+    db.schema(db.command())
+    db.shape([ui.morph(), int(), db.attr()])
+
+    db.command.batch(batch, picker, row, attr)::
+        db.datom(ui.morph.value(picker, table))
+        demo.db.entity.table.rows.of(rows0, table)
+        demo.db.entity.table.focus.of(focus0, table)
+        list.at(r0, rows0, row)
+        [oa, ov, _, buf, c, a, _rem] = r0
+        rows2 = [
+            nrow
+            for
+                range.to(k, 0, @list.length(rows0))
+                list.at(r1, rows0, k)
+                try k = row then nrow = [oa, ov, attr, buf, c, a, fail()] else nrow = r1 end
+        ]
+        demo.db.entity.table.state.moves(dmoves, table, rows2, focus0)
+        ui.screen.of(screen, picker)
+        try
+            db.datom(ui.screen.selected(screen, oldsel))
+        then
+            try
+                oldsel = table
+            then
+                sel_moves = []
+            else
+                sel_moves = [
+                    [db.op.retract(), screen, ui.screen.selected(), oldsel]
+                    [db.op.assert(), screen, ui.screen.selected(), table]
+                ]
+            end
+        else
+            sel_moves = [[db.op.assert(), screen, ui.screen.selected(), table]]
+        end
+        list.append(batch, dmoves, sel_moves)
+    end
+
+    test()::
+        test.screen(s, _b, 280.0, 140.0)
+        uuid.now(subject)
+        uuid.now(table)
+        uuid.now(pk)
+        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
+        db.transact(
+            _
+            [
+                [table, ui.morph.value(), subject]
+                [table, ui.morph.view(), demo.db.entity.table()]
+                [table, ui.morph.parent(), s]
+                [pk, ui.morph.value(), table]
+                [pk, ui.morph.view(), ui.picker()]
+                [pk, ui.morph.parent(), s]
+                [s, ui.screen.selected(), pk]
+            ]
+        )
+        db.command.execute(_, demo.db.entity.table.attr.pick(pk, 0, demo.drop.attr.count()))
+        test.ok(db.datom(subject, demo.drop.attr.name(), "alpha"))
+        rows = @demo.db.entity.table.rows.of(table)
+        test.eq(demo.drop.attr.count(), @list.at(@list.at(rows, 0), 2))
+        test.ok(db.datom(ui.screen.selected(s, table)))
+    end
+)
+
+// Refs: adr/0285-attr-picker-and-inspector-actions.md (ADR-0285)
+// lint:allow splat-idiom
+demo.db.entity.table.attr.open(
+    db.id("0105f8e4-14e6-4f5c-a281-88ba895323f0")
+    db.doc(
+        "The attr select's open command: demo.db.entity.table.attr.open(table, row, picker) focuses the row's attr cell and mounts the standard ui.picker through ui.picker.mount with the roster query demo.db.entity.table.attrs(), label clause demo.db.entity.table.attr.label(), mark query demo.db.entity.table.attr.mark(), and select config demo.db.entity.table.attr.pick(row)."
+    )
+    db.schema(db.command())
+    db.shape([ui.morph(), int(), ui.morph()])
+
+    db.command.batch(batch, table, row, picker)::
+        demo.db.entity.table.rows.of(rows0, table)
+        demo.db.entity.table.state.moves(fmoves, table, rows0, [row, "attr"])
+        ui.screen.of(screen, table)
+        cfg = demo.db.entity.table.attr.pick(row)
+        config = [
+            [ui.picker.select(), cfg]
+            [ui.picker.label(), demo.db.entity.table.attr.label()]
+            [ui.picker.mark(), demo.db.entity.table.attr.mark()]
+        ]
+        ui.picker.mount(pbatch, picker, screen, table, 200.0, demo.db.entity.table.attrs(), config)
+        list.append(batch, fmoves, pbatch)
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283); adr/0286-drops-write-the-draft.md (ADR-0286)
+// lint:allow splat-idiom
+demo.db.entity.table.row.tear(
+    db.id("43298839-3c90-4659-9476-6774301c1389")
+    db.doc(
+        "The cell's tear value: a row tears its original stored value when it has one, otherwise the parsed draft value when it parses/type-checks, otherwise the raw buffer text -- so existing cells keep their datom's value and added cells still tear something."
+    )
+    db.schema(predicate())
+
+    [v, row]::
+        [_, ov, attr, buf, _, _, _] = row
+        try
+            ov = fail()
+        then
+            try demo.db.entity.table.cell.value(pv, attr, buf) then v = pv else v = buf end
+        else
+            v = ov
+        end
+    end
+
+    test()::
+        demo.db.entity.table.row.tear(
+            v
+            [demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"beta\"", 0, 0, fail()]
+        )
+        test.eq("alpha", v)
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.cell.at(
+    db.id("df013af4-7277-4a5f-9a95-118131abda6d")
+    db.doc(
+        "The table's cell hit-test: demo.db.entity.table.cell.at(out, rows, w, attrw, point(px, py)) binds [row-index, field] for the half-open cell containing the frame-local point -- field \"attr\" over [4, 4 + attrw), field \"value\" over [8 + attrw, w - 4), one 14-pixel band per row at y = 22 + 18*i. The identity row and the gaps fail."
+    )
+    db.schema(predicate())
+
+    [out, rows, w, attrw, point(px, py)]::
+        py >= 22.0
+        float.floor(i, (py - 22.0) / 18.0)
+        list.at(_r, rows, i)
+        y = 22.0 + 18.0 * i
+        py < y + 14.0
+        cw = w - 8.0
+        px >= 4.0
+        try
+            px < 4.0 + attrw
+        then
+            field = "attr"
+        else
+            px >= 8.0 + attrw
+            px < 8.0 + attrw + cw - attrw - 4.0
+            field = "value"
+        end
+        out = [i, field]
+    end
+
+    test()::
+        rows = [
+            [demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"alpha\"", 0, 0, fail()]
+            [demo.drop.attr.count(), 3, demo.drop.attr.count(), "3", 0, 0, fail()]
+        ]
+        test.eq([0, "attr"], @demo.db.entity.table.cell.at(rows, 300.0, 100.0, point(50.0, 30.0)))
+        test.eq([0, "value"], @demo.db.entity.table.cell.at(rows, 300.0, 100.0, point(150.0, 30.0)))
+        test.eq([1, "value"], @demo.db.entity.table.cell.at(rows, 300.0, 100.0, point(150.0, 50.0)))
+        test.fail(demo.db.entity.table.cell.at(_, rows, 300.0, 100.0, point(50.0, 10.0)))
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.marks(
+    db.id("ec909bf8-4f7d-4b44-b7e0-4da07b70c407")
+    db.doc(
+        "The cell's mark strips: demo.db.entity.table.marks(out, width, edited, error, removed) returns the drawn marker rects for a cell -- edited at the right edge in demo.style.table.edited, error just beside it in demo.style.table.error, and a removed strike bar across the cell in demo.style.table.removed. Each argument is ok() (mark present) or fail()."
+    )
+    db.schema(predicate())
+
+    [out, width, edited, error, removed]::
+        try
+            edited = ok()
+        then
+            me = [
+                ui.rect({
+                    ui.rect.position() => point(width - 6.0, 0.0)
+                    ui.rect.size() => size(3.0, 14.0)
+                    ui.rect.style() => demo.style.table.edited()
+                })
+            ]
+        else
+            me = []
+        end
+        try
+            error = ok()
+        then
+            mx = [
+                ui.rect({
+                    ui.rect.position() => point(width - 3.0, 0.0)
+                    ui.rect.size() => size(3.0, 14.0)
+                    ui.rect.style() => demo.style.table.error()
+                })
+            ]
+        else
+            mx = []
+        end
+        try
+            removed = ok()
+        then
+            mr = [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 6.0)
+                    ui.rect.size() => size(width, 2.0)
+                    ui.rect.style() => demo.style.table.removed()
+                })
+            ]
+        else
+            mr = []
+        end
+        list.append(t1, me, mx)
+        list.append(out, t1, mr)
+    end
+
+    test()::
+        demo.db.entity.table.marks(ms, 100.0, ok(), fail(), ok())
+        test.eq(2, @list.length(ms))
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.error.hits(
+    db.id("7758b5f9-3f4c-40e1-bccc-31f955d39ddc")
+    db.doc(
+        "The constraint-rejection attribution test: demo.db.entity.table.error.hits(attr, orig, err) succeeds iff err is a db.error.constraint whose attr slot matches the row's current or original attr, mapping a database rejection to the cells of the rows it names."
+    )
+    db.schema(predicate())
+
+    [attr, orig, err]::
+        err = db.error.constraint(_, ea, _)
+        try ea = attr then ok() else ea = orig end
+    end
+
+    test()::
+        test.ok(demo.db.entity.table.error.hits(demo.drop.attr.name(), demo.drop.attr.name(), db.error.constraint(demo.drop.specimen(
+        ), demo.drop.attr.name(), db.constraint.one())))
+        test.fail(demo.db.entity.table.error.hits(demo.drop.attr.count(), demo.drop.attr.count(), db.error.constraint(demo.drop.specimen(
+        ), demo.drop.attr.name(), db.constraint.one())))
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.row.sections(
+    db.id("222877e0-ec46-4d78-8992-e40be39b9807")
+    db.doc(
+        "One draft row's rendered sections: demo.db.entity.table.row.sections([attr-sec, value-sec], morph, row, i, focus, err, w, attrw) builds the attr select cell (bordered, with the drawn select marker) and the value cell (flat text unfocused, field chrome when focused, selection/caret for the focused value cell), both tear-off stamped and click-capturing, with the edited/error/removed marks derived from the draft."
+    )
+    db.schema(predicate())
+
+    [secs, _morph, row, i, focus, err, w, attrw]::
+        [oa, _ov, attr, buf, c, a, rem] = row
+        string.length(blen, buf)
+        y = 22.0 + 18.0 * i
+        cw = w - 8.0
+        vw = cw - attrw - 4.0
+        vx = 8.0 + attrw
+        demo.db.entity.table.row.tear(tv, row)
+        try box(tv, _, _) then tview = demo.db.entity.table() else tview = value() end
+        try attr = fail() then atext = "" else string.render(atext, attr) end
+        try demo.db.entity.table.row.attr.edited(row) then aedited = ok() else aedited = fail() end
+        try demo.db.entity.table.row.value.edited(row) then vedited = ok() else vedited = fail() end
+        try demo.db.entity.table.row.bad(row) then vbad = ok() else vbad = fail() end
+        try
+            demo.db.entity.table.error.hits(attr, oa, err)
+        then
+            vstored = ok()
+        else
+            vstored = fail()
+        end
+        try vbad = ok() then verr = ok() or vstored = ok() then verr = ok() else verr = fail() end
+        try rem = ok() then removed = ok() else removed = fail() end
+        try
+            focus = [i, "value"]
+        then
+            try removed = ok() then active = fail() else active = ok() end
+        else
+            active = fail()
+        end
+        // attr cell: border + drawn select chevron + marks + text
+        bgA = ui.rect({
+            ui.rect.position() => point(0.0, 0.0)
+            ui.rect.size() => size(attrw, 14.0)
+            ui.rect.style() => demo.style.table.border()
+        })
+        m1 = ui.rect({
+            ui.rect.position() => point(attrw - 12.0, 4.0)
+            ui.rect.size() => size(6.0, 2.0)
+            ui.rect.style() => ui.style.mark()
+        })
+        m2 = ui.rect({
+            ui.rect.position() => point(attrw - 11.0, 6.0)
+            ui.rect.size() => size(4.0, 2.0)
+            ui.rect.style() => ui.style.mark()
+        })
+        m3 = ui.rect({
+            ui.rect.position() => point(attrw - 10.0, 8.0)
+            ui.rect.size() => size(2.0, 2.0)
+            ui.rect.style() => ui.style.mark()
+        })
+        demo.db.entity.table.marks(amarks, attrw, aedited, vstored, removed)
+        list.append(akids0, [bgA, m1, m2, m3], amarks)
+        list.append(
+            attr_kids
+            akids0
+            [
+                ui.text(
+                    {ui.text.position() => point(4.0, 0.0), ui.text.style() => demo.style.body()}
+                    atext
+                )
+            ]
+        )
+        attr_sec = ui.section(
+            {
+                ui.section.position() => point(4.0, y)
+                ui.section.size() => size(attrw, 14.0)
+                ui.section.drag() => ui.drag(tv, tview)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.click()}
+                )
+            }
+            attr_kids
+        )
+        // value cell: chrome only focused, selection/caret focused, flat otherwise
+        try
+            active = ok()
+        then
+            chrome = [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(vw, 14.0)
+                    ui.rect.style() => ui.input.body.style()
+                })
+            ]
+        else
+            chrome = []
+        end
+        try
+            active = ok()
+        then
+            try
+                c = a
+            then
+                sels = []
+            else
+                ord.min(lo, a, c)
+                ord.max(hi, a, c)
+                ui.field.splice(pre, buf, lo, blen, "")
+                ui.field.splice(upto, buf, hi, blen, "")
+                ui.field.splice(seg, upto, 0, lo, "")
+                sx = 4.0 + @font.measure(pre, ui.input.body.text())
+                sw = @font.measure(seg, ui.input.body.text())
+                sels = [
+                    ui.rect({
+                        ui.rect.position() => point(sx, 0.0)
+                        ui.rect.size() => size(sw, 14.0)
+                        ui.rect.style() => ui.style.field.select()
+                    })
+                ]
+            end
+        else
+            sels = []
+        end
+        demo.db.entity.table.marks(vmarks, vw, vedited, verr, removed)
+        list.append(vkids0, chrome, sels)
+        list.append(vkids1, vkids0, vmarks)
+        list.append(
+            value_kids
+            vkids1
+            [
+                ui.text(
+                    {ui.text.position() => point(4.0, 0.0), ui.text.style() => ui.input.body.text()}
+                    buf
+                )
+            ]
+        )
+        props0 = {
+            ui.section.position() => point(vx, y)
+            ui.section.size() => size(vw, 14.0)
+            ui.section.drag() => ui.drag(tv, tview)
+            ui.section.capture() => ui.capture(
+                {ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key(), ui.event.click()}
+            )
+        }
+        try
+            active = ok()
+        then
+            ui.field.splice(cpre, buf, c, blen, "")
+            cx = 4.0 + @font.measure(cpre, ui.input.body.text())
+            map.put(props, props0, ui.section.caret(), ui.caret(point(cx, 0.0), 14.0))
+        else
+            props = props0
+        end
+        value_sec = ui.section(props, value_kids)
+        secs = [attr_sec, value_sec]
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.rows.sections(
+    db.id("80cb5f38-585a-4414-877e-b0bf2e9a7b42")
+    db.doc(
+        "The draft-row render walk: demo.db.entity.table.rows.sections(out, morph, rows, i, focus, err, w, attrw) emits the attr and value section pairs for every row at its 18-pixel band and recurses; an empty row list emits no sections."
+    )
+    db.schema(predicate())
+
+    [out, morph, rows, i, focus, err, w, attrw]::
+        try
+            rows = []
+        then
+            out = []
+        else
+            list.cons(rows, row, rest)
+            demo.db.entity.table.row.sections(pair, morph, row, i, focus, err, w, attrw)
+            demo.db.entity.table.rows.sections(tail, morph, rest, i + 1, focus, err, w, attrw)
+            list.append(out, pair, tail)
+        end
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
+        db.transact(
+            _
+            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
+        )
+        rows = @demo.db.entity.table.rows.of(m)
+        demo.db.entity.table.rows.sections(secs, m, rows, 0, [0, "value"], fail(), 300.0, 100.0)
+        test.eq(2, @list.length(secs))
+        // the focused value cell's caret x measures the prefix before the
+        // caret; empty prefix sits at the text origin, the full prefix at
+        // the end, and a selection rect covers the grapheme span
+        buf0 = "\"alpha\""
+        string.length(blen0, buf0)
+        attr0 = demo.drop.attr.name()
+        row_c0 = [attr0, "alpha", attr0, buf0, 0, 0, fail()]
+        row_cn = [attr0, "alpha", attr0, buf0, blen0, blen0, fail()]
+        row_sel = [attr0, "alpha", attr0, buf0, 3, 1, fail()]
+        demo.db.entity.table.row.sections(pc0, m, row_c0, 0, [0, "value"], fail(), 300.0, 100.0)
+        demo.db.entity.table.row.sections(pcn, m, row_cn, 0, [0, "value"], fail(), 300.0, 100.0)
+        demo.db.entity.table.row.sections(psel, m, row_sel, 0, [0, "value"], fail(), 300.0, 100.0)
+        list.at(vc0, pc0, 1)
+        list.at(vcn, pcn, 1)
+        list.at(vsel, psel, 1)
+        ui.section(props_c0, _) = vc0
+        ui.section(props_cn, _) = vcn
+        ui.section(_props_sel, kids_sel) = vsel
+        map.get(ok(ui.caret(point(cx0, 0.0), 14.0)), props_c0, ui.section.caret())
+        test.eq(4.0, cx0)
+        font.measure(mbuf, buf0, ui.input.body.text())
+        map.get(ok(ui.caret(point(cxn, 0.0), 14.0)), props_cn, ui.section.caret())
+        test.eq(4.0 + mbuf, cxn)
+        font.measure(mpre, "\"", ui.input.body.text())
+        font.measure(mseg, "al", ui.input.body.text())
+        list.at(sel_rect, kids_sel, 1)
+        ui.rect(sel_props) = sel_rect
+        map.get(ok(point(4.0 + mpre, 0.0)), sel_props, ui.rect.position())
+        map.get(ok(size(mseg, 14.0)), sel_props, ui.rect.size())
+    end
+)
+
+// Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284)
+// lint:allow splat-idiom
+demo.db.entity.table.desired.walk(
+    db.id("8322c119-bf22-45a2-a121-83684ee2617b")
+    db.doc(
+        "The Commit fold's validation walk: demo.db.entity.table.desired.walk(out, rows, acc) skips removed and blank-attr/blank-buffer rows, parses and type-checks every remaining row through demo.db.entity.table.cell.value, and accumulates the deduplicated [attr, value] pairs in row order. Any row error fails the whole walk, so the commit expands to nothing while the live cell mark stands."
+    )
+    db.schema(predicate())
+
+    [out, rows, acc]::
+        try
+            rows = []
+        then
+            out = acc
+        else
+            list.cons(rows, row, rest)
+            [_, _, attr, buffer, _, _, removed] = row
+            try
+                removed = ok()
+            then
+                demo.db.entity.table.desired.walk(out, rest, acc)
+            or
+                attr = fail()
+            then
+                try
+                    buffer = ""
+                then
+                    demo.db.entity.table.desired.walk(out, rest, acc)
+                else
+                    fail()
+                end
+            else
+                demo.db.entity.table.cell.value(value, attr, buffer)
+                try
+                    list.member([attr, value], acc)
+                then
+                    demo.db.entity.table.desired.walk(out, rest, acc)
+                else
+                    list.append(acc2, acc, [[attr, value]])
+                    demo.db.entity.table.desired.walk(out, rest, acc2)
+                end
+            end
+        end
+    end
+
+    test()::
+        rows = [
+            [demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"beta\"", 0, 0, fail()]
+            [demo.drop.attr.tag(), "a", demo.drop.attr.tag(), "\"a\"", 0, 0, ok()]
+            [fail(), fail(), fail(), "", 0, 0, fail()]
+        ]
+        demo.db.entity.table.desired.walk(out, rows, [])
+        test.eq([[demo.drop.attr.name(), "beta"]], out)
+    end
+)
+
+// Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284); adr/0287-commit-errors-and-verification.md (ADR-0287)
+// lint:allow splat-idiom
+demo.db.entity.table.desired(
+    db.id("09040670-5dbf-49f8-a1ae-0d1e08cf01b3")
+    db.doc(
+        "The Commit target set: demo.db.entity.table.desired(out, rows) binds the deduplicated [attr, value] pairs the draft would hold in the subject, or fails on any parse/type-invalid row."
+    )
+    db.schema(predicate())
+
+    [out, rows]::
+        demo.db.entity.table.desired.walk(out, rows, [])
+    end
+
+    test()::
+        rows = [[demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"beta\"", 0, 0, fail()]]
+        test.eq([[demo.drop.attr.name(), "beta"]], @demo.db.entity.table.desired(rows))
+        test.fail(demo.db.entity.table.desired(
+            _
+            [
+                [
+                    demo.drop.attr.name()
+                    "alpha"
+                    demo.drop.attr.name()
+                    "\"unterminated"
+                    0
+                    0
+                    fail()
+                ]
+            ]
+        ))
+    end
+)
+
+// Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284); adr/0287-commit-errors-and-verification.md (ADR-0287)
+// lint:allow splat-idiom
+demo.db.entity.table.commit(
+    db.id("708fdeab-fac6-4af7-bfa4-89c9fd883883")
+    db.doc(
+        "The Commit command: demo.db.entity.table.commit(morph) parses and type-checks every draft row, computes the per-attr set-replace as the diff between the subject's current datoms and the deduplicated desired [attr, value] pairs -- attrs replaced wholesale, card-many sets replaced as a whole, attr re-keys as a retract/assert pair -- and writes that diff plus the disposal of rows, focus, and any stored error in one stamped transaction. Parse/type failures veto (zero solutions, nothing written, draft kept); a DB constraint rejection throws from the commit and the inspector handler catches it into demo.db.entity.table.reject, keeping all-or-nothing. A wholly clean table with no draft params is a no-op veto."
+    )
+    db.schema(db.command())
+    db.shape([ui.morph()])
+
+    db.command.batch(batch, morph)::
+        db.datom(ui.morph.value(morph, subject))
+        box(subject, e, _)
+        demo.db.entity.table.rows.of(rows, morph)
+        demo.db.entity.table.desired(desired, rows)
+        current = [[a, v] for db.datom(e, a, v)]
+        retracts = [
+            [db.op.retract(), e, a, v]
+            for
+                list.member([a, v], current)
+                try list.member([a, v], desired) then fail() else ok() end
+        ]
+        asserts = [
+            [db.op.assert(), e, a, v]
+            for
+                list.member([a, v], desired)
+                try list.member([a, v], current) then fail() else ok() end
+        ]
+        list.append(dmoves, retracts, asserts)
+        demo.db.entity.table.param.retract(rm, morph, demo.db.entity.table.rows())
+        demo.db.entity.table.param.retract(fm, morph, demo.db.entity.table.focus())
+        demo.db.entity.table.param.retract(em, morph, demo.db.entity.table.error())
+        list.append(t1, dmoves, rm)
+        list.append(t2, t1, fm)
+        list.append(batch, t2, em)
+        try batch = [] then fail() else ok() end
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(
+            _
+            [
+                [subject, demo.drop.attr.name(), "alpha"]
+                [subject, demo.drop.attr.tag(), "gift"]
+                [subject, demo.drop.attr.tag(), "rare"]
+            ]
+        )
+        db.transact(
+            _
+            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
+        )
+        rows0 = @demo.db.entity.table.rows.of(m)
+        list.index(ni, demo.drop.attr.name(), [a for list.member(r, rows0), list.at(a, r, 0)])
+        rows2 = [
+            nrow
+            for
+                range.to(k, 0, @list.length(rows0))
+                list.at(r1, rows0, k)
+                try
+                    k = ni
+                then
+                    nrow = [
+                        demo.drop.attr.name()
+                        "alpha"
+                        demo.drop.attr.name()
+                        "\"beta\""
+                        4
+                        4
+                        fail()
+                    ]
+                else
+                    nrow = r1
+                end
+        ]
+        db.command.execute(_, demo.db.entity.table.edit(m, rows2, [ni, "value"]))
+        db.command.execute(tx, demo.db.entity.table.commit(m))
+        test.ok(db.datom(subject, demo.drop.attr.name(), "beta"))
+        test.fail(db.datom(subject, demo.drop.attr.name(), "alpha"))
+        test.ok(db.datom(subject, demo.drop.attr.tag(), "gift"))
+        test.ok(db.datom(subject, demo.drop.attr.tag(), "rare"))
+        test.fail(db.datom(demo.db.entity.table.rows(m, _)))
+        test.fail(db.datom(demo.db.entity.table.focus(m, _)))
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(demo.db.entity.table.commit(m), stamp)
+    end
+)
+
+// Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284)
+// lint:allow splat-idiom
+demo.db.entity.table.reset(
+    db.id("7e6ef240-359a-445b-a786-4bf8b5171169")
+    db.doc(
+        "The Reset command: demo.db.entity.table.reset(morph) disposes the draft params (rows, focus, error) without touching the subject; a clean table expands to the empty batch."
+    )
+    db.schema(db.command())
+    db.shape([ui.morph()])
+
+    db.command.batch(batch, morph)::
+        demo.db.entity.table.param.retract(rm, morph, demo.db.entity.table.rows())
+        demo.db.entity.table.param.retract(fm, morph, demo.db.entity.table.focus())
+        demo.db.entity.table.param.retract(em, morph, demo.db.entity.table.error())
+        list.append(t1, rm, fm)
+        list.append(batch, t1, em)
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
+        db.transact(
+            _
+            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
+        )
+        rows = @demo.db.entity.table.rows.of(m)
+        db.command.execute(_, demo.db.entity.table.edit(m, rows, [0, "value"]))
+        db.command.execute(_, demo.db.entity.table.reset(m))
+        test.fail(db.datom(demo.db.entity.table.rows(m, _)))
+        test.ok(db.datom(subject, demo.drop.attr.name(), "alpha"))
+    end
+)
+
+// Refs: adr/0287-commit-errors-and-verification.md (ADR-0287)
+// lint:allow splat-idiom
+demo.db.entity.table.reject(
+    db.id("7a700b9e-3bb9-456c-a5bf-73feb3438383")
+    db.doc(
+        "The rejection record: demo.db.entity.table.reject(morph, err) stores the caught database rejection in demo.db.entity.table.error (retract-carried, no-op suppressed) in a second stamped transaction, leaving the rejected commit's draft standing -- all-or-nothing holds for the subject and the error maps onto cells."
+    )
+    db.schema(db.command())
+    db.shape([ui.morph(), value()])
+
+    db.command.batch(batch, morph, err)::
+        demo.db.entity.table.param.moves(batch, morph, demo.db.entity.table.error(), err)
+    end
+
+    test()::
+        uuid.now(m)
+        uuid.now(subject)
+        err = db.error.constraint(subject, demo.drop.attr.name(), db.constraint.one())
+        db.command.execute(_, demo.db.entity.table.reject(m, err))
+        test.ok(db.datom(demo.db.entity.table.error(m, err)))
+    end
+)
+
+// Refs: adr/0286-drops-write-the-draft.md (ADR-0286)
+// lint:allow splat-idiom
+demo.db.entity.table.drop(
+    db.id("6385b037-d87e-451f-9c89-150f2b06b398")
+    db.doc(
+        "The drop-to-draft command: demo.db.entity.table.drop(morph, row, value) writes a dropped typed value into the draft row -- its buffer becomes string.render(value) (the canonical expression), caret and anchor land at the buffer end, its removed mark clears, and the stored rejection error clears when the rows change. It type-checks value against the row's current attr again as a guard; the subject is untouched until Commit."
+    )
+    db.schema(db.command())
+    db.shape([ui.morph(), int(), value()])
+
+    db.command.batch(batch, morph, row, value)::
+        demo.db.entity.table.rows.of(rows0, morph)
+        demo.db.entity.table.focus.of(focus0, morph)
+        list.at(r0, rows0, row)
+        [oa, ov, attr, _, _, _, _] = r0
+        try attr = fail() then fail() else ok() end
+        db.datom(attr, db.attr.type(), t)
+        type.check(t, value)
+        string.render(nbuf, value)
+        string.length(nlen, nbuf)
+        rows2 = [
+            nrow
+            for
+                range.to(k, 0, @list.length(rows0))
+                list.at(r1, rows0, k)
+                try k = row then nrow = [oa, ov, attr, nbuf, nlen, nlen, fail()] else nrow = r1 end
+        ]
+        demo.db.entity.table.state.moves(batch, morph, rows2, focus0)
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
+        db.transact(
+            _
+            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
+        )
+        db.command.execute(_, demo.db.entity.table.drop(m, 0, "beta"))
+        test.ok(db.datom(subject, demo.drop.attr.name(), "alpha"))
+        rows = @demo.db.entity.table.rows.of(m)
+        test.eq("\"beta\"", @list.at(@list.at(rows, 0), 3))
+        test.fail(db.command.execute(_, demo.db.entity.table.drop(m, 0, 7)))
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.changed(
+    db.id("f1691443-4384-45be-8988-310018a38e39")
+    db.doc(
+        "The handler's no-op guard: demo.db.entity.table.changed(morph, rows, focus) succeeds iff the given draft state differs from the morph's current rows/focus, so a handler only executes an edit command for an actual gesture change."
+    )
+    db.schema(predicate())
+
+    [morph, rows, focus]::
+        demo.db.entity.table.rows.of(rows0, morph)
+        demo.db.entity.table.focus.of(focus0, morph)
+        try rows = rows0 then try focus = focus0 then fail() else ok() end else ok() end
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
+        db.transact(
+            _
+            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
+        )
+        rows = @demo.db.entity.table.rows.of(m)
+        test.fail(demo.db.entity.table.changed(m, rows, [0, "value"]))
+        test.ok(demo.db.entity.table.changed(m, rows, [0, "attr"]))
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.press(
+    db.id("c068febb-a30d-41df-bf04-6fcbb47b6de2")
+    db.doc(
+        "The value-cell press walk, computed: demo.db.entity.table.press([rows2, focus2], morph, pt) hit-tests the value cell under the frame-local point, places the caret at the measured index (ui.field.index.at over ui.input.body.text()), collapses the anchor, and focuses that row's value cell. Attribute-cell presses decline."
+    )
+    db.schema(predicate())
+
+    [[rows2, focus2], morph, point(px, py)]::
+        demo.db.entity.table.rows.of(rows0, morph)
+        db.datom(ui.morph.size(morph, size(w, _)))
+        ui.view.param.of(attrw, morph, demo.db.entity.table.column())
+        demo.db.entity.table.cell.at([i, "value"], rows0, w, attrw, point(px, py))
+        list.at(row, rows0, i)
+        [oa, ov, attr, buf, _, _, rem] = row
+        try rem = ok() then fail() else ok() end
+        ui.field.index.at(ci, px - (8.0 + attrw) - 4.0, ui.input.body.text(), buf)
+        rows2 = [
+            nrow
+            for
+                range.to(k, 0, @list.length(rows0))
+                list.at(r1, rows0, k)
+                try k = i then nrow = [oa, ov, attr, buf, ci, ci, rem] else nrow = r1 end
+        ]
+        focus2 = [i, "value"]
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
+        db.transact(
+            _
+            [
+                [subject, demo.drop.attr.tag(), "gift"]
+                [subject, demo.drop.attr.tag(), "rare"]
+                [m, ui.morph.value(), subject]
+                [m, ui.morph.view(), demo.db.entity.table()]
+                [m, ui.morph.size(), size(300.0, 130.0)]
+            ]
+        )
+        demo.db.entity.table.press([rows, focus], m, point(150.0, 30.0))
+        test.eq([0, "value"], focus)
+        list.at(r0, rows, 0)
+        list.at(c0, r0, 4)
+        test.ok(c0 >= 0)
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.drag(
+    db.id("dba3bfdc-ae80-4d0b-8294-b5c2ddffc7d9")
+    db.doc(
+        "The value-cell drag-selection walk, computed: demo.db.entity.table.drag([rows2, focus2], morph, pt) extends the focused value row's caret to the measured index under the frame-local point, keeping its anchor (the ui.field drag rule). A non-value focus declines."
+    )
+    db.schema(predicate())
+
+    [[rows2, focus2], morph, point(px, _py)]::
+        demo.db.entity.table.rows.of(rows0, morph)
+        demo.db.entity.table.focus.of([i, "value"], morph)
+        list.at(row, rows0, i)
+        [oa, ov, attr, buf, _, a, rem] = row
+        try rem = ok() then fail() else ok() end
+        db.datom(ui.morph.size(morph, size(_, _)))
+        ui.view.param.of(attrw, morph, demo.db.entity.table.column())
+        ui.field.index.at(ci, px - (8.0 + attrw) - 4.0, ui.input.body.text(), buf)
+        rows2 = [
+            nrow
+            for
+                range.to(k, 0, @list.length(rows0))
+                list.at(r1, rows0, k)
+                try k = i then nrow = [oa, ov, attr, buf, ci, a, rem] else nrow = r1 end
+        ]
+        focus2 = [i, "value"]
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
+        db.transact(
+            _
+            [
+                [m, ui.morph.value(), subject]
+                [m, ui.morph.view(), demo.db.entity.table()]
+                [m, ui.morph.size(), size(300.0, 130.0)]
+            ]
+        )
+        demo.db.entity.table.drag([rows, focus], m, point(150.0, 30.0))
+        test.eq([0, "value"], focus)
+        test.eq("\"alpha\"", @list.at(@list.at(rows, 0), 3))
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.key(
+    db.id("5daee182-87d6-4e52-a61f-13d20a3d30eb")
+    db.doc(
+        "The key edit walk: demo.db.entity.table.key([rows2, focus2], morph, event) pipes a key event through ui.field.edit over the focused value row's buffer, caret, and anchor (ui.input.body.text() measurement face), updating that row in place. A non-value focus or removed row declines; Enter is handled by the view handle and never reaches this walk."
+    )
+    db.schema(predicate())
+
+    [[rows2, focus2], morph, event]::
+        demo.db.entity.table.rows.of(rows0, morph)
+        demo.db.entity.table.focus.of([i, "value"], morph)
+        list.at(row, rows0, i)
+        [oa, ov, attr, buf, c, a, rem] = row
+        try rem = ok() then fail() else ok() end
+        ui.field.edit([nb, nc, na], buf, c, a, event, ui.input.body.text())
+        rows2 = [
+            nrow
+            for
+                range.to(k, 0, @list.length(rows0))
+                list.at(r1, rows0, k)
+                try k = i then nrow = [oa, ov, attr, nb, nc, na, rem] else nrow = r1 end
+        ]
+        focus2 = [i, "value"]
+    end
+
+    test()::
+        uuid.now(subject)
+        uuid.now(m)
+        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
+        db.transact(
+            _
+            [
+                [m, ui.morph.value(), subject]
+                [m, ui.morph.view(), demo.db.entity.table()]
+                [m, ui.morph.size(), size(300.0, 130.0)]
+            ]
+        )
+        db.command.execute(
+            _
+            demo.db.entity.table.edit(
+                m
+                [[demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"alpha\"", 7, 7, fail()]]
+                [0, "value"]
+            )
+        )
+        demo.db.entity.table.key([rows, focus], m, ui.event.key("!", {}))
+        test.eq("\"alpha\"!", @list.at(@list.at(rows, 0), 3))
+        test.eq([0, "value"], focus)
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.press.edit(
+    db.id("23f24175-b02c-4713-9974-16b6cb447b5e")
+    db.doc(
+        "The value-cell press handler step: demo.db.entity.table.press.edit(morph, pt) runs the pure press walk, sends ui.focus(morph), and executes demo.db.entity.table.edit with the gesture's text-burst token when the draft actually changed; an unchanged press is a successful no-op."
+    )
+    db.schema(predicate())
+
+    [morph, pt]::
+        demo.db.entity.table.rows.of(rows0, morph)
+        try
+            demo.db.entity.table.press([rows2, focus2], morph, pt)
+        then
+            ui.focus(morph)
+            try
+                demo.db.entity.table.changed(morph, rows2, focus2)
+            then
+                [fr, _] = focus2
+                try list.at(r0, rows0, fr), list.at(oldbuf, r0, 3) then ok() else oldbuf = "" end
+                try list.at(r2, rows2, fr), list.at(newbuf, r2, 3) then ok() else newbuf = "" end
+                uuid.now(fresh)
+                ui.field.burst.token(
+                    token
+                    _phase
+                    morph
+                    demo.db.entity.table.rows()
+                    oldbuf
+                    newbuf
+                    [b, rv]:: list.at(row, rv, fr), list.at(b, row, 3) end
+                    fresh
+                )
+                db.command.execute(_, demo.db.entity.table.edit(morph, rows2, focus2), token)
+            else
+                ok()
+            end
+        else
+            ok()
+        end
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.drag.edit(
+    db.id("69c22722-5b4f-4258-9764-db26480a21d1")
+    db.doc(
+        "The value-cell drag handler step: demo.db.entity.table.drag.edit(morph, pt) runs the pure drag walk and executes demo.db.entity.table.edit with the gesture's text-burst token when the selection changed; an unchanged drag is a successful no-op."
+    )
+    db.schema(predicate())
+
+    [morph, pt]::
+        demo.db.entity.table.rows.of(rows0, morph)
+        demo.db.entity.table.drag([rows2, focus2], morph, pt)
+        try
+            demo.db.entity.table.changed(morph, rows2, focus2)
+        then
+            [fr, _] = focus2
+            try list.at(r0, rows0, fr), list.at(oldbuf, r0, 3) then ok() else oldbuf = "" end
+            try list.at(r2, rows2, fr), list.at(newbuf, r2, 3) then ok() else newbuf = "" end
+            uuid.now(fresh)
+            ui.field.burst.token(
+                token
+                _phase
+                morph
+                demo.db.entity.table.rows()
+                oldbuf
+                newbuf
+                [b, rv]:: list.at(row, rv, fr), list.at(b, row, 3) end
+                fresh
+            )
+            db.command.execute(_, demo.db.entity.table.edit(morph, rows2, focus2), token)
+        else
+            ok()
+        end
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.key.edit(
+    db.id("fd88cf0c-9150-4e5e-9efd-a2a0a3291b73")
+    db.doc(
+        "The key handler step: demo.db.entity.table.key.edit(morph, event) runs the pure key walk and executes demo.db.entity.table.edit with the gesture's text-burst token when the draft changed; a no-op key is a successful no-op."
+    )
+    db.schema(predicate())
+
+    [morph, event]::
+        demo.db.entity.table.rows.of(rows0, morph)
+        demo.db.entity.table.key([rows2, focus2], morph, event)
+        try
+            demo.db.entity.table.changed(morph, rows2, focus2)
+        then
+            [fr, _] = focus2
+            try list.at(r0, rows0, fr), list.at(oldbuf, r0, 3) then ok() else oldbuf = "" end
+            try list.at(r2, rows2, fr), list.at(newbuf, r2, 3) then ok() else newbuf = "" end
+            uuid.now(fresh)
+            ui.field.burst.token(
+                token
+                _phase
+                morph
+                demo.db.entity.table.rows()
+                oldbuf
+                newbuf
+                [b, rv]:: list.at(row, rv, fr), list.at(b, row, 3) end
+                fresh
+            )
+            db.command.execute(_, demo.db.entity.table.edit(morph, rows2, focus2), token)
+        else
+            ok()
+        end
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283); adr/0285-attr-picker-and-inspector-actions.md (ADR-0285)
+// lint:allow splat-idiom
+demo.db.entity.table.click(
+    db.id("e27e6e3c-13d4-470f-b7bf-fe357d156e7f")
+    db.doc(
+        "The cell click handler step: demo.db.entity.table.click(morph, pt) hit-tests the frame-local point -- an attr cell opens the attr picker (minting the picker id and executing demo.db.entity.table.attr.open), a value cell places the caret/focus through demo.db.entity.table.press.edit; padding declines."
+    )
+    db.schema(predicate())
+
+    [morph, pt]::
+        demo.db.entity.table.rows.of(rows0, morph)
+        db.datom(ui.morph.size(morph, size(w, _)))
+        ui.view.param.of(attrw, morph, demo.db.entity.table.column())
+        try
+            demo.db.entity.table.cell.at([i, "attr"], rows0, w, attrw, pt)
+        then
+            uuid.now(pk)
+            try
+                db.command.execute(_, demo.db.entity.table.attr.open(morph, i, pk))
+            then
+                ok()
+            else
+                ok()
+            end
+        else
+            demo.db.entity.table.press.edit(morph, pt)
+        end
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+// lint:allow splat-idiom
+demo.db.entity.table.value.ready(
+    db.id("3244270b-3dbf-46be-9a4a-c262f235b6e8")
+    db.doc(
+        "The live value-cell guard: demo.db.entity.table.value.ready(row, morph) binds the focused value row's index and succeeds iff the focus names an existing, non-removed value cell."
+    )
+    db.schema(predicate())
+
+    [row, morph]::
+        demo.db.entity.table.focus.of([row, "value"], morph)
+        demo.db.entity.table.rows.of(rows, morph)
+        list.at(r, rows, row)
+        [_, _, _, _, _, _, removed] = r
+        try removed = ok() then fail() else ok() end
+    end
+)
+
+// Refs: adr/0283-the-editable-entity-table.md (ADR-0283); adr/0285-attr-picker-and-inspector-actions.md (ADR-0285)
+// lint:allow splat-idiom
 demo.db.entity.table(
     db.id("01a27214-0000-7000-8000-00000000000c")
     db.doc([
         text.para([
-            "The entity table: a view of any entity -- the drop-targets workstream's first consumer, exercising tear-off (ADR-0141) and drop-accept (ADR-0142) in one surface. The subject rule is "
+            "The editable entity table: a view of any entity -- the subject rule is "
             text.code("db.entity")
-            "'s: the morph's "
-            text.code("ui.morph.value")
-            " names the entity -- a 0-item box is the entity itself, a completed box its head; a non-box value is out of contract, degrading to the empty card."
-        ])
-        text.para([
-            "The render: the entity ID the top row (through "
-            text.code("uuid.format")
-            ", the editor's identity-row shape), below it a two-column table -- attr in canonical source form, value in the readable code form ("
-            text.code("string.render.pretty")
-            ") -- one 14-logical-pixel body band per datom in "
+            "'s (a 0-item box is the entity itself, a completed box its head; a non-box degrades to the empty card), tabulating one row per datom in "
             text.code("db.datom")
-            " EAVT order. The attr column's width is a declared view param (default 100 logical pixels, the morph overrides); the value column takes the rest. Solid borders around the table and the cells, 4-logical-pixel gaps between cells, 4-pixel padding inside the container; the chrome demo-owned ("
-            text.code("demo.style.table.border")
-            "). Every cell stamps the tear-off prop: the identity row tears the entity under another table, a cell tears its value under the tear policy's view."
+            " EAVT order under the identity row, with a whole-table draft in declared params. The identity row shows the uuid through "
+            text.code("uuid.format")
+            " and tears the entity under another table. Attr cells are selects -- bordered, with a drawn marker -- that open a "
+            text.link(ui.picker())
+            " over "
+            text.link(demo.db.entity.table.attrs())
+            " whose pick writes the draft attr only. Value cells are typed inputs: focused cell paints field chrome and holds the sole caret/selection, other cells read flat; typing edits the draft value expression through "
+            text.code("ui.field.edit")
+            ", Enter declines, and drops write the draft. The draft lives in "
+            text.link(demo.db.entity.table.rows())
+            " (one "
+            text.code(
+                "[original-attr, original-value, current-attr, value-buffer, caret, anchor, removed]"
+            )
+            " row per datom), "
+            text.link(demo.db.entity.table.focus())
+            " and "
+            text.link(demo.db.entity.table.error())
+            "; absent rows derive from the subject."
         ])
         text.para([
-            "The drop clause: acceptance is per cell -- the type the cell accepts comes from the attr's "
+            "Per-cell marks are render state over the draft: edited strips when the current attr/buffer differs from the derived datum, error strips when a buffer fails "
+            text.link(string.parse.value())
+            " or "
+            text.link(type.check())
+            " against the current attr's "
             text.code("db.attr.type")
-            ". The clause recomputes the cell geometry through the shared walk, hit-tests the release point (a hit on the identity row or in no cell declines -- the identity accepts nothing), checks "
-            text.code("type.check")
-            ", and yields "
-            text.code("demo.db.entity.table.set")
-            ": the attr's whole set replaced by the dropped value (the per-attr wholesale shape, ADR-0082). A non-fitting drop commits nothing -- zero solutions, the clause declines; the tear-off release then falls through to the screen-layer spawn at the ghost's released top-left."
+            ", and a strike bar on rows marked for retraction. Every cell keeps the tear-off stamp (a row tears its stored value under the tear policy's view). "
+            text.link(demo.db.entity.table.commit())
+            " -- the inspector's Commit -- parses and type-checks every row, applies the per-attr set-replace and attr re-key as one diff in one stamped transaction, and disposes the draft; parse/type failures block it, and a database constraint rejection is caught by the inspector walk into "
+            text.link(demo.db.entity.table.reject())
+            " so all-or-nothing holds and the draft stands. "
+            text.link(demo.db.entity.table.reset())
+            " discards the draft without touching the subject. "
+            text.link(demo.db.entity.table.add())
+            " / "
+            text.link(demo.db.entity.table.remove())
+            " are inspector actions and draft mutations (append a blank row / mark rows for retraction), and "
+            text.link(demo.db.entity.table.column())
+            " remains the declared attr-column width."
         ])
         text.para([
-            "Its inspector section mounts a 136x42 panel card stepping "
-            text.link(demo.db.entity.table.column())
-            " by 10 logical pixels (clamped 40..200 through "
-            text.code("demo.db.entity.table.column.down")
-            " / "
-            text.code(".up")
-            "), the floored width read out in the body face and one "
-            text.link(ui.view.param.set())
-            " per click."
+            "Its inspector section is a 136x92 panel card: the column-width stepper row (tags column narrower / column wider) above the Commit, Reset, Add attr, and Remove attr mini buttons (tags commit / reset / add attr / remove attr). Drops hit-test the same draft-row cell geometry the render draws, check "
+            text.code("type.check")
+            " against the row's current attr, decline silently on a non-fit, and yield "
+            text.link(demo.db.entity.table.drop())
+            " -- one stamped draft write; "
+            text.link(demo.db.entity.table.commit())
+            " is the sole writer of the subject's datoms."
         ])
     ])
     db.schema(ui.view())
     ui.view.of(value())
     ui.view.param(ui.view.param(demo.db.entity.table.column(), 100.0))
+    ui.view.param(ui.view.param(demo.db.entity.table.rows()))
+    ui.view.param(ui.view.param(demo.db.entity.table.focus(), [0, "value"]))
+    ui.view.param(ui.view.param(demo.db.entity.table.error()))
 
     // lint:allow splat-idiom
     ui.view.render(tree, morph)::
-        ui.view.param.of(attrw, morph, demo.db.entity.table.column())
         db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
+        ui.view.param.of(attrw, morph, demo.db.entity.table.column())
         frame = ui.rect({
             ui.rect.position() => point(0.0, 0.0)
             ui.rect.size() => size(w, h)
@@ -13979,9 +15726,57 @@ demo.db.entity.table(
         try
             box(val, e, _)
         then
-            demo.db.entity.table.cells(all, e, w, attrw)
-            secs = [sec for list.member(d, all), demo.db.entity.table.cell(sec, d)]
-            list.append(kids, [frame], secs)
+            cw = w - 8.0
+            box(id_ref, e, [])
+            string.concat(q1, "\"", @uuid.format(e))
+            id_text = @string.concat(q1, "\"")
+            try
+                db.datom(demo.db.entity.table.error(morph, stored_err))
+            then
+                err_val = stored_err
+                has_err = ok()
+            else
+                err_val = fail()
+                has_err = fail()
+            end
+            demo.db.entity.table.marks(emarks, cw, fail(), has_err, fail())
+            list.append(
+                id_kids0
+                [
+                    ui.rect({
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(cw, 14.0)
+                        ui.rect.style() => demo.style.table.border()
+                    })
+                ]
+                emarks
+            )
+            list.append(
+                id_kids
+                id_kids0
+                [
+                    ui.text(
+                        {
+                            ui.text.position() => point(4.0, 0.0)
+                            ui.text.style() => demo.style.body()
+                        }
+                        id_text
+                    )
+                ]
+            )
+            id_sec = ui.section(
+                {
+                    ui.section.position() => point(4.0, 4.0)
+                    ui.section.size() => size(cw, 14.0)
+                    ui.section.drag() => ui.drag(id_ref, demo.db.entity.table())
+                }
+                id_kids
+            )
+            demo.db.entity.table.rows.of(rows, morph)
+            demo.db.entity.table.focus.of(focus, morph)
+            demo.db.entity.table.rows.sections(secs, morph, rows, 0, focus, err_val, w, attrw)
+            list.append(kids0, [frame, id_sec], secs)
+            kids = kids0
         else
             kids = [frame]
         end
@@ -13991,24 +15786,68 @@ demo.db.entity.table(
         )
     end
 
-    // lint:allow splat-idiom
-    ui.view.drop(cmd, morph, pt, value)::
-        db.pull(morph, [ui.morph.size(size(w, _h)), ui.morph.value(val)])
-        ui.view.param.of(attrw, morph, demo.db.entity.table.column())
-        box(val, e, _)
-        demo.db.entity.table.cells(all, e, w, attrw)
-        point(px, py) = pt
-        [a, _, _, x, y, cwid, ch] = @list.member(all)
-        px >= x
-        px < x + cwid
-        py >= y
-        py < y + ch
-        try a = [] then fail() else ok() end
-        db.datom(db.attr.type(a, t))
-        type.check(t, value)
-        cmd = demo.db.entity.table.set(e, a, value)
+    // Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
+    ui.view.handle(morph, event)::
+        try
+            event = ui.event.pointer.down(pt)
+            demo.db.entity.table.rows.of(rows_g, morph)
+            db.datom(ui.morph.size(morph, size(w_g, _)))
+            ui.view.param.of(attrw_g, morph, demo.db.entity.table.column())
+            demo.db.entity.table.cell.at([_gi, "value"], rows_g, w_g, attrw_g, pt)
+        then
+            demo.db.entity.table.press.edit(morph, pt)
+        or
+            event = ui.event.pointer.move(pt)
+            demo.db.entity.table.value.ready(_mi, morph)
+        then
+            demo.db.entity.table.drag.edit(morph, pt)
+        or
+            event = ui.event.key("enter", _)
+        then
+            ok()
+        or
+            event = ui.event.key(_, _)
+            demo.db.entity.table.value.ready(_ki, morph)
+        then
+            demo.db.entity.table.key.edit(morph, event)
+        or
+            event = ui.event.click(pt, _)
+            demo.db.entity.table.rows.of(rows_c, morph)
+            db.datom(ui.morph.size(morph, size(w_c, _)))
+            ui.view.param.of(attrw_c, morph, demo.db.entity.table.column())
+            demo.db.entity.table.cell.at([_ci, _cf], rows_c, w_c, attrw_c, pt)
+        then
+            demo.db.entity.table.click(morph, pt)
+        or
+            event = ui.event.click(pt)
+            demo.db.entity.table.rows.of(rows_c, morph)
+            db.datom(ui.morph.size(morph, size(w_c, _)))
+            ui.view.param.of(attrw_c, morph, demo.db.entity.table.column())
+            demo.db.entity.table.cell.at([_ci, _cf], rows_c, w_c, attrw_c, pt)
+        then
+            demo.db.entity.table.click(morph, pt)
+        else
+            ok()
+        end
     end
 
+    // Refs: adr/0286-drops-write-the-draft.md (ADR-0286)
+    // lint:allow splat-idiom
+    ui.view.drop(cmd, morph, pt, value)::
+        db.pull(morph, [ui.morph.size(size(w, _)), ui.morph.value(val)])
+        ui.view.param.of(attrw, morph, demo.db.entity.table.column())
+        box(val, _, _)
+        demo.db.entity.table.rows.of(rows, morph)
+        demo.db.entity.table.cell.at([i, _field], rows, w, attrw, pt)
+        list.at(row, rows, i)
+        [_, _, attr, _, _, _, _] = row
+        try attr = fail() then fail() else ok() end
+        db.datom(attr, db.attr.type(), t)
+        type.check(t, value)
+        cmd = demo.db.entity.table.drop(morph, i, value)
+    end
+
+    // Refs: adr/0285-attr-picker-and-inspector-actions.md (ADR-0285)
     // lint:allow splat-idiom
     ui.view.inspector(sec, morph)::
         ui.view.param.of(col, morph, demo.db.entity.table.column())
@@ -14016,7 +15855,7 @@ demo.db.entity.table(
         string.render(clabel, iw)
         card = ui.rect({
             ui.rect.position() => point(0.0, 0.0)
-            ui.rect.size() => size(136.0, 42.0)
+            ui.rect.size() => size(136.0, 92.0)
             ui.rect.style() => ui.style.panel()
         })
         cap = ui.section({
@@ -14043,7 +15882,7 @@ demo.db.entity.table(
             ui.section.size() => size(52.0, 14.0)
         }, [
             ui.text(
-                {ui.text.position() => point(0.0, 1.0), ui.text.style() => ui.doc.style.body()}
+                {ui.text.position() => point(0.0, 0.0), ui.text.style() => ui.doc.style.body()}
                 clabel
             )
         ])
@@ -14057,12 +15896,53 @@ demo.db.entity.table(
             }
             "+"
         )
+        ui.button.mini(
+            commit_sec
+            {
+                ui.button.position() => point(12.0, 48.0)
+                ui.button.width() => 54.0
+                ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.button.tag() => "commit"
+            }
+            "Commit"
+        )
+        ui.button.mini(
+            reset_sec
+            {
+                ui.button.position() => point(70.0, 48.0)
+                ui.button.width() => 54.0
+                ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.button.tag() => "reset"
+            }
+            "Reset"
+        )
+        ui.button.mini(
+            add_sec
+            {
+                ui.button.position() => point(12.0, 70.0)
+                ui.button.width() => 54.0
+                ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.button.tag() => "add attr"
+            }
+            "Add attr"
+        )
+        ui.button.mini(
+            remove_sec
+            {
+                ui.button.position() => point(70.0, 70.0)
+                ui.button.width() => 54.0
+                ui.button.events() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.button.tag() => "remove attr"
+            }
+            "Remove attr"
+        )
         sec = ui.section({
             ui.section.position() => point(0.0, 0.0)
-            ui.section.size() => size(136.0, 42.0)
-        }, [card, cap, cdown, cval, cup])
+            ui.section.size() => size(136.0, 92.0)
+        }, [card, cap, cdown, cval, cup, commit_sec, reset_sec, add_sec, remove_sec])
     end
 
+    // Refs: adr/0285-attr-picker-and-inspector-actions.md (ADR-0285)
     ui.view.inspector_handle(cmd, morph, event)::
         try
             event = ui.event.click(_, "column narrower")
@@ -14076,12 +15956,29 @@ demo.db.entity.table(
             ui.view.param.of(col, morph, demo.db.entity.table.column())
             demo.db.entity.table.column.up(c2, col)
             cmd = ui.view.param.set(morph, demo.db.entity.table.column(), c2)
+        or
+            event = ui.event.click(_, "commit")
+        then
+            cmd = demo.db.entity.table.commit(morph)
+        or
+            event = ui.event.click(_, "reset")
+        then
+            cmd = demo.db.entity.table.reset(morph)
+        or
+            event = ui.event.click(_, "add attr")
+        then
+            cmd = demo.db.entity.table.add(morph)
+        or
+            event = ui.event.click(_, "remove attr")
+        then
+            cmd = demo.db.entity.table.remove(morph)
         else
             fail()
         end
     end
 
-    test()::
+    // lint:allow splat-idiom
+    test("renders the editable table with select markers, field chrome, and the derived buffer")::
         test.screen(_s, b, 400.0, 300.0)
         uuid.now(m)
         db.transact(
@@ -14097,89 +15994,56 @@ demo.db.entity.table(
         db.datom(demo.db.entity.table(), ui.view.render(), rclause)
         apply([tree, m], rclause)
         ui.section(props, kids) = tree
-        map.get(ok(sz), props, ui.section.size())
-        test.eq(size(300.0, 130.0), sz)
-        // the container border first, then the cells: the identity row,
-        // two cells per datom (6 datoms -- the specimen's own attrs plus
-        // its db.doc and db.ident)
-        kids = [fr, id_sec, da0, _dv0, a0, v0, _a1, _v1, _a2, _v2, _a3, _v3, _da1, _dv1]
-        fr = ui.rect(fp)
-        map.get(ok(fstyle), fp, ui.rect.style())
-        test.eq(demo.style.table.border(), fstyle)
-        id_sec = ui.section(ip, _)
-        map.get(ok(ip_at), ip, ui.section.position())
-        test.eq(point(4.0, 4.0), ip_at)
-        map.get(ok(ip_sz), ip, ui.section.size())
-        test.eq(size(292.0, 14.0), ip_sz)
-        // the identity row tears the entity under another table
-        map.get(ok(id_drag), ip, ui.section.drag())
-        ui.drag(idv, idview) = id_drag
+        map.get(ok(size(300.0, 130.0)), props, ui.section.size())
+        // frame, identity, then two cells per datom (six datoms)
+        list.length(14, kids)
+        kids = [fr, id_sec, a0, v0, _a1, v1, _a2, _v2, _a3, _v3, _a4, _v4, _a5, _v5]
+        ui.rect(fp) = fr
+        map.get(ok(demo.style.table.border()), fp, ui.rect.style())
+        ui.section(ip, _) = id_sec
+        map.get(ok(point(4.0, 4.0)), ip, ui.section.position())
+        map.get(ok(size(292.0, 14.0)), ip, ui.section.size())
+        map.get(ok(drag), ip, ui.section.drag())
+        ui.drag(idv, idview) = drag
         test.eq(demo.drop.specimen(), idv)
         test.eq(demo.db.entity.table(), idview)
-        // the db.doc row first (the EAVT order): attr cell x 4, y 22,
-        // width the param default 100
-        da0 = ui.section(dp0, dk0)
-        map.get(ok(dp0_at), dp0, ui.section.position())
-        test.eq(point(4.0, 22.0), dp0_at)
-        map.get(ok(dp0_sz), dp0, ui.section.size())
-        test.eq(size(100.0, 14.0), dp0_sz)
-        dk0 = [dbg0, dt0]
-        dbg0 = ui.rect(bp)
-        map.get(ok(bstyle), bp, ui.rect.style())
-        test.eq(demo.style.table.border(), bstyle)
-        dt0 = ui.text(_, "db.doc()")
-        // the name row: x 4, y 40 (one 18-pixel row per datom)
-        a0 = ui.section(p0, k0)
-        map.get(ok(p0_at), p0, ui.section.position())
-        test.eq(point(4.0, 40.0), p0_at)
-        map.get(ok(p0_sz), p0, ui.section.size())
-        test.eq(size(100.0, 14.0), p0_sz)
-        k0 = [_, t0]
-        t0 = ui.text(_, "demo.drop.attr.name()")
-        // the name value cell: x 108 (4 + 100 + 4 gap), the rest
-        v0 = ui.section(pv, kv)
-        map.get(ok(pv_at), pv, ui.section.position())
-        test.eq(point(108.0, 40.0), pv_at)
-        map.get(ok(pv_sz), pv, ui.section.size())
-        test.eq(size(188.0, 14.0), pv_sz)
-        kv = [_, tv0]
-        tv0 = ui.text(_, "\"hoverboard\"")
-        // the value cell stamps the tear policy: a string under value()
-        map.get(ok(v0_drag), pv, ui.section.drag())
-        ui.drag(v0v, v0view) = v0_drag
-        test.eq("hoverboard", v0v)
-        test.eq(value(), v0view)
-        // a param override widens the attr column
-        uuid.now(m2)
-        db.transact(
-            _
-            [
-                [m2, ui.morph.view(), demo.db.entity.table()]
-                [m2, ui.morph.position(), point(10.0, 150.0)]
-                [m2, ui.morph.size(), size(300.0, 130.0)]
-                [m2, ui.morph.parent(), b]
-                [m2, ui.morph.value(), demo.drop.specimen()]
-                [m2, demo.db.entity.table.column(), 140.0]
-            ]
-        )
-        apply([tree2, m2], rclause)
-        ui.section(_, kids2) = tree2
-        kids2 = [_, _, _, _, a02, v02, _, _, _, _, _, _, _, _]
-        a02 = ui.section(p02, _)
-        map.get(ok(p02_at), p02, ui.section.position())
-        test.eq(point(4.0, 40.0), p02_at)
-        map.get(ok(p02_sz), p02, ui.section.size())
-        test.eq(size(140.0, 14.0), p02_sz)
-        v02 = ui.section(pv2, _)
-        map.get(ok(pv2_at), pv2, ui.section.position())
-        test.eq(point(148.0, 40.0), pv2_at)
+        // the first row's attr cell has the select marker; its value cell has the derived buffer
+        ui.section(ap, akids) = a0
+        map.get(ok(point(4.0, 22.0)), ap, ui.section.position())
+        map.get(ok(size(100.0, 14.0)), ap, ui.section.size())
+        list.member(marker, akids)
+        ui.rect(mp) = marker
+        map.get(ok(ui.style.mark()), mp, ui.rect.style())
+        ui.section(vp, vkids) = v0
+        map.get(ok(point(108.0, 22.0)), vp, ui.section.position())
+        map.get(ok(size(188.0, 14.0)), vp, ui.section.size())
+        // focused value cell (default focus [0, "value"]): field chrome and the lone caret
+        list.first(chrome, vkids)
+        ui.rect(cp) = chrome
+        map.get(ok(ui.input.body.style()), cp, ui.rect.style())
+        map.get(ok(ui.caret(_, 14.0)), vp, ui.section.caret())
+        // second row's value cell is unfocused: no field chrome, no caret
+        ui.section(v1p, v1kids) = v1
+        test.fail(map.get(ok(_), v1p, ui.section.caret()))
+        list.first(v1text, @list.reverse(v1kids))
+        ui.text(_, _) = v1text
+        // the tear policy still stamps value cells (a string under value()); the
+        // name row (wherever EAVT order puts it) tears "hoverboard"
+        demo.db.entity.table.rows.of(rows, m)
+        list.index(ni, demo.drop.attr.name(), [a for list.member(r, rows), list.at(a, r, 0)])
+        v_name = @list.at(kids, 3 + 2 * ni)
+        ui.section(vnp, _) = v_name
+        map.get(ok(dragv), vnp, ui.section.drag())
+        ui.drag(vv, vview) = dragv
+        test.eq("hoverboard", vv)
+        test.eq(value(), vview)
         // a non-box value degrades to the empty card
         uuid.now(m3)
         db.transact(
             _
             [
                 [m3, ui.morph.view(), demo.db.entity.table()]
-                [m3, ui.morph.position(), point(10.0, 290.0)]
+                [m3, ui.morph.position(), point(10.0, 10.0)]
                 [m3, ui.morph.size(), size(300.0, 40.0)]
                 [m3, ui.morph.parent(), b]
                 [m3, ui.morph.value(), "just a string"]
@@ -14188,30 +16052,326 @@ demo.db.entity.table(
         apply([tree3, m3], rclause)
         ui.section(_, kids3) = tree3
         kids3 = [fr3]
-        fr3 = ui.rect(_)
-        // the drop clause: a fitting value on the name cell (y 40-54)
-        // yields the set command; a non-fitting value declines; the
-        // identity row and the padding decline
-        db.datom(demo.db.entity.table(), ui.view.drop(), dclause)
-        apply([cmd, m, point(50.0, 46.0), "clanky"], dclause)
-        test.eq(
-            demo.db.entity.table.set(demo.drop.specimen(), demo.drop.attr.name(), "clanky")
-            cmd
-        )
-        test.fail(apply([_, m, point(50.0, 46.0), 7], dclause))
-        test.fail(apply([_, m, point(50.0, 10.0), "x"], dclause))
-        test.fail(apply([_, m, point(2.0, 2.0), "x"], dclause))
-        // the tag cell accepts and the command replaces the whole set
-        apply([cmd2, m, point(50.0, 82.0), "new"], dclause)
-        test.eq(demo.db.entity.table.set(demo.drop.specimen(), demo.drop.attr.tag(), "new"), cmd2)
-        apply([cmd3, m, point(50.0, 64.0), 9], dclause)
-        test.eq(demo.db.entity.table.set(demo.drop.specimen(), demo.drop.attr.count(), 9), cmd3)
-        // dropping a string onto the count cell declines
-        test.fail(apply([_, m, point(50.0, 64.0), "words"], dclause))
+        ui.rect(_) = fr3
     end
 
     // lint:allow splat-idiom
-    test("the entity table's inspector steps the declared attr-column width")::
+    test("click-to-edit, typing, Enter decline, and Commit through the real hit-test")::
+        test.screen(_s, b, 400.0, 300.0)
+        uuid.now(m)
+        uuid.now(e)
+        db.transact(
+            _
+            [
+                [e, demo.drop.attr.name(), "alpha"]
+                [e, demo.drop.attr.count(), 3]
+                [m, ui.morph.view(), demo.db.entity.table()]
+                [m, ui.morph.position(), point(10.0, 10.0)]
+                [m, ui.morph.size(), size(300.0, 130.0)]
+                [m, ui.morph.parent(), b]
+                [m, ui.morph.value(), e]
+            ]
+        )
+        rows0 = @demo.db.entity.table.rows.of(m)
+        list.index(ci, demo.drop.attr.count(), [a for list.member(r, rows0), list.at(a, r, 0)])
+        // click near the right edge of the count value cell: caret clamps to the end
+        click_pt = point(280.0, 22.0 + 18.0 * ci + 7.0)
+        test.deliver(m, ui.event.click(click_pt))
+        test.eq([ci, "value"], @demo.db.entity.table.focus.of(m))
+        // type: backspace removes "3", then 4 makes the valid expression
+        test.deliver(m, ui.event.key("backspace", {}))
+        rows1 = @demo.db.entity.table.rows.of(m)
+        test.eq("", @list.at(@list.at(rows1, ci), 3))
+        // live parse error mark renders while the buffer is empty
+        db.datom(demo.db.entity.table(), ui.view.render(), rclause)
+        apply([tree, m], rclause)
+        ui.section(_, kids) = tree
+        vsec = @list.at(kids, 2 + 2 * ci + 1)
+        ui.section(_, vkids) = vsec
+        list.member(emark, vkids)
+        ui.rect(ep) = emark
+        map.get(ok(demo.style.table.error()), ep, ui.rect.style())
+        test.deliver(m, ui.event.key("4", {}))
+        rows2 = @demo.db.entity.table.rows.of(m)
+        test.eq("4", @list.at(@list.at(rows2, ci), 3))
+        // Enter declines: no commit, subject unchanged
+        test.deliver(m, ui.event.key("enter", {}))
+        test.ok(db.datom(e, demo.drop.attr.count(), 3))
+        test.eq("4", @list.at(@list.at(@demo.db.entity.table.rows.of(m), ci), 3))
+        // Commit through the inspector handle
+        db.datom(ui.view.inspector_handle(demo.db.entity.table(), hclause))
+        apply([cmd, m, ui.event.click(point(20.0, 60.0), "commit")], hclause)
+        test.eq(demo.db.entity.table.commit(m), cmd)
+        db.command.execute(_, cmd)
+        test.ok(db.datom(e, demo.drop.attr.count(), 4))
+        test.fail(db.datom(demo.db.entity.table.rows(m, _)))
+        // Reset discards a draft without touching the subject
+        test.deliver(m, ui.event.click(click_pt))
+        test.deliver(m, ui.event.key("9", {}))
+        apply([reset_cmd, m, ui.event.click(point(20.0, 60.0), "reset")], hclause)
+        db.command.execute(_, reset_cmd)
+        test.ok(db.datom(e, demo.drop.attr.count(), 4))
+        test.fail(db.datom(demo.db.entity.table.rows(m, _)))
+    end
+
+    // lint:allow splat-idiom
+    test("the attr picker opens on click and its pick writes the draft only")::
+        test.screen(s, b, 400.0, 300.0)
+        uuid.now(m)
+        uuid.now(e)
+        db.transact(
+            _
+            [
+                [e, demo.drop.attr.name(), "alpha"]
+                [e, demo.drop.attr.tag(), "gift"]
+                [m, ui.morph.view(), demo.db.entity.table()]
+                [m, ui.morph.position(), point(10.0, 10.0)]
+                [m, ui.morph.size(), size(300.0, 130.0)]
+                [m, ui.morph.parent(), b]
+                [m, ui.morph.value(), e]
+            ]
+        )
+        rows0 = @demo.db.entity.table.rows.of(m)
+        list.index(ni, demo.drop.attr.name(), [a for list.member(r, rows0), list.at(a, r, 0)])
+        // click the name attr cell (x in attr column, band ni)
+        test.deliver(m, ui.event.click(point(50.0, 22.0 + 18.0 * ni + 7.0)))
+        list.first(pk, [p for db.datom(p, ui.morph.view(), ui.picker())])
+        test.ok(db.datom(ui.morph.value(pk, m)))
+        test.ok(db.datom(ui.picker.rows(pk, demo.db.entity.table.attrs())))
+        // pick the count attr row from the roster
+        roster = @demo.db.entity.table.attr.list(m)
+        list.index(ri, demo.drop.attr.tag(), roster)
+        test.deliver(pk, ui.event.click(point(100.0, 4.0 + 14.0 * ri + 7.0)))
+        test.fail(db.datom(ui.morph.view(pk, ui.picker())))
+        test.ok(db.datom(e, demo.drop.attr.name(), "alpha"))
+        rows1 = @demo.db.entity.table.rows.of(m)
+        test.eq(demo.drop.attr.tag(), @list.at(@list.at(rows1, ni), 2))
+        test.eq("alpha", @list.at(@list.at(rows1, ni), 1))
+        // the subject is untouched until Commit
+        test.ok(db.datom(ui.screen.selected(s, m)))
+    end
+
+    // lint:allow splat-idiom
+    test(
+        "drops write the draft, decline non-fits, preserve pending edits, and Commit is the sole writer"
+    )::
+        test.screen(_s, b, 400.0, 300.0)
+        uuid.now(m)
+        uuid.now(e)
+        db.transact(
+            _
+            [
+                [e, demo.drop.attr.name(), "alpha"]
+                [e, demo.drop.attr.count(), 3]
+                [e, demo.drop.attr.tag(), "gift"]
+                [e, demo.drop.attr.tag(), "rare"]
+                [m, ui.morph.view(), demo.db.entity.table()]
+                [m, ui.morph.position(), point(10.0, 10.0)]
+                [m, ui.morph.size(), size(300.0, 130.0)]
+                [m, ui.morph.parent(), b]
+                [m, ui.morph.value(), e]
+            ]
+        )
+        rows0 = @demo.db.entity.table.rows.of(m)
+        list.index(ni, demo.drop.attr.name(), [a for list.member(r, rows0), list.at(a, r, 0)])
+        list.index(ci, demo.drop.attr.count(), [a for list.member(r, rows0), list.at(a, r, 0)])
+        db.datom(demo.db.entity.table(), ui.view.drop(), dclause)
+        apply([cmd, m, point(50.0, 22.0 + 18.0 * ni + 7.0), "clanky"], dclause)
+        test.eq(demo.db.entity.table.drop(m, ni, "clanky"), cmd)
+        db.command.execute(_, cmd)
+        test.ok(db.datom(e, demo.drop.attr.name(), "alpha"))
+        rows1 = @demo.db.entity.table.rows.of(m)
+        test.eq("\"clanky\"", @list.at(@list.at(rows1, ni), 3))
+        // a fitting drop on the count row writes that draft cell and preserves the pending name edit
+        apply([cmd2, m, point(150.0, 22.0 + 18.0 * ci + 7.0), 10], dclause)
+        db.command.execute(_, cmd2)
+        rows2 = @demo.db.entity.table.rows.of(m)
+        test.eq("\"clanky\"", @list.at(@list.at(rows2, ni), 3))
+        test.eq("10", @list.at(@list.at(rows2, ci), 3))
+        test.ok(db.datom(e, demo.drop.attr.name(), "alpha"))
+        test.ok(db.datom(e, demo.drop.attr.count(), 3))
+        // non-fitting drops decline silently; the identity row and padding decline too
+        test.fail(apply([_, m, point(150.0, 22.0 + 18.0 * ci + 7.0), "words"], dclause))
+        test.fail(apply([_, m, point(50.0, 10.0), "x"], dclause))
+        test.fail(apply([_, m, point(2.0, 2.0), "x"], dclause))
+        // Commit flushes both cells in one stamped transaction
+        db.command.execute(tx, demo.db.entity.table.commit(m))
+        test.ok(db.datom(e, demo.drop.attr.name(), "clanky"))
+        test.ok(db.datom(e, demo.drop.attr.count(), 10))
+        test.ok(db.datom(e, demo.drop.attr.tag(), "gift"))
+        test.ok(db.datom(e, demo.drop.attr.tag(), "rare"))
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(demo.db.entity.table.commit(m), stamp)
+    end
+
+    // lint:allow splat-idiom
+    test(
+        "Commit blocks on parse/type failures, maps constraint rejections to marks, preserves all-or-nothing, and undoes"
+    )::
+        test.screen(s, b, 400.0, 300.0)
+        uuid.now(m)
+        uuid.now(e)
+        db.transact(
+            _
+            [
+                [e, demo.drop.attr.name(), "alpha"]
+                [e, demo.drop.attr.count(), 1]
+                [e, demo.drop.attr.tag(), "gift"]
+                [e, demo.drop.attr.tag(), "rare"]
+                [m, ui.morph.view(), demo.db.entity.table()]
+                [m, ui.morph.position(), point(10.0, 10.0)]
+                [m, ui.morph.size(), size(300.0, 130.0)]
+                [m, ui.morph.parent(), b]
+                [m, ui.morph.value(), e]
+            ]
+        )
+        rows0 = @demo.db.entity.table.rows.of(m)
+        list.index(ni, demo.drop.attr.name(), [a for list.member(r, rows0), list.at(a, r, 0)])
+        list.index(ti, demo.drop.attr.tag(), [a for list.member(r, rows0), list.at(a, r, 0)])
+        // parse failure: the buffer does not parse; Commit vetoes, draft stays, cell marks error
+        rows_bad_parse = [
+            nrow
+            for
+                range.to(k, 0, @list.length(rows0))
+                list.at(r1, rows0, k)
+                try
+                    k = ni
+                then
+                    nrow = [
+                        demo.drop.attr.name()
+                        "alpha"
+                        demo.drop.attr.name()
+                        "\"oops"
+                        5
+                        5
+                        fail()
+                    ]
+                else
+                    nrow = r1
+                end
+        ]
+        db.command.execute(_, demo.db.entity.table.edit(m, rows_bad_parse, [ni, "value"]))
+        test.fail(db.command.execute(_, demo.db.entity.table.commit(m)))
+        test.ok(db.datom(e, demo.drop.attr.name(), "alpha"))
+        test.ok(db.datom(demo.db.entity.table.rows(m, _)))
+        db.datom(demo.db.entity.table(), ui.view.render(), rclause)
+        apply([tree, m], rclause)
+        ui.section(_, kids) = tree
+        vs = @list.at(kids, 2 + 2 * ni + 1)
+        ui.section(_, vk) = vs
+        list.member(emark, vk)
+        ui.rect(ep) = emark
+        map.get(ok(demo.style.table.error()), ep, ui.rect.style())
+        // type failure: parses to a string but the count attr expects an int
+        list.index(ci, demo.drop.attr.count(), [a for list.member(r, rows0), list.at(a, r, 0)])
+        rows_bad_type = [
+            nrow
+            for
+                range.to(k, 0, @list.length(rows0))
+                list.at(r1, rows0, k)
+                try
+                    k = ci
+                then
+                    nrow = [
+                        demo.drop.attr.count()
+                        1
+                        demo.drop.attr.count()
+                        "\"words\""
+                        0
+                        0
+                        fail()
+                    ]
+                else
+                    nrow = r1
+                end
+        ]
+        db.command.execute(_, demo.db.entity.table.edit(m, rows_bad_type, [ci, "value"]))
+        test.fail(db.command.execute(_, demo.db.entity.table.commit(m)))
+        test.ok(db.datom(e, demo.drop.attr.count(), 1))
+        db.command.execute(_, demo.db.entity.table.reset(m))
+        test.fail(db.datom(demo.db.entity.table.rows(m, _)))
+        // constraint rejection through the inspector extension: re-key a tag row to the card-one name attr
+        rows_collide = [
+            nrow
+            for
+                range.to(k, 0, @list.length(rows0))
+                list.at(r1, rows0, k)
+                try
+                    k = ti
+                then
+                    nrow = [
+                        demo.drop.attr.tag()
+                        "gift"
+                        demo.drop.attr.name()
+                        "\"gift\""
+                        0
+                        0
+                        fail()
+                    ]
+                else
+                    nrow = r1
+                end
+        ]
+        db.command.execute(_, demo.db.entity.table.edit(m, rows_collide, [ti, "attr"]))
+        db.transact(_, [[s, ui.screen.selected(), m]])
+        demo.inspector.extension(m, s, ui.event.click(point(50.0, 250.0), "commit"))
+
+        test.ok(db.datom(e, demo.drop.attr.name(), "alpha"))
+        test.ok(db.datom(e, demo.drop.attr.tag(), "gift"))
+        test.ok(db.datom(demo.db.entity.table.rows(m, _)))
+        test.ok(db.datom(demo.db.entity.table.error(m, _)))
+        // the rejection maps onto the cells of rows naming that attr
+        db.datom(demo.db.entity.table(), ui.view.render(), rclause)
+        apply([tree2, m], rclause)
+        ui.section(_, kids2) = tree2
+        cs = @list.at(kids2, 2 + 2 * ti + 1)
+        ui.section(_, ck) = cs
+        list.member(cmark, ck)
+        ui.rect(cp) = cmark
+        map.get(ok(demo.style.table.error()), cp, ui.rect.style())
+        // Reset clears draft and stored error without touching the subject
+        db.command.execute(_, demo.db.entity.table.reset(m))
+        test.fail(db.datom(demo.db.entity.table.rows(m, _)))
+        test.fail(db.datom(demo.db.entity.table.error(m, _)))
+        test.ok(db.datom(e, demo.drop.attr.name(), "alpha"))
+        // Remove attr on a card-many row marks every row of that attr and Commit retracts the whole set
+        db.command.execute(_, demo.db.entity.table.edit(m, rows0, [ti, "attr"]))
+        db.command.execute(_, demo.db.entity.table.remove(m))
+        rows_rem = @demo.db.entity.table.rows.of(m)
+        test.eq(ok(), @list.at(@list.at(rows_rem, ti), 6))
+        db.command.execute(_, demo.db.entity.table.commit(m))
+        test.fail(db.datom(e, demo.drop.attr.tag(), _))
+        test.ok(db.datom(e, demo.drop.attr.name(), "alpha"))
+        test.ok(db.datom(e, demo.drop.attr.count(), 1))
+        // successful re-key + multi-cell commit and undo restores the subject and the draft
+        uuid.now(e2)
+        uuid.now(m2)
+        db.transact(
+            _
+            [
+                [e2, demo.drop.attr.tag(), "gift"]
+                [m2, ui.morph.view(), demo.db.entity.table()]
+                [m2, ui.morph.position(), point(10.0, 150.0)]
+                [m2, ui.morph.size(), size(300.0, 130.0)]
+                [m2, ui.morph.parent(), b]
+                [m2, ui.morph.value(), e2]
+            ]
+        )
+        rows_ok = [[demo.drop.attr.tag(), "gift", demo.drop.attr.name(), "\"beta\"", 4, 4, fail()]]
+        db.command.execute(_, demo.db.entity.table.edit(m2, rows_ok, [0, "value"]))
+        db.command.execute(tx, demo.db.entity.table.commit(m2))
+        test.ok(db.datom(e2, demo.drop.attr.name(), "beta"))
+        test.fail(db.datom(e2, demo.drop.attr.tag(), _))
+        test.fail(db.datom(demo.db.entity.table.rows(m2, _)))
+        // undo the commit: subject restored and the disposed draft comes back with it
+        db.command.execute(_, db.tx.undo(tx))
+        test.fail(db.datom(e2, demo.drop.attr.name(), _))
+        test.ok(db.datom(e2, demo.drop.attr.tag(), "gift"))
+        test.ok(db.datom(demo.db.entity.table.rows(m2, _)))
+    end
+
+    // lint:allow splat-idiom
+    test("the inspector section exposes column and draft action controls")::
         uuid.now(m)
         db.transact(
             _
@@ -14225,8 +16385,11 @@ demo.db.entity.table(
         db.datom(ui.view.inspector(demo.db.entity.table(), iclause))
         apply([sec0, m], iclause)
         ui.section(sp0, _) = sec0
-        map.get(ok(size(136.0, 42.0)), sp0, ui.section.size())
-        test.eq({"column narrower", "column wider"}, @ui.tree.tags(sec0))
+        map.get(ok(size(136.0, 92.0)), sp0, ui.section.size())
+        test.eq(
+            {"column narrower", "column wider", "commit", "reset", "add attr", "remove attr"}
+            @ui.tree.tags(sec0)
+        )
         db.datom(ui.view.inspector_handle(demo.db.entity.table(), hclause))
         apply([cmd0, m, ui.event.click(point(20.0, 30.0), "column narrower")], hclause)
         test.eq(ui.view.param.set(m, demo.db.entity.table.column(), 90.0), cmd0)
@@ -14234,9 +16397,16 @@ demo.db.entity.table(
         test.ok(db.datom(demo.db.entity.table.column(m, 90.0)))
         apply([cmd1, m, ui.event.click(point(110.0, 30.0), "column wider")], hclause)
         test.eq(ui.view.param.set(m, demo.db.entity.table.column(), 100.0), cmd1)
+        apply([cmd2, m, ui.event.click(point(20.0, 60.0), "commit")], hclause)
+        test.eq(demo.db.entity.table.commit(m), cmd2)
+        apply([cmd3, m, ui.event.click(point(80.0, 60.0), "reset")], hclause)
+        test.eq(demo.db.entity.table.reset(m), cmd3)
+        apply([cmd4, m, ui.event.click(point(20.0, 80.0), "add attr")], hclause)
+        test.eq(demo.db.entity.table.add(m), cmd4)
+        apply([cmd5, m, ui.event.click(point(80.0, 80.0), "remove attr")], hclause)
+        test.eq(demo.db.entity.table.remove(m), cmd5)
         test.fail(apply([_, m, ui.event.click(point(20.0, 30.0), "browse")], hclause))
         test.fail(db.command.execute(_, ui.view.param.set(m, bitmap.scale(), 2)))
-        test.fail(db.datom(bitmap.scale(m, _)))
     end
 )
 

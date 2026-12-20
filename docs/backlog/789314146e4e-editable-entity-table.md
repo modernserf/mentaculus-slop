@@ -2,13 +2,13 @@
 
 - **Kind**: decided, unbuilt
 - **Status**: open
-- **Origin**: ADR-0082 (the standard editors), ADR-0141 (the tear-off drag prop), ADR-0142 (the drop clause); the editable-table triage pass; `docs/browser.md`
+- **Origin**: ADR-0082 (the standard editors), ADR-0141 (the tear-off drag prop), ADR-0142 (the drop clause), ADR-0283–ADR-0288 (phase 1 landing); the editable-table triage pass; `docs/browser.md`
 - **Depends on**: #9a46bfeacfcd (declared attr-type enforcement; the table's commit-time `type.check` is the interim guard)
 - **Blocks**: typed attr writes backed by real rejection
 
 ## Task
 
-**Staged consolidation.** Phase 1 (the next workstream) updates `demo.db.entity.table` into the editable standard table. Phase 2 runs only after that work is reviewed: bless the updated table as `db.entity`'s presentation, retire the old read-only `db.entity` view and `db.entity.editor` (its attr-box-list buffer, frame action bar, and `db.entity.editor.*` vocabulary), re-point the registry, the demo's entity board, and the create/edit flows, and rewrite ADR-0082. The workstream charter and its ADRs carry phase-1 detail; this item retains the ruled model below and all phase-2 work.
+**Staged consolidation.** Phase 1 landed in the `editable-entity-table` workstream: `demo.db.entity.table` is now the editable table with a whole-table draft, typed value inputs, attr selects, draft-writing drops, and Commit/Reset/Add attr/Remove attr in its inspector extension section (see "Phase 1 landed" below). Phase 2 runs only after that work is reviewed: bless the updated table as `db.entity`'s presentation, retire the old read-only `db.entity` view and `db.entity.editor` (its attr-box-list buffer, frame action bar, and `db.entity.editor.*` vocabulary), re-point the registry, the demo's entity board, and the create/edit flows, and rewrite ADR-0082.
 
 ### Ruled at triage
 
@@ -19,10 +19,24 @@
 - **Drag sources stay.** Cells keep the tear-off stamp (ADR-0141), and the zero-delta tear-release click synthesis landed as ADR-0273, so an editable cell can both click and tear.
 - **No new keyboard shortcuts.** Enter does not commit and no Commit chord is added; Commit's reachability when the inspector chrome is hidden is an acknowledged gap until keyboard shortcuts are systematized (no per-view chord here).
 
-### Still open (workstream ADRs)
+### Phase 1 landed (editable-entity-table workstream)
 
-- **Cell chrome distinction.** Attr cells (pick from a list) and value cells (type an expression) share the drop contract but have different edit grammars, and both need legible static affordances (today's demo cells are plain bordered windows). A drawn select marker for attrs versus field chrome for values is the lean; a later unification onto a datalist/combobox morph (input plus a suggestion list filtered by input, values narrowed by the attr's type) is deferred, not this workstream.
-- **Error attribution** under all-or-nothing: parse/type failures per cell pre-commit; which cell wears a DB constraint rejection, or whether that is a table-level mark.
-- **Focus and selection model** for the buffered table (which cell's caret is hoisted, the focused-row param).
-- **Column-gap drag** for the attr-column width (the declared param made draggable, pure-local like the slider gesture, ADR-0176) if kept in phase 1; the inspector's ±10 steppers already exist.
-- **Phase 2 inventory and ADR-0082 rewrite** — the exact retirement list, re-point sites, and doc changes; scoped at merge of phase 1.
+- **ADRs 0283–0288** decide the whole-table draft row/params/focus/chrome model (0283), draft vocabulary and Commit expansion (0284), attr roster/picker/inspector card (0285), draft-writing drop command (0286), parse/type and constraint rejection attribution plus undo (0287), and verification/goldens/deferred boundaries (0288).
+- **`mnt/demo.mnt`**: `demo.db.entity.table` replaced with the editable view (rows/focus/error params, select markers, focused field chrome, live edit/error marks, click/press/drag/key handlers, picker config/command, drop-to-draft clause, Commit/Reset/Add/Remove commands), plus tests for render, real hit-test editing, picker pick, drops with pending edits, parse/type/constraint failures, all-or-nothing, reset, undo, and inspector controls. No stdlib vocabulary changed.
+- **Docs/goldens**: `docs/browser.md` entity-table paragraph rewritten; `docs/screenshots/demo.board.drops.png` re-blessed; `docs/DESIGN.md` ADR index synced.
+- **Deferrals minted**: column-gap drag [#4b847d8f8318](4b847d8f8318-entity-table-column-drag.md); datalist/combobox unification [#2088e9f8ca9d](2088e9f8ca9d-datalist-combobox-unification.md). Existing deferrals remain: picker scrolling [#18125cab0e0a](18125cab0e0a-inner-scrolling-experience.md), engine attr-type enforcement [#9a46bfeacfcd](9a46bfeacfcd-db-attr-type-enforcement.md), inspector cell gestures [#d384d594a0c4](d384d594a0c4-inspector-cell-gestures.md), keyboard shortcuts [#b49094bc4d8e](b49094bc4d8e-undo-shortcut-targeting.md).
+
+### Phase 2 remainders (scope after review)
+
+- **Promote the table as `db.entity`**: bless the reviewed `demo.db.entity.table` behavior (or its extracted standard vocabulary) as the `db.entity` presentation; decide which draft/helper commands become standard vocabulary versus staying demo/views.
+- **Retire the old read-only `db.entity` view and `db.entity.editor`**: remove the old source-view render clauses/beam, `db.entity.editor`'s attr-box-list buffer, frame action bar, and `db.entity.editor.*` params/commands; re-point the view registry, `demo.board.entity` and other specimens, the create/edit flows, and any tests/docs referencing them.
+- **Rewrite ADR-0082** around the one editable entity table and record the final retirement inventory and re-point sites; keep the existing `db.entity.view`/`db.entity` references coherent with phase 2's vocabulary choice.
+- **Close this item** only when phase 2 lands; phase 1's review stays open here until then.
+
+### Still open (phase 1 ADR questions resolved)
+
+- Cell chrome distinction — resolved in ADR-0283 (drawn select chevron, flat unfocused value text, focused field chrome, edited/error/removal strips; datalist unification deferred).
+- Error attribution — resolved in ADR-0287 (live parse/type value-cell marks and veto, stored constraint rejection matched to cell rows plus identity-row table mark, cleared on edit/Reset/Commit).
+- Focus and selection model — resolved in ADR-0283 (`[row, field]` focus param default `[0, "value"]`, unique focused value caret).
+- Column-gap drag — deferred to #4b847d8f8318.
+- Phase 2 inventory and ADR-0082 rewrite — scoped at merge of phase 1, tracked in the remainders above.

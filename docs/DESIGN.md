@@ -322,6 +322,12 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0280 — The scroll thumb — bar-style reuse and the shadow L's right band](adr/0280-the-scroll-thumb.md)
 - [0281 — Wheel plumbing and extent measurement — assembly-time bounding walk, wire scroll state, and the settle commit](adr/0281-wheel-plumbing-and-extent.md)
 - [0282 — The picker roster under the standard scroll — no header, viewport-capped mount, and marked-row reveal](adr/0282-the-picker-roster.md)
+- [0283 — The editable entity table — whole-table draft, cell chrome, focus, and preserved tear sources](adr/0283-the-editable-entity-table.md)
+- [0284 — Draft vocabulary and Commit — rows/focus/error params, state moves, and the set-replace diff](adr/0284-draft-vocabulary-and-commit.md)
+- [0285 — The attr picker and inspector actions — roster, mount/pick, and the 136×92 extension card](adr/0285-attr-picker-and-inspector-actions.md)
+- [0286 — Drops write the draft — drop acceptance checks the draft attr and writes a draft cell](adr/0286-drops-write-the-draft.md)
+- [0287 — Commit errors and verification — live parse/type marks, caught constraint rejection attribution, and undo](adr/0287-commit-errors-and-verification.md)
+- [0288 — Verification, goldens, and deferred boundaries for the editable table](adr/0288-verification-goldens-and-deferrals.md)
 
 ## Backlog
 
@@ -365,6 +371,8 @@ The backlog is the single home for work not yet done — both undecided question
 - [#11420cbb9e00 — The inspector's fixed-pane shrink and the mid-slot question](backlog/11420cbb9e00-pane-shrink-mid-slot.md)
 - [#1919725c98bb — Derive screen navigation history from the command log](backlog/1919725c98bb-browse-history-from-command-log.md)
 - [#85ca66ec3ac0 — The inspector board picker: the all-boards roster](backlog/85ca66ec3ac0-board-picker-all-boards.md)
+- [#4b847d8f8318 — Entity table attr-column drag gesture](backlog/4b847d8f8318-entity-table-column-drag.md)
+- [#2088e9f8ca9d — Datalist/combobox unification for the attr picker](backlog/2088e9f8ca9d-datalist-combobox-unification.md)
 
 ### Decided, not built
 

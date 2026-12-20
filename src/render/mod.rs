@@ -1775,6 +1775,21 @@ impl Compositor {
         let Some(grab) = self.grab else {
             return;
         };
+        // The tear-off gesture is pure-local (ADR-0141, amended by
+        // ADR-0273): the browser paints the provisional ghost and the
+        // machine sees nothing mid-gesture — the release commits one
+        // `ui.event.torn` (or, on a zero-delta release, its synthesized
+        // click). The grabber's capture set is deliberately not consulted:
+        // a drag-stamped cell that also captures `ui.event.pointer.move`
+        // for text-selection dragging in browse mode still tears under a
+        // select-mode drag, and streaming moves to its view during the
+        // tear would deliver, render, and mutate the draft per pointer
+        // sample — queueing behind the release so the drop appears to take
+        // seconds to register.
+        if self.tear_grab.is_some() {
+            self.pointer = world;
+            return;
+        }
         // The pressed chrome's live tracking (ADR-0139): the subject
         // re-resolves at every grabbed move, regardless of the grabber's
         // capture set — a click-only button's frame never asked for move
@@ -3691,6 +3706,7 @@ mod tests {
             size: Size::new(40.0, 20.0),
             capture: vec![
                 "ui.event.pointer.down".to_string(),
+                "ui.event.pointer.move".to_string(),
                 "ui.event.click".to_string(),
             ],
             children: vec![],
@@ -3731,6 +3747,11 @@ mod tests {
         comp.pointer_up(Point::new(30.0, 25.0));
         let evs = comp.take_events();
         assert!(evs.iter().any(|e| matches!(e.kind, EventKind::Torn { .. })));
+        assert!(
+            !evs.iter()
+                .any(|e| matches!(e.kind, EventKind::PointerMove(_))),
+            "the tear suppresses view-bound pointer.move even when the grabber captures it: {evs:?}"
+        );
         assert!(
             !evs.iter()
                 .any(|e| matches!(e.kind, EventKind::Click { .. })),

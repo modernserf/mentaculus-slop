@@ -4233,8 +4233,10 @@ ui.field.splice(
             text.code("demo.editor.splice")
             " spelling promoted"
             "; the grapheme-indexed prefix read "
-            text.code("ui.field.splice(out, s, 0, k, \"\")")
-            " is the field's measure walks' slice."
+            text.code("ui.field.splice(out, s, k, n, \"\")")
+            " ("
+            text.code("n")
+            " the buffer's grapheme length) is the field's measure walks' slice."
         ])
     ])
     db.schema(predicate())

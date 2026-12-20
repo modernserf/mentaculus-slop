@@ -50,4 +50,4 @@ Three entity presentations exist: `db.entity` (read-only source view), `db.entit
 - `mnt/demo.mnt` — the editable `demo.db.entity.table`; `mnt/stdlib/*.mnt` only for decided standard vocabulary.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/editable-entity-table.md` is this charter (status recorded at merge).
 
-Status: open.
+Status: merged into main on 2026-12-20.
