@@ -315,6 +315,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0267 — History undo-unit rows — collapsed group rows and aggregate labels](adr/0267-history-undo-unit-rows-and-labels.md)
 - [0270 — The view-param inspector pass — the adjustable contract, the inventory, and the excluded families](adr/0270-the-view-param-inspector-contract.md)
 - [0271 — The standard-view param inspector sections — geometry, the style pickers, and the test and golden record](adr/0271-standard-view-param-inspector-sections.md)
+- [0273 — The zero-delta tear click — click-capturing drag-stamped sections keep their click](adr/0273-the-zero-delta-tear-click.md)
 - [0277 — The tear-off landing policy — screen-parented default, decline falls through to the screen spawn, `ui.morph.spawn`'s parent union](adr/0277-the-tear-off-landing-policy.md)
 - [0278 — The tear-off sizing policy — `ui.view.tear.size`, per-stamp override, bounds fallback, and the ghost-grow anchor](adr/0278-the-tear-off-sizing-policy.md)
 - [0279 — The morph scroll offset — the scrolling section, machinery's wheel commit, and the virtualizing read](adr/0279-the-morph-scroll-offset.md)
@@ -360,7 +361,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#2f77a0446d1a — Text clipboard copy/cut and modifier-chord forwarding](backlog/2f77a0446d1a-text-clipboard-chords.md)
 - [#11420cbb9e00 — The inspector's fixed-pane shrink and the mid-slot question](backlog/11420cbb9e00-pane-shrink-mid-slot.md)
 - [#1919725c98bb — Derive screen navigation history from the command log](backlog/1919725c98bb-browse-history-from-command-log.md)
-- [#d384d594a0c4 — Inspector cells as drag and drop targets, and the value-cell click](backlog/d384d594a0c4-inspector-cell-gestures.md)
+- [#d384d594a0c4 — Inspector cells: board/view selects, the value input, and drag/drop](backlog/d384d594a0c4-inspector-cell-gestures.md)
 
 ### Decided, not built
 

@@ -899,16 +899,21 @@ impl Compositor {
             return;
         }
         let delta = Point::new(world.x - self.grab_press.x, world.y - self.grab_press.y);
-        // The tear-off release (ADR-0141): the tear owns the grab's release
-        // — one `ui.event.torn` commit on a non-zero-delta release, the
-        // release point in root coordinates rounded to the whole logical
-        // pixel (drag positioning quantizes, the floats staying floats; the
-        // spawn the driver writes reads the payload straight in). No move
-        // commit, no click commit: the stamped section tore out of its
-        // frame, the morph it sits on stays where it is, and v1 a cell
-        // click is nothing (the zero-delta suppression). The ghost holds
-        // until the commit's authoritative render lands (the move commit's
-        // `commitPending` shape).
+        // The tear-off release (ADR-0141, amended by ADR-0273): the tear
+        // owns the grab's release — one `ui.event.torn` commit on a
+        // non-zero-delta release, the release point in root coordinates
+        // rounded to the whole logical pixel (drag positioning quantizes,
+        // the floats staying floats; the spawn the driver writes reads the
+        // payload straight in). No move commit and no click commit on a
+        // moved release: the stamped section tore out of its frame. A
+        // zero-delta release (a click press on the stamped section) now
+        // delivers the grabber-addressed click when the grabber captures
+        // `ui.event.click` — the ADR-0251 body release-inside precedent
+        // generalized — so drag-stamping a clickable cell preserves its
+        // click; a stamped section capturing nothing still commits nothing
+        // (the table cells' posture). The ghost holds until the commit's
+        // authoritative render lands (the move commit's `commitPending`
+        // shape).
         if tear == Some(grab) {
             if delta != Point::default() {
                 // The ghost's top-left: the tear-off outline's root rect at
@@ -929,6 +934,20 @@ impl Compositor {
                         at: Point::new(world.x.round(), world.y.round()),
                         corner,
                     },
+                });
+            } else if flat.bounds.contains(world.x, world.y)
+                && self
+                    .sections
+                    .get(&grab)
+                    .is_some_and(|s| s.captures("ui.event.click"))
+            {
+                // The zero-delta tear click (ADR-0273): grabber-addressed
+                // (no subtree retarget), tag off the grabber, frame-local
+                // payload like every click.
+                let tag = self.sections.get(&grab).and_then(|s| s.tag.clone());
+                self.events.push(Event {
+                    section: grab,
+                    kind: EventKind::Click { at: local, tag },
                 });
             }
             return;
@@ -3467,14 +3486,92 @@ mod tests {
             }),
             "the release point and the ghost's corner, both root coordinates"
         );
-        // the zero-delta release commits nothing
+        // the zero-delta release commits nothing when the grabber
+        // captures no click (the table cells' posture)
+        comp.pointer_down(Point::new(20.0, 20.0));
+        comp.pointer_up(Point::new(20.0, 20.0));
+        let evs = comp.take_events();
+        assert!(
+            !evs.iter().any(|e| matches!(
+                e.kind,
+                EventKind::Torn { .. } | EventKind::Moved(_) | EventKind::Click { .. }
+            )),
+            "a captureless cell click is not a tear: {evs:?}"
+        );
+    }
+
+    #[test]
+    fn the_zero_delta_tear_release_delivers_the_grabber_addressed_click() {
+        // ADR-0273: a drag-stamped section that also captures click keeps
+        // its click on a zero-delta release — grabber-addressed, its tag
+        // riding, frame-local payload — while a moved release still emits
+        // only Torn. A captureless drag-stamped section remains silent.
+        let mut comp = Compositor::new();
+        comp.apply(&Message::UpsertSection(Section {
+            id: 1,
+            position: Point::new(10.0, 10.0),
+            size: Size::new(80.0, 60.0),
+            capture: vec!["ui.event.pointer.down".to_string()],
+            children: vec![2],
+            caret: None,
+            playhead: None,
+            step: None,
+            cycle: None,
+            tag: None,
+            pressed: None,
+            drag: false,
+            drag_size: None,
+            slider: None,
+        }));
+        comp.apply(&Message::UpsertSection(Section {
+            id: 2,
+            position: Point::new(5.0, 5.0),
+            size: Size::new(40.0, 20.0),
+            capture: vec![
+                "ui.event.pointer.down".to_string(),
+                "ui.event.click".to_string(),
+            ],
+            children: vec![],
+            caret: None,
+            playhead: None,
+            step: None,
+            cycle: None,
+            tag: Some("value".to_string()),
+            pressed: None,
+            drag: true,
+            drag_size: None,
+            slider: None,
+        }));
         comp.pointer_down(Point::new(20.0, 20.0));
         comp.pointer_up(Point::new(20.0, 20.0));
         let evs = comp.take_events();
         assert!(
             !evs.iter()
                 .any(|e| matches!(e.kind, EventKind::Torn { .. } | EventKind::Moved(_))),
-            "a cell click is not a tear: {evs:?}"
+            "a zero-delta release is not a tear: {evs:?}"
+        );
+        let click = evs
+            .iter()
+            .find(|e| matches!(e.kind, EventKind::Click { .. }))
+            .expect("the zero-delta tear release delivers the click");
+        assert_eq!(click.section, 2, "grabber-addressed");
+        assert_eq!(
+            click.kind,
+            EventKind::Click {
+                at: Point::new(5.0, 5.0),
+                tag: Some("value".into()),
+            }
+        );
+        // a moved release still tears and suppresses the click
+        comp.pointer_down(Point::new(20.0, 20.0));
+        comp.pointer_move(Point::new(30.0, 25.0));
+        comp.pointer_up(Point::new(30.0, 25.0));
+        let evs = comp.take_events();
+        assert!(evs.iter().any(|e| matches!(e.kind, EventKind::Torn { .. })));
+        assert!(
+            !evs.iter()
+                .any(|e| matches!(e.kind, EventKind::Click { .. })),
+            "the moved tear suppresses the click: {evs:?}"
         );
     }
 

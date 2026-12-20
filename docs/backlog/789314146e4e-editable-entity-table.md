@@ -3,7 +3,7 @@
 - **Kind**: decided, unbuilt
 - **Status**: open
 - **Origin**: ADR-0082 (the standard editors), ADR-0141 (the tear-off drag prop), ADR-0142 (the drop clause); the editable-table triage pass; `docs/browser.md`
-- **Depends on**: #d384d594a0c4 (the zero-delta tear-release click synthesis — editable drag-stamped cells need it; the `cell-gestures` workstream owns that amendment), #9a46bfeacfcd (declared attr-type enforcement; the table's commit-time `type.check` is the interim guard)
+- **Depends on**: #9a46bfeacfcd (declared attr-type enforcement; the table's commit-time `type.check` is the interim guard)
 - **Blocks**: typed attr writes backed by real rejection
 
 ## Task
@@ -16,7 +16,7 @@
 - **Value cells are typed inputs, committed as the attr's set.** A value cell edits its attr's value expression (the `string.parse.value` round-trip half); Commit type-checks it against `db.attr.type` through `type.check` and applies the per-attr set-replace (`demo.db.entity.table.set`'s wholesale shape, card-many replaced whole). Parse/type failures mark the cell and block the commit; all-or-nothing holds.
 - **Changing an attr cell re-keys one datom.** An attr cell is a select over a `ui.picker` attr roster, and a pick writes the draft only. Commit retracts the datom under its original attr and asserts the same value under the chosen attr (`[e, old_attr, v]` → `[e, new_attr, v]`); card-many and collision constraints decide at commit. Changing an attr is uncommon — its main use is choosing the attr on a newly added row. **Add attr / Remove attr** are inspector actions and draft mutations (append a blank row / mark rows for retraction), not transactions.
 - **Drops edit the draft.** The drop clause still hit-tests the same cell walk, checks the dropped value against `db.attr.type` through `type.check`, and declines silently on a non-fit; its accepted command writes the value into the draft cell (one stamped transaction on the view's params) instead of replacing the attr's DB set. Commit is the sole writer of the subject's datoms.
-- **Drag sources stay.** Cells keep the tear-off stamp (ADR-0141), so editing clicks on drag-stamped cells require the zero-delta tear-release click synthesis (#d384d594a0c4); until that amendment lands, cell clicks and tear drags conflict in select mode.
+- **Drag sources stay.** Cells keep the tear-off stamp (ADR-0141), and the zero-delta tear-release click synthesis landed as ADR-0273, so an editable cell can both click and tear.
 - **No new keyboard shortcuts.** Enter does not commit and no Commit chord is added; Commit's reachability when the inspector chrome is hidden is an acknowledged gap until keyboard shortcuts are systematized (no per-view chord here).
 
 ### Still open (workstream ADRs)
