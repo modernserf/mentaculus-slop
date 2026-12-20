@@ -7723,6 +7723,78 @@ ui.morph.resize(
     end
 )
 
+// Refs: adr/0279-the-morph-scroll-offset.md (ADR-0279)
+ui.morph.scroll(
+    db.id("b02bb40f-6b37-40e4-82bc-7bf00f27ee2f")
+    db.doc([
+        text.para([
+            "The standard per-morph scroll offset: "
+            text.code("ui.morph.scroll(morph, point(ox, oy))")
+            " — logical pixels in the armed section's content space ("
+            text.link(ui.section.scrolling())
+            "), database state on the morph, absent reads "
+            text.code("point(0.0, 0.0)")
+            ". One offset per morph in v1 (one armed section per morph); the "
+            text.link(ui.morph.scroll.reveal())
+            " helper computes scroll-into-view arithmetic for committing commands, and machinery's wheel gesture writes this attr through the driver with the no-slack clamp "
+            text.code("max(0, extent - viewport)")
+            ". Views read it to lay out only the visible window; they never write it (ADR-0279)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(point())
+    db.constraint(db.constraint.one())
+
+    test()::
+        uuid.now(m)
+        test.fail(db.datom(ui.morph.scroll(m, _)))
+        db.transact(_, [[m, ui.morph.scroll(), point(0.0, 14.0)]])
+        test.ok(db.datom(ui.morph.scroll(m, point(0.0, 14.0))))
+        test.fail(db.datom(ui.morph.scroll(m, point(0.0, 0.0))))
+    end
+)
+
+// Refs: adr/0279-the-morph-scroll-offset.md (ADR-0279)
+ui.morph.scroll.reveal(
+    db.id("bc89da57-b2c2-4be9-abd3-4afa5e5ee87a")
+    db.doc([
+        text.para([
+            "The shared pure scroll-into-view helper: "
+            text.code("ui.morph.scroll.reveal(out, current, top, bottom, viewport)")
+            " binds out to the smallest offset bringing the target band "
+            text.code("[top, bottom]")
+            " into a viewport-tall window when it currently falls outside — top becomes current when the band starts above the window, bottom minus viewport when it ends below, else current unchanged. Raw: the committing command clamps the result with the standard "
+            text.code("max(0, extent - viewport)")
+            " law before writing "
+            text.link(ui.morph.scroll())
+            " retract-carried (ADR-0279 decision 5)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [out, current, top, bottom, viewport]::
+        try
+            top < current
+        then
+            out = top
+        or
+            bottom > current + viewport
+        then
+            out = bottom - viewport
+        else
+            out = current
+        end
+    end
+
+    test()::
+        test.eq(0.0, @ui.morph.scroll.reveal(0.0, 20.0, 34.0, 48.0))
+        test.eq(-10.0, @ui.morph.scroll.reveal(0.0, -10.0, 4.0, 48.0))
+        test.eq(16.0, @ui.morph.scroll.reveal(0.0, 50.0, 64.0, 48.0))
+        test.eq(40.0, @ui.morph.scroll.reveal(100.0, 40.0, 54.0, 48.0))
+        test.eq(14.0, @ui.morph.scroll.reveal(14.0, 14.0, 28.0, 48.0))
+    end
+)
+
 // Refs: adr/0054-view-runtime-morph-presentation.md (ADR-0054)
 ui.morph.size(
     db.id("01a1fb3b-569b-719d-a96c-5c14071a0d14")
@@ -12415,6 +12487,36 @@ ui.section.press(
     db.schema(db.attr())
     db.attr.type(ui.press())
     db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0279-the-morph-scroll-offset.md (ADR-0279)
+ui.section.scrolling(
+    db.id("809a02b4-8f8a-48f8-9b82-46dc3bbf652f")
+    db.doc([
+        text.para([
+            "The standard inner-scroll opt-in prop on a "
+            text.link(ui.section())
+            ": its value is the attr's own 0-item box "
+            text.code("ui.section.scrolling()")
+            " — presence is the signal. The section whose children translate by the morph's "
+            text.link(ui.morph.scroll())
+            " and clip at the section frame; the assembly derives the content extent over the section's child sections, adds "
+            text.code("ui.event.scrolled")
+            " to the capture set only when the extent overflows (a fitted armed section arms nothing and the wheel falls through), emits the machinery thumb, and routes the wheel commit to the driver (ADR-0279). Not a view capture member: the view stamps the prop and reads "
+            text.code("ui.morph.scroll")
+            ", and machinery owns the gesture and the write."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(value())
+    db.constraint(db.constraint.one())
+
+    test()::
+        uuid.now(sec)
+        db.transact(_, [[sec, ui.section.scrolling(), ui.section.scrolling()]])
+        test.ok(db.datom(sec, ui.section.scrolling(), ui.section.scrolling()))
+        test.fail(db.datom(sec, ui.section.scrolling(), point(0.0, 0.0)))
+    end
 )
 
 // Refs: adr/0010-ui-protocol.md (ADR-0010)

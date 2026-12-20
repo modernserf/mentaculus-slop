@@ -1397,11 +1397,12 @@ fn glossary_entry_count() {
     // helper, and ui.gesture.token; ADR-0270/0271 added bitmap.scale.down/up,
     // pattern.scale.down/up, ui.view.param.unset, and the db.doc.view style
     // rosters and row walk (body/card/heading.styles, style.rows); ADR-0278
-    // added ui.view.tear.size. Update this pin deliberately with any
-    // vocabulary growth.
+    // added ui.view.tear.size; ADR-0279 added ui.morph.scroll,
+    // ui.morph.scroll.reveal, and ui.section.scrolling. Update this pin
+    // deliberately with any vocabulary growth.
     assert_eq!(
         entries.len(),
-        843,
+        846,
         "glossary entry count changed; update this test deliberately"
     );
 }
