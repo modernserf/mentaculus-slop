@@ -78,10 +78,11 @@ use crate::reconcile::Reconciler;
 use crate::render::{self, Message};
 use crate::value::{Value, ValueData, VarId};
 
-/// The demo's entity handles: the entities later steps (tests, the REPL,
-/// the browser shell) address by name. The demo content is demo.mnt data
-/// now — the boards and morphs are entries with stable pinned ids, so this
-/// is a resolve-by-ident after boot, not a seed. Three boards (ADR-0055's
+/// The demo boot suite's entity handles (ADR-0171 decision 7, amended by
+/// ADR-0309): test-only support for the allowlisted `demo_boot_tests` module.
+/// The demo content is demo.mnt data now — the boards and morphs are entries
+/// with stable pinned ids, so this is a resolve-by-ident after boot, not a
+/// seed. Three boards (ADR-0055's
 /// navigation-as-content): `board` the home board presented on boot — the
 /// launch hub, a document column plus one button per other board
 /// (`home_links`, the boards' definition order) — plus the text board (a
@@ -90,6 +91,7 @@ use crate::value::{Value, ValueData, VarId};
 /// screen-parented chrome morph whose back/forward/home buttons navigate —
 /// the history heads riding the demo.nav derivation — and whose board/pick
 /// readout survives pan and board switches.
+#[cfg(test)]
 pub struct DemoSeed {
     pub screen: uuid::Uuid,
     pub board: uuid::Uuid,
@@ -4120,6 +4122,7 @@ fn subtree_captures(
 /// The home board's launch buttons, in the boards' definition order in
 /// demo.mnt (the labels are the boards' `db.label`s): the showcase
 /// boards first, the gallery boards after.
+#[cfg(test)]
 const HOME_LINKS: [&str; 29] = [
     "demo.morph.home.link.animation",
     "demo.morph.home.link.bitmaps",
@@ -4154,7 +4157,9 @@ const HOME_LINKS: [&str; 29] = [
 
 /// a session whose demo data predates the file has its own entities under
 /// the old idents, which this deliberately does not chase (seed-once: the
-/// source never clobbers stored state).
+/// source never clobbers stored state). `#[cfg(test)]` support for the
+/// allowlisted boot suite (ADR-0171 decision 7, amended by ADR-0309).
+#[cfg(test)]
 pub fn demo_entities(m: &Machine) -> Result<DemoSeed, String> {
     Ok(DemoSeed {
         screen: id(m, "ui.screen.root")?,
@@ -5272,8 +5277,8 @@ mod driver_tests {
     /// name a demo entity ident or resolve the demo handles. The module is
     /// scanned from its own source, so a future fixture test that reaches
     /// back into application content fails here rather than coupling
-    /// silently. The boot suite and `render/mod.rs`'s route publication are
-    /// the deliberate exceptions, outside this module.
+    /// silently. The boot suite is the deliberate exception outside this
+    /// module; `render/mod.rs`'s route corpus is fixture-only (ADR-0309).
     #[test]
     fn the_fixture_module_names_no_demo_entity() {
         let needle = concat!("de", "mo.");
