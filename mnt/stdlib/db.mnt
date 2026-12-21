@@ -1306,12 +1306,12 @@ db.doc.view(
             " at the view's declared tear size ("
             text.code("ui.view.tear.size(size(240.0, 120.0))")
             ") -- the link's line-height bounds are only the ghost's anchor, not the spawn size -- and a release over no frame spawns the screen-parented reading card at the ghost's released top-left; a zero-delta select click commits nothing. The view is listed through "
-            text.code("ui.view.of(value())")
+            text.code("ui.view.of(box())")
             " (the entity-view declarative posture) so the registry picker offers it."
         ])
     ])
     db.schema(ui.view())
-    ui.view.of(value())
+    ui.view.of(box())
     ui.view.tear.size(size(240.0, 120.0))
     ui.view.param(ui.view.param(db.doc.view.card.style(), ui.style.card()))
     ui.view.param(ui.view.param(db.doc.view.heading.style(), ui.doc.style.heading()))
@@ -2182,7 +2182,7 @@ db.entity(
         ])
     ])
     db.schema(ui.view())
-    ui.view.of(value())
+    ui.view.of(box())
 
     // lint:allow splat-idiom
     ui.view.render(tree, morph)::
@@ -2496,7 +2496,7 @@ db.entity.editor(
         ])
     ])
     db.schema(ui.view())
-    ui.view.of(value())
+    ui.view.of(box())
     ui.view.param(ui.view.param(db.entity.editor.rows()))
     ui.view.param(ui.view.param(db.entity.editor.focus(), 0))
     ui.view.param(ui.view.param(db.entity.editor.error()))

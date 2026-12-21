@@ -6406,7 +6406,7 @@ test.view(
         ])
     ])
     db.schema(ui.view())
-    ui.view.of(value())
+    ui.view.of(box())
 
     // lint:allow splat-idiom
     ui.view.render(tree, morph)::

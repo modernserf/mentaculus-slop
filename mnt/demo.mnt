@@ -181,7 +181,7 @@ demo.card(
         ])
     ])
     db.schema(ui.view())
-    ui.view.of(value())
+    ui.view.of(string())
 
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.value(s), ui.morph.size(size(w, h))])
@@ -1328,11 +1328,11 @@ demo.morph.view.set(
         db.transact(_, [[m, ui.morph.view(), value()], [m, ui.morph.value(), "hello"]])
         test.fail(db.command.execute(_, demo.morph.view.set(m, db.command())))
         test.ok(db.datom(ui.morph.view(m, value())))
-        db.command.execute(tx, demo.morph.view.set(m, db.entity()))
-        test.ok(db.datom(ui.morph.view(m, db.entity())))
-        test.ok(db.datom(db.tx.command(tx, demo.morph.view.set(m, db.entity()))))
-        db.command.execute(_, demo.morph.view.set(m, db.entity()))
-        test.ok(db.datom(ui.morph.view(m, db.entity())))
+        db.command.execute(tx, demo.morph.view.set(m, value.editor()))
+        test.ok(db.datom(ui.morph.view(m, value.editor())))
+        test.ok(db.datom(db.tx.command(tx, demo.morph.view.set(m, value.editor()))))
+        db.command.execute(_, demo.morph.view.set(m, value.editor()))
+        test.ok(db.datom(ui.morph.view(m, value.editor())))
     end
 )
 
@@ -7894,8 +7894,8 @@ demo.inspector(
         test.ok(db.datom(ui.morph.view(pk1, ui.picker())))
         test.ok(db.datom(ui.picker.select(pk1, demo.view.as.apply())))
         test.ok(db.datom(ui.morph.value(pk1, shape)))
-        // the db.entity row (a value()-declared view) fits "alpha" and is
-        // not the shape's current view, so the replace is a real write
+        // the value.editor row (a value()-declared view) fits "alpha" and
+        // is not the shape's current view, so the replace is a real write
         cands = [
             view
             for
@@ -7903,11 +7903,11 @@ demo.inspector(
                 db.datom(ui.view.of(view, _))
                 ui.view.fits(view, "alpha")
         ]
-        before = [1 for list.member(view, cands), ord.cmp(o, view, db.entity()), o = ord.lt()]
+        before = [1 for list.member(view, cands), ord.cmp(o, view, value.editor()), o = ord.lt()]
         yrow = 4.0 + 14.0 * @list.length(before) + 7.0
         test.deliver(pk1, ui.event.click(point(60.0, yrow)))
-        test.eq(db.entity(), @db.query.row_at(cands, yrow - 4.0))
-        test.ok(db.datom(ui.morph.view(shape, db.entity())))
+        test.eq(value.editor(), @db.query.row_at(cands, yrow - 4.0))
+        test.ok(db.datom(ui.morph.view(shape, value.editor())))
         test.ok(db.datom(ui.morph.value(shape, "alpha")))
         test.fail(db.datom(ui.morph.value(pk1, _)))
         test.ok(db.datom(ui.screen.selected(screen, shape)))
@@ -7918,7 +7918,7 @@ demo.inspector(
         test.ok(db.datom(ui.morph.view(pk2, ui.picker())))
         test.ok(db.datom(ui.picker.select(pk2, demo.view.as.add())))
         db.datom(ui.morph.view(shape, current))
-        test.eq(current, db.entity())
+        test.eq(current, value.editor())
         // the picker's frame is captured before the pick closes its menu
         db.datom(ui.morph.position(pk2, pk_at))
         db.datom(ui.morph.size(pk2, pk_sz))
@@ -7927,20 +7927,20 @@ demo.inspector(
         test.fail(added = shape)
         test.fail(added = pk2)
         test.ok(db.datom(ui.morph.value(added, "alpha")))
-        test.ok(db.datom(ui.morph.view(added, db.entity())))
+        test.ok(db.datom(ui.morph.view(added, value.editor())))
         test.ok(db.datom(ui.morph.parent(added, screen)))
         db.datom(ui.morph.position(added, add_at))
         test.eq(add_at, pk_at)
         db.datom(ui.morph.size(added, add_sz))
         test.eq(add_sz, pk_sz)
         // the source and the menu: source untouched, picker closed
-        test.ok(db.datom(ui.morph.view(shape, db.entity())))
+        test.ok(db.datom(ui.morph.view(shape, value.editor())))
         test.ok(db.datom(ui.morph.value(shape, "alpha")))
         test.fail(db.datom(ui.morph.value(pk2, _)))
         test.fail(db.datom(ui.picker.select(pk2, _)))
         // one transaction, stamped for the pick rather than the writer
         stamps = [st for db.datom(_tx, db.tx.command(), st)]
-        test.ok(list.member(demo.view.as.add(pk2, db.entity(), added), stamps))
+        test.ok(list.member(demo.view.as.add(pk2, value.editor(), added), stamps))
     end
 
     test("pick and put re-parent across the origin")::
@@ -9463,10 +9463,10 @@ demo.view.as.apply(
         test.ok(db.datom(ui.morph.view(target, value())))
         test.ok(db.datom(ui.morph.value(picker, target)))
         test.ok(db.datom(ui.screen.selected(s, picker)))
-        db.command.execute(_, demo.view.as.apply(picker, db.entity()))
+        db.command.execute(_, demo.view.as.apply(picker, value.editor()))
         // the pick: the target carries the chosen view in place, its value
         // and geometry untouched; the menu closed; the target selected
-        test.ok(db.datom(ui.morph.view(target, db.entity())))
+        test.ok(db.datom(ui.morph.view(target, value.editor())))
         test.ok(db.datom(ui.morph.value(target, "hello")))
         test.ok(db.datom(ui.morph.parent(target, s)))
         test.fail(db.datom(ui.morph.value(picker, _)))
@@ -9489,10 +9489,10 @@ demo.view.as.apply(
                 [s, ui.screen.selected(), pk2]
             ]
         )
-        db.command.execute(_, demo.view.as.apply(pk2, db.entity()))
+        db.command.execute(_, demo.view.as.apply(pk2, value.editor()))
         test.fail(db.datom(ui.morph.view(pk2, _)))
         test.ok(db.datom(ui.screen.selected(s, target)))
-        test.ok(db.datom(ui.morph.view(target, db.entity())))
+        test.ok(db.datom(ui.morph.view(target, value.editor())))
     end
 )
 
@@ -9569,11 +9569,11 @@ demo.view.as.add(
         test.ok(db.datom(ui.morph.view(target, value())))
         test.ok(db.datom(ui.morph.value(picker, target)))
         test.ok(db.datom(ui.screen.selected(s, picker)))
-        db.command.execute(tx, demo.view.as.add(picker, db.entity(), fresh))
+        db.command.execute(tx, demo.view.as.add(picker, value.editor(), fresh))
         // the fresh morph: the picker's frame, the target's value, the
         // chosen view, no copy of the source's dormant params
         test.ok(db.datom(ui.morph.value(fresh, "hello")))
-        test.ok(db.datom(ui.morph.view(fresh, db.entity())))
+        test.ok(db.datom(ui.morph.view(fresh, value.editor())))
         test.ok(db.datom(ui.morph.parent(fresh, s)))
         test.ok(db.datom(ui.morph.position(fresh, point(30.0, 40.0))))
         test.ok(db.datom(ui.morph.size(fresh, size(200.0, 78.0))))
@@ -9595,12 +9595,12 @@ demo.view.as.add(
         // transaction is its mirror: the fresh morph retracts, the picker's
         // attrs and the old selection return
         db.datom(db.tx.command(tx, stamp))
-        test.eq(demo.view.as.add(picker, db.entity(), fresh), stamp)
+        test.eq(demo.view.as.add(picker, value.editor(), fresh), stamp)
         db.retract(
             _
             [
                 [fresh, ui.morph.value(), "hello"]
-                [fresh, ui.morph.view(), db.entity()]
+                [fresh, ui.morph.view(), value.editor()]
                 [fresh, ui.morph.parent(), s]
                 [fresh, ui.morph.position(), point(30.0, 40.0)]
                 [fresh, ui.morph.size(), size(200.0, 78.0)]
@@ -16578,7 +16578,7 @@ demo.db.entity.table(
         ])
     ])
     db.schema(ui.view())
-    ui.view.of(value())
+    ui.view.of(box())
     ui.view.param(ui.view.param(demo.db.entity.table.column(), 100.0))
     ui.view.param(ui.view.param(demo.db.entity.table.rows()))
     ui.view.param(ui.view.param(demo.db.entity.table.focus(), [0, "value"]))
@@ -22265,8 +22265,9 @@ demo.animation.loop(
             " over a card backdrop. The frame sequence loops forever through the browser's paint clock; the static golden posture is the resting frame 0."
         ])
     ])
+    db.schema(db.schema())
     db.schema(ui.view())
-    ui.view.of(value())
+    ui.view.of(demo.animation.loop())
 
     // lint:allow splat-idiom
     ui.view.render(tree, morph)::
@@ -22304,7 +22305,7 @@ demo.animation.loop(
             [
                 [m, ui.morph.view(), demo.animation.loop()]
                 [m, ui.morph.size(), size(32.0, 32.0)]
-                [m, ui.morph.value(), "sprite"]
+                [m, ui.morph.value(), demo.animation.loop.specimen()]
                 [m, demo.animation.frames(), [demo.animation.sprite.0(), demo.animation.sprite.1()]]
                 [m, demo.animation.period(), 160]
             ]
@@ -22323,6 +22324,15 @@ demo.animation.loop(
 )
 
 // Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.animation.loop.specimen(
+    db.id("01a298b3-9153-7554-ba96-0018fcb89cce")
+    db.doc(
+        "The looping sprite view's value: a member of demo.animation.loop(), the view's ui.view.of subject."
+    )
+    db.schema(demo.animation.loop())
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
 demo.animation.mixed(
     db.id("6f8f1c1d-a119-45ea-8a24-c7f1b621f7d9")
     db.doc([
@@ -22334,8 +22344,9 @@ demo.animation.mixed(
             " sets the per-step duration."
         ])
     ])
+    db.schema(db.schema())
     db.schema(ui.view())
-    ui.view.of(value())
+    ui.view.of(demo.animation.mixed())
 
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(w, h)), demo.animation.period(period)])
@@ -22403,7 +22414,7 @@ demo.animation.mixed(
             [
                 [m, ui.morph.view(), demo.animation.mixed()]
                 [m, ui.morph.size(), size(180.0, 48.0)]
-                [m, ui.morph.value(), "mixed"]
+                [m, ui.morph.value(), demo.animation.mixed.specimen()]
                 [m, demo.animation.period(), 200]
             ]
         )
@@ -22414,6 +22425,15 @@ demo.animation.mixed(
         test.eq(ui.step(1, 3, 200, ui.step.wrap()), sv)
         test.eq(3, @list.length(kids))
     end
+)
+
+// Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
+demo.animation.mixed.specimen(
+    db.id("01a298b3-9154-71d6-90dc-d6283b99ec50")
+    db.doc(
+        "The mixed-content view's value: a member of demo.animation.mixed(), the view's ui.view.of subject."
+    )
+    db.schema(demo.animation.mixed())
 )
 
 // Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
@@ -22437,7 +22457,7 @@ demo.morph.animation.loop(
     ui.morph.position(point(24.0, 256.0))
     ui.morph.size(size(32.0, 32.0))
     ui.morph.parent(demo.board.animation())
-    ui.morph.value("sprite")
+    ui.morph.value(demo.animation.loop.specimen())
     demo.animation.frames([
         demo.animation.sprite.0()
         demo.animation.sprite.1()
@@ -22457,7 +22477,7 @@ demo.morph.animation.mixed(
     ui.morph.position(point(200.0, 256.0))
     ui.morph.size(size(180.0, 48.0))
     ui.morph.parent(demo.board.animation())
-    ui.morph.value("mixed")
+    ui.morph.value(demo.animation.mixed.specimen())
     demo.animation.period(200)
 )
 
