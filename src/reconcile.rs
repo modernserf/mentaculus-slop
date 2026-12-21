@@ -2010,6 +2010,30 @@ mod tests {
         crate::glossary::template_machine()
     }
 
+    /// ADR-0310: an interleaved section's `Draw` names every child section
+    /// exactly once, in ascending slot order; a legacy `Draw` names none.
+    fn assert_ordered_draw_slots(msgs: &[Message], section: Id, children: usize) {
+        let ops = msgs
+            .iter()
+            .find_map(|msg| match msg {
+                Message::Draw { section: s, ops } if *s == section => Some(ops),
+                _ => None,
+            })
+            .expect("the section emits a Draw");
+        let slots: Vec<usize> = ops
+            .iter()
+            .filter_map(|op| match op {
+                DrawOp::Child { index } => Some(*index),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            slots,
+            (0..children).collect::<Vec<_>>(),
+            "one Child slot per Section.children entry, in order"
+        );
+    }
+
     /// Solves one goal, returning the named output's first binding.
     fn solve_goal(m: &mut Machine, goal: &str, out: &str) -> Value {
         let items = crate::parser::parse_top(goal).expect("parse failed");
@@ -2909,6 +2933,7 @@ mod tests {
             "the child section paints first: {root_draw:?}"
         );
         assert!(matches!(root_draw[1], DrawOp::Rect { .. }));
+        assert_ordered_draw_slots(&msgs, 1, 1);
         let mut rec = Reconciler::new();
         let first = rec.reconcile(&m, &mixed).expect("first emission");
         assert_eq!(first, msgs, "static and incremental emission agree");
@@ -3006,6 +3031,7 @@ mod tests {
         let fresh_b = emit_fresh(&m, &b).expect("fresh emission");
         let delta = rec.reconcile(&m, &b).expect("delta");
         assert_paint_equal(&[first.clone(), delta.clone()].concat(), &fresh_b);
+        assert_ordered_draw_slots(&[first.clone(), delta.clone()].concat(), 1, 1);
         // incremental paint (ADR-0097) agrees with full paint for the same log
         let canvas = crate::render::scene::Size::new(100.0, 80.0);
         let mut inc = Compositor::new();

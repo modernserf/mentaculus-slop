@@ -3205,6 +3205,27 @@ mod tests {
         (comp, log)
     }
 
+    /// ADR-0310: an out-of-range `Child` slot is skipped deterministically
+    /// (with a warning) and the rest of the ordered list still paints.
+    #[test]
+    fn ordered_draw_out_of_range_child_slot_warns_and_skips() {
+        let (mut comp, _) = setup(20.0);
+        comp.apply(&Message::Draw {
+            section: SCREEN,
+            ops: vec![DrawOp::Child { index: 9 }, rect_op(10, 0.0, 0.0, 4.0, 4.0)],
+        });
+        let fb = comp.paint(Size::new(20.0, 20.0), 1);
+        assert_eq!(
+            fb.pixel(1, 1),
+            Some([255, 0, 0, 255]),
+            "the primitive after the bad slot still paints"
+        );
+        assert_eq!(
+            comp.take_warnings(),
+            vec!["section 1 child slot 9 is out of range; skipped".to_string()]
+        );
+    }
+
     #[test]
     fn children_paint_on_top_in_list_order() {
         let (mut comp, _) = setup(20.0);
@@ -7762,5 +7783,35 @@ mod route_publication {
                 render_isolated(&mut m, morph).unwrap_or_else(|e| panic!("{name} renders: {e}"));
             gesture_sweep(&mut m, &tree, None, name);
         }
+    }
+
+    /// A non-zero-origin grabbing frame whose deeper click target sits far
+    /// enough from the frame's own origin that a subtree-local subtraction
+    /// would miss it (ADR-0067's release-click amendment): the published
+    /// scan must run at the subtree's parent origin, agreeing with the
+    /// compositor's `retarget_click` as the point×kind corpus agrees on hits.
+    #[test]
+    fn wave2_nonzero_origin_retarget_conforms() {
+        let mut m = fixture_machine();
+        let tree = section(
+            &m,
+            (0.0, 0.0),
+            (160.0, 140.0),
+            &[],
+            vec![section(
+                &m,
+                (40.0, 40.0),
+                (80.0, 70.0),
+                &["ui.event.pointer.down", "ui.event.click"],
+                vec![section(
+                    &m,
+                    (30.0, 20.0),
+                    (40.0, 40.0),
+                    &["ui.event.click"],
+                    vec![],
+                )],
+            )],
+        );
+        gesture_sweep(&mut m, &tree, None, "nonzero-retarget");
     }
 }

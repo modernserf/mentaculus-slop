@@ -921,6 +921,30 @@ mod tests {
         crate::glossary::template_machine()
     }
 
+    /// ADR-0310: an interleaved section's `Draw` names every child section
+    /// exactly once, in ascending slot order; a legacy `Draw` names none.
+    fn assert_ordered_draw_slots(msgs: &[Message], section: u64, children: usize) {
+        let ops = msgs
+            .iter()
+            .find_map(|msg| match msg {
+                Message::Draw { section: s, ops } if *s == section => Some(ops),
+                _ => None,
+            })
+            .expect("the section emits a Draw");
+        let slots: Vec<usize> = ops
+            .iter()
+            .filter_map(|op| match op {
+                crate::render::scene::DrawOp::Child { index } => Some(*index),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            slots,
+            (0..children).collect::<Vec<_>>(),
+            "one Child slot per Section.children entry, in order"
+        );
+    }
+
     #[test]
     fn manifest_scans_screenshot_attrs() {
         let mut m = demo_machine();
@@ -1298,6 +1322,7 @@ mod tests {
             ),
             "child slot precedes the later primitive: {root_draw:?}"
         );
+        assert_ordered_draw_slots(&msgs, 1, 1);
         let mut comp = Compositor::new();
         comp.apply_log(&msgs);
         let fb = comp.paint(Size::new(10.0, 10.0), 1);

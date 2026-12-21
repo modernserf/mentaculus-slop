@@ -11184,6 +11184,51 @@ ui.route.release.click(
             [[0], ui.event.click(point(120.0, 8.0))]
         ]
     end
+
+    test()::
+        // a non-zero-origin grabber: the subtree scan runs at the parent's
+        // origin, so a tagged child still wins when the grabber itself sits
+        // away from the root (ADR-0067's amendment, ADR-0311's section paths)
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(200.0, 200.0)
+        }, [
+            ui.section({
+                ui.section.position() => point(40.0, 40.0)
+                ui.section.size() => size(80.0, 70.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+            }, [
+                ui.section({
+                    ui.section.position() => point(30.0, 20.0)
+                    ui.section.size() => size(40.0, 40.0)
+                    ui.section.capture() => ui.capture({ui.event.click()})
+                    ui.section.tag() => "inner"
+                }, [])
+            ])
+        ])
+        @ui.route.release.click(tree, [0], point(85.0, 78.0), point(85.0, 78.0)) = [
+            [[0, 0], ui.event.click(point(85.0, 78.0), "inner")]
+        ]
+    end
+
+    test()::
+        // the subtree scan declines under a tagged grabber: the fallback
+        // keeps the grabber's tag, as the compositor's retarget does
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(100.0, 100.0)
+        }, [
+            ui.section({
+                ui.section.position() => point(20.0, 20.0)
+                ui.section.size() => size(40.0, 40.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+                ui.section.tag() => "grab"
+            }, [])
+        ])
+        @ui.route.release.click(tree, [0], point(80.0, 80.0), point(80.0, 80.0)) = [
+            [[0], ui.event.click(point(80.0, 80.0), "grab")]
+        ]
+    end
 )
 
 // Refs: adr/0055-board-plane-viewport-pan.md (ADR-0055)
@@ -15039,7 +15084,7 @@ ui.view.inspector(
             " posture: a view without one keeps the pane's generic presentation -- presence is the guard, stated, not an absence of prose."
         ])
         text.para([
-            "Extension-local coordinates: (0, 0) sits just below the host pane's fixed bottom edge -- the pane translates the subtree on append, so a clause author never hard-codes the pane's height, and the redesign that shrinks the pane touches no view's clause. The host's inner grid is the clause's canvas (the demo pane's x 12-124); the section's own children follow the primitives-precede-sections authoring constraint like any view tree, and the section must fit the host's extension budget -- overruns clip at the mount."
+            "Extension-local coordinates: (0, 0) sits just below the host pane's fixed bottom edge -- the pane translates the subtree on append, so a clause author never hard-codes the pane's height, and the redesign that shrinks the pane touches no view's clause. The host's inner grid is the clause's canvas (the demo pane's x 12-124); the section's own children share one exact painter's-order list like any view tree (a primitive after a child section paints over it), and the section must fit the host's extension budget -- overruns clip at the mount."
         ])
         text.para([
             "Pure, the render contract: the clause reads the checkout and performs nothing, invoked first-solution inside the pane's render. Failure degrades -- zero solutions (no clause, a failing clause, a pruned read) yields no mount and the generic lines stand -- while a throw propagates to the pane's own render containment (ADR-0054 decision 7). Validation is the render-clause posture: the validator compiles the clause and resolves its idents and polices nothing about its content; the executable tests are the police. The write half is "
