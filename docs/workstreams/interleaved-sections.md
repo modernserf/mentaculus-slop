@@ -56,4 +56,4 @@ Interleaving also makes section paths load-bearing. The compositor's `Section.ch
 - `docs/backlog/9b28019e3007-interleaved-sections.md` — closed at landing (file deleted, index row removed); `9ea9e3f075cb` and `18125cab0e0a` stay open with landing notes; newly discovered deferrals minted as hash-addressed items with index rows.
 - `docs/workstreams/interleaved-sections.md` is this charter (status recorded at merge). Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 
-Status: open.
+Status: merged into main on 2026-12-21.
