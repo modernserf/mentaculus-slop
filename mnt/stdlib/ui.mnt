@@ -1294,7 +1294,8 @@ ui.button.toggle.is_toggled(
         ])
     ])
 
-    [toggled, ui.section(_, [_, ui.text(params, _)])]::
+    [toggled, ui.section(_, kids)]::
+        ui.text(params, _) = @list.member(kids)
         try
             map.get(ok(ui.button.label.style.toggled()), params, ui.text.style())
         then
@@ -13707,7 +13708,6 @@ ui.section.theme(
     db.constraint(db.constraint.one())
 )
 
-// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
 // Refs: adr/0313-selection-sets-and-commands.md (ADR-0313)
 ui.selection(
     db.id("2c446378-021d-459b-a2b2-394ff6a99a0d")
@@ -13795,7 +13795,7 @@ ui.selection(
 
     // lint:allow splat-idiom
     test()::
-        test.screen(s, b, 280.0, 140.0)
+        test.screen(_s, b, 280.0, 140.0)
         uuid.now(sel)
         test.morph(m1, "alpha", value(), point(0.0, 0.0), size(10.0, 10.0), b)
         test.morph(m2, 7, value(), point(20.0, 0.0), size(10.0, 10.0), b)
@@ -13873,7 +13873,6 @@ ui.selection.bounds(
         test.screen(s, board, 280.0, 140.0)
         test.morph(a, "a", value(), point(10.0, 20.0), size(30.0, 40.0), board)
         test.morph(b, "b", value(), point(5.0, 50.0), size(100.0, 10.0), board)
-        test.morph(c, "c", value(), point(60.0, 0.0), size(20.0, 20.0), board)
         db.transact(
             _
             [
@@ -13908,6 +13907,7 @@ ui.selection.close(
     db.schema(db.command())
     db.shape([ui.screen()])
 
+    // lint:allow splat-idiom
     db.command.batch(batch, screen)::
         ms = [m for db.datom(ui.screen.selected(screen, m)), db.datom(ui.morph.parent(m, _))]
         batch = [e for list.member(m, ms), ui.morph.close_batch(b, m), list.member(e, b)]
@@ -14153,6 +14153,7 @@ ui.selection.view.set(
     end
 )
 
+// Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
 ui.slider(
     db.id("e314ff87-d0fe-44ad-9db8-15cf4c153151")
     db.doc([

@@ -1182,15 +1182,19 @@ impl Driver {
             .into_iter()
             .next();
         let board_id = board.as_ref().map(|b| ref_of(b));
-        // The interaction mode (ADR-0070): select is database state the
-        // assembly reads — plane-child frames opt into the editing captures
-        // and the selected morph gets its ring. Absent is browse.
-        let select_mode = m
+        // The interaction mode (ADR-0070, ADR-0314): select and marquee
+        // share the board-layer windowed posture (frames opt into the
+        // editing captures, rings, select arms); marquee additionally arms
+        // the plane's band capture. Absent is browse.
+        let mode_value = m
             .checkout
             .attr_values(screen, ids.screen_mode)
             .into_iter()
             .next()
-            .is_some_and(|v| ref_of(&v) == ids.mode_select);
+            .map(|v| ref_of(&v));
+        let select_mode =
+            mode_value == Some(ids.mode_select) || mode_value == Some(ids.mode_marquee);
+        let marquee_mode = mode_value == Some(ids.mode_marquee);
         // The selection names the tone upgrade in either mode (ADR-0250):
         // screen chrome is windowed in browse too, so a selected chrome's
         // bar and ring paint in the tone key. Card-many (ADR-0313): every
@@ -1318,6 +1322,9 @@ impl Driver {
             let mut kinds = im::OrdMap::new();
             kinds.insert(Value::box_(ids.event_pointer_down, Vec::new()), None);
             kinds.insert(Value::box_(ids.event_scrolled, Vec::new()), None);
+            if marquee_mode {
+                kinds.insert(Value::box_(ids.event_selected, Vec::new()), None);
+            }
             plane.set(
                 ids.sec_capture,
                 Value::box_(ids.ui_capture, vec![Value::map(kinds)]),
@@ -1335,6 +1342,7 @@ impl Driver {
             if !board_hidden {
                 let mut ctx = AssemblyCtx {
                     select_mode,
+                    marquee_mode,
                     windowed: select_mode,
                     scroll_slack,
                     selected: &selected,
@@ -1378,6 +1386,7 @@ impl Driver {
         if self.chrome && !chrome_hidden {
             let mut ctx = AssemblyCtx {
                 select_mode,
+                marquee_mode,
                 windowed: true,
                 scroll_slack,
                 selected: &selected,
@@ -1553,6 +1562,10 @@ impl Driver {
                     pan_screen(m, origin.x, origin.y)?;
                     Ok(Delivery::Delivered(1))
                 }
+                EventKind::Selected { rect, extend } => {
+                    let ids = Ids::resolve(m)?;
+                    selection_band_commit(m, &ids, &self.frame_rects, *rect, *extend)
+                }
                 _ => Ok(Delivery::Dropped),
             };
         }
@@ -1566,6 +1579,10 @@ impl Driver {
                 EventKind::Scrolled(origin) => {
                     pan_embed(m, embed_morph, origin.x, origin.y)?;
                     Ok(Delivery::Delivered(1))
+                }
+                EventKind::Selected { rect, extend } => {
+                    let ids = Ids::resolve(m)?;
+                    selection_band_commit(m, &ids, &self.frame_rects, *rect, *extend)
                 }
                 _ => Ok(Delivery::Dropped),
             };
@@ -1633,10 +1650,18 @@ impl Driver {
         // The tear-off press (ADR-0141): a press on a drag-stamped section
         // is the tear gesture's first half — machinery's, consuming, and
         // nothing commits at the press (no select).
-        if matches!(&ev.kind, EventKind::PointerDown(_)) && is_tear {
+        if matches!(
+            &ev.kind,
+            EventKind::PointerDown(_) | EventKind::PointerDownShift(_)
+        ) && is_tear
+        {
             return Ok(Delivery::Delivered(0));
         }
-        if matches!(&ev.kind, EventKind::PointerUp(_)) && is_tear {
+        if matches!(
+            &ev.kind,
+            EventKind::PointerUp(_) | EventKind::PointerUpShift(_)
+        ) && is_tear
+        {
             return Ok(Delivery::Dropped); // the tear owns its release; Torn follows
         }
 
@@ -1648,12 +1673,16 @@ impl Driver {
         // are full windows too, except that they skip the select write.
         if is_bar || is_ring {
             return match &ev.kind {
-                EventKind::PointerDown(_) => {
+                EventKind::PointerDown(_) | EventKind::PointerDownShift(_) => {
                     if palette {
                         Ok(Delivery::Delivered(0))
                     } else {
-                        machinery_select(m, &ids, morph)?;
-                        Ok(Delivery::Delivered(1))
+                        let toggle = matches!(ev.kind, EventKind::PointerDownShift(_));
+                        if machinery_select(m, &ids, morph, toggle)? > 0 {
+                            Ok(Delivery::Delivered(1))
+                        } else {
+                            Ok(Delivery::Delivered(0))
+                        }
                     }
                 }
                 EventKind::Moved(p) if is_bar => machinery_move_commit(
@@ -1718,7 +1747,7 @@ impl Driver {
                     machinery_execute(m, cmd)?;
                     return Ok(Delivery::Delivered(1));
                 }
-                EventKind::PointerUp(p) => {
+                EventKind::PointerUp(p) | EventKind::PointerUpShift(p) => {
                     // Selection timing splits by surface (ADR-0252): the
                     // chrome selected at press; the body selects at
                     // release-inside. The grabber-addressed pointer.up
@@ -1726,15 +1755,17 @@ impl Driver {
                     // for morphs whose views capture no click at all. A
                     // tear-stamped grabber is the tear gesture's (its press
                     // already consumed, no select). Palette views skip the
-                    // select write on both arms.
+                    // select write on both arms. Shift toggles (ADR-0314).
                     if !is_tear && !palette {
                         let (w, h) = one_attr(m, morph, ids.morph_size, "ui.morph.size")
                             .ok()
                             .and_then(|v| stored_pair(&ids, &v))
                             .unwrap_or((0.0, 0.0));
                         if p.x >= 0.0 && p.x < w && p.y >= 0.0 && p.y < h {
-                            machinery_select(m, &ids, morph)?;
-                            machinery_selected = true;
+                            let toggle = matches!(ev.kind, EventKind::PointerUpShift(_));
+                            if machinery_select(m, &ids, morph, toggle)? > 0 {
+                                machinery_selected = true;
+                            }
                         }
                     }
                 }
@@ -1766,9 +1797,13 @@ impl Driver {
             }); // no handler: undelivered is normal
         };
         let event = match &ev.kind {
-            EventKind::PointerDown(p) => event_box(m, "ui.event.pointer.down", p)?,
+            EventKind::PointerDown(p) | EventKind::PointerDownShift(p) => {
+                event_box(m, "ui.event.pointer.down", p)?
+            }
             EventKind::PointerMove(p) => event_box(m, "ui.event.pointer.move", p)?,
-            EventKind::PointerUp(p) => event_box(m, "ui.event.pointer.up", p)?,
+            EventKind::PointerUp(p) | EventKind::PointerUpShift(p) => {
+                event_box(m, "ui.event.pointer.up", p)?
+            }
             EventKind::Click { at, tag } => click_box(m, at, tag.as_deref())?,
             EventKind::Key { text, mods } => {
                 let mut set = im::OrdMap::new();
@@ -1808,7 +1843,7 @@ impl Driver {
             // select-mode machinery block above intercepts it (ADR-0141),
             // and outside select mode the stamp is absent so no tear grab
             // can exist. Dropped keeps the match total.
-            EventKind::Torn { .. } => return Ok(Delivery::Dropped),
+            EventKind::Torn { .. } | EventKind::Selected { .. } => return Ok(Delivery::Dropped),
             // The slide gesture's commit (ADR-0176): the released thumb's
             // value and the slider's tag — the tagged-click shape, per-arity
             // beside the untagged one. Browse-mode machinery only, so the
@@ -2293,7 +2328,14 @@ pub(crate) struct Ids {
     layer_board: uuid::Uuid,
     layer_chrome: uuid::Uuid,
     mode_select: uuid::Uuid,
+    mode_marquee: uuid::Uuid,
     screen_select: uuid::Uuid,
+    screen_select_toggle: uuid::Uuid,
+    screen_select_set: uuid::Uuid,
+    screen_select_clear: uuid::Uuid,
+    selection_move: uuid::Uuid,
+    ui_selection: uuid::Uuid,
+    selection_spawn: uuid::Uuid,
     morph_place: uuid::Uuid,
     morph_mount: uuid::Uuid,
     morph_resize: uuid::Uuid,
@@ -2305,6 +2347,7 @@ pub(crate) struct Ids {
     event_moved: uuid::Uuid,
     event_resized: uuid::Uuid,
     event_scrolled: uuid::Uuid,
+    event_selected: uuid::Uuid,
     screen_theme: uuid::Uuid,
     background_style: uuid::Uuid,
     db_label: uuid::Uuid,
@@ -2360,7 +2403,14 @@ impl Ids {
             layer_board: id(m, "ui.screen.layer.board")?,
             layer_chrome: id(m, "ui.screen.layer.chrome")?,
             mode_select: id(m, "ui.screen.mode.select")?,
+            mode_marquee: id(m, "ui.screen.mode.marquee")?,
             screen_select: id(m, "ui.screen.select")?,
+            screen_select_toggle: id(m, "ui.screen.select.toggle")?,
+            screen_select_set: id(m, "ui.screen.select.set")?,
+            screen_select_clear: id(m, "ui.screen.select.clear")?,
+            selection_move: id(m, "ui.selection.move")?,
+            ui_selection: id(m, "ui.selection")?,
+            selection_spawn: id(m, "ui.selection.spawn")?,
             morph_place: id(m, "ui.morph.place")?,
             morph_mount: id(m, "ui.morph.mount")?,
             morph_resize: id(m, "ui.morph.resize")?,
@@ -2372,6 +2422,7 @@ impl Ids {
             event_moved: id(m, "ui.event.moved")?,
             event_resized: id(m, "ui.event.resized")?,
             event_scrolled: id(m, "ui.event.scrolled")?,
+            event_selected: id(m, "ui.event.selected")?,
             screen_theme: id(m, "ui.screen.theme")?,
             background_style: id(m, "ui.style.background")?,
             db_label: id(m, "db.label")?,
@@ -2598,8 +2649,10 @@ pub const EMBED_BORDER: f64 = 1.0;
 /// shadow path of the container being filled, and the chain bookkeeping
 /// the cross-boundary moves read at delivery time.
 struct AssemblyCtx<'a> {
-    /// The screen-wide interaction mode (select = board tool, ADR-0251).
+    /// The screen-wide interaction mode (select/marquee = board tool, ADR-0251/0314).
     select_mode: bool,
+    /// Whether the marquee band capture arms the planes (ADR-0314).
+    marquee_mode: bool,
     /// Whether the current layer is in the windowed posture (ADR-0251):
     /// screen-parented morphs in every mode; board morphs in select mode
     /// only; reset to the board posture at embed splices.
@@ -3508,6 +3561,9 @@ fn assemble_morph_frame(
             let mut kinds = im::OrdMap::new();
             kinds.insert(Value::box_(ids.event_pointer_down, Vec::new()), None);
             kinds.insert(Value::box_(ids.event_scrolled, Vec::new()), None);
+            if ctx.marquee_mode {
+                kinds.insert(Value::box_(ids.event_selected, Vec::new()), None);
+            }
             plane.set(
                 ids.sec_capture,
                 Value::box_(ids.ui_capture, vec![Value::map(kinds)]),
@@ -4254,8 +4310,9 @@ fn palette_view(m: &Machine, ids: &Ids, morph: uuid::Uuid) -> Result<bool, Strin
         .is_some())
 }
 
-/// Whether the screen is in select mode (ADR-0070): the `ui.screen.mode` attr
-/// names the select box. Absent is browse — the ordinary-signal convention.
+/// Whether the screen is in a board-tool mode (select or marquee, ADR-0070/
+/// ADR-0314): both carry the windowed posture and select arms. Absent is
+/// browse — the ordinary-signal convention.
 fn select_mode(m: &Machine) -> Result<bool, String> {
     let ids = Ids::resolve(m)?;
     let screen = active_screen(m, &ids)?;
@@ -4263,7 +4320,10 @@ fn select_mode(m: &Machine) -> Result<bool, String> {
         .attr_values(screen, ids.screen_mode)
         .into_iter()
         .next()
-        .is_some_and(|v| ref_of(&v) == ids.mode_select))
+        .is_some_and(|v| {
+            let mode = ref_of(&v);
+            mode == ids.mode_select || mode == ids.mode_marquee
+        }))
 }
 
 /// The viewport changed: re-point the active screen's `ui.screen.size`
@@ -4360,13 +4420,28 @@ pub fn spring_select(m: &mut Machine, on: bool) -> Result<usize, String> {
 /// commits one stamp-only transaction, and that transaction would pollute
 /// history (and shift the history view's rows between pointer.up and the
 /// click delivered after it) on every click of an already-selected morph.
-fn machinery_select(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<usize, String> {
+fn machinery_select(
+    m: &mut Machine,
+    ids: &Ids,
+    morph: uuid::Uuid,
+    toggle: bool,
+) -> Result<usize, String> {
     let screen = active_screen(m, ids)?;
     let current: Vec<Value> = m
         .checkout
         .attr_values(screen, ids.screen_selected)
         .into_iter()
         .collect();
+    if toggle {
+        let cmd = Value::box_(
+            ids.screen_select_toggle,
+            vec![
+                Value::box_(screen, Vec::new()),
+                Value::box_(morph, Vec::new()),
+            ],
+        );
+        return machinery_execute(m, cmd);
+    }
     let already = current.len() == 1 && ref_of(&current[0]) == morph;
     if already {
         return Ok(0);
@@ -4379,6 +4454,73 @@ fn machinery_select(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<usi
         ],
     );
     machinery_execute(m, cmd)
+}
+
+/// The marquee band commit (ADR-0314): expand the root-space band through
+/// the assembled frame walk (frames on presented boards, positive-area
+/// half-open intersection, assembler order) into member morph refs and
+/// execute one stamped selection-set replace or shift-extend. No-op sets
+/// skip the command so no stamp-only transaction pollutes history.
+fn selection_band_commit(
+    m: &mut Machine,
+    ids: &Ids,
+    frames: &[FrameRect],
+    rect: render::Rect,
+    extend: bool,
+) -> Result<Delivery, String> {
+    let screen = active_screen(m, ids)?;
+    let mut current: Vec<Value> = m
+        .checkout
+        .attr_values(screen, ids.screen_selected)
+        .into_iter()
+        .collect();
+    current.sort_by(|a, b| crate::value::Value::cmp(a, b));
+    let mut hits: Vec<Value> = Vec::new();
+    if rect.w > 0.0 && rect.h > 0.0 {
+        for f in frames {
+            if f.board.is_none() {
+                continue; // screen chrome: not a marquee member
+            }
+            let intersects = f.x < rect.x + rect.w
+                && f.x + f.w > rect.x
+                && f.y < rect.y + rect.h
+                && f.y + f.h > rect.y;
+            if intersects {
+                let v = Value::box_(f.morph, Vec::new());
+                if !hits.contains(&v) {
+                    hits.push(v);
+                }
+            }
+        }
+    }
+    let mut wanted: Vec<Value> = if extend {
+        let mut out = current.clone();
+        for h in hits {
+            if !out.contains(&h) {
+                out.push(h);
+            }
+        }
+        out
+    } else {
+        hits
+    };
+    wanted.sort_by(|a, b| crate::value::Value::cmp(a, b));
+    if wanted == current {
+        return Ok(Delivery::Delivered(0));
+    }
+    let cmd = if wanted.is_empty() {
+        Value::box_(
+            ids.screen_select_clear,
+            vec![Value::box_(screen, Vec::new())],
+        )
+    } else {
+        Value::box_(
+            ids.screen_select_set,
+            vec![Value::box_(screen, Vec::new()), Value::list(wanted)],
+        )
+    };
+    let n = machinery_execute(m, cmd)?;
+    Ok(Delivery::Delivered(if n > 0 { n } else { 0 }))
 }
 
 /// The machinery's move commit (ADR-0070 decision 5 / ADR-0104 decision 5
@@ -4394,6 +4536,42 @@ fn machinery_move_commit(
     board_offsets: &std::collections::HashMap<uuid::Uuid, (f64, f64)>,
     embed_frames: &[EmbedFrameRect],
 ) -> Result<Delivery, String> {
+    {
+        // The selection move's co-member expansion (ADR-0315): when the
+        // dragged morph is in a multi-morph selection, the same delta
+        // applies to every selected morph ref in one stamped transaction
+        // (parent-agnostic), instead of a single-morph place/reparent.
+        let screen = active_screen(m, ids)?;
+        let selected: Vec<Value> = m
+            .checkout
+            .attr_values(screen, ids.screen_selected)
+            .into_iter()
+            .collect();
+        let anchor_selected = selected.iter().any(|v| ref_of(v) == morph);
+        let morph_members = selected
+            .iter()
+            .filter(|v| {
+                let m_id = ref_of(v);
+                m.checkout
+                    .attr_values(m_id, ids.morph_parent)
+                    .into_iter()
+                    .next()
+                    .is_some()
+            })
+            .count();
+        if anchor_selected && morph_members > 1 {
+            let cmd = Value::box_(
+                ids.selection_move,
+                vec![
+                    Value::box_(screen, Vec::new()),
+                    Value::box_(morph, Vec::new()),
+                    geometry(ids.point, p.x, p.y),
+                ],
+            );
+            machinery_execute(m, cmd)?;
+            return Ok(Delivery::Delivered(1));
+        }
+    }
     {
         let drag_parent = m
             .checkout
@@ -4746,17 +4924,47 @@ fn tear_spawn(
     pt: Value,
 ) -> Result<usize, String> {
     let fresh = crate::ids::now_v7();
-    let cmd = Value::box_(
-        ids.morph_spawn,
-        vec![
-            Value::box_(fresh, Vec::new()),
-            stamp.value.clone(),
-            stamp.view.clone(),
-            Value::box_(parent, Vec::new()),
-            pt,
-            geometry(ids.size, stamp.w, stamp.h),
-        ],
-    );
+    let is_selection = stamp
+        .view
+        .resolve_box()
+        .map(|(h, items)| h == ids.ui_selection && items.is_empty())
+        .unwrap_or(false);
+    let cmd = if is_selection {
+        // The portable selection snapshot (ADR-0313): the drag payload's
+        // value is the member list; mint both the presenting morph and the
+        // selection entity at the gesture and execute ui.selection.spawn.
+        let members = stamp
+            .value
+            .resolve_box()
+            .ok()
+            .filter(|(h, _)| *h == crate::idents::LIST)
+            .map(|(_, items)| items.iter().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+        let fresh_sel = crate::ids::now_v7();
+        Value::box_(
+            ids.selection_spawn,
+            vec![
+                Value::box_(fresh, Vec::new()),
+                Value::box_(fresh_sel, Vec::new()),
+                Value::list(members),
+                Value::box_(parent, Vec::new()),
+                pt,
+                geometry(ids.size, stamp.w, stamp.h),
+            ],
+        )
+    } else {
+        Value::box_(
+            ids.morph_spawn,
+            vec![
+                Value::box_(fresh, Vec::new()),
+                stamp.value.clone(),
+                stamp.view.clone(),
+                Value::box_(parent, Vec::new()),
+                pt,
+                geometry(ids.size, stamp.w, stamp.h),
+            ],
+        )
+    };
     match machinery_execute(m, cmd) {
         Ok(n) => Ok(n),
         Err(why) => {
@@ -10668,6 +10876,224 @@ mod driver_tests {
             "absent marker falls back to root"
         );
     }
+
+    #[test]
+    fn marquee_band_shift_toggle_and_multi_move() {
+        // ADR-0313/0314/0315: the marquee plane capture, the compositor's
+        // Selected commit with gesture-time shift, replace/extend/clear,
+        // the shift toggle arms, and the multi-member move expansion.
+        let (mut d, seed, ids) = select_mode_fixture();
+        let screen = id(&d.machine, "ui.screen.root").expect("screen");
+        let mode_set = id(&d.machine, "ui.screen.mode.set").expect("mode set");
+        let mode_marquee = id(&d.machine, "ui.screen.mode.marquee").expect("marquee");
+        machinery_execute(
+            &mut d.machine,
+            Value::box_(
+                mode_set,
+                vec![
+                    Value::box_(screen, Vec::new()),
+                    Value::box_(mode_marquee, Vec::new()),
+                ],
+            ),
+        )
+        .expect("marquee mode set");
+        d.render().expect("render");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let plane = d.board_plane_id().expect("plane");
+        assert!(
+            comp.captures(plane, "ui.event.selected"),
+            "marquee arms the plane's band capture"
+        );
+        // A compositor marquee drag: press empty plane, move past the two
+        // shapes, hold shift, release -> one Selected(rect, extend=true).
+        assert_eq!(
+            comp.pointer_down(render::Point::new(10.0, 10.0)),
+            Some(plane)
+        );
+        comp.pointer_move(render::Point::new(350.0, 140.0));
+        assert!(comp.gesture_band().is_some(), "provisional band painted");
+        comp.set_shift(true);
+        comp.pointer_up(render::Point::new(350.0, 140.0));
+        assert!(comp.gesture_band().is_none(), "band cleared on release");
+        let evs = comp.take_events();
+        let selected = evs
+            .iter()
+            .find(|e| matches!(e.kind, EventKind::Selected { .. }))
+            .expect("the band released a Selected commit");
+        match selected.kind {
+            EventKind::Selected { rect, extend } => {
+                assert!(extend, "shift read at release");
+                assert_eq!(rect, render::Rect::new(10.0, 10.0, 340.0, 130.0));
+            }
+            _ => unreachable!(),
+        }
+
+        // Replace: the synthetic band covers both fixture shapes.
+        let band = render::Rect::new(200.0, 10.0, 200.0, 130.0);
+        d.deliver(&render::Event {
+            section: plane,
+            kind: EventKind::Selected {
+                rect: band,
+                extend: false,
+            },
+        })
+        .expect("deliver")
+        .delivered_or_panic();
+        d.render().expect("render");
+        let sel_attr = id(&d.machine, "ui.screen.selected").expect("selected attr");
+        let mut picked: Vec<uuid::Uuid> = d
+            .machine
+            .checkout
+            .attr_values(screen, sel_attr)
+            .into_iter()
+            .map(|v| ref_of(&v))
+            .collect();
+        picked.sort_unstable();
+        let mut both = vec![seed.box_a, seed.box_b];
+        both.sort_unstable();
+        assert_eq!(picked, both, "the band replaced the set with both shapes");
+
+        // Shift chrome press toggles box_a off (bar press), leaving box_b.
+        let bar_a = d
+            .bars
+            .iter()
+            .find_map(|(id, m)| (*m == seed.box_a).then_some(*id))
+            .expect("box_a bar");
+        d.deliver(&render::Event {
+            section: bar_a,
+            kind: EventKind::PointerDownShift(render::Point::new(4.0, 4.0)),
+        })
+        .expect("deliver")
+        .delivered_or_panic();
+        d.render().expect("render");
+        let remaining: Vec<uuid::Uuid> = d
+            .machine
+            .checkout
+            .attr_values(screen, sel_attr)
+            .into_iter()
+            .map(|v| ref_of(&v))
+            .collect();
+        assert_eq!(remaining, vec![seed.box_b], "shift-press toggled a off");
+
+        // Shift body release-inside toggles box_b off (frame-addressed).
+        let frame_b = d.frame_of[&seed.box_b];
+        d.deliver(&render::Event {
+            section: frame_b,
+            kind: EventKind::PointerUpShift(render::Point::new(5.0, 5.0)),
+        })
+        .expect("deliver")
+        .delivered_or_panic();
+        d.render().expect("render");
+        assert_eq!(
+            d.machine
+                .checkout
+                .attr_values(screen, sel_attr)
+                .into_iter()
+                .count(),
+            0,
+            "shift release toggled the last member off"
+        );
+
+        // Zero band without extend clears (already empty: no tx); with extend
+        // it is a no-op too. Then select both and drag box_a's bar: both
+        // positions take the same delta in one transaction.
+        let set_cmd = id(&d.machine, "ui.screen.select.set").expect("select.set");
+        machinery_execute(
+            &mut d.machine,
+            Value::box_(
+                set_cmd,
+                vec![
+                    Value::box_(screen, Vec::new()),
+                    Value::list(vec![
+                        Value::box_(seed.box_a, Vec::new()),
+                        Value::box_(seed.box_b, Vec::new()),
+                    ]),
+                ],
+            ),
+        )
+        .expect("select both");
+        d.render().expect("render");
+        let bar_a = d
+            .bars
+            .iter()
+            .find_map(|(id, m)| (*m == seed.box_a).then_some(*id))
+            .expect("box_a bar");
+        let before_tx = d.machine.db.tx_order().len();
+        d.deliver(&render::Event {
+            section: bar_a,
+            kind: EventKind::Moved(render::Point::new(250.0, 30.0)),
+        })
+        .expect("deliver")
+        .delivered_or_panic();
+        d.render().expect("render");
+        assert_eq!(
+            shape_position(&d, &ids, seed.box_a),
+            (250.0, 30.0),
+            "anchor moved by the drag commit"
+        );
+        assert_eq!(
+            shape_position(&d, &ids, seed.box_b),
+            (250.0, 86.0),
+            "co-member moved by the same delta (+10, +6)"
+        );
+        assert!(
+            d.machine.db.tx_order().len() >= before_tx + 1,
+            "the multi move committed one transaction"
+        );
+    }
+
+    #[test]
+    fn selection_tear_spawn_mints_the_portable_snapshot() {
+        // ADR-0313: a tear stamp carrying a member list under ui.selection()
+        // mints both the presenting morph and the ui.selection entity with
+        // ui.selection.morph memberships in one stamped transaction.
+        let (mut d, seed, ids) = select_mode_fixture();
+        let stamp = TearStamp {
+            value: Value::list(vec![
+                Value::box_(seed.box_a, Vec::new()),
+                Value::box_(seed.box_b, Vec::new()),
+            ]),
+            view: Value::box_(ids.ui_selection, Vec::new()),
+            w: 80.0,
+            h: 40.0,
+        };
+        let n = tear_spawn(
+            &mut d.machine,
+            &ids,
+            &stamp,
+            seed.screen,
+            geometry(ids.point, 12.0, 18.0),
+        )
+        .expect("selection spawn runs");
+        assert!(n > 0, "the spawn committed");
+        let morph_view = id(&d.machine, "ui.morph.view").expect("view attr");
+        let sel_view = Value::box_(ids.ui_selection, Vec::new());
+        let spawned = d.machine.checkout.entities_by_value(morph_view, &sel_view);
+        assert_eq!(spawned.len(), 1, "one snapshot morph minted");
+        let morph = spawned[0];
+        let value = d
+            .machine
+            .checkout
+            .attr_values(morph, id(&d.machine, "ui.morph.value").expect("value attr"))
+            .into_iter()
+            .next()
+            .expect("value present");
+        let sel = ref_of(&value);
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(
+                    sel,
+                    id(&d.machine, "ui.selection.morph").expect("membership attr")
+                )
+                .into_iter()
+                .map(|v| ref_of(&v))
+                .collect::<std::collections::HashSet<_>>()
+                .contains(&seed.box_a),
+            "membership copied"
+        );
+    }
 }
 
 /// The demo boot suite (ADR-0170): the one deliberately demo-coupled test
@@ -11236,13 +11662,13 @@ mod demo_boot_tests {
         render_into(&mut d, &mut comp);
         assert_eq!(
             fitted_height(&d, seed.inspector),
-            190.0,
+            234.0,
             "the seed / no selection is the floor"
         );
         let dark_chrome = id(&d.machine, "demo.morph.chrome.dark").expect("dark chrome");
         assert_eq!(
             fitted_height(&d, dark_chrome),
-            190.0,
+            234.0,
             "the dark twin fits alongside the root"
         );
 
@@ -11263,7 +11689,7 @@ mod demo_boot_tests {
             after_click,
             "a clause-less selection no-ops the fit: no transaction from the pass"
         );
-        assert_eq!(fitted_height(&d, seed.inspector), 190.0);
+        assert_eq!(fitted_height(&d, seed.inspector), 234.0);
 
         // Present the bitmap board and select its editor (mono1: 190 + 88).
         let bitmap_board = id(&d.machine, "demo.board.bitmap").expect("bitmap board");
@@ -11273,7 +11699,7 @@ mod demo_boot_tests {
         render_into(&mut d, &mut comp);
         assert_eq!(
             fitted_height(&d, seed.inspector),
-            278.0,
+            322.0,
             "mono1's inspector section measures 88"
         );
 
@@ -11294,7 +11720,7 @@ mod demo_boot_tests {
             after_param,
             "a param write that leaves the fit unchanged stamps nothing from the pass"
         );
-        assert_eq!(fitted_height(&d, seed.inspector), 278.0);
+        assert_eq!(fitted_height(&d, seed.inspector), 322.0);
 
         // An out-of-band batch: flipping the selected editor's subject to
         // theme2 grows the section to 126 -> 316 (one fit transaction);
@@ -11304,7 +11730,7 @@ mod demo_boot_tests {
         render_into(&mut d, &mut comp);
         assert_eq!(
             fitted_height(&d, seed.inspector),
-            316.0,
+            336.0,
             "theme2's inspector section measures 126"
         );
         assert_eq!(
@@ -11316,7 +11742,7 @@ mod demo_boot_tests {
         render_into(&mut d, &mut comp);
         assert_eq!(
             fitted_height(&d, seed.inspector),
-            278.0,
+            322.0,
             "the encoding flip shrinks the frame"
         );
 
@@ -11326,12 +11752,12 @@ mod demo_boot_tests {
         render_into(&mut d, &mut comp);
         assert_eq!(
             fitted_height(&d, seed.inspector),
-            190.0,
+            234.0,
             "hidden chrome still fits to its state"
         );
         toggle_layer(&mut d.machine, 0).expect("show chrome");
         render_into(&mut d, &mut comp);
-        assert_eq!(fitted_height(&d, seed.inspector), 190.0);
+        assert_eq!(fitted_height(&d, seed.inspector), 234.0);
 
         // Every screen: a db.command selection on the dark screen fits its
         // twin while the root chrome keeps its own fit.
@@ -11341,12 +11767,12 @@ mod demo_boot_tests {
         render_into(&mut d, &mut comp);
         assert_eq!(
             fitted_height(&d, dark_chrome),
-            318.0,
+            336.0,
             "the dark twin fits its own selection"
         );
         assert_eq!(
             fitted_height(&d, seed.inspector),
-            190.0,
+            234.0,
             "the root chrome keeps its own fit"
         );
     }

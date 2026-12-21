@@ -721,8 +721,13 @@ pub struct Event {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum EventKind {
     PointerDown(#[cfg_attr(not(test), allow(dead_code))] Point),
+    /// The same press with the shift modifier held (ADR-0314): gesture-time
+    /// context, never stored; machinery select arms toggle instead of replace.
+    PointerDownShift(#[cfg_attr(not(test), allow(dead_code))] Point),
     PointerMove(#[cfg_attr(not(test), allow(dead_code))] Point),
     PointerUp(#[cfg_attr(not(test), allow(dead_code))] Point),
+    /// The same release with shift held (ADR-0314).
+    PointerUpShift(#[cfg_attr(not(test), allow(dead_code))] Point),
     Click {
         #[cfg_attr(not(test), allow(dead_code))]
         at: Point,
@@ -771,6 +776,16 @@ pub enum EventKind {
         #[cfg_attr(not(test), allow(dead_code))]
         tag: Option<String>,
     },
+    /// The pure-local marquee band commit (ADR-0314): the band's root-space
+    /// rect snapped to whole logical pixels, and whether the shift modifier
+    /// was held at release (extend rather than replace). Machinery's commit:
+    /// the driver expands it through the assembled frame walk.
+    Selected {
+        #[cfg_attr(not(test), allow(dead_code))]
+        rect: Rect,
+        #[cfg_attr(not(test), allow(dead_code))]
+        extend: bool,
+    },
 }
 
 impl EventKind {
@@ -778,9 +793,9 @@ impl EventKind {
     /// gated on (the 0-item case box; ADR-0052 decision 2).
     pub fn ident(&self) -> &'static str {
         match self {
-            EventKind::PointerDown(_) => "ui.event.pointer.down",
+            EventKind::PointerDown(_) | EventKind::PointerDownShift(_) => "ui.event.pointer.down",
             EventKind::PointerMove(_) => "ui.event.pointer.move",
-            EventKind::PointerUp(_) => "ui.event.pointer.up",
+            EventKind::PointerUp(_) | EventKind::PointerUpShift(_) => "ui.event.pointer.up",
             EventKind::Click { .. } => "ui.event.click",
             EventKind::Key { .. } => "ui.event.key",
             EventKind::Text(_) => "ui.event.text",
@@ -791,6 +806,7 @@ impl EventKind {
             EventKind::Resized(_) => "ui.event.resized",
             EventKind::Torn { .. } => "ui.event.torn",
             EventKind::Slid { .. } => "ui.event.slid",
+            EventKind::Selected { .. } => "ui.event.selected",
         }
     }
 }

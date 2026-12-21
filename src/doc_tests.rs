@@ -545,9 +545,13 @@ fn event_use_source(ev: &crate::render::Event) -> String {
     use crate::render::EventKind;
     let point = |p: Point| format!("point({}, {})", p.x, p.y);
     match &ev.kind {
-        EventKind::PointerDown(p) => format!("use(ui.event.pointer.down({}))", point(*p)),
+        EventKind::PointerDown(p) | EventKind::PointerDownShift(p) => {
+            format!("use(ui.event.pointer.down({}))", point(*p))
+        }
         EventKind::PointerMove(p) => format!("use(ui.event.pointer.move({}))", point(*p)),
-        EventKind::PointerUp(p) => format!("use(ui.event.pointer.up({}))", point(*p)),
+        EventKind::PointerUp(p) | EventKind::PointerUpShift(p) => {
+            format!("use(ui.event.pointer.up({}))", point(*p))
+        }
         EventKind::Click { at, tag } => match tag {
             None => format!("use(ui.event.click({}))", point(*at)),
             Some(t) => format!("use(ui.event.click({}, {:?}))", point(*at), t),
@@ -585,6 +589,14 @@ fn event_use_source(ev: &crate::render::Event) -> String {
             None => format!("use(ui.event.slid({value}))"),
             Some(t) => format!("use(ui.event.slid({value}, {t:?}))"),
         },
+        // The marquee band commit (ADR-0314) is machinery's; the arm
+        // exists for exhaustiveness.
+        EventKind::Selected { rect, .. } => format!(
+            "use(ui.event.selected({}, size({}, {})))",
+            point(Point::new(rect.x, rect.y)),
+            rect.w,
+            rect.h
+        ),
     }
 }
 

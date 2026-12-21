@@ -153,6 +153,9 @@ const drag = {
 // every window converges) — the flag only dedupes auto-repeat and guards
 // the release, and window blur drops a stuck modifier.
 let springHeld = false;
+// The marquee band is active for one empty-plane press in marquee mode
+// (ADR-0314): browser-local gesture state, like the pan.
+let marqueeActive = false;
 function setSpring(on) {
   if (springHeld === on) return;
   springHeld = on;
@@ -516,6 +519,7 @@ function dropClient() {
   morphScroll.target = null;
   morphScroll.commitPending = false;
   clearTimeout(morphScroll.timer);
+  marqueeActive = false;
   drag.active = false;
   drag.commitPending = false;
   drag.frame = 0;
@@ -1207,16 +1211,25 @@ canvas.addEventListener('pointerdown', (e) => {
   audioResume(); // autoplay's gesture: the play this press triggers arrives after
   if (!comp) return;
   const [x, y] = toLogical(e);
+  // Gesture-time modifiers (ADR-0314): shift toggles/extends, never stored.
+  comp.setModifiers(
+    (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0),
+  );
   // The routing result is the gesture engine's input: the board plane
   // winning a press begins a pure-local pan drag (ADR-0055 decision 6),
   // a nested embed plane winning one pans that embed (ADR-0104 — the
   // same gesture one level down), and a section that captures
   // ui.event.moved begins a pure-local move drag (ADR-0061) — the
-  // grabber-exact opt-in, the frame's union never carries it.
+  // grabber-exact opt-in, the frame's union never carries it. In marquee
+  // mode the plane captures ui.event.selected instead: the press begins
+  // the selection band (ADR-0314).
   const hit = comp.pointerDown(x, y);
   pan.wheelBase = null; // a press is a fresh gesture domain
   pan.anchor = 0n; // a fresh gesture domain for the provisional pan too
-  if (hit && (hit === plane || embeds.has(Number(hit)))) {
+  const marquee = hit && comp.captures(hit, 'ui.event.selected');
+  if (marquee) {
+    marqueeActive = true;
+  } else if (hit && (hit === plane || embeds.has(Number(hit)))) {
     pan.dragging = true;
     pan.anchor = hit;
     pan.startX = x;
@@ -1309,6 +1322,11 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (!comp) return;
   const [x, y] = toLogical(e);
+  if (marqueeActive) {
+    comp.pointerMove(x, y);
+    paint();
+    return;
+  }
   if (pan.dragging && pan.anchor) {
     const origin = panOrigin(pan.anchor);
     const target = clampTarget(
@@ -1337,6 +1355,16 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('pointerup', (e) => {
   if (!comp) return;
   const [x, y] = toLogical(e);
+  comp.setModifiers(
+    (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0),
+  );
+  if (marqueeActive) {
+    marqueeActive = false;
+    comp.pointerUp(x, y);
+    paint();
+    flushEvents();
+    return;
+  }
   if (pan.dragging && pan.anchor) {
     // The drag settles: one semantic commit — the absolute new origin in
     // the anchor's coordinates, pre-clamped to match the provisional

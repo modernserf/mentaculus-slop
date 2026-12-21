@@ -1208,6 +1208,17 @@ pub unsafe extern "C" fn ment_compositor_abs_y(c: *mut WebCompositor, id: Id) ->
     })
 }
 
+/// Gesture-time modifier context for the next pointer press/release (ADR-0314):
+/// mask bits 1/2/4/8 = shift/control/alt/meta; only shift is read by the
+/// machinery select arms and band commit. Never display state.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_set_modifiers(c: *mut WebCompositor, mods_mask: u32) {
+    with_comp(c, |wc| wc.comp.set_shift(mods_mask & 1 != 0));
+}
+
 /// Pointer input, in root-local logical coordinates — the compositor routes
 /// (ADR-0052's strict capture-or-nothing scan, the grab) and queues what it
 /// delivers. Returns the addressed section (0 = dropped) — the client's

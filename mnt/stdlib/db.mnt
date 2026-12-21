@@ -6931,7 +6931,7 @@ db.query.row_sections(
             or
                 picked = ok(selected_rows)
                 box(selected_rows, lhead, _)
-                lhead = list
+                lhead = list()
                 list.member(r, selected_rows)
             then
                 highlighted = ok()

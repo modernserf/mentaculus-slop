@@ -321,6 +321,16 @@ pub struct Compositor {
     /// the overriding rect); the release commits one `ui.event.slid` when the
     /// value differs from the thumb's press value.
     slider_grab: Option<SliderGrab>,
+    /// The marquee band grab (ADR-0314): the plane section a press grabbed
+    /// when it directly captures `ui.event.selected`; the release commits
+    /// one root-space `Selected` rect.
+    band_grab: Option<Id>,
+    /// The provisional marquee band outline (ADR-0314), root-space rect.
+    gesture_band: Option<Rect>,
+    /// Held shift modifier for the current pointer gesture (ADR-0314):
+    /// gesture-time context, set by the client before press/release, never
+    /// stored display state.
+    shift: bool,
     /// The last `paint_delta`'s framebuffer — the client-visible backing
     /// store. Absent until the first incremental paint; a canvas dimension
     /// change rebuilds it (whole-canvas dirty).
@@ -440,6 +450,8 @@ impl Compositor {
                 // receiver (ADR-0052 decisions 3 and 4)
                 if self.grab.is_some_and(|g| subtree.contains(&g)) {
                     self.grab = None;
+                    self.band_grab = None;
+                    self.set_gesture_band(None);
                     self.slider_grab = None;
                     // The pressed form dies with the grab (ADR-0139): the
                     // painted band erases, the cache clears.
@@ -715,6 +727,15 @@ impl Compositor {
             Some(flat) => {
                 self.grab = Some(flat.id);
                 self.grab_press = world;
+                // The marquee band classification (ADR-0314): a grabber
+                // directly capturing `ui.event.selected` is the plane in
+                // marquee mode — the press begins a root-space band instead
+                // of a pan; the release emits Selected.
+                self.band_grab = self
+                    .sections
+                    .get(&flat.id)
+                    .is_some_and(|s| s.captures_directly("ui.event.selected"))
+                    .then_some(flat.id);
                 // The resize classification (ADR-0074): the grabber itself
                 // capturing `ui.event.resized` is the select-mode ring — a
                 // resize press. The press's bands within the ring's bounds
@@ -790,9 +811,14 @@ impl Compositor {
                     }
                 }
                 let frame = self.frame_origin(&flats, flat.id);
+                let down = Point::new(world.x - frame.x, world.y - frame.y);
                 self.events.push(Event {
                     section: flat.id,
-                    kind: EventKind::PointerDown(Point::new(world.x - frame.x, world.y - frame.y)),
+                    kind: if self.shift {
+                        EventKind::PointerDownShift(down)
+                    } else {
+                        EventKind::PointerDown(down)
+                    },
                 });
                 // The pressed chrome's subject resolves at the press (ADR-0139):
                 // the walk reads the live pointer, so the cache updates here too.
@@ -802,6 +828,7 @@ impl Compositor {
             }
             None => {
                 self.grab = None;
+                self.band_grab = None;
                 self.grab_edges = None;
                 self.tear_grab = None;
                 self.slider_grab = None;
@@ -856,6 +883,28 @@ impl Compositor {
             return;
         };
         self.grab = None;
+        if self.band_grab.take().is_some() {
+            // The marquee band release (ADR-0314): one Selected commit in
+            // root coordinates, snapped to whole logical pixels; shift is
+            // gesture-time context captured on this release.
+            self.set_gesture_band(None);
+            let a = self.grab_press;
+            let b = world;
+            let x1 = a.x.min(b.x).round();
+            let y1 = a.y.min(b.y).round();
+            let x2 = a.x.max(b.x).round();
+            let y2 = a.y.max(b.y).round();
+            self.events.push(Event {
+                section: grab,
+                kind: EventKind::Selected {
+                    rect: Rect::new(x1, y1, x2 - x1, y2 - y1),
+                    extend: self.shift,
+                },
+            });
+            self.pointer = world;
+            self.note_pressed();
+            return;
+        }
         // The tear-off grab resolves at the release: take it before any
         // early return so a vanished grabber still clears the state.
         let tear = self.tear_grab.take();
@@ -881,7 +930,11 @@ impl Compositor {
         let local = Point::new(world.x - frame.x, world.y - frame.y);
         self.events.push(Event {
             section: grab,
-            kind: EventKind::PointerUp(local),
+            kind: if self.shift {
+                EventKind::PointerUpShift(local)
+            } else {
+                EventKind::PointerUp(local)
+            },
         });
         // The slide gesture's commit (ADR-0176): one `ui.event.slid` when the
         // released thumb names a value other than the one it showed at the
@@ -1775,6 +1828,16 @@ impl Compositor {
         let Some(grab) = self.grab else {
             return;
         };
+        if self.band_grab.is_some() {
+            let a = self.grab_press;
+            let x1 = a.x.min(world.x);
+            let y1 = a.y.min(world.y);
+            let x2 = a.x.max(world.x);
+            let y2 = a.y.max(world.y);
+            self.pointer = world;
+            self.set_gesture_band(Some(Rect::new(x1, y1, x2 - x1, y2 - y1)));
+            return;
+        }
         // The tear-off gesture is pure-local (ADR-0141, amended by
         // ADR-0273): the browser paints the provisional ghost and the
         // machine sees nothing mid-gesture — the release commits one
@@ -1939,6 +2002,38 @@ impl Compositor {
     /// The provisional scroll deltas, for the tests.
     pub fn gesture_scrolls(&self) -> &[(Id, Point)] {
         &self.gesture_scrolls
+    }
+
+    /// Sets the held-shift gesture context for the next pointer press or
+    /// release (ADR-0314): browser input state, never display state.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn set_shift(&mut self, shift: bool) {
+        self.shift = shift;
+    }
+
+    /// Sets the provisional marquee band outline (ADR-0314): root-space
+    /// rect, 1-logical-pixel foreground edges, floating above the scene;
+    /// hit-testing ignores it. Degenerate/NaN clears.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn set_gesture_band(&mut self, rect: Option<Rect>) {
+        let valid = rect.filter(|r| {
+            r.x.is_finite()
+                && r.y.is_finite()
+                && r.w.is_finite()
+                && r.h.is_finite()
+                && r.w > 0.0
+                && r.h > 0.0
+        });
+        if self.gesture_band != valid {
+            self.gesture_band = valid;
+            self.note_dirty_all();
+        }
+    }
+
+    #[cfg(test)]
+    /// The provisional band, for the tests.
+    pub fn gesture_band(&self) -> Option<Rect> {
+        self.gesture_band
     }
 
     /// Sets the provisional drag outline (ADR-0061, amended ADR-0278): the
@@ -2508,6 +2603,28 @@ impl Compositor {
                 cycle: None,
                 warnings: &mut self.warnings,
             };
+            for edge in [
+                (Point::new(0.0, 0.0), Size::new(w, 1.0)),
+                (Point::new(0.0, h - 1.0), Size::new(w, 1.0)),
+                (Point::new(0.0, 0.0), Size::new(1.0, h)),
+                (Point::new(w - 1.0, 0.0), Size::new(1.0, h)),
+            ] {
+                painter.fill_rect(edge.0, edge.1, Color::Foreground, None, None);
+            }
+        }
+        // The marquee band ghost (ADR-0314): a root-space 1px outline.
+        if let Some(rect) = self.gesture_band {
+            let mut painter = Painter {
+                fb: &mut *fb,
+                scale,
+                origin: Point::new(rect.x.round(), rect.y.round()),
+                clip: intersect(clip, restrict),
+                theme: self.theme,
+                cycle: None,
+                warnings: &mut self.warnings,
+            };
+            let w = rect.w;
+            let h = rect.h;
             for edge in [
                 (Point::new(0.0, 0.0), Size::new(w, 1.0)),
                 (Point::new(0.0, h - 1.0), Size::new(w, 1.0)),
@@ -7357,9 +7474,14 @@ mod route_publication {
 
     fn shape_of_kind(k: &EventKind) -> Shape {
         match k {
-            EventKind::PointerDown(p) => Shape::Point("ui.event.pointer.down".into(), p.x, p.y),
+            EventKind::PointerDown(p) | EventKind::PointerDownShift(p) => {
+                Shape::Point("ui.event.pointer.down".into(), p.x, p.y)
+            }
             EventKind::PointerMove(p) => Shape::Point("ui.event.pointer.move".into(), p.x, p.y),
-            EventKind::PointerUp(p) => Shape::Point("ui.event.pointer.up".into(), p.x, p.y),
+            EventKind::PointerUp(p) | EventKind::PointerUpShift(p) => {
+                Shape::Point("ui.event.pointer.up".into(), p.x, p.y)
+            }
+            EventKind::Selected { .. } => Shape::Point("ui.event.selected".into(), 0.0, 0.0),
             EventKind::Click { at, tag } => match tag {
                 None => Shape::Point("ui.event.click".into(), at.x, at.y),
                 Some(t) => Shape::TaggedClick("ui.event.click".into(), at.x, at.y, t.clone()),

@@ -247,6 +247,7 @@
         // stretching in the parent's coordinate space.
         absX: (id) => x.ment_compositor_abs_x(c, id),
         absY: (id) => x.ment_compositor_abs_y(c, id),
+        setModifiers: (mask) => x.ment_compositor_set_modifiers(c, mask),
         pointerDown: (x_, y_) => x.ment_compositor_pointer_down(c, x_, y_),
         pointerMove: (x_, y_) => x.ment_compositor_pointer_move(c, x_, y_),
         pointerUp: (x_, y_) => x.ment_compositor_pointer_up(c, x_, y_),
