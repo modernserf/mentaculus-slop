@@ -5228,6 +5228,11 @@ pub(crate) struct FixtureSeed {
     pub editor: uuid::Uuid,
     pub far: uuid::Uuid,
     pub chrome: uuid::Uuid,
+    pub link: uuid::Uuid,
+    pub doc: uuid::Uuid,
+    pub card: uuid::Uuid,
+    pub pane: uuid::Uuid,
+    pub repl: uuid::Uuid,
 }
 
 /// Resolve the fixture handles after a fixture-machine load.
@@ -5242,6 +5247,11 @@ pub(crate) fn fixture_entities(m: &Machine) -> Result<FixtureSeed, String> {
         editor: id(m, "fixture.morph.editor")?,
         far: id(m, "fixture.morph.far")?,
         chrome: id(m, "fixture.morph.chrome")?,
+        link: id(m, "fixture.morph.link")?,
+        doc: id(m, "fixture.morph.doc")?,
+        card: id(m, "fixture.morph.card")?,
+        pane: id(m, "fixture.morph.pane")?,
+        repl: id(m, "fixture.morph.repl")?,
     })
 }
 

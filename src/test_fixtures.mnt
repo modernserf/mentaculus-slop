@@ -660,3 +660,321 @@ fixture.scroll.wide.view(
         ])
     end
 )
+
+// The route-corpus roster (ADR-0309): the fixture views, doc, REPL session,
+// and morphs that replace the demo-tree presentation record in
+// `src/render/mod.rs`'s route-publication sweeps. The morphs hang off an
+// unpresented route board so the driver tests' presented scene stays the
+// fixture board and the chrome unchanged.
+fixture.board.route(
+    db.id("9c79c227-1aec-42f4-81ca-10ffdd13e1ba")
+    db.doc("the route corpus's unpresented board parenting its fixture morphs")
+    db.schema(ui.board())
+    db.label("route fixtures")
+)
+
+fixture.card(
+    db.id("045de9cd-b8ab-4c46-bb87-5880b476676d")
+    db.doc("the route corpus's tagged, click-capturing card view")
+    db.schema(ui.view())
+    ui.view.of(value())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.value(s), ui.morph.size(size(w, h))])
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+            ui.section.tag() => "card"
+            ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.click()})
+        }, [
+            ui.rect({
+                ui.rect.position() => point(4.0, 4.0)
+                ui.rect.size() => size(w - 8.0, h - 8.0)
+                ui.rect.style() => ui.style.card()
+            })
+            ui.text(
+                {ui.text.position() => point(8.0, 10.0), ui.text.style() => ui.doc.style.body()}
+                s
+            )
+        ])
+    end
+
+    ui.view.handle(morph, event)::
+        try
+            event = ui.event.click(_)
+        then
+            ui.screen.of(s, morph)
+            db.command.execute(_, ui.screen.select(s, morph))
+        else
+            ok()
+        end
+    end
+)
+
+fixture.pane(
+    db.id("73f262e2-f5a0-4d29-ae97-3e880a3ef1a3")
+    db.doc(
+        "the route corpus's chrome pane with nested, capturing, disabled, drag-stamped, and overlapping tagged sections"
+    )
+    db.schema(ui.view())
+    ui.view.of(value())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h))])
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [
+            ui.rect({
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => ui.style.panel()
+            })
+            ui.section({
+                ui.section.position() => point(8.0, 4.0)
+                ui.section.size() => size(56.0, 18.0)
+                ui.section.tag() => "browse"
+                ui.section.capture() => ui.capture({ui.event.click()})
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(56.0, 18.0)
+                    ui.rect.style() => ui.style.card()
+                })
+                ui.text(
+                    {ui.text.position() => point(4.0, 3.0), ui.text.style() => ui.doc.style.body()}
+                    "browse"
+                )
+            ])
+            ui.section({
+                ui.section.position() => point(66.0, 4.0)
+                ui.section.size() => size(56.0, 18.0)
+                ui.section.tag() => "select"
+                ui.section.capture() => ui.capture({ui.event.click()})
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(56.0, 18.0)
+                    ui.rect.style() => ui.style.card()
+                })
+                ui.text(
+                    {ui.text.position() => point(4.0, 3.0), ui.text.style() => ui.doc.style.body()}
+                    "select"
+                )
+            ])
+            ui.section({
+                ui.section.position() => point(8.0, 28.0)
+                ui.section.size() => size(56.0, 18.0)
+                ui.section.tag() => "history"
+                ui.section.capture() => ui.capture({ui.event.click()})
+                ui.section.drag() => ui.drag("history", fixture.card())
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(56.0, 18.0)
+                    ui.rect.style() => ui.style.card()
+                })
+                ui.text(
+                    {ui.text.position() => point(4.0, 3.0), ui.text.style() => ui.doc.style.body()}
+                    "history"
+                )
+            ])
+            ui.section({
+                ui.section.position() => point(66.0, 28.0)
+                ui.section.size() => size(56.0, 18.0)
+                ui.section.tag() => "find"
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(56.0, 18.0)
+                    ui.rect.style() => ui.style.card()
+                })
+                ui.text(
+                    {ui.text.position() => point(4.0, 3.0), ui.text.style() => ui.doc.style.body()}
+                    "find"
+                )
+            ])
+            ui.section({
+                ui.section.position() => point(8.0, 52.0)
+                ui.section.size() => size(112.0, 18.0)
+                ui.section.tag() => "value"
+                ui.section.capture() => ui.capture({ui.event.click()})
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(112.0, 18.0)
+                    ui.rect.style() => ui.style.card()
+                })
+                ui.text(
+                    {ui.text.position() => point(4.0, 3.0), ui.text.style() => ui.doc.style.body()}
+                    "value"
+                )
+                ui.section({
+                    ui.section.position() => point(98.0, 4.0)
+                    ui.section.size() => size(10.0, 10.0)
+                    ui.section.tag() => "mark"
+                }, [
+                    ui.rect({
+                        ui.rect.position() => point(0.0, 0.0)
+                        ui.rect.size() => size(10.0, 10.0)
+                        ui.rect.style() => ui.style.selected()
+                    })
+                ])
+            ])
+            ui.section({
+                ui.section.position() => point(8.0, 74.0)
+                ui.section.size() => size(84.0, 18.0)
+                ui.section.tag() => "view"
+                ui.section.capture() => ui.capture({ui.event.click()})
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(84.0, 18.0)
+                    ui.rect.style() => ui.style.card()
+                })
+                ui.text(
+                    {ui.text.position() => point(4.0, 3.0), ui.text.style() => ui.doc.style.body()}
+                    "view"
+                )
+            ])
+            ui.section({
+                ui.section.position() => point(8.0, 96.0)
+                ui.section.size() => size(60.0, 18.0)
+                ui.section.tag() => "ghost"
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(60.0, 18.0)
+                    ui.rect.style() => ui.style.card()
+                })
+                ui.text(
+                    {ui.text.position() => point(4.0, 3.0), ui.text.style() => ui.doc.style.body()}
+                    "ghost"
+                )
+            ])
+            ui.section({
+                ui.section.position() => point(40.0, 96.0)
+                ui.section.size() => size(60.0, 18.0)
+                ui.section.tag() => "overlay"
+                ui.section.capture() => ui.capture({ui.event.click()})
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(60.0, 18.0)
+                    ui.rect.style() => ui.style.card()
+                })
+                ui.text(
+                    {ui.text.position() => point(4.0, 3.0), ui.text.style() => ui.doc.style.body()}
+                    "overlay"
+                )
+            ])
+        ])
+    end
+
+    ui.view.handle(morph, event)::
+        try
+            event = ui.event.click(_, "select")
+        then
+            ui.screen.of(s, morph)
+            db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
+        or
+            event = ui.event.click(_, "browse")
+        then
+            ui.screen.of(s, morph)
+            db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.browse()))
+        else
+            ok()
+        end
+    end
+)
+
+fixture.doc(
+    db.id("47eb7c2b-d71b-4013-9360-10fb6084761a")
+    db.doc([
+        text.para([
+            "Read "
+            text.link(fixture.card(), ["the card"])
+            " or "
+            text.link("route.md", ["the plain link"])
+            "."
+        ])
+    ])
+    db.label("Fixture Doc")
+)
+
+fixture.repl.session(
+    db.id("51446639-b2b4-4d55-978f-49a4bd9ba1ea")
+    db.doc("the route corpus's REPL session with one transcript entry")
+    db.schema(repl.session())
+    repl.session.input("")
+    repl.session.caret(0)
+    repl.session.anchor(0)
+    repl.session.env({})
+    repl.session.seq(1)
+)
+
+fixture.repl.entry(
+    db.id("4c8467c6-3ed2-4c42-a2d7-91f3fe249870")
+    db.doc("the route corpus's one REPL transcript row")
+    db.schema(repl.entry())
+    repl.entry.session(fixture.repl.session())
+    repl.entry.seq(1)
+    repl.entry.kind(repl.entry.input())
+    repl.entry.value("x")
+)
+
+fixture.morph.link(
+    db.id("e7ff9f09-fa73-4a4c-a4b0-60cfb0521e7f")
+    db.doc("the route corpus's command button link, rendered through db.command")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(fixture.board.route())
+    ui.morph.value(ui.screen.navigate(fixture.board.route(), {}))
+    db.label("fixture link")
+)
+
+fixture.morph.doc(
+    db.id("1f808b33-8e89-48b2-849a-fc9776645963")
+    db.doc("the route corpus's link-bearing doc morph, rendered through db.doc.view")
+    db.schema(ui.morph())
+    ui.morph.view(db.doc.view())
+    ui.morph.position(point(24.0, 60.0))
+    ui.morph.size(size(232.0, 100.0))
+    ui.morph.parent(fixture.board.route())
+    ui.morph.value(fixture.doc())
+)
+
+fixture.morph.card(
+    db.id("dfa8d37f-8f9a-4ec7-8f51-bf7a7b344384")
+    db.doc("the route corpus's tagged capturing card morph")
+    db.schema(ui.morph())
+    ui.morph.view(fixture.card())
+    ui.morph.position(point(300.0, 24.0))
+    ui.morph.size(size(96.0, 40.0))
+    ui.morph.parent(fixture.board.route())
+    ui.morph.value("route card")
+)
+
+fixture.morph.pane(
+    db.id("35360158-914b-4f3a-86d4-9fa3b876bbf7")
+    db.doc("the route corpus's chrome pane morph")
+    db.schema(ui.morph())
+    ui.morph.view(fixture.pane())
+    ui.morph.position(point(300.0, 60.0))
+    ui.morph.size(size(136.0, 208.0))
+    ui.morph.parent(fixture.board.route())
+    ui.morph.value("pane")
+)
+
+fixture.morph.repl(
+    db.id("25535871-5988-4e22-a75b-f2322f16a401")
+    db.doc("the route corpus's REPL session morph")
+    db.schema(ui.morph())
+    ui.morph.view(repl.session())
+    ui.morph.position(point(24.0, 180.0))
+    ui.morph.size(size(288.0, 144.0))
+    ui.morph.parent(fixture.board.route())
+    ui.morph.value(fixture.repl.session())
+)

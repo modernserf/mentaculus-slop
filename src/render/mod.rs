@@ -6637,9 +6637,11 @@ mod tests {
 mod route_publication {
     use super::scene::{Event, EventKind, Message};
     use super::{Compositor, Id, Point};
-    use crate::glossary::template_machine;
+    use crate::glossary::{fixture_machine, template_machine};
     use crate::interp::machine::Machine;
-    use crate::runtime::{Applied, apply_first, demo_entities, id, one_attr, render_isolated};
+    use crate::runtime::{
+        Applied, apply_first, demo_entities, fixture_entities, id, one_attr, render_isolated,
+    };
     use crate::value::Value;
 
     fn head(m: &Machine, name: &str) -> uuid::Uuid {
@@ -7085,7 +7087,7 @@ mod route_publication {
     /// The stress trees: one per rule facet, over synthetic geometry.
     #[test]
     fn synthetic_trees_conform() {
-        let mut m = template_machine();
+        let mut m = fixture_machine();
         let clause = route_clause(&m);
         let corpus = synthetic_route_corpus(&m);
         let (_, counts) = crate::perf::count::record(|| {
@@ -7126,7 +7128,7 @@ mod route_publication {
     #[test]
     #[ignore = "perf probe, not an assertion; run with --ignored"]
     fn bench_route_sweep() {
-        let mut m = template_machine();
+        let mut m = fixture_machine();
         let clause = route_clause(&m);
         let corpus = synthetic_route_corpus(&m);
         let t_all = std::time::Instant::now();
@@ -7597,7 +7599,7 @@ mod route_publication {
     /// driver's frames carry (ADR-0054 decision 6).
     #[test]
     fn wave2_assembled_conforms() {
-        let mut m = template_machine();
+        let mut m = fixture_machine();
         let board = section(
             &m,
             (0.0, 0.0),
