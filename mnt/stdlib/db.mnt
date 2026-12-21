@@ -6425,7 +6425,7 @@ db.query(
         try
             ui.screen.of(scr, morph)
         then
-            option(picked, [v]:: db.datom(ui.screen.selected(scr, v)) end)
+            picked = ok([v for db.datom(ui.screen.selected(scr, v))])
         else
             picked = fail()
         end
@@ -6897,11 +6897,13 @@ db.query.row_sections(
             text.code("ui.doc.style.body")
             "'s line height), each labeled by "
             text.code("db.query.label_of")
-            " -- the row equaling the selection (picked is the "
+            " -- the row equaling the selection (picked is an "
             text.code("ok")
-            " reading of the screen's "
+            " list of the screen's card-many "
             text.link(ui.screen.selected())
-            ", "
+            " values, or the legacy one-value "
+            text.code("ok(value)")
+            " reading; "
             text.code("fail()")
             " when nothing is selected) draws the "
             text.link(ui.style.selected())
@@ -6924,6 +6926,20 @@ db.query.row_sections(
             )
             try
                 picked = ok(r)
+            then
+                highlighted = ok()
+            or
+                picked = ok(selected_rows)
+                box(selected_rows, lhead, _)
+                lhead = list
+                list.member(r, selected_rows)
+            then
+                highlighted = ok()
+            else
+                highlighted = fail()
+            end
+            try
+                highlighted = ok()
             then
                 list.append(
                     kids

@@ -3773,9 +3773,10 @@ splat.param(
         // controls, and palette test attrs move the measured envelope to
         // ~113.1k; ADR-0265/0266/0267 add the group undo, span, burst-helper,
         // and editor-grouping tests, moving it to ~134k. The budget carries
-        // ~15% headroom.
+        // ADR-0313/0314/0315 add the selection-set and marquee test attrs,
+        // moving it to ~163k; the budget carries headroom.
         assert!(
-            counts.solver_steps <= 160_000,
+            counts.solver_steps <= 175_000,
             "the glossary test attrs exceeded their step budget: {counts:?}"
         );
         assert!(!outcomes.is_empty(), "the glossary carries no test attrs");

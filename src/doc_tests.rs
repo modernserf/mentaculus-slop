@@ -1409,11 +1409,14 @@ fn glossary_entry_count() {
     // bitmap.scroll.clamped, and repl.session.tail; ADR-0303/0304 promoted
     // the editable entity table to db.entity.* (including db.entity.style.*
     // and db.entity.fixture) and retired the old source view and
-    // db.entity.editor.* vocabulary. Update this pin deliberately with any
-    // vocabulary growth.
+    // db.entity.editor.* vocabulary; ADR-0313/0314 added the selection set
+    // command family (ui.screen.select.clear/moves/set/toggle), the portable
+    // ui.selection schema/bounds/close/morph/move/spawn/view/view.set
+    // vocabulary, and ui.screen.mode.marquee. Update this pin deliberately
+    // with any vocabulary growth.
     assert_eq!(
         entries.len(),
-        983,
+        996,
         "glossary entry count changed; update this test deliberately"
     );
 }

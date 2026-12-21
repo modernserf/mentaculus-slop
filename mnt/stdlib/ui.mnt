@@ -2281,14 +2281,14 @@ ui.event.scrolled(
     db.shape([point()])
 )
 
-// Refs: adr/0010-ui-protocol.md (ADR-0010); adr/0052-capture-set-event-vocabulary.md (ADR-0052)
+// Refs: adr/0010-ui-protocol.md (ADR-0010); adr/0052-capture-set-event-vocabulary.md (ADR-0052); adr/0314-marquee-mode-and-shift.md (ADR-0314)
 ui.event.selected(
     db.id("01a1f5ca-5298-7423-9ae4-8836ada77d96")
     db.doc([
         text.para([
-            "The pure-local select gesture's commit: one semantic event on release carrying the selection's top-left corner and size"
-            ". Vocabulary pinned by"
-            "; the browser-side gesture machinery is follow-up work."
+            "The pure-local select gesture's commit: one semantic event on release carrying the selection band's top-left corner and size in root coordinates, rounded to whole logical pixels. Its customer is the marquee tool's band commit (ADR-0314): in marquee mode the board plane captures the kind, the compositor paints the band provisionally and emits one selected event on release, and the driver expands the band through the assembled frame walk (half-open frame intersection) into one "
+            text.link(ui.screen.select.set())
+            " replace or shift-extend commit. The event is machinery's; no view handler receives it."
         ])
     ])
     db.schema(ui.event())
@@ -7232,11 +7232,15 @@ ui.morph.close_batch(
         text.para([
             "The shared morph close walk: "
             text.code("ui.morph.close_batch(batch, morph)")
-            " binds batch to the retraction of every datom on the morph (its five required attrs and all extra data; db.id is not a datom) plus, when the morph is the presenting screen's selection, the "
+            " binds batch to the retraction of every datom on the morph (its five required attrs and all extra data; db.id is not a datom) plus, for every presenting screen that names the morph in its card-many "
             text.link(ui.screen.selected())
-            " retraction. The presenting screen resolves through the outward walk "
+            " set, that membership's retraction (other selected members stay selected). The presenting screen resolves through the outward walk "
             text.link(ui.morph.presenting())
-            " (first-found, ADR-0133/ADR-0202), so a sub-board-parented morph's close still reaches the screen through its embed chain; a morph on no presented plane closes without touching selection. The shape "
+            " (first-found, ADR-0133/ADR-0202), so a sub-board-parented morph's close still reaches the screen through its embed chain; a morph on no presented plane closes without touching selection. When the morph presents a portable "
+            text.link(ui.selection())
+            " snapshot (its value names a selection entity), the snapshot's schema marker and "
+            text.link(ui.selection.morph())
+            " membership datoms retract with it -- owning the snapshot's liveness by close discipline (ADR-0313). The shape "
             text.code("demo.morph.close")
             " established, standardized for "
             text.link(ui.picker.run())
@@ -7248,18 +7252,27 @@ ui.morph.close_batch(
     [batch, morph]::
         kills = [[db.op.retract(), morph, A, V] for db.datom(morph, A, V)]
         try
+            db.datom(ui.morph.value(morph, vbox))
+            box(vbox, sel, [])
+            db.datom(ui.selection.morph(sel, _member))
+        then
+            snapshot = [[db.op.retract(), sel, A, V] for db.datom(sel, A, V)]
+            selection_kills = snapshot
+        else
+            selection_kills = []
+        end
+        try
             list.first([s, _off], [[s, off] for ui.morph.presenting(s, off, morph, [])])
         then
-            try
-                db.datom(ui.screen.selected(s, morph))
-            then
-                list.append(batch, kills, [[db.op.retract(), s, ui.screen.selected(), morph]])
-            else
-                batch = kills
-            end
+            member_kills = [
+                [db.op.retract(), s, ui.screen.selected(), morph]
+                for
+                    db.datom(ui.screen.selected(s, morph))
+            ]
         else
-            batch = kills
+            member_kills = []
         end
+        list.append(batch, kills, @list.append(selection_kills, member_kills))
     end
 
     // lint:allow splat-idiom
@@ -7288,6 +7301,11 @@ ui.morph.close_batch(
         ui.morph.close_batch(batch2, m)
         test.fail(list.member([db.op.retract(), s, ui.screen.selected(), m], batch2))
         list.length(6, batch2)
+        // card-many: closing one member keeps the other selected members
+        db.transact(_, [[s, ui.screen.selected(), m]])
+        ui.morph.close_batch(batch3, m)
+        test.ok(list.member([db.op.retract(), s, ui.screen.selected(), m], batch3))
+        test.fail(list.member([db.op.retract(), s, ui.screen.selected(), other], batch3))
     end
 )
 
@@ -7384,16 +7402,7 @@ ui.morph.create(
         try
             db.datom(ui.screen.board(parent, _))
         then
-            try
-                db.datom(ui.screen.selected(parent, previous))
-            then
-                selection = [
-                    [db.op.retract(), parent, ui.screen.selected(), previous]
-                    [db.op.assert(), parent, ui.screen.selected(), new]
-                ]
-            else
-                selection = [[db.op.assert(), parent, ui.screen.selected(), new]]
-            end
+            selection = @ui.screen.select.moves(parent, [new])
             list.append(batch, created, selection)
         else
             batch = created
@@ -7426,7 +7435,7 @@ ui.morph.create(
         test.ok(db.datom(ui.morph.position(n, point(30.0, 20.0))))
         test.ok(db.datom(ui.morph.size(n, size(80.0, 14.0))))
         test.ok(db.datom(bitmap.scale(n, 4)))
-        // the screen bookkeeping: the selection moved, the mode untouched
+        // the screen bookkeeping: the selection replaced, the mode untouched
         test.ok(db.datom(ui.screen.selected(s, n)))
         test.fail(db.datom(ui.screen.selected(s, old)))
         test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
@@ -9020,21 +9029,7 @@ ui.picker.mount(
             scroll_moves = []
         end
         list.append(all, with_config, scroll_moves)
-        try
-            db.datom(ui.screen.selected(screen, old))
-        then
-            list.append(
-                sel_moves
-                all
-                [
-                    [db.op.retract(), screen, ui.screen.selected(), old]
-                    [db.op.assert(), screen, ui.screen.selected(), picker]
-                ]
-            )
-        else
-            list.append(sel_moves, all, [[db.op.assert(), screen, ui.screen.selected(), picker]])
-        end
-        batch = sel_moves
+        list.append(batch, all, @ui.screen.select.moves(screen, [picker]))
     end
 
     // lint:allow splat-idiom
@@ -12034,13 +12029,15 @@ ui.screen.mode(
     db.id("01a2400a-0000-7000-8000-0000000000a1")
     db.doc([
         text.para([
-            "The screen's board-layer interaction tool (ADR-0251): which posture the presented board's morphs are in. The value is one of the two mode boxes, "
+            "The screen's board-layer interaction tool (ADR-0251, ADR-0314): which posture the presented board's morphs are in. The value is one of the three mode boxes, "
             text.code("ui.screen.mode.browse()")
-            " or "
+            ", "
             text.code("ui.screen.mode.select()")
+            ", or "
+            text.code("ui.screen.mode.marquee()")
             ", written by "
             text.code("ui.screen.mode.set")
-            ". Screen-parented chrome is always windowed and unaffected by the mode; the mode narrows to the board tool. Browse: board morphs are view-interactive under the standing rules -- buttons fire, fields take the caret. Select: board morphs gain the windowed posture (bar, gapped ring, machinery select/move/resize) while their views stay interactive, and the display machinery implements it -- views never read the mode."
+            ". Screen-parented chrome is always windowed and unaffected by the mode; the mode narrows to the board tool. Browse: board morphs are view-interactive under the standing rules -- buttons fire, fields take the caret. Select and marquee share the windowed posture (bar, gapped ring, machinery select/move/resize) while views stay interactive; they differ only in what a press on empty plane does: select pans the plane, marquee begins a selection band (the display machinery implements both -- views never read the mode)."
         ])
         text.para([
             "Absent is browse -- the ordinary-signal convention, so a session predating the attr boots unchanged. Database state, not display state: the mode survives reload, replays to every window through the ordinary message log, and rides the same undo story as every command."
@@ -12062,6 +12059,23 @@ ui.screen.mode.browse(
             " -- absent reads as this box). Board morphs stay view-interactive and carry no window chrome; screen chrome is windowed regardless. The palette's mode row executes "
             text.code("ui.screen.mode.set")
             " with it."
+        ])
+    ])
+    db.schema(value())
+)
+
+// Refs: adr/0314-marquee-mode-and-shift.md (ADR-0314)
+ui.screen.mode.marquee(
+    db.id("2fa0b829-f830-410f-a6bf-abf22959cb1c")
+    db.doc([
+        text.para([
+            "The marquee mode (the board tool's third value, ADR-0314): the same windowed posture and select arms as "
+            text.link(ui.screen.mode.select())
+            ", except a press on empty board plane begins a rubber-band selection instead of panning. The band's release commits "
+            text.link(ui.event.selected())
+            " (machinery-expanded through the assembled frame walk to a replace or shift-extend selection commit); wheel panning remains. The palette's marquee row executes "
+            text.code("ui.screen.mode.set")
+            " with it; the spring chord still rents select only and leaves a hand-set marquee untouched."
         ])
     ])
     db.schema(value())
@@ -12536,49 +12550,43 @@ ui.screen.presenting(
 )
 
 // Refs: adr/0059-typed-commands.md (ADR-0059); adr/0060-stored-queries.md (ADR-0060)
+// Refs: adr/0313-selection-sets-and-commands.md (ADR-0313); adr/0059-typed-commands.md (ADR-0059); adr/0060-stored-queries.md (ADR-0060)
 ui.screen.select(
     db.id("01a2332a-bfea-73fc-ada6-0e678d6fc129")
     db.doc([
         text.para([
             "Select: the standard selection command -- "
             text.code("ui.screen.select(screen, picked)")
-            " writes the picked value to the screen's "
-            text.code("ui.screen.selected")
-            " completes for subject-open spellings). The subject-plus-payload shape: the subject is the presenting screen (the slot "
+            " replaces the screen's card-many "
+            text.link(ui.screen.selected())
+            " set with the single value picked. The subject-plus-payload shape: the subject is the presenting screen (the slot "
             text.code("ui.view.complete")
             " completes for subject-open spellings), the payload the picked value -- a "
             text.code("db.query")
-            " row, a shape card, whatever the selecting view's gesture named. The cardinality-one discipline rides the batch: the retract carried, unchanged values writing nothing (the "
-            text.code("ui.screen.navigate")
-            " no-op suppression), one command, one transaction."
+            " row, a shape card, whatever the selecting view's gesture named. The batch delegates to "
+            text.link(ui.screen.select.moves())
+            ": every current member not wanted retracts, every wanted member not current asserts, an unchanged set writes nothing (the no-op suppression), one command, one transaction. The namespace root also groups the selection-set command members "
+            text.link(ui.screen.select.set())
+            ", "
+            text.link(ui.screen.select.toggle())
+            ", and "
+            text.link(ui.screen.select.clear())
+            "."
         ])
     ])
     db.schema(db.command())
+    db.schema(db.namespace())
     db.shape([ui.screen(), value()])
 
     db.command.batch(batch, scr, picked)::
-        try
-            db.datom(ui.screen.selected(scr, old))
-        then
-            try
-                old = picked
-            then
-                batch = []
-            else
-                batch = [
-                    [db.op.retract(), scr, ui.screen.selected(), old]
-                    [db.op.assert(), scr, ui.screen.selected(), picked]
-                ]
-            end
-        else
-            batch = [[db.op.assert(), scr, ui.screen.selected(), picked]]
-        end
+        ui.screen.select.moves(batch, scr, [picked])
     end
 
     test()::
         uuid.now(scr)
         uuid.now(a)
         uuid.now(b)
+        uuid.now(c)
         db.datom(db.command.batch(ui.screen.select(), clause))
         apply([batch, scr, a], clause)
         test.eq([[db.op.assert(), scr, ui.screen.selected(), a]], batch)
@@ -12597,6 +12605,200 @@ ui.screen.select(
         test.ok(db.datom(ui.screen.selected(scr, b)))
         db.datom(db.tx.command(tx, stamp))
         test.eq(ui.screen.select(scr, b), stamp)
+        // multi-selection: replace collapses the set; not-in-wanted retracts only
+        db.transact(_, [[scr, ui.screen.selected(), c]])
+        apply([batch4, scr, b], clause)
+        test.eq([[db.op.retract(), scr, ui.screen.selected(), c]], batch4)
+        apply([batch5, scr, c], clause)
+        // picked already a member: only the unwanted member retracts
+        test.eq([[db.op.retract(), scr, ui.screen.selected(), b]], batch5)
+    end
+)
+
+// Refs: adr/0313-selection-sets-and-commands.md (ADR-0313)
+ui.screen.select.clear(
+    db.id("56865cd9-c9bd-4a2d-92e4-6a530f515de1")
+    db.doc([
+        text.para([
+            "Clear the selection: "
+            text.code("ui.screen.select.clear(screen)")
+            " retracts every "
+            text.link(ui.screen.selected())
+            " datom on the screen -- the select-none command replace cannot spell. An already-empty set expands to the empty batch (no-op suppression); one command, one transaction."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen()])
+
+    db.command.batch(batch, scr)::
+        batch = [
+            [db.op.retract(), scr, ui.screen.selected(), old]
+            for
+                db.datom(ui.screen.selected(scr, old))
+        ]
+    end
+
+    test()::
+        uuid.now(scr)
+        uuid.now(a)
+        uuid.now(b)
+        db.datom(db.command.batch(ui.screen.select.clear(), clause))
+        apply([empty, scr], clause)
+        test.eq([], empty)
+        db.transact(_, [[scr, ui.screen.selected(), a], [scr, ui.screen.selected(), b]])
+        apply([batch, scr], clause)
+        test.ok(list.member([db.op.retract(), scr, ui.screen.selected(), a], batch))
+        test.ok(list.member([db.op.retract(), scr, ui.screen.selected(), b], batch))
+        list.length(2, batch)
+        db.command.execute(tx, ui.screen.select.clear(scr))
+        test.fail(db.datom(ui.screen.selected(scr, _)))
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(ui.screen.select.clear(scr), stamp)
+    end
+)
+
+// Refs: adr/0313-selection-sets-and-commands.md (ADR-0313)
+ui.screen.select.moves(
+    db.id("c45e6c3e-0877-4755-bccc-765184925f1b")
+    db.doc([
+        text.para([
+            "The selection set-replace expansion: "
+            text.code("ui.screen.select.moves(batch, screen, picks)")
+            " binds batch to the op-tagged diff that leaves the screen's "
+            text.link(ui.screen.selected())
+            " set equal to picks: every current member not in picks retracts, every unique pick not current asserts, retractions precede assertions, and an equal set yields the empty list (the shared no-op suppression). Picks are deduplicated in first-occurrence order; the helper is pure and shared by the replace commands and every writer's selection handoff (ADR-0313)."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [batch, scr, picks]::
+        retracts = [
+            [db.op.retract(), scr, ui.screen.selected(), old]
+            for
+                db.datom(ui.screen.selected(scr, old))
+                try list.member(old, picks) then fail() else ok() end
+        ]
+        list.length(np, picks)
+        asserts = [
+            [db.op.assert(), scr, ui.screen.selected(), picked]
+            for
+                range.to(i, 0, np)
+                list.at(picked, picks, i)
+                list.index(j, picked, picks)
+                j = i
+                try db.datom(ui.screen.selected(scr, picked)) then fail() else ok() end
+        ]
+        list.append(batch, retracts, asserts)
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        uuid.now(scr)
+        uuid.now(a)
+        uuid.now(b)
+        uuid.now(c)
+        test.eq([[db.op.assert(), scr, ui.screen.selected(), a]], @ui.screen.select.moves(scr, [a]))
+        test.eq(
+            [[db.op.assert(), scr, ui.screen.selected(), a]]
+            @ui.screen.select.moves(scr, [a, a])
+        )
+        db.transact(_, [[scr, ui.screen.selected(), a], [scr, ui.screen.selected(), b]])
+        test.eq(
+            [
+                [db.op.retract(), scr, ui.screen.selected(), a]
+                [db.op.retract(), scr, ui.screen.selected(), b]
+            ]
+            @ui.screen.select.moves(scr, [])
+        )
+        test.eq(
+            [[db.op.retract(), scr, ui.screen.selected(), b]]
+            @ui.screen.select.moves(scr, [a])
+        )
+        test.eq(
+            [
+                [db.op.retract(), scr, ui.screen.selected(), b]
+                [db.op.assert(), scr, ui.screen.selected(), c]
+            ]
+            @ui.screen.select.moves(scr, [a, c])
+        )
+        test.eq([], @ui.screen.select.moves(scr, [b, a]))
+    end
+)
+
+// Refs: adr/0313-selection-sets-and-commands.md (ADR-0313)
+ui.screen.select.set(
+    db.id("02407dfd-b32b-479c-9ab2-90118ad3f61c")
+    db.doc([
+        text.para([
+            "Set the selection: "
+            text.code("ui.screen.select.set(screen, picks)")
+            " replaces the screen's "
+            text.link(ui.screen.selected())
+            " set with the list picks through "
+            text.link(ui.screen.select.moves())
+            " -- the machinery marquee commit's multi-value writer and any caller naming a set at once. Duplicates collapse, retractions precede assertions, an equal set writes nothing, one command, one transaction."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), list.of(value())])
+
+    db.command.batch(batch, scr, picks)::
+        ui.screen.select.moves(batch, scr, picks)
+    end
+
+    test()::
+        uuid.now(scr)
+        uuid.now(a)
+        uuid.now(b)
+        db.command.execute(_, ui.screen.select.set(scr, [a, b]))
+        test.ok(db.datom(ui.screen.selected(scr, a)))
+        test.ok(db.datom(ui.screen.selected(scr, b)))
+        db.command.execute(_, ui.screen.select.set(scr, [b, b]))
+        test.fail(db.datom(ui.screen.selected(scr, a)))
+        test.ok(db.datom(ui.screen.selected(scr, b)))
+        db.command.execute(_, ui.screen.select.set(scr, []))
+        test.fail(db.datom(ui.screen.selected(scr, _)))
+    end
+)
+
+// Refs: adr/0313-selection-sets-and-commands.md (ADR-0313); adr/0314-marquee-mode-and-shift.md (ADR-0314)
+ui.screen.select.toggle(
+    db.id("614bd52d-0bc5-4961-bc04-46b5a94d719c")
+    db.doc([
+        text.para([
+            "Toggle a selection member: "
+            text.code("ui.screen.select.toggle(screen, picked)")
+            " retracts the picked value's "
+            text.link(ui.screen.selected())
+            " datom when present and asserts it when absent -- the shift modifier's commit on the chrome and body select arms (ADR-0314), and the command a toggle caller executes directly. One command, one transaction; absent membership is the ordinary signal, never a throw."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), value()])
+
+    db.command.batch(batch, scr, picked)::
+        try
+            db.datom(ui.screen.selected(scr, picked))
+        then
+            batch = [[db.op.retract(), scr, ui.screen.selected(), picked]]
+        else
+            batch = [[db.op.assert(), scr, ui.screen.selected(), picked]]
+        end
+    end
+
+    test()::
+        uuid.now(scr)
+        uuid.now(a)
+        uuid.now(b)
+        db.command.execute(_, ui.screen.select.toggle(scr, a))
+        test.ok(db.datom(ui.screen.selected(scr, a)))
+        db.command.execute(_, ui.screen.select.toggle(scr, b))
+        test.ok(db.datom(ui.screen.selected(scr, a)))
+        test.ok(db.datom(ui.screen.selected(scr, b)))
+        db.command.execute(_, ui.screen.select.toggle(scr, a))
+        test.fail(db.datom(ui.screen.selected(scr, a)))
+        test.ok(db.datom(ui.screen.selected(scr, b)))
     end
 )
 
@@ -12605,16 +12807,15 @@ ui.screen.selected(
     db.id("01a2332a-bfea-73fc-ada6-0e6607944283")
     db.doc([
         text.para([
-            "What the presentation has picked: the screen's current selection, written by "
-            text.code("ui.screen.select")
-            " and read as ordinary database state by views that display it -- the query view's row highlight, the inspector's pick line. Cross-morph communication through the database, never through display state: focus is a "
+            "What the presentation has picked: the screen's card-many selection set, written by the "
+            text.link(ui.screen.select())
+            " command family (replace / set / toggle / clear) and read as ordinary database state by views that display it -- the query view's row highlights, the inspector's selection tier. Each selected value is one datom; the set is unordered and deduplicates by datom identity; absent is the empty set (nothing selected). The value is whatever the selecting presentation put there -- usually a morph ref; a non-morph pick (a query row) shares the vocabulary and simply does not ring. Cross-morph communication through the database, never through display state: focus is a "
             text.code("SetFocus")
-            " mechanic no view can read, while the selection is a datom every view can). The value is whatever the selecting presentation put there -- usually a morph ref (the follow-up, which this vocabulary lands). Absent: nothing is selected."
+            " mechanic no view can read, while selection is a datom every view can read."
         ])
     ])
     db.schema(db.attr())
     db.attr.type(value())
-    db.constraint(db.constraint.one())
 )
 
 // Refs: adr/0100-screen-theme.md (ADR-0100); adr/0101-screenshot-setup.md (ADR-0101)
@@ -12913,6 +13114,10 @@ ui.screen.spring.hold(
     db.command.batch(batch, scr)::
         try
             db.datom(ui.screen.mode(scr, ui.screen.mode.select()))
+        then
+            batch = []
+        or
+            db.datom(ui.screen.mode(scr, ui.screen.mode.marquee()))
         then
             batch = []
         or
@@ -13503,6 +13708,451 @@ ui.section.theme(
 )
 
 // Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
+// Refs: adr/0313-selection-sets-and-commands.md (ADR-0313)
+ui.selection(
+    db.id("2c446378-021d-459b-a2b2-394ff6a99a0d")
+    db.doc([
+        text.para([
+            "The portable selection snapshot: a punned schema, default view, and namespace entity minted only by the tear-off gesture (ADR-0313) -- a copy of the screen's current selection membership, owned by the morph presenting it and dying by close discipline ("
+            text.link(ui.morph.close_batch())
+            "). Its card-many "
+            text.link(ui.selection.morph())
+            " datoms name the member morphs; it carries no position, size, or parent (members keep their own parents -- the selection is a value grouping, not a container). Never live screen state: the screen's "
+            text.link(ui.screen.selected())
+            " set stays card-many datoms, and this entity exists only as the value of a torn-off morph."
+        ])
+        text.para([
+            "As its own default view: a full-bleed "
+            text.link(ui.style.card())
+            " with one 14-logical-pixel body row per membership datom in EAVT order, each row the member morph's "
+            text.code("ui.morph.value")
+            " in "
+            text.code("string.render")
+            " canonical form (a missing value reads \"?\"). It captures nothing. A non-selection value or a selection with no members degrades to the empty card -- the standard-view posture, never a render throw. "
+            text.link(ui.selection.spawn())
+            " is the tear-off writer; "
+            text.link(ui.selection.bounds())
+            " is the shared derived-geometry walk."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema(ui.view())
+    db.schema(db.namespace())
+    ui.view.of(ui.selection())
+
+    ui.view.render(tree, morph)::
+        db.datom(ui.morph.size(morph, size(w, h)))
+        try
+            db.datom(ui.morph.value(morph, vbox))
+            box(vbox, sel, [])
+            db.datom(ui.selection.morph(sel, _any))
+        then
+            members = [m for db.datom(ui.selection.morph(sel, m))]
+            list.length(nm, members)
+            rows = [
+                ui.text(
+                    {
+                        ui.text.position() => point(4.0, 4.0 + 14.0 * i)
+                        ui.text.style() => ui.doc.style.body()
+                    }
+                    label
+                )
+                for
+                    range.to(i, 0, nm)
+                    list.at(m, members, i)
+                    try
+                        db.datom(ui.morph.value(m, mv))
+                        string.render(label, mv)
+                    then
+                        ok()
+                    else
+                        label = "?"
+                    end
+            ]
+            card = ui.rect({
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => ui.style.card()
+            })
+            list.append(kids, [card], rows)
+            tree = ui.section(
+                {ui.section.position() => point(0.0, 0.0), ui.section.size() => size(w, h)}
+                kids
+            )
+        else
+            tree = ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, h)
+                    ui.rect.style() => ui.style.card()
+                })
+            ])
+        end
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        test.screen(s, b, 280.0, 140.0)
+        uuid.now(sel)
+        test.morph(m1, "alpha", value(), point(0.0, 0.0), size(10.0, 10.0), b)
+        test.morph(m2, 7, value(), point(20.0, 0.0), size(10.0, 10.0), b)
+        db.transact(
+            _
+            [
+                [sel, db.schema(), ui.selection()]
+                [sel, ui.selection.morph(), m1]
+                [sel, ui.selection.morph(), m2]
+            ]
+        )
+        test.morph(card_m, sel, ui.selection(), point(0.0, 0.0), size(120.0, 60.0), b)
+        db.datom(ui.view.render(ui.selection(), rclause))
+        apply([tree, card_m], rclause)
+        ui.section(props, kids) = tree
+        test.fail(map.get(ok(_), props, ui.section.capture()))
+        list.length(3, kids)
+        kids = [_bg, t1, t2]
+        ui.text(_, "\"alpha\"") = t1
+        ui.text(_, "7") = t2
+        // a value that is not a selection entity degrades to the empty card
+        uuid.now(nosel)
+        test.morph(other_m, nosel, ui.selection(), point(0.0, 0.0), size(120.0, 60.0), b)
+        apply([empty_tree, other_m], rclause)
+        ui.section(_, ekids) = empty_tree
+        list.length(1, ekids)
+    end
+)
+
+// Refs: adr/0313-selection-sets-and-commands.md (ADR-0313); adr/0315-fan-out-and-inspector-tier.md (ADR-0315)
+ui.selection.bounds(
+    db.id("7014c047-504d-40b8-aa67-815180ab96c8")
+    db.doc([
+        text.para([
+            "The shared pure bounds walk: "
+            text.code("ui.selection.bounds(out, screen)")
+            " reads the screen's "
+            text.link(ui.screen.selected())
+            " set, keeps the values that carry a morph's "
+            text.link(ui.morph.parent())
+            ", "
+            text.link(ui.morph.position())
+            ", and "
+            text.link(ui.morph.size())
+            ", and binds out to "
+            text.code("[point(min_x, min_y), size(max_x - min_x, max_y - min_y)]")
+            " -- the bounding box over the selected morph frames in their stored parent-relative coordinates (mixing board and screen members is deliberate: a uniform move delta applies verbatim, and paint/handler/inspector share this one walk; no box is stored). Non-morph or damaged members are skipped; no morph member fails (absence, the tier's floor)."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [out, screen]::
+        pts = [
+            [x, y, x + w, y + h]
+            for
+                db.datom(ui.screen.selected(screen, m))
+                db.datom(ui.morph.parent(m, _))
+                db.datom(ui.morph.position(m, point(x, y)))
+                db.datom(ui.morph.size(m, size(w, h)))
+        ]
+        xs = @list.sort([x for list.member([x, _, _, _], pts)])
+        ys = @list.sort([y for list.member([_, y, _, _], pts)])
+        rts = @list.sort([x2 for list.member([_, _, x2, _], pts)])
+        bts = @list.sort([y2 for list.member([_, _, _, y2], pts)])
+        minx = @list.first(xs)
+        miny = @list.first(ys)
+        maxx = @list.first(@list.reverse(rts))
+        maxy = @list.first(@list.reverse(bts))
+        out = [point(minx, miny), size(maxx - minx, maxy - miny)]
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        test.screen(s, board, 280.0, 140.0)
+        test.morph(a, "a", value(), point(10.0, 20.0), size(30.0, 40.0), board)
+        test.morph(b, "b", value(), point(5.0, 50.0), size(100.0, 10.0), board)
+        test.morph(c, "c", value(), point(60.0, 0.0), size(20.0, 20.0), board)
+        db.transact(
+            _
+            [
+                [s, ui.screen.selected(), a]
+                [s, ui.screen.selected(), b]
+                [s, ui.screen.selected(), "not a morph"]
+            ]
+        )
+        test.eq([point(5.0, 20.0), size(100.0, 40.0)], @ui.selection.bounds(s))
+        db.retract(_, [[s, ui.screen.selected(), "not a morph"]])
+        test.eq([point(5.0, 20.0), size(100.0, 40.0)], @ui.selection.bounds(s))
+        db.retract(_, [[s, ui.screen.selected(), b]])
+        test.eq([point(10.0, 20.0), size(30.0, 40.0)], @ui.selection.bounds(s))
+        db.retract(_, [[s, ui.screen.selected(), a]])
+        db.transact(_, [[s, ui.screen.selected(), "not a morph"]])
+        test.fail(ui.selection.bounds(_x, s))
+    end
+)
+
+// Refs: adr/0313-selection-sets-and-commands.md (ADR-0313); adr/0315-fan-out-and-inspector-tier.md (ADR-0315)
+ui.selection.close(
+    db.id("26c4798c-e951-48d8-adc9-daaa6a9c2343")
+    db.doc([
+        text.para([
+            "Close the selected morphs: "
+            text.code("ui.selection.close(screen)")
+            " folds "
+            text.link(ui.morph.close_batch())
+            " over every selected morph ref on the screen and commits the union in one transaction under the one stamp -- one undo unit. Non-morph selected values cannot be closed and stay selected; closing all selected leaves the empty set."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen()])
+
+    db.command.batch(batch, screen)::
+        ms = [m for db.datom(ui.screen.selected(screen, m)), db.datom(ui.morph.parent(m, _))]
+        batch = [e for list.member(m, ms), ui.morph.close_batch(b, m), list.member(e, b)]
+    end
+
+    test()::
+        test.screen(s, board, 280.0, 140.0)
+        test.morph(a, "a", value(), point(0.0, 0.0), size(10.0, 10.0), board)
+        test.morph(b, "b", value(), point(20.0, 0.0), size(10.0, 10.0), board)
+        db.transact(_, [[s, ui.screen.selected(), a], [s, ui.screen.selected(), b]])
+        db.command.execute(_, ui.selection.close(s))
+        test.fail(db.datom(ui.morph.value(a, _)))
+        test.fail(db.datom(ui.morph.value(b, _)))
+        test.fail(db.datom(ui.screen.selected(s, _)))
+    end
+)
+
+// Refs: adr/0313-selection-sets-and-commands.md (ADR-0313)
+ui.selection.morph(
+    db.id("e321fdd6-288a-430b-858e-5399a3292c5a")
+    db.doc([
+        text.para([
+            "A portable selection snapshot's membership: one "
+            text.code("ui.selection.morph()")
+            " datom per member morph ref on a "
+            text.link(ui.selection())
+            " entity. Card-many by design (no constraint-one): the EAVT log is the set. Members keep their own parents and geometry; the snapshot carries none of its own."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(ui.morph())
+)
+
+// Refs: adr/0313-selection-sets-and-commands.md (ADR-0313); adr/0315-fan-out-and-inspector-tier.md (ADR-0315)
+ui.selection.move(
+    db.id("89fc9acd-2619-4cda-a1e9-9923cf756737")
+    db.doc([
+        text.para([
+            "Move the selection: "
+            text.code("ui.selection.move(screen, anchor, point(nx, ny))")
+            " -- the move commit's co-member expansion. The delta is the anchor's new point minus its stored position; when the anchor is a member of the screen's selection, the same delta applies to every selected morph ref's stored "
+            text.link(ui.morph.position())
+            " (parent-agnostic: board and screen members share the delta verbatim), suppressing unchanged positions; when the anchor is not selected the head behaves exactly as "
+            text.link(ui.morph.place())
+            ". Retractions precede assertions; an unchanged batch is empty. One command, one transaction, the stamp recording the intent (this head for a selection move, ui.morph.place for a single-morph move) -- three heads, one move's spirit (ADR-0313/ADR-0315)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), ui.morph(), point()])
+
+    // lint:allow splat-idiom
+    db.command.batch(batch, screen, anchor, point(nx, ny))::
+        db.datom(ui.morph.position(anchor, point(ax, ay)))
+        dx = nx - ax
+        dy = ny - ay
+        try
+            db.datom(ui.screen.selected(screen, anchor))
+        then
+            ms = [m for db.datom(ui.screen.selected(screen, m)), db.datom(ui.morph.position(m, _))]
+            retracts = [
+                [db.op.retract(), m, ui.morph.position(), point(mx, my)]
+                for
+                    list.member(m, ms)
+                    db.datom(ui.morph.position(m, point(mx, my)))
+                    try
+                        db.datom(ui.morph.position(m, point(mx + dx, my + dy)))
+                    then
+                        fail()
+                    else
+                        ok()
+                    end
+            ]
+            asserts = [
+                [db.op.assert(), m, ui.morph.position(), point(mx + dx, my + dy)]
+                for
+                    list.member(m, ms)
+                    db.datom(ui.morph.position(m, point(mx, my)))
+                    try
+                        db.datom(ui.morph.position(m, point(mx + dx, my + dy)))
+                    then
+                        fail()
+                    else
+                        ok()
+                    end
+            ]
+            list.append(batch, retracts, asserts)
+        else
+            db.datom(db.command.batch(ui.morph.place(), clause))
+            apply([batch, anchor, point(nx, ny)], clause)
+        end
+    end
+
+    test()::
+        test.screen(s, board, 280.0, 140.0)
+        test.morph(a, "a", value(), point(10.0, 10.0), size(10.0, 10.0), board)
+        test.morph(b, "b", value(), point(40.0, 30.0), size(10.0, 10.0), board)
+        test.morph(c, "c", value(), point(100.0, 100.0), size(10.0, 10.0), board)
+        db.transact(_, [[s, ui.screen.selected(), a], [s, ui.screen.selected(), b]])
+        db.command.execute(_, ui.selection.move(s, a, point(20.0, 15.0)))
+        test.ok(db.datom(ui.morph.position(a, point(20.0, 15.0))))
+        test.ok(db.datom(ui.morph.position(b, point(50.0, 35.0))))
+        test.ok(db.datom(ui.morph.position(c, point(100.0, 100.0))))
+        // zero delta no-ops
+        db.datom(db.command.batch(ui.selection.move(), clause))
+        apply([noop, s, a, point(20.0, 15.0)], clause)
+        test.eq([], noop)
+        // unselected anchor places alone
+        db.command.execute(_, ui.selection.move(s, c, point(110.0, 90.0)))
+        test.ok(db.datom(ui.morph.position(c, point(110.0, 90.0))))
+        test.ok(db.datom(ui.morph.position(a, point(20.0, 15.0))))
+    end
+)
+
+// Refs: adr/0313-selection-sets-and-commands.md (ADR-0313)
+ui.selection.spawn(
+    db.id("088bdd42-4497-42b8-b46f-9022c89e7cd1")
+    db.doc([
+        text.para([
+            "The selection tear-off writer: "
+            text.code("ui.selection.spawn(morph, selection, members, parent, point, size)")
+            " is the portable snapshot's one minter (ADR-0313). It asserts the standard five morph attrs on the fresh morph with "
+            text.code("ui.morph.value")
+            " the fresh selection ref, asserts "
+            text.code("db.schema(selection, ui.selection())")
+            ", and asserts one "
+            text.link(ui.selection.morph())
+            " datom per member morph ref -- plain asserts on fresh ids, one stamped transaction. Both fresh ids are minted at the gesture by the tear machinery (the "
+            text.link(ui.morph.spawn())
+            " call-site rule); promotion by gesture, never by render."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([
+        ui.morph()
+        ui.selection()
+        list.of(ui.morph())
+        union(ui.board(), ui.screen(), ui.morph())
+        point()
+        size()
+    ])
+
+    db.command.batch(batch, morph, sel, members, parent, point(px, py), size(w, h))::
+        membership = [
+            [db.op.assert(), sel, ui.selection.morph(), member]
+            for
+                list.member(member, members)
+        ]
+        base = [
+            [db.op.assert(), morph, ui.morph.value(), sel]
+            [db.op.assert(), morph, ui.morph.view(), ui.selection()]
+            [db.op.assert(), morph, ui.morph.parent(), parent]
+            [db.op.assert(), morph, ui.morph.position(), point(px, py)]
+            [db.op.assert(), morph, ui.morph.size(), size(w, h)]
+            [db.op.assert(), sel, db.schema(), ui.selection()]
+        ]
+        list.append(batch, base, membership)
+    end
+
+    test()::
+        test.screen(s, board, 280.0, 140.0)
+        uuid.now(sel)
+        uuid.now(m)
+        test.morph(a, "a", value(), point(0.0, 0.0), size(10.0, 10.0), board)
+        test.morph(b, "b", value(), point(20.0, 0.0), size(10.0, 10.0), board)
+        db.command.execute(
+            tx
+            ui.selection.spawn(m, sel, [a, b], s, point(10.0, 20.0), size(80.0, 40.0))
+        )
+        test.ok(db.datom(ui.morph.value(m, sel)))
+        test.ok(db.datom(ui.morph.view(m, ui.selection())))
+        test.ok(db.datom(ui.morph.parent(m, s)))
+        test.ok(db.datom(ui.selection.morph(sel, a)))
+        test.ok(db.datom(ui.selection.morph(sel, b)))
+        test.ok(db.datom(db.schema(sel, ui.selection())))
+        db.datom(db.tx.command(tx, stamp))
+        test.eq(ui.selection.spawn(m, sel, [a, b], s, point(10.0, 20.0), size(80.0, 40.0)), stamp)
+    end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.selection.view(
+    db.id("4ed160e7-0477-4885-be58-1cd533d736c9")
+    db.doc(
+        [text.para(["Namespace node grouping the ui.selection.view.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+// Refs: adr/0313-selection-sets-and-commands.md (ADR-0313); adr/0315-fan-out-and-inspector-tier.md (ADR-0315)
+ui.selection.view.set(
+    db.id("f0296b33-de9f-45c8-adac-0fc6d6def5ae")
+    db.doc([
+        text.para([
+            "Re-point the selected morphs' views: "
+            text.code("ui.selection.view.set(screen, view)")
+            " -- the view-set fan-out. Every selected morph ref must fit chosen through "
+            text.link(ui.view.fits())
+            " against its value; a non-fitting member vetoes the whole command (no partial write). Each member whose view differs retracts/asserts "
+            text.link(ui.morph.view())
+            "; an unchanged set writes nothing (no-op suppression), one command, one transaction. Non-morph selected values are skipped."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.screen(), ui.view()])
+
+    // lint:allow splat-idiom
+    db.command.batch(batch, screen, view)::
+        ms = [m for db.datom(ui.screen.selected(screen, m)), db.datom(ui.morph.parent(m, _))]
+        list.first(_any_m, ms)
+        checks = [1 for list.member(m, ms), db.datom(ui.morph.value(m, v)), ui.view.fits(view, v)]
+        list.length(nc, checks)
+        list.length(nm, ms)
+        nc = nm
+        retracts = [
+            [db.op.retract(), m, ui.morph.view(), old]
+            for
+                list.member(m, ms)
+                db.datom(ui.morph.view(m, old))
+                try old = view then fail() else ok() end
+        ]
+        asserts = [
+            [db.op.assert(), m, ui.morph.view(), view]
+            for
+                list.member(m, ms)
+                db.datom(ui.morph.view(m, old))
+                try old = view then fail() else ok() end
+        ]
+        list.append(batch, retracts, asserts)
+    end
+
+    test()::
+        test.screen(s, board, 280.0, 140.0)
+        test.morph(a, "one", value(), point(0.0, 0.0), size(10.0, 10.0), board)
+        test.morph(b, "two", value(), point(20.0, 0.0), size(10.0, 10.0), board)
+        db.transact(_, [[s, ui.screen.selected(), a], [s, ui.screen.selected(), b]])
+        // fits both -> both re-point in one transaction
+        db.command.execute(_, ui.selection.view.set(s, value.editor()))
+        test.ok(db.datom(ui.morph.view(a, value.editor())))
+        test.ok(db.datom(ui.morph.view(b, value.editor())))
+        // a non-fitting view vetoes the whole command
+        test.fail(db.command.execute(_, ui.selection.view.set(s, db.query())))
+        test.ok(db.datom(ui.morph.view(a, value.editor())))
+    end
+)
+
 ui.slider(
     db.id("e314ff87-d0fe-44ad-9db8-15cf4c153151")
     db.doc([

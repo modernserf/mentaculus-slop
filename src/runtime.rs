@@ -171,6 +171,9 @@ pub fn load_vocabulary_sources(
         && id(m, "ui.screen.navigate").is_ok()
         && id(m, "db.command").is_ok()
         && id(m, "ui.screen.mode").is_ok()
+        && id(m, "ui.screen.mode.marquee").is_ok()
+        && id(m, "ui.screen.select.toggle").is_ok()
+        && id(m, "ui.selection").is_ok()
         && id(m, "ui.morph.place").is_ok()
         && id(m, "ui.view.palette").is_ok()
         && id(m, "ui.screen.spring.hold").is_ok()
@@ -1189,14 +1192,16 @@ impl Driver {
             .next()
             .is_some_and(|v| ref_of(&v) == ids.mode_select);
         // The selection names the tone upgrade in either mode (ADR-0250):
-        // screen chrome is windowed in browse too, so a selection standing
-        // there paints the selected chrome's bar and ring in the tone key.
-        let selected = m
+        // screen chrome is windowed in browse too, so a selected chrome's
+        // bar and ring paint in the tone key. Card-many (ADR-0313): every
+        // selected morph ref in the set rings; non-morph picks simply
+        // never match a morph.
+        let selected: std::collections::HashSet<uuid::Uuid> = m
             .checkout
             .attr_values(screen, ids.screen_selected)
             .into_iter()
-            .next()
-            .map(|v| ref_of(&v));
+            .map(|v| ref_of(&v))
+            .collect();
         // The hidden layers (ADR-0076): `ui.screen.hidden` — one datom per
         // hidden layer, absent = all visible (the ordinary-signal
         // convention). The machinery implements the hiding (the ADR-0070
@@ -1332,7 +1337,7 @@ impl Driver {
                     select_mode,
                     windowed: select_mode,
                     scroll_slack,
-                    selected,
+                    selected: &selected,
                     ancestors: vec![board_id],
                     path: vec![0],
                     offsets: &mut board_offsets,
@@ -1375,7 +1380,7 @@ impl Driver {
                 select_mode,
                 windowed: true,
                 scroll_slack,
-                selected,
+                selected: &selected,
                 ancestors: Vec::new(),
                 path: Vec::new(),
                 offsets: &mut board_offsets,
@@ -2601,7 +2606,7 @@ struct AssemblyCtx<'a> {
     windowed: bool,
     /// Whether the interactive scroll slack pads the planes (ADR-0258).
     scroll_slack: bool,
-    selected: Option<uuid::Uuid>,
+    selected: &'a std::collections::HashSet<uuid::Uuid>,
     /// The boards being presented above the current frame, current board
     /// last — an embed whose target is already on the chain cycles.
     ancestors: Vec<uuid::Uuid>,
@@ -3386,7 +3391,7 @@ fn assemble_morph_frame(
     // board morphs in select mode; for screen morphs the shadow already
     // sits before it.
     if windowed {
-        let tone = ctx.selected == Some(morph);
+        let tone = ctx.selected.contains(&morph);
         children.push(bar_section(m, ids, morph, tone)?);
         table.push_kind(Some(morph), false, EntryKind::Bar, None);
     }
@@ -3602,7 +3607,7 @@ fn assemble_morph_frame(
     // a machinery sibling immediately after, the same capture set, the same
     // pairing the compositor reads.
     if windowed {
-        let tone = ctx.selected == Some(morph);
+        let tone = ctx.selected.contains(&morph);
         match ring_section(m, ids, morph, tone) {
             Ok(ring) => {
                 children.push(ring);
@@ -3618,7 +3623,7 @@ fn assemble_morph_frame(
     // the right-edge strip for vertical, then the bottom-edge strip for
     // horizontal -- over the shadow L's bands whenever an armed section
     // overflows that axis.
-    let tone = ctx.selected == Some(morph);
+    let tone = ctx.selected.contains(&morph);
     if let Some(a) = armed.iter().find(|a| a.overflow_y) {
         if let Some(thumb) = scroll_thumb_section(
             ids,
@@ -4357,12 +4362,12 @@ pub fn spring_select(m: &mut Machine, on: bool) -> Result<usize, String> {
 /// click delivered after it) on every click of an already-selected morph.
 fn machinery_select(m: &mut Machine, ids: &Ids, morph: uuid::Uuid) -> Result<usize, String> {
     let screen = active_screen(m, ids)?;
-    let already = m
+    let current: Vec<Value> = m
         .checkout
         .attr_values(screen, ids.screen_selected)
         .into_iter()
-        .next()
-        .is_some_and(|v| ref_of(&v) == morph);
+        .collect();
+    let already = current.len() == 1 && ref_of(&current[0]) == morph;
     if already {
         return Ok(0);
     }
