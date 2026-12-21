@@ -343,6 +343,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0303 — Blessing the editable entity table as the standard `db.entity` view](adr/0303-the-blessed-entity-table.md)
 - [0304 — Retirement inventory, re-point sites, and test/golden migration for the entity table](adr/0304-retirement-and-repoint-inventory.md)
 - [0305 — Rewriting ADR-0082, affected-record amendments, docs, and backlog close](adr/0305-adr-0082-rewrite-and-doc-coherence.md)
+- [0309 — The route-corpus fixture roster — fixture real trees, the closed demo-tree exception, and the amendment record](adr/0309-the-route-corpus-fixture-roster.md)
 
 ## Backlog
 
