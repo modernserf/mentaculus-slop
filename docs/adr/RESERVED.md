@@ -79,3 +79,4 @@ reserve numbers.
 | 0280-0282 | morph-scroll | 2026-12-20 |
 | 0283-0288 | editable-entity-table | 2026-12-20 |
 | 0289-0293 | inspector-nav | 2026-12-20 |
+| 0296-0297 | mnt-test-fixtures | 2026-12-21 |
