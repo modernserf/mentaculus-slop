@@ -2657,7 +2657,10 @@ impl Compositor {
             }
         } else {
             for child in &section.children {
-                self.paint_section(fb, *child, pos, clip, scale, visited, restrict, pressed);
+                // The scroll translation is content space: child sections ride
+                // it exactly as the section's own draws and caret do, while
+                // the section's frame and clip stay fixed.
+                self.paint_section(fb, *child, content, clip, scale, visited, restrict, pressed);
             }
         }
         // ADR-0053 decision 4: the focused section's caret — position from
@@ -3282,6 +3285,97 @@ mod tests {
     }
 
     #[test]
+    fn scroll_translation_moves_child_sections_with_the_content() {
+        // ADR-0279/0281: a scrolling section translates its child sections by
+        // the authoritative offset (and any provisional wheel delta) beneath
+        // the fixed frame clip — the history view's row sections are children
+        // of its armed roster, so they must ride the content translation.
+        let (mut comp, _) = setup(20.0);
+        let scrolling = Some(Scroll {
+            offset: Point::new(0.0, 10.0),
+            extent: Size::new(20.0, 20.0),
+        });
+        comp.apply(&Message::UpsertSection(Section {
+            id: CARD,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec![],
+            children: vec![BADGE],
+            caret: None,
+            playhead: None,
+            step: None,
+            cycle: None,
+            tag: None,
+            pressed: None,
+            drag: false,
+            drag_size: None,
+            slider: None,
+            scroll: scrolling,
+        }));
+        comp.apply(&Message::UpsertSection(Section {
+            id: BADGE,
+            position: Point::new(0.0, 10.0),
+            size: Size::new(20.0, 10.0),
+            capture: vec![],
+            children: vec![],
+            caret: None,
+            playhead: None,
+            step: None,
+            cycle: None,
+            tag: None,
+            pressed: None,
+            drag: false,
+            drag_size: None,
+            slider: None,
+            scroll: None,
+        }));
+        comp.apply(&Message::Draw {
+            section: BADGE,
+            ops: vec![rect_op(10, 0.0, 0.0, 20.0, 10.0)],
+        });
+        let fb = comp.paint(Size::new(20.0, 20.0), 1);
+        assert_eq!(
+            fb.pixel(0, 5),
+            Some([255, 0, 0, 255]),
+            "the child section rides the authoritative offset up into the frame"
+        );
+        assert_ne!(
+            fb.pixel(0, 15),
+            Some([255, 0, 0, 255]),
+            "the child vacates its untranslated band (no blank top)"
+        );
+
+        // The provisional wheel delta translates child sections the same way.
+        comp.apply(&Message::UpsertSection(Section {
+            id: CARD,
+            position: Point::new(0.0, 0.0),
+            size: Size::new(20.0, 20.0),
+            capture: vec![],
+            children: vec![BADGE],
+            caret: None,
+            playhead: None,
+            step: None,
+            cycle: None,
+            tag: None,
+            pressed: None,
+            drag: false,
+            drag_size: None,
+            slider: None,
+            scroll: Some(Scroll {
+                offset: Point::new(0.0, 0.0),
+                extent: Size::new(20.0, 20.0),
+            }),
+        }));
+        comp.set_gesture_scroll(CARD, Point::new(0.0, -10.0));
+        let fb = comp.paint(Size::new(20.0, 20.0), 1);
+        assert_eq!(
+            fb.pixel(0, 5),
+            Some([255, 0, 0, 255]),
+            "provisional scroll translates the child section too"
+        );
+    }
+
+    #[test]
     fn gesture_pan_paints_translated_but_routes_authoritative() {
         let (mut comp, _) = setup(20.0);
         comp.apply(&Message::UpsertSection(Section {
@@ -3589,6 +3683,7 @@ mod tests {
             drag: false,
             drag_size: None,
             slider: None,
+            scroll: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: 2,
@@ -3608,6 +3703,7 @@ mod tests {
             drag: true,
             drag_size: None,
             slider: None,
+            scroll: None,
         }));
         comp.pointer_down(Point::new(20.0, 20.0));
         comp.pointer_up(Point::new(20.0, 20.0));

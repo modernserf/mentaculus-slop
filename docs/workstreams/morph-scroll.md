@@ -58,4 +58,4 @@ All arithmetic and rejected alternatives are in [ADR-0279](../adr/0279-the-morph
 - `docs/backlog/18125cab0e0a-inner-scrolling-experience.md` — remainders kept current (already decided-but-unbuilt at triage). `docs/backlog/9ea9e3f075cb-slideshow-polish.md` — picker bullet resolved at merge.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/morph-scroll.md` is this charter (status recorded at merge).
 
-Status: open.
+Status: merged into main on 2026-12-20.
