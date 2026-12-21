@@ -336,6 +336,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0294 — Schema edge discipline — cases join once, the metaschema bridges `db.type`, `predicate()` joins the grammar](adr/0294-schema-edge-discipline.md)
 - [0295 — Declared `db.attr.type` enforced on writes](adr/0295-declared-attr-type-enforcement.md)
 - [0296 — `.mnt` test fixtures — generic `test.*` helpers, domain fixtures beside their subjects, demo worlds, and the constructor boundary](adr/0296-mnt-test-fixture-taxonomy.md)
+- [0298 — Named type aliases — `db.type.alias` target data, transparent dereference, cycle guards, and `text.runs`](adr/0298-named-type-aliases.md)
 
 ## Backlog
 
@@ -440,3 +441,4 @@ The backlog is the single home for work not yet done — both undecided question
 - [#f82f7013b200 — Promote demo.editor.bitmap to a standard bitmap.editor view](backlog/f82f7013b200-bitmap-editor-promotion.md)
 - [#096560bef2f4 — Per-frame wake granularity](backlog/096560bef2f4-per-frame-wake-granularity.md)
 - [#30e845d3b2a4 — A shared parent container schema family via db.schema.extends](backlog/30e845d3b2a4-parent-container-schema.md)
+- [#6987dfba1175 — Parameterized type aliases](backlog/6987dfba1175-parameterized-type-aliases.md)

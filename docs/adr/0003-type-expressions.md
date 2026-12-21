@@ -30,3 +30,5 @@ Rejected alternatives: `db.schema.type(...)` as a second clause-carrying mechani
 - User-defined type constructors are deferred — the grammar is closed and system-defined.
 - Open: the precise **compatibility relation** for the static pass (subtype-directional vs. intersection/unification-based). Tracked in [database.md](../database.md) open questions; needed before static analysis is specified in detail, not for this change.
 - The linked-list worked example (`db.shape([t, ll(t)])`, with `ll.nil` carrying the empty shape `db.shape([])`) in [database.md](../database.md) Types is the reference encoding of parameterized types.
+
+> **Amended by [ADR-0298](0298-named-type-aliases.md):** zero-item named alias refs join the grammar; an entity carrying `db.type.alias(target)` resolves transparently to its target expression in every type position.

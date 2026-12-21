@@ -1,0 +1,38 @@
+# ADR-0298: Named type aliases — `db.type.alias` target data, transparent dereference, cycle guards, and `text.runs`
+
+- **Status**: Accepted
+- **Date**: 2026-12-21
+
+## Context
+
+Type expressions are declarative data in a closed grammar (ADR-0003, as amended by ADR-0294): primitive refs, `value()`, schema refs, `box()`, fixed-length list types, `list.of(t)`, `map.of(k, v)`, `union(...)`, `predicate()`, and type variables. There is no construct for naming an arbitrary compound expression.
+
+The structured-text family repeats `list.of(union(string(), text.inline()))` in six `db.shape` declarations in `mnt/stdlib/core.mnt` — `text.para`, `text.heading`, `text.em`, `text.strong`, `text.link`'s arity-2 shape, and `text.items` nested inside `list.of` — with the same shapes copied into the validator fixture in `src/validator.rs` and described in `docs/stdlib.md` and ADR-0035/0036 prose. Every new inline-content-carrying case repeats the expression again.
+
+Existing schema refs do not solve this. A schema ref matches by `db.schema`/`db.schema.extends` membership (schema-as-enum) plus the member head's `db.shape`; it cannot stand for an arbitrary compound expression. `string` values are primitive values, not boxes, and `list` is variadic with no encodable `db.shape`, so a schema ref cannot express "a list whose elements are strings or inline cases."
+
+The grammar is implemented in three places that must agree: the in-language `type.check` / `type.check.expr` walk in `mnt/stdlib/core.mnt`, the native write-path mirror `Db::value_conforms` / `schema_ref_conforms` in `src/db.rs` (ADR-0295 enforces declared `db.attr.type` on writes), and the static validator in `src/validator.rs`, which polices `db.type` membership and every ref used in type position (`db.attr.type`, `db.shape`, `ui.view.of`, `db.create.type`).
+
+## Decision
+
+1. **Named aliases are `db.type.alias` data and `db.type` members.** The new attr `db.type.alias` is a `db.attr()` entity declaring `db.attr.type(db.type())` and `db.constraint(db.constraint.one())`. An alias is an entity carrying one `db.type.alias(target)` datom whose value is a type expression; it declares `db.schema(db.type())` (or reaches `db.type` through the schema graph) so its zero-item ref is a valid type-position ref. Alias entities may also carry other schema membership; in type position the alias target takes precedence, while membership edges keep their ordinary schema-as-enum and receiver-head readings outside type position.
+
+2. **Alias references reuse zero-item box refs.** An alias is referenced as an ordinary `name()` box ref anywhere a type expression is accepted. Aliases are non-parameterized in v1: a ref to an alias head with any arguments is malformed — rejected by the validator in alias definitions and type-position attr values, and failing conformance in both runtime walkers. No parser, formatter, lint, source-macro, core-seed, or reserved-ident change is introduced; `db.type.alias` resolves through `db.ident` like `db.shape`, and alias entity ids are ordinary pinned/glossary entity ids.
+
+3. **Resolution is transparent and reads the current database.** Alias dereferencing happens before grammar matching and is recursive: checking a value against an alias checks it against the target expression, including compound targets (`list.of`, `union`, fixed-length lists, maps, schema refs, primitives) and another alias. Chains resolve transitively. Both walkers read the post-tx basis / transaction batch (write path) or the live basis (in-language checker), so an alias target changed in a later transaction governs subsequent checks immediately. No new `db.type` membership or `db.shape` rules exist beneath an alias.
+
+4. **Cycles and malformed targets fail safely.** A runtime alias cycle (direct or through compound expressions) fails the check — zero solutions in `type.check`, `false` in `value_conforms`; it never loops or throws. A missing or multiple alias target, a non-expression target, a wrong constructor arity, or an alias ref with args fails conformance the same way. `type.check(db.type(), alias())` asks membership of the alias ref box itself (the alias entity is a `db.type` member), independent of its target; `type.check(alias(), value)` dereferences the target.
+
+5. **All three readers enforce the same policy.** The native `Db::value_conforms` resolves the alias attr by ident post-tx and dereferences with a visited path set (insert on entry, remove on exit); `type.check` mirrors this with a seen map threaded through `type.check.walk` and every recursive constructor helper (`items`, `list`, `list_of`, `map_of`, `union`, `schema`). The validator checks every alias definition: exactly one target value, a ground closed type expression (box refs, fixed-length lists; constructor arities `list.of/1`, `map.of/2`, `union/1+`, zero-arg primitive/structural refs; no bare variables), every ref reaching `db.type`, the alias entity itself reaching `db.type`, and no cycles (DFS over alias refs). It adds `db.type.alias` to the type-position ref scan and rejects alias refs with args in type-position values. Alias refs therefore work in all four type-holding attrs (`db.attr.type`, `db.shape`, `ui.view.of`, `db.create.type`), and ADR-0295's write-path enforcement covers alias targets declared on `db.attr.type` (and on `db.type.alias` itself through its `db.attr.type(db.type())` declaration). Glossary load ordering needs nothing special: the whole load is one transaction, and refs resolve by id/ident in the current basis.
+
+6. **Structured text moves to the alias `text.runs`.** `text.runs` is a `text.*` glossary entry in `mnt/stdlib/core.mnt` (`db.schema(db.type())`, `db.type.alias(list.of(union(string(), text.inline())))`) with `db.doc` and executable tests. The six `db.shape` sites — `text.para`, `text.heading`, `text.em`, `text.strong`, `text.link`'s label shape, and `text.items`' nested `list.of` — become `text.runs()`, as do the matching validator fixture shapes. `docs/stdlib.md`, `docs/database.md` § Types, and `docs/language.md`'s type-notation sentence describe the alias; ADR-0035/0036 prose stands as history. Values, conformance behavior, and screenshot goldens are unchanged.
+
+7. **Deferred, not decided against.** Parameterized aliases are out of scope v1; a backlog item records the reopen trigger. The static type-compatibility relation remains [#369147761c97](../backlog/369147761c97-type-compatibility.md); aliases add names for expressions, not a compatibility relation. Richer cycle diagnostics remain a possible future refinement, with validator rejection and runtime false/fail already pinned.
+
+## Consequences
+
+**Easier**: a repeated compound type expression has one authoritative home as data; structured-text shapes shrink to `text.runs()` and new inline-content cases reuse it. Alias refs are ordinary refs in every type position, and the three readers share one dereference/cycle policy.
+
+**Harder**: `type.check` internal helpers now carry a seen-set argument, and both walkers must resolve `db.type.alias` from the live basis/batch; a malformed alias definition fails closed rather than being silently ignored. Validator alias-definition validation adds a type-expression grammar check for alias targets only (broader type-expression validation remains the existing usage-gate scope).
+
+**Follow-ups**: parameterized aliases are tracked as a dormant backlog item; no other remainder blocks. This record amends ADR-0003's grammar sentence (zero-item named alias refs resolve through `db.type.alias`) and ADR-0294 decision 4's usage gate (alias definitions add the `db.type.alias` target scan and acyclicity check); both historical records receive append-only amendment pointers.

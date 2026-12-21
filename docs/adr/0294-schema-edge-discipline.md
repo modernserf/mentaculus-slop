@@ -28,3 +28,5 @@ The ADRs amended at these points (ADR-0003, ADR-0016 decision 6, ADR-0037 decisi
 **Harder**: the ADR-0003 reading of subsumption ("membership is the transitive closure over extends edges") is no longer the closure's definition anywhere — prose or code that reasons extends-only from a starting set will silently under-approximate; the composed walk is the contract, documented in database.md § Types. Readers of ADR-0016 decision 6 or ADR-0037 decision 1 meet the historical spelling and need this ADR for the current one.
 
 **Follow-up**: none — no reopen conditions, no backlog items; the remainders of the three superseded spellings are fully drained (corpus, seeds, validator, docs, and the entry docs re-derived in the same pass).
+
+> **Amended by [ADR-0298](0298-named-type-aliases.md):** the usage gate also polices `db.type.alias` targets and alias-definition acyclicity, and zero-item alias refs are dereferenced before grammar matching in both runtime walkers and the validator.
