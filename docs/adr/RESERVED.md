@@ -83,3 +83,4 @@ reserve numbers.
 | 0298-0299 | type-aliases | 2026-12-21 |
 | 0300-0302 | scroll-consumers | 2026-12-21 |
 | 0303-0305 | entity-table-blessing | 2026-12-21 |
+| 0306-0308 | namespace-migration | 2026-12-21 |

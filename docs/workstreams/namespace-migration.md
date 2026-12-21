@@ -1,0 +1,56 @@
+# Workstream: namespace-migration
+
+Charter (seeded from triage in the primary workspace): implement backlog [#451b93c51f44](../backlog/451b93c51f44-namespace-migration.md) — backfill namespace nodes, add `db.namespace(parent)` datoms across the dotted corpus, and enforce [ADR-0047](../adr/0047-namespaces.md)'s prefix-existence and string-coherence rules in the loader and validator. ADR-0047 is Accepted and every substantive fork in it is settled; the migration is the last unbuilt slice of that decision. [#8b169fa73ac7](../backlog/8b169fa73ac7-vocabulary-placement-sweep.md) (the ADR-0073 placement sweep) depends on this item and follows it.
+
+## Problem
+
+Nothing of ADR-0047 has landed: there is no `db.namespace` entry, no `db.constraint.namespace()` value, no `db.index(db.index.avet())` declaration on `db.ident`, and no prefix-existence or coherence check anywhere in the loader or validator. The ADR's "~35 backfill nodes and ~200 datoms" estimate was made against the old single glossary; [ADR-0230](../adr/0230-stdlib-relocation-and-multi-source-load.md) moved the vocabulary to five sorted `mnt/stdlib/*.mnt` files and added `mnt/demo.mnt` beside them. Triage counted roughly 78 missing prefixes and 851 dotted entry heads in stdlib, 138 missing prefixes and 573 dotted heads in demo, plus 14 dotted core idents — lower bounds from entry heads alone, with reserved and core names still needing accounting. The engine currently knows only `one`, `unique`, `required`, and `type` constraints ([src/db.rs](../../src/db.rs)), so ADR-0047's "loader/validator-enforced until the constraint machinery lands" is not a temporary bridge here — it is the whole enforcement path. A corpus backfill of this size is cheap to perform once and expensive to redo; the scope questions below must be settled before the bulk edit.
+
+## Decisions already made at triage (do not relitigate)
+
+- **ADR-0047 decisions 1–6 stand.** Namespaces are a naming convention, not a module system. Resolution stays flat through ADR-0023; there is no scope, import, visibility, or module entity, and dispatch never consults namespaces. One existence constraint requires every proper dotted prefix of an asserted or re-pointed `db.ident` record to be recorded by the end of the same transaction (batch-local, order-independent, retraction not gated). `db.namespace(parent)` is a ref-valued attr on each dotted entity, reverse-enumerable through VAET and coherence-checked against the ident string. Namespace nodes are ordinary ident carriers with a `db.doc` and no marker schema. Reserved and core idents coexist under ADR-0023(c)'s shadow rule. Files stay uninterpreted transport; one combined load is one transaction.
+- **The corpus is the relocated one.** Work in `mnt/stdlib/*.mnt` and `mnt/demo.mnt`; the `docs/glossary.mnt` path in ADR-0047 is historical. No file move, no family-per-file split, and no new file-format semantics.
+- **This workstream precedes the placement sweep.** [#8b169fa73ac7](../backlog/8b169fa73ac7-vocabulary-placement-sweep.md)'s 64 ADR-0073 re-points come after this migration; this workstream does not rename any existing vocabulary ident. Its closeout keeps that item open with a note that the backfill lint must be re-run when the sweep lands.
+- **No engine or protocol redesign.** No module-aware resolution, no second name→entity path, no changes to dispatch, lowering, the emitter, the renderer, or the screen protocol. Any engine work is confined to the enforcement surface the ADRs choose in slice 1.
+- **Backfilled entries use the ordinary loader path.** Namespace nodes are entries with `db.doc` (and `db.namespace` where they are themselves dotted), sorted within their file and clean under the formatter and lint; they do not carry a marker schema or hand-pinned `db.id` unless an ADR explicitly requires one.
+- **The cross-reference is triage-corrected.** [#ef65b52d7bf8](../backlog/ef65b52d7bf8-validator-depth.md)'s `Blocks: #451b93c51f44` was stale — over-arity checking and namespace enforcement are independent — and is corrected in the triage commit. This workstream does not inherit a dependency on that item.
+- **Namespace structure is inert at paint time.** Adding `db.namespace` datoms and node docs must not change depictions or behavior; any golden drift is a bug to investigate, not a re-bless.
+- **Close the backlog item only at the end.** [#451b93c51f44](../backlog/451b93c51f44-namespace-migration.md) stays open through the workstream and closes in the closeout slice (file deleted, index row removed) once the vocabulary, backfill, enforcement, docs, and tests land.
+
+## ADR questions (decide in the ADRs of the reserved range, don't relitigate the lean)
+
+- **Enforcement surface and declarations.** Decide whether this workstream adds a `Namespace` constraint kind to the commit pipeline (batch-local post-transaction check over `db.ident` and its AVET) or keeps the ADR-0047 stand-in with loader and validator checks only; if the stand-in stays, decide whether declaring `db.constraint(db.constraint.namespace())` on `db.ident` as inert vocabulary is honest enough or misleading, and record the gap. Decide where the loader check runs (the multi-source pass's `pending` map against the post-batch state), whether reserved derivations and core idents count as "recorded" prefixes, and how re-pointed idents and retractions are checked. Decide the `db.index(db.index.avet())` declaration on `db.ident` and its boot/retro-index consequences. Decide the `db.namespace` attr's declaration under ADR-0295's type enforcement (a plain ref attr without a declared type, or a new schema/type-expression marker), noting ADR-0047's "no marker schema" rule.
+- **Corpus and dynamic coverage.** Decide the backfill's scope: stdlib only, or stdlib plus demo, and which prefixes get ordinary documented node entries. Decide how existing family-root entities (`db.schema`, `db.error`, `color` and the roots ADR-0073 names) take their own `db.namespace` attrs, and how a namespace node whose prefix is reserved or core attaches to that v5 entity. Decide whether core-seeded dotted idents get `db.namespace` datoms in `Db::new()` and whether `define_transact`'s current bare-prefix minting should also stamp `db.namespace` — or whether the invariant is scoped to file-resident entries with that limit stated. Decide the node docs' shape and the identity policy for minted nodes (loader v7 derivation by default).
+- **Lint, docs, and tests.** Choose and record the frozen kebab-case rule names (ADR-0238) for prefix-existence and string-coherence, decide which pass emits each (`lint_glossary`, `lint_demo`, loader), and pin the diagnostic shapes and suppression posture. Decide the exact `docs/database.md`, `docs/language.md`, and `docs/stdlib.md` gloss changes, the append-only amendment pointer on ADR-0047, and the tests that prove both enforcement halves: batch-local parent-first multi-source load, a missing prefix rejection, a coherence break, a re-point, and a retraction that leaves refs intact. Record whether re-loading the backfilled corpus is idempotent and how that is asserted.
+
+## Slices
+
+1. **ADRs for enforcement, scope, and lint** — land the reserved-range ADRs resolving the three question groups above, including the vocabulary declarations and the loader/validator split; sync the ADR index in `docs/DESIGN.md` at merge per the shared-file rule. No corpus backfill in this slice.
+2. **Vocabulary and enforcement seams** — add `db.namespace`, `db.constraint.namespace()`, the `db.ident` AVET declaration, and the decided loader/validator checks in `src/glossary.rs`, `src/validator.rs` (and `src/db.rs`/`src/idents.rs` only if the ADRs chose the engine or core-seed path); land the unit tests for missing prefixes, coherence, re-points, retractions, and batch-local ordering. Corpus stays lint-clean throughout.
+3. **Corpus backfill** — add the namespace nodes and `db.namespace` datoms decided in slice 1, sorted within their files, formatted, and clean under `format --check` and `lint --deny all`; apply the decided dynamic/core coverage. Keep entries' existing `db.id`s untouched and verify no depiction changes.
+4. **Docs, tests, and closeout** — update `docs/database.md`, `docs/language.md`, `docs/stdlib.md`, and the ADR-0047 amendment pointer; run the full corpus/runtime/doc-test gates; confirm goldens byte-identical; close [#451b93c51f44](../backlog/451b93c51f44-namespace-migration.md) with its index row removed, leave [#8b169fa73ac7](../backlog/8b169fa73ac7-vocabulary-placement-sweep.md) open with the re-run note, mint any newly discovered deferrals, run all gates, and record the charter status at merge.
+
+## Out of scope
+
+- The ADR-0073 placement sweep and its 64 ident re-points ([#8b169fa73ac7](../backlog/8b169fa73ac7-vocabulary-placement-sweep.md)); no existing vocabulary is renamed here.
+- Over-arity validation ([#ef65b52d7bf8](../backlog/ef65b52d7bf8-validator-depth.md)) and any other deeper-validation work beyond the namespace lints.
+- A module system, scoped/qualified resolution, imports, visibility, or any change to ADR-0023 name resolution or dispatch.
+- Rewriting historical ADR prose beyond append-only amendment pointers; ADR-0047 remains the record.
+- New UI surfaces, documentation browsing features, golden re-blessing, or broad lint-rule cleanup unrelated to namespaces.
+
+## Gates
+
+`cargo fmt`, `cargo build`, `cargo test`, `npx prettier --check "**/*.md"`, `cargo run --quiet -- format --check mnt/stdlib/*.mnt mnt/demo.mnt src/test_fixtures.mnt src/formatter_fixtures.mnt`, `cargo run --quiet -- lint --deny all`. Goldens must stay byte-identical. When `src/web.rs` or `web/client.js` change (not expected), rebuild the wasm core with `./web/build.sh` and run `node web/smoke-node.cjs`; engine-side changes in `src/db.rs`, `src/glossary.rs`, or `src/validator.rs` likewise require the wasm rebuild before browser-side verification.
+
+## Shared-file sync (at merge)
+
+- `docs/DESIGN.md` — ADR index rows for the reserved range and the backlog index row removal when the item closes; no glossary prose changes unless the ADRs rename vocabulary.
+- `docs/database.md`, `docs/language.md`, `docs/stdlib.md` — namespace paragraphs and the `db.namespace`/`db.constraint.namespace()` gloss entries.
+- `docs/adr/0047-namespaces.md` — append-only amendment pointer to the workstream's ADRs; no rewriting of the accepted decision.
+- `mnt/stdlib/db.mnt` (and `ui.mnt` only if an ADR places a helper there) — the new vocabulary entries, `db.ident` declarations, and the namespace node entries; all sorted and formatted.
+- `mnt/stdlib/core.mnt`, `ui.mnt`, `media.mnt`, `repl.mnt`, `mnt/demo.mnt` — `db.namespace` datoms and backfilled nodes as decided; all sorted and formatted.
+- `src/glossary.rs`, `src/validator.rs`, `src/db.rs`, `src/idents.rs` as decided — loader/validator/engine/core-seed enforcement and its tests.
+- `docs/backlog/451b93c51f44-namespace-migration.md` — closed on landing (file deleted, index row removed); newly discovered deferrals minted as separate hash-addressed items with index rows.
+- `docs/workstreams/namespace-migration.md` is this charter (status recorded at merge). Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
+
+Status: open.
