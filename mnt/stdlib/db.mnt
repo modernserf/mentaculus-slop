@@ -7535,7 +7535,14 @@ db.type(
         ])
         text.para(["Type expressions are data, not programs;", "."])
         text.para([
-            "Membership need not be declared directly: the membership walk composes db.schema and db.schema.extends edges, so every schema is a member through the metaschema -- db.schema() extends db.type(). Entities outside the schema families that appear in type position declare the marker directly (the grammar heads -- union(), list.of(), map.of(), predicate(), list() -- and the structural value shapes: point(), size(), span(), and their kin). The gate is usage: an entity used in type position must be a member, and the validator polices every db.attr.type / db.shape / ui.view.of / db.create.type ref (ADR-0294)."
+            "Membership need not be declared directly: the membership walk composes db.schema and db.schema.extends edges, so every schema is a member through the metaschema -- db.schema() extends db.type(). Entities outside the schema families that appear in type position declare the marker directly (the grammar heads -- union(), list.of(), map.of(), predicate(), list() -- and the structural value shapes: point(), size(), span(), and their kin). The gate is usage: an entity used in type position must be a member, and the validator polices every db.attr.type / db.shape / ui.view.of / db.create.type / db.type.alias ref (ADR-0294)."
+        ])
+        text.para([
+            "Named aliases are entities carrying "
+            text.link(db.type.alias())
+            " with "
+            text.code("db.schema(db.type())")
+            " membership: their zero-item refs resolve transparently to the target expression before grammar matching (ADR-0298)."
         ])
     ])
     db.schema(db.schema())

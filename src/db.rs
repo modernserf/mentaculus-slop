@@ -840,8 +840,11 @@ impl Checkout {
         // Alias resolution happens before grammar matching: an entity
         // carrying `db.type.alias` is an alias, its ref takes zero
         // arguments, exactly one target is read post-tx, and the visited
-        // path set keeps a cycle (direct or through compound members) from
-        // looping — malformed and cyclic targets fail closed.
+        // path set keeps a cycle (direct or through same-value members
+        // such as a union arm) from looping — malformed and cyclic targets
+        // fail closed. Value-descending constructors below seed a fresh
+        // path set so finite recursive shapes (text.runs through a nested
+        // text.link label) terminate.
         if let Some(alias_attr) = self.entity_named("db.type.alias", batch) {
             let targets = self.post_tx_values(*head, alias_attr, batch);
             if !targets.is_empty() {
@@ -890,7 +893,7 @@ impl Checkout {
                     }
                     _ => false,
                 },
-                _ => self.schema_ref_conforms(value, *head, batch, seen),
+                _ => self.schema_ref_conforms(value, *head, batch),
             };
         }
         match self.ident_name(*head, batch).as_deref() {
@@ -904,7 +907,7 @@ impl Checkout {
                 items
                     .iter()
                     .zip(eitems.iter())
-                    .all(|(v, e)| self.value_conforms_seen(v, e, batch, seen))
+                    .all(|(v, e)| self.value_conforms(v, e, batch))
             }
             Some("list.of") if eitems.len() == 1 => {
                 let ValueData::Box { id, items } = &*value.0 else {
@@ -915,23 +918,22 @@ impl Checkout {
                 }
                 items
                     .iter()
-                    .all(|v| self.value_conforms_seen(v, &eitems[0], batch, seen))
+                    .all(|v| self.value_conforms(v, &eitems[0], batch))
             }
             Some("map.of") if eitems.len() == 2 => {
                 let ValueData::Map(m) = &*value.0 else {
                     return false;
                 };
                 m.iter().all(|(k, v)| {
-                    self.value_conforms_seen(k, &eitems[0], batch, seen)
-                        && v.as_ref().map_or(true, |vv| {
-                            self.value_conforms_seen(vv, &eitems[1], batch, seen)
-                        })
+                    self.value_conforms(k, &eitems[0], batch)
+                        && v.as_ref()
+                            .map_or(true, |vv| self.value_conforms(vv, &eitems[1], batch))
                 })
             }
             Some("union") => eitems
                 .iter()
                 .any(|e| self.value_conforms_seen(value, e, batch, seen)),
-            _ => self.schema_ref_conforms(value, *head, batch, seen),
+            _ => self.schema_ref_conforms(value, *head, batch),
         }
     }
 
@@ -940,13 +942,7 @@ impl Checkout {
     /// a box value additionally by its head's declared `db.shape` —
     /// arity-exact against any one of the head's declared shapes (the
     /// arity-overload reading), the shape's expressions walked positionally.
-    fn schema_ref_conforms(
-        &self,
-        value: &Value,
-        schema: uuid::Uuid,
-        batch: &[Datom],
-        seen: &mut std::collections::HashSet<uuid::Uuid>,
-    ) -> bool {
+    fn schema_ref_conforms(&self, value: &Value, schema: uuid::Uuid, batch: &[Datom]) -> bool {
         let ValueData::Box { id, items } = &*value.0 else {
             return false; // only boxes can be family members
         };
@@ -993,7 +989,7 @@ impl Checkout {
             items
                 .iter()
                 .zip(sexprs.iter())
-                .all(|(v, e)| self.value_conforms_seen(v, e, batch, seen))
+                .all(|(v, e)| self.value_conforms(v, e, batch))
         })
     }
 

@@ -1404,11 +1404,12 @@ fn glossary_entry_count() {
     // ui.picker.columns, and the grid-walk helpers; ADR-0296 added the
     // generic test.morph/test.screen.at/test.screen.on fixtures and the
     // domain fixture entries (bitmap/pattern/sound/song/color.theme/repl/
-    // history-view/picker). Update this pin deliberately with any
+    // history-view/picker); ADR-0298 added db.type.alias, text.runs, and
+    // type.check.walk. Update this pin deliberately with any
     // vocabulary growth.
     assert_eq!(
         entries.len(),
-        861,
+        864,
         "glossary entry count changed; update this test deliberately"
     );
 }

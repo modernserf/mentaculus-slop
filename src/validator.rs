@@ -62,6 +62,8 @@ pub const TYPE_CAPABLE: &[&str] = &[
     // attr.type union (ADR-0035).
     "text.block",
     "text.inline",
+    // The structured-text inline-content alias (ADR-0298).
+    "text.runs",
 ];
 
 /// Entities that must carry a `db.shape(...)` item. Only presence is checked

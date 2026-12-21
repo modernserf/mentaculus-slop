@@ -61,4 +61,4 @@ The grammar is implemented in two places that must stay in lockstep: the in-lang
 - Any deferred work minted as backlog items with index rows; `docs/workstreams/type-aliases.md` is this charter (status recorded at merge).
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 
-Status: open.
+Status: merged into main on 2026-12-21.

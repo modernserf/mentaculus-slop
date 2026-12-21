@@ -6733,7 +6733,7 @@ text.em(
         ])
     ])
     db.schema(text.inline())
-    db.shape([list.of(union(string(), text.inline()))])
+    db.shape([text.runs()])
 )
 
 // Refs: adr/0036-per-arity-shapes.md (ADR-0036)
@@ -6746,7 +6746,7 @@ text.heading(
         ])
     ])
     db.schema(text.block())
-    db.shape([list.of(union(string(), text.inline()))])
+    db.shape([text.runs()])
 )
 
 // Refs: adr/0036-per-arity-shapes.md (ADR-0036); stdlib.md § Structured text
@@ -6779,7 +6779,7 @@ text.items(
         ])
     ])
     db.schema(text.block())
-    db.shape([list.of(list.of(union(string(), text.inline())))])
+    db.shape([list.of(text.runs())])
 )
 
 // Refs: adr/0036-per-arity-shapes.md (ADR-0036)
@@ -6801,7 +6801,7 @@ text.link(
     ])
     db.schema(text.inline())
     db.shape([value()])
-    db.shape([value(), list.of(union(string(), text.inline()))])
+    db.shape([value(), text.runs()])
 )
 
 // Refs: adr/0035-structured-text.md (ADR-0035)
@@ -6842,7 +6842,9 @@ text.para(
         text.para([
             "Paragraph block -- the default block: its slot is the paragraph's inline content, a list of runs (plain strings and "
             text.link(text.inline())
-            " markup boxes). Head of the block family with "
+            " markup boxes), typed by "
+            text.link(text.runs())
+            ". Head of the block family with "
             text.link(text.heading())
             " and "
             text.link(text.items())
@@ -6850,7 +6852,54 @@ text.para(
         ])
     ])
     db.schema(text.block())
-    db.shape([list.of(union(string(), text.inline()))])
+    db.shape([text.runs()])
+)
+
+// Refs: stdlib.md § Structured text; adr/0298-named-type-aliases.md (ADR-0298); adr/0035-structured-text.md (ADR-0035)
+text.runs(
+    db.id("7765bf8d-ce4e-42a0-82a6-66def0d1ce4d")
+    db.doc([
+        text.para([
+            "Named type alias for inline content: "
+            text.code("text.runs()")
+            " resolves transparently to "
+            text.code("list.of(union(string(), text.inline()))")
+            " -- a list of runs, each a plain string or an inline markup box whose head declares membership in "
+            text.link(text.inline())
+            ". Defined once here as the "
+            text.link(db.type.alias())
+            " target and referenced by the "
+            text.link(text.block())
+            " and "
+            text.link(text.inline())
+            " case shapes ("
+            text.link(text.para())
+            ", "
+            text.link(text.heading())
+            ", "
+            text.link(text.items())
+            ", "
+            text.link(text.em())
+            ", "
+            text.link(text.strong())
+            ", and "
+            text.link(text.link())
+            "'s label)."
+        ])
+    ])
+    db.schema(db.type())
+    db.type.alias(list.of(union(string(), text.inline())))
+
+    test()::
+        test.ok(type.check(text.runs(), ["plain", text.em(["emphasis"]), text.code("c")]))
+        test.fail(type.check(text.runs(), [1]))
+        test.fail(type.check(text.runs(), [[1]]))
+        test.fail(type.check(text.runs(), "not a list"))
+        test.ok(type.check(text.para(), text.para(["x"])))
+        test.ok(type.check(text.block(), text.para(["x"])))
+        test.ok(type.check(text.items(), text.items([["a", text.em(["b"])]])))
+        test.fail(type.check(text.para(), text.para([1])))
+    end
 )
 
 // Refs: adr/0034-receiver-heads.md (ADR-0034)
@@ -6865,7 +6914,7 @@ text.strong(
         ])
     ])
     db.schema(text.inline())
-    db.shape([list.of(union(string(), text.inline()))])
+    db.shape([text.runs()])
 )
 
 // Refs: adr/0034-receiver-heads.md (ADR-0034); adr/0011-effects-and-cancellation.md (ADR-0011)
@@ -7163,24 +7212,24 @@ type.check.expr(
         try box(v, vid, _) then type.check.reaches(vid, db.type()) else fail() end
     end
 
-    [seen, list(), parts, v]::
-        type.check.list(seen, parts, v)
+    [_seen, list(), parts, v]::
+        type.check.list(parts, v)
     end
 
-    [seen, list.of(), parts, v]::
-        type.check.list_of(seen, parts, v)
+    [_seen, list.of(), parts, v]::
+        type.check.list_of(parts, v)
     end
 
-    [seen, map.of(), parts, v]::
-        type.check.map_of(seen, parts, v)
+    [_seen, map.of(), parts, v]::
+        type.check.map_of(parts, v)
     end
 
     [seen, union(), parts, v]::
         type.check.union(seen, parts, v)
     end
 
-    [seen, head, _, v]::
-        type.check.schema(seen, head, v)
+    [_seen, head, _, v]::
+        type.check.schema(head, v)
     end
 )
 
@@ -7193,7 +7242,7 @@ type.check.items(
         ])
     ])
 
-    [seen, items, types]::
+    [items, types]::
         try
             items = []
         then
@@ -7201,8 +7250,8 @@ type.check.items(
         else
             list.cons(items, x, rest_i)
             list.cons(types, t, rest_t)
-            type.check.walk(seen, t, x)
-            type.check.items(seen, rest_i, rest_t)
+            type.check.walk({}, t, x)
+            type.check.items(rest_i, rest_t)
         end
     end
 )
@@ -7221,7 +7270,7 @@ type.check.list(
     ])
 
     // lint:allow splat-idiom
-    [seen, parts, v]::
+    [parts, v]::
         try
             parts = []
         then
@@ -7234,7 +7283,7 @@ type.check.list(
             box(v, vid, vitems)
             vid = list()
             list.length(n, vitems)
-            type.check.items(seen, vitems, parts)
+            type.check.items(vitems, parts)
         end
     end
 )
@@ -7251,12 +7300,12 @@ type.check.list_of(
     ])
 
     // lint:allow splat-idiom
-    [seen, parts, v]::
+    [parts, v]::
         parts = [t]
         box(v)
         box(v, vid, vitems)
         vid = list()
-        hits = [1 for list.member(el, vitems), type.check.walk(seen, t, el)]
+        hits = [1 for list.member(el, vitems), type.check.walk({}, t, el)]
         list.length(nh, hits)
         list.length(nv, vitems)
         nh = nv
@@ -7275,16 +7324,10 @@ type.check.map_of(
     ])
 
     // lint:allow splat-idiom
-    [seen, parts, v]::
+    [parts, v]::
         parts = [kt, vt]
         map(v)
-        hits = [
-            1
-            for
-                map.item(k, val, v)
-                type.check.walk(seen, kt, k)
-                type.check.walk(seen, vt, val)
-        ]
+        hits = [1 for map.item(k, val, v), type.check.walk({}, kt, k), type.check.walk({}, vt, val)]
         all = [1 for map.item(_k, _val, v)]
         list.length(nh, hits)
         list.length(na, all)
@@ -7366,7 +7409,7 @@ type.check.schema(
         ])
     ])
 
-    [seen, head, v]::
+    [head, v]::
         try
             box(v)
         then
@@ -7391,7 +7434,7 @@ type.check.schema(
                 list.length(ns, sh)
                 list.length(nv, vitems)
                 ns = nv
-                type.check.items(seen, vitems, sh)
+                type.check.items(vitems, sh)
             end
         else
             fail()
@@ -7428,7 +7471,7 @@ type.check.walk(
             text.code("db.type.alias")
             " target resolves to that target (zero args only; transitive chains cycle-fail through the seen set), and every other box dispatches the closed grammar through "
             text.code("type.check.expr")
-            ". Non-box primitive expressions fail (unresolved slots match anything); the seen map is threaded through every recursive constructor check."
+            ". Non-box primitive expressions fail (unresolved slots match anything); the seen map is threaded through alias dereference and union, and reset when a constructor descends into value items so finite recursive shapes terminate."
         ])
     ])
     db.schema(predicate())
