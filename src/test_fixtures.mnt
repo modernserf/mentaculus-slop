@@ -614,3 +614,49 @@ fixture.scroll.view(
         ])
     end
 )
+
+// The wide scroll fixture view (ADR-0280 amendment): an armed section whose
+// three 20px-high, 200px-wide child sections give a 200x60 content extent
+// inside whatever viewport the morph declares -- overflows a narrow morph
+// horizontally and a short one vertically.
+fixture.scroll.wide.view(
+    db.id("1d42c857-f612-4c13-85b2-b23b40956739")
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h))])
+        rows = [
+            ui.section({
+                ui.section.position() => point(0.0, 20.0 * i)
+                ui.section.size() => size(200.0, 20.0)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(200.0, 20.0)
+                    ui.rect.style() => ui.style.card()
+                })
+            ])
+            for
+                range.to(i, 0, 3)
+        ]
+        roster = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.scrolling() => ui.section.scrolling()
+            }
+            rows
+        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [
+            ui.rect({
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => ui.style.card()
+            })
+            roster
+        ])
+    end
+)

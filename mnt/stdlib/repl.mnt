@@ -272,8 +272,8 @@ repl.session(
         fw = w - 8.0
         area = h - 28.0
         used = nl * 14.0
-        overflow = used - area
-        try overflow > 0.0 then offset = overflow else offset = 0.0 end
+        // content coordinates: the armed transcript section lays every band
+        // at its content y; the compositor translates by the stored offset
         bands = [
             ui.text(
                 {ui.text.position() => point(0.0, y), ui.text.style() => ui.doc.style.body()}
@@ -282,8 +282,23 @@ repl.session(
             for
                 range.to(j, 0, nl)
                 list.at(line, lines, j)
-                y = j * 14.0 - offset
+                y = j * 14.0
         ]
+        // the extent spacer: primitive text bands contribute no section
+        // geometry, so one empty child section supplies the full extent
+        spacer = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(fw, used)
+        }, [])
+        list.append(transcript_kids, bands, [spacer])
+        transcript = ui.section(
+            {
+                ui.section.position() => point(4.0, 4.0)
+                ui.section.size() => size(fw, area)
+                ui.section.scrolling() => ui.section.scrolling()
+            }
+            transcript_kids
+        )
         // the prompt beside the field: ui.input stays prompt-free (ADR-0103)
         field_y = h - 24.0
         repl.session.field.inset(ix)
@@ -316,10 +331,7 @@ repl.session(
                 ui.rect.style() => ui.style.card()
             })
             prompt
-            ui.section(
-                {ui.section.position() => point(4.0, 4.0), ui.section.size() => size(fw, area)}
-                bands
-            )
+            transcript
             input
         ])
     end
@@ -342,13 +354,22 @@ repl.session(
         apply([tree, morph], rclause)
         ui.section(_, children) = tree
         children = [_, prompt, transcript, input]
-        ui.section(_, bands) = transcript
-        test.eq(2, @list.length(bands))
-        bands = [first_band, second_band]
+        ui.section(tprops, bands) = transcript
+        map.get(ok(ui.section.scrolling()), tprops, ui.section.scrolling())
+        map.get(ok(size(272.0, 172.0)), tprops, ui.section.size())
+        // two text bands then the empty extent spacer
+        test.eq(3, @list.length(bands))
+        bands = [first_band, second_band, spacer]
         ui.text(_, line1) = first_band
         test.eq("> 1 + 2", line1)
+        ui.text(tp1, _) = first_band
+        map.get(ok(point(0.0, 0.0)), tp1, ui.text.position())
         ui.text(_, line2) = second_band
         test.eq("x = 3", line2)
+        ui.text(tp2, _) = second_band
+        map.get(ok(point(0.0, 14.0)), tp2, ui.text.position())
+        ui.section(spacer_props, _) = spacer
+        map.get(ok(size(272.0, 28.0)), spacer_props, ui.section.size())
         // the prompt beside the field: its own text section, vertically
         // centered on the input's band (field_y = 176 at h 200)
         ui.text(pprops, "> ") = prompt
@@ -1631,6 +1652,121 @@ repl.session.submit(
         db.error.parse.invalid(_, _) = ev
         db.datom(repl.session.seq(s, sn2))
         test.eq(5, sn2)
+    end
+)
+
+// Refs: adr/0302-the-fixed-input-scrolling-repl.md (ADR-0302)
+// lint:allow splat-idiom
+repl.session.tail(
+    db.id("8e2f4a6b-1c3d-4e5f-9a7b-2c4d6e8f0a1b")
+    db.doc([
+        text.para([
+            "The REPL tail-follow writer: "
+            text.code("repl.session.tail(session)")
+            " reveals the newest transcript bottom band on every morph presenting the session (view "
+            text.link(repl.session())
+            " and value the session) through "
+            text.link(ui.morph.scroll.reveal())
+            " over the armed transcript viewport (height less 28), clamped with the no-slack "
+            text.code("max(0, 14·lines - (h - 28))")
+            " law and written retract-carried to "
+            text.link(ui.morph.scroll())
+            " (zero retracts the attr). The REPL boundary executes it after answering a submit or next, so the appended result is already in the transcript; a wheeled-up morph is returned to the tail on the next entry. An empty batch vetoes (no transaction when nothing changed)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([repl.session()])
+
+    db.command.batch(batch, session)::
+        entry_pairs = [
+            [sq, en]
+            for
+                db.datom(repl.entry.session(en, session))
+                db.datom(repl.entry.seq(en, sq))
+        ]
+        list.sort(sorted, entry_pairs)
+        repl.session.lines(lines, sorted, 0, @list.length(sorted))
+        list.length(nl, lines)
+        used = nl * 14.0
+        try nl = 0 then top = 0.0 else top = 14.0 * (nl - 1) end
+        bottom = 14.0 * nl
+        list.collect(
+            per
+            [moves]::
+                db.datom(m, ui.morph.view(), repl.session())
+                db.datom(m, ui.morph.value(), session)
+                db.datom(m, ui.morph.size(), size(_w, h))
+                area = h - 28.0
+                try db.datom(ui.morph.scroll(m, point(_sx, sy))) then ok() else sy = 0.0 end
+                ui.morph.scroll.reveal(raw, sy, top, bottom, area)
+                ord.max(maxy, 0.0, used - area)
+                ord.min(lo, maxy, raw)
+                ord.max(target, 0.0, lo)
+                try
+                    target = sy
+                then
+                    moves = []
+                or
+                    target <= 0.0
+                then
+                    moves = [[db.op.retract(), m, ui.morph.scroll(), point(0.0, sy)]]
+                or
+                    db.datom(ui.morph.scroll(m, _))
+                then
+                    moves = [
+                        [db.op.retract(), m, ui.morph.scroll(), point(0.0, sy)]
+                        [db.op.assert(), m, ui.morph.scroll(), point(0.0, target)]
+                    ]
+                else
+                    moves = [[db.op.assert(), m, ui.morph.scroll(), point(0.0, target)]]
+                end
+            end
+        )
+        list.concat(batch, per)
+        try batch = [] then fail() else ok() end
+    end
+
+    test()::
+        uuid.now(m)
+        repl.session.fixture(session, "", 0, 0, {}, 0)
+        db.transact(
+            _
+            [
+                [m, ui.morph.view(), repl.session()]
+                [m, ui.morph.value(), session]
+                [m, ui.morph.size(), size(288.0, 144.0)]
+            ]
+        )
+        // ten lines (140px) overflow the 116px transcript viewport: tail 24
+        repl.entry.fixture(_e1, session, 1, repl.entry.input(), "x")
+        repl.entry.fixture(_e2, session, 2, repl.entry.input(), "x")
+        repl.entry.fixture(_e3, session, 3, repl.entry.input(), "x")
+        repl.entry.fixture(_e4, session, 4, repl.entry.input(), "x")
+        repl.entry.fixture(_e5, session, 5, repl.entry.input(), "x")
+        repl.entry.fixture(_e6, session, 6, repl.entry.input(), "x")
+        repl.entry.fixture(_e7, session, 7, repl.entry.input(), "x")
+        repl.entry.fixture(_e8, session, 8, repl.entry.input(), "x")
+        repl.entry.fixture(_e9, session, 9, repl.entry.input(), "x")
+        repl.entry.fixture(_e10, session, 10, repl.entry.input(), "x")
+        db.command.execute(_, repl.session.tail(session))
+        test.ok(db.datom(ui.morph.scroll(m, point(0.0, 24.0))))
+        // a blank session fits: tail retracts a stored offset there
+        repl.session.fixture(short, "", 0, 0, {}, 0)
+        uuid.now(m2)
+        db.transact(
+            _
+            [
+                [m2, ui.morph.view(), repl.session()]
+                [m2, ui.morph.value(), short]
+                [m2, ui.morph.size(), size(288.0, 144.0)]
+                [m2, ui.morph.scroll(), point(0.0, 24.0)]
+            ]
+        )
+        db.command.execute(_, repl.session.tail(short))
+        test.fail(db.datom(ui.morph.scroll(m2, _)))
+        // no morphs presenting the session vetoes (no transaction)
+        repl.session.fixture(orphan, "", 0, 0, {}, 0)
+        test.fail(db.command.execute(_, repl.session.tail(orphan)))
     end
 )
 

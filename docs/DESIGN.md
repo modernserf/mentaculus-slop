@@ -319,7 +319,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0277 — The tear-off landing policy — screen-parented default, decline falls through to the screen spawn, `ui.morph.spawn`'s parent union](adr/0277-the-tear-off-landing-policy.md)
 - [0278 — The tear-off sizing policy — `ui.view.tear.size`, per-stamp override, bounds fallback, and the ghost-grow anchor](adr/0278-the-tear-off-sizing-policy.md)
 - [0279 — The morph scroll offset — the scrolling section, machinery's wheel commit, and the virtualizing read](adr/0279-the-morph-scroll-offset.md)
-- [0280 — The scroll thumb — bar-style reuse and the shadow L's right band](adr/0280-the-scroll-thumb.md)
+- [0280 — The scroll thumb — bar-style reuse and the shadow L's right and bottom outset strips, per overflowing axis](adr/0280-the-scroll-thumb.md)
 - [0281 — Wheel plumbing and extent measurement — assembly-time bounding walk, wire scroll state, and the settle commit](adr/0281-wheel-plumbing-and-extent.md)
 - [0282 — The picker roster under the standard scroll — no header, viewport-capped mount, and marked-row reveal](adr/0282-the-picker-roster.md)
 - [0283 — The editable entity table — whole-table draft, cell chrome, focus, and preserved tear sources](adr/0283-the-editable-entity-table.md)
@@ -337,6 +337,9 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0295 — Declared `db.attr.type` enforced on writes](adr/0295-declared-attr-type-enforcement.md)
 - [0296 — `.mnt` test fixtures — generic `test.*` helpers, domain fixtures beside their subjects, demo worlds, and the constructor boundary](adr/0296-mnt-test-fixture-taxonomy.md)
 - [0298 — Named type aliases — `db.type.alias` target data, transparent dereference, cycle guards, and `text.runs`](adr/0298-named-type-aliases.md)
+- [0300 — The standard-scroll consumer contract and the scrollable entity table — fixed-chrome siblings, content coordinates, extent carriers, hit-test mapping, lifecycle writes, and the armed table body](adr/0300-standard-scroll-consumer-contract.md)
+- [0301 — The scrollable bitmap — scaled content wrapper, fitted-image fall-through, per-axis thumbs, and the `bitmap.scale.set` clamp writer](adr/0301-the-scrollable-bitmap.md)
+- [0302 — The fixed-input scrolling REPL transcript — extent spacer, boundary tail-follow, and fixed-sibling fall-through](adr/0302-the-fixed-input-scrolling-repl.md)
 
 ## Backlog
 

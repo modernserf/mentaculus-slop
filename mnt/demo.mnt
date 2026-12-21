@@ -15264,6 +15264,128 @@ demo.db.entity.table.edit(
     end
 )
 
+// Refs: adr/0300-standard-scroll-consumer-contract.md (ADR-0300)
+// lint:allow splat-idiom
+demo.db.entity.table.scroll(
+    db.id("7b1c4968-0c2e-4e6a-9f4e-9a7a0d5c4f21")
+    db.doc(
+        "The table's stored scroll offset read: demo.db.entity.table.scroll(out, morph) binds out to ui.morph.scroll(morph, point(0.0, sy)) when stored, else point(0.0, 0.0) -- the absent-reads-zero convention the handler's frame-local to content-space mapping shares."
+    )
+    db.schema(predicate())
+
+    [out, morph]::
+        try db.datom(ui.morph.scroll(morph, out)) then ok() else out = point(0.0, 0.0) end
+    end
+)
+
+// Refs: adr/0300-standard-scroll-consumer-contract.md (ADR-0300)
+// lint:allow splat-idiom
+demo.db.entity.table.scroll.moves(
+    db.id("e9d2c3a4-33a7-4fb7-9f43-1b1e6a5b7c82")
+    db.doc(
+        "The table's scroll write expansion: demo.db.entity.table.scroll.moves(moves, morph, sy) yields retract-carried moves to write ui.morph.scroll as point(0.0, sy) -- no moves when the effective offset already equals sy (absent reads 0), a lone retract when sy <= 0 clears a stored offset, and a retract/assert pair when a different stored offset changes."
+    )
+    db.schema(predicate())
+
+    [moves, morph, sy]::
+        demo.db.entity.table.scroll(cur, morph)
+        point(_, old) = cur
+        try db.datom(ui.morph.scroll(morph, _)) then stored = ok() else stored = fail() end
+        try
+            old = sy
+        then
+            moves = []
+        or
+            sy <= 0.0
+        then
+            try
+                stored = ok()
+            then
+                moves = [[db.op.retract(), morph, ui.morph.scroll(), point(0.0, old)]]
+            else
+                moves = []
+            end
+        or
+            stored = ok()
+        then
+            moves = [
+                [db.op.retract(), morph, ui.morph.scroll(), point(0.0, old)]
+                [db.op.assert(), morph, ui.morph.scroll(), point(0.0, sy)]
+            ]
+        else
+            moves = [[db.op.assert(), morph, ui.morph.scroll(), point(0.0, sy)]]
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        demo.db.entity.table.scroll.moves(m0, m, 0.0)
+        test.eq([], m0)
+        demo.db.entity.table.scroll.moves(m1, m, 14.0)
+        test.eq([[db.op.assert(), m, ui.morph.scroll(), point(0.0, 14.0)]], m1)
+        db.transact(_, [[m, ui.morph.scroll(), point(0.0, 14.0)]])
+        demo.db.entity.table.scroll.moves(m2, m, 14.0)
+        test.eq([], m2)
+        demo.db.entity.table.scroll.moves(m3, m, 28.0)
+        test.eq(
+            [
+                [db.op.retract(), m, ui.morph.scroll(), point(0.0, 14.0)]
+                [db.op.assert(), m, ui.morph.scroll(), point(0.0, 28.0)]
+            ]
+            m3
+        )
+        demo.db.entity.table.scroll.moves(m4, m, 0.0)
+        test.eq([[db.op.retract(), m, ui.morph.scroll(), point(0.0, 14.0)]], m4)
+    end
+)
+
+// Refs: adr/0300-standard-scroll-consumer-contract.md (ADR-0300)
+// lint:allow splat-idiom
+demo.db.entity.table.reveal(
+    db.id("4cad0f6e-9f87-4a1c-9a3b-8fa7b0e61d34")
+    db.doc(
+        "The table's reveal target: demo.db.entity.table.reveal(out, morph, rows) computes the clamped ui.morph.scroll y that brings the appended/last draft row's band [4 + 18*(n - 1), 18*n] into the armed body viewport (h - 18) through ui.morph.scroll.reveal, with the no-slack clamp max(0, 18*n - viewport)."
+    )
+    db.schema(predicate())
+
+    [out, morph, rows]::
+        list.length(n, rows)
+        db.datom(ui.morph.size(morph, size(_w, h)))
+        demo.db.entity.table.scroll(cur, morph)
+        point(_, sy) = cur
+        area = h - 18.0
+        top = 4.0 + 18.0 * (n - 1)
+        bottom = 18.0 * n
+        ui.morph.scroll.reveal(raw, sy, top, bottom, area)
+        extent = 18.0 * n
+        ord.max(maxy, 0.0, extent - area)
+        ord.min(lo, maxy, raw)
+        ord.max(out, 0.0, lo)
+    end
+
+    test()::
+        demo.test.db.entity.table.world(_subject, m, [[demo.drop.attr.name(), "alpha"]])
+        test.fail(demo.db.entity.table.reveal(_r1, m, [[fail(), fail(), fail(), "", 0, 0, fail()]]))
+        db.transact(_, [[m, ui.morph.size(), size(300.0, 40.0)]])
+        // body viewport 22; one row band [4, 18] fits
+        demo.db.entity.table.reveal(r0, m, [[fail(), fail(), fail(), "", 0, 0, fail()]])
+        test.eq(0.0, r0)
+        // three rows bottom 54 > viewport 22: reveal clamps to 32
+        rows3 = [
+            [fail(), fail(), fail(), "", 0, 0, fail()]
+            [fail(), fail(), fail(), "", 0, 0, fail()]
+            [fail(), fail(), fail(), "", 0, 0, fail()]
+        ]
+        demo.db.entity.table.reveal(r1, m, rows3)
+        test.eq(32.0, r1)
+        // off the tail then reveal the middle row's band via the shared helper
+        ui.morph.scroll.reveal(r2, 0.0, 22.0, 36.0, 22.0)
+        test.eq(14.0, r2)
+        demo.db.entity.table.reveal(r3, m, [])
+        test.eq(0.0, r3)
+    end
+)
+
 // Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284)
 // lint:allow splat-idiom
 demo.db.entity.table.add(
@@ -15278,7 +15400,16 @@ demo.db.entity.table.add(
         demo.db.entity.table.rows.of(rows0, morph)
         list.append(rows2, rows0, [[fail(), fail(), fail(), "", 0, 0, fail()]])
         list.length(n, rows2)
-        demo.db.entity.table.state.moves(batch, morph, rows2, [n - 1, "attr"])
+        demo.db.entity.table.state.moves(base, morph, rows2, [n - 1, "attr"])
+        try
+            db.datom(ui.morph.size(morph, size(_w, _h)))
+        then
+            demo.db.entity.table.reveal(sy, morph, rows2)
+            demo.db.entity.table.scroll.moves(sm, morph, sy)
+        else
+            sm = []
+        end
+        list.append(batch, base, sm)
     end
 
     test()::
@@ -15288,6 +15419,34 @@ demo.db.entity.table.add(
         test.eq(2, @list.length(rows))
         test.eq([1, "attr"], @demo.db.entity.table.focus.of(m))
         test.ok(db.datom(subject, demo.drop.attr.name(), "alpha"))
+        // an overflowing draft reveals the appended row's band through the scroll writer
+        uuid.now(m2)
+        db.transact(
+            _
+            [
+                [m2, ui.morph.view(), demo.db.entity.table()]
+                [m2, ui.morph.value(), subject]
+                [m2, ui.morph.size(), size(300.0, 48.0)]
+                [
+                    m2
+                    demo.db.entity.table.rows()
+                    [
+                        [
+                            demo.drop.attr.name()
+                            "alpha"
+                            demo.drop.attr.name()
+                            "\"alpha\""
+                            0
+                            0
+                            fail()
+                        ]
+                    ]
+                ]
+            ]
+        )
+        db.command.execute(_, demo.db.entity.table.add(m2))
+        // two rows extent 36 over viewport 30: the appended band reveals at 6
+        test.ok(db.datom(ui.morph.scroll(m2, point(0.0, 6.0))))
     end
 )
 
@@ -15602,25 +15761,31 @@ demo.db.entity.table.row.tear(
 demo.db.entity.table.cell.at(
     db.id("df013af4-7277-4a5f-9a95-118131abda6d")
     db.doc(
-        "The table's cell hit-test: demo.db.entity.table.cell.at(out, rows, w, attrw, point(px, py)) binds [row-index, field] for the half-open cell containing the frame-local point -- field \"attr\" over [4, 4 + attrw), field \"value\" over [8 + attrw, w - 4), one 14-pixel band per row at y = 22 + 18*i. The identity row and the gaps fail."
+        "The table's frame-local cell hit-test: demo.db.entity.table.cell.at(out, rows, w, h, attrw, scroll, point(px, py)) gates the point to the armed body viewport (x in [0, w), y in [18, h)), adds the stored scroll offset and un-translates the body origin (0, 18) to content coordinates, then binds [row-index, field] for the half-open cell containing the content point -- field \"attr\" over [4, 4 + attrw), field \"value\" over [8 + attrw, w - 4), one 14-pixel band per row at content y = 4 + 18*i. The identity row, body padding, row gaps, and out-of-viewport points fail."
     )
     db.schema(predicate())
 
-    [out, rows, w, attrw, point(px, py)]::
-        py >= 22.0
-        float.floor(i, (py - 22.0) / 18.0)
+    [out, rows, w, h, attrw, point(sx, sy), point(px, py)]::
+        px >= 0.0
+        px < w
+        py >= 18.0
+        py < h
+        cx = px + sx
+        cy = py - 18.0 + sy
+        cy >= 4.0
+        float.floor(i, (cy - 4.0) / 18.0)
         list.at(_r, rows, i)
-        y = 22.0 + 18.0 * i
-        py < y + 14.0
+        y = 4.0 + 18.0 * i
+        cy < y + 14.0
         cw = w - 8.0
-        px >= 4.0
+        cx >= 4.0
         try
-            px < 4.0 + attrw
+            cx < 4.0 + attrw
         then
             field = "attr"
         else
-            px >= 8.0 + attrw
-            px < 8.0 + attrw + cw - attrw - 4.0
+            cx >= 8.0 + attrw
+            cx < 8.0 + attrw + cw - attrw - 4.0
             field = "value"
         end
         out = [i, field]
@@ -15631,10 +15796,88 @@ demo.db.entity.table.cell.at(
             [demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"alpha\"", 0, 0, fail()]
             [demo.drop.attr.count(), 3, demo.drop.attr.count(), "3", 0, 0, fail()]
         ]
-        test.eq([0, "attr"], @demo.db.entity.table.cell.at(rows, 300.0, 100.0, point(50.0, 30.0)))
-        test.eq([0, "value"], @demo.db.entity.table.cell.at(rows, 300.0, 100.0, point(150.0, 30.0)))
-        test.eq([1, "value"], @demo.db.entity.table.cell.at(rows, 300.0, 100.0, point(150.0, 50.0)))
-        test.fail(demo.db.entity.table.cell.at(_, rows, 300.0, 100.0, point(50.0, 10.0)))
+        test.eq(
+            [0, "attr"]
+            @demo.db.entity.table.cell.at(
+                rows
+                300.0
+                130.0
+                100.0
+                point(0.0, 0.0)
+                point(50.0, 30.0)
+            )
+        )
+        test.eq(
+            [0, "value"]
+            @demo.db.entity.table.cell.at(
+                rows
+                300.0
+                130.0
+                100.0
+                point(0.0, 0.0)
+                point(150.0, 30.0)
+            )
+        )
+        test.eq(
+            [1, "value"]
+            @demo.db.entity.table.cell.at(
+                rows
+                300.0
+                130.0
+                100.0
+                point(0.0, 0.0)
+                point(150.0, 50.0)
+            )
+        )
+        // scrolled by one row stride: frame y 30 is content y 30 (row 1)
+        test.eq(
+            [1, "value"]
+            @demo.db.entity.table.cell.at(
+                rows
+                300.0
+                130.0
+                100.0
+                point(0.0, 18.0)
+                point(150.0, 30.0)
+            )
+        )
+        // identity row, body top padding, and outside viewport fail
+        test.fail(demo.db.entity.table.cell.at(
+            _
+            rows
+            300.0
+            130.0
+            100.0
+            point(0.0, 0.0)
+            point(50.0, 10.0)
+        ))
+        test.fail(demo.db.entity.table.cell.at(
+            _
+            rows
+            300.0
+            130.0
+            100.0
+            point(0.0, 0.0)
+            point(50.0, 20.0)
+        ))
+        test.fail(demo.db.entity.table.cell.at(
+            _
+            rows
+            300.0
+            130.0
+            100.0
+            point(0.0, 0.0)
+            point(150.0, 130.0)
+        ))
+        test.fail(demo.db.entity.table.cell.at(
+            _
+            rows
+            300.0
+            130.0
+            100.0
+            point(0.0, 0.0)
+            point(2.0, 30.0)
+        ))
     end
 )
 
@@ -15731,7 +15974,7 @@ demo.db.entity.table.row.sections(
     [secs, _morph, row, i, focus, err, w, attrw]::
         [oa, _ov, attr, buf, c, a, rem] = row
         string.length(blen, buf)
-        y = 22.0 + 18.0 * i
+        y = 4.0 + 18.0 * i
         cw = w - 8.0
         vw = cw - attrw - 4.0
         vx = 8.0 + attrw
@@ -16056,9 +16299,11 @@ demo.db.entity.table.commit(
         demo.db.entity.table.param.retract(rm, morph, demo.db.entity.table.rows())
         demo.db.entity.table.param.retract(fm, morph, demo.db.entity.table.focus())
         demo.db.entity.table.param.retract(em, morph, demo.db.entity.table.error())
+        demo.db.entity.table.param.retract(sm, morph, ui.morph.scroll())
         list.append(t1, dmoves, rm)
         list.append(t2, t1, fm)
-        list.append(batch, t2, em)
+        list.append(t3, t2, em)
+        list.append(batch, t3, sm)
         try batch = [] then fail() else ok() end
     end
 
@@ -16096,7 +16341,9 @@ demo.db.entity.table.commit(
                 end
         ]
         db.command.execute(_, demo.db.entity.table.edit(m, rows2, [ni, "value"]))
+        db.transact(_, [[m, ui.morph.scroll(), point(0.0, 12.0)]])
         db.command.execute(tx, demo.db.entity.table.commit(m))
+        test.fail(db.datom(m, ui.morph.scroll(), _))
         test.ok(db.datom(subject, demo.drop.attr.name(), "beta"))
         test.fail(db.datom(subject, demo.drop.attr.name(), "alpha"))
         test.ok(db.datom(subject, demo.drop.attr.tag(), "gift"))
@@ -16122,15 +16369,19 @@ demo.db.entity.table.reset(
         demo.db.entity.table.param.retract(rm, morph, demo.db.entity.table.rows())
         demo.db.entity.table.param.retract(fm, morph, demo.db.entity.table.focus())
         demo.db.entity.table.param.retract(em, morph, demo.db.entity.table.error())
+        demo.db.entity.table.param.retract(sm, morph, ui.morph.scroll())
         list.append(t1, rm, fm)
-        list.append(batch, t1, em)
+        list.append(t2, t1, em)
+        list.append(batch, t2, sm)
     end
 
     test()::
         demo.test.db.entity.table.world(subject, m, [[demo.drop.attr.name(), "alpha"]])
         rows = @demo.db.entity.table.rows.of(m)
         db.command.execute(_, demo.db.entity.table.edit(m, rows, [0, "value"]))
+        db.transact(_, [[m, ui.morph.scroll(), point(0.0, 12.0)]])
         db.command.execute(_, demo.db.entity.table.reset(m))
+        test.fail(db.datom(m, ui.morph.scroll(), _))
         test.fail(db.datom(demo.db.entity.table.rows(m, _)))
         test.ok(db.datom(subject, demo.drop.attr.name(), "alpha"))
     end
@@ -16233,13 +16484,15 @@ demo.db.entity.table.press(
 
     [[rows2, focus2], morph, point(px, py)]::
         demo.db.entity.table.rows.of(rows0, morph)
-        db.datom(ui.morph.size(morph, size(w, _)))
+        db.datom(ui.morph.size(morph, size(w, h)))
         ui.view.param.of(attrw, morph, demo.db.entity.table.column())
-        demo.db.entity.table.cell.at([i, "value"], rows0, w, attrw, point(px, py))
+        demo.db.entity.table.scroll(sc, morph)
+        demo.db.entity.table.cell.at([i, "value"], rows0, w, h, attrw, sc, point(px, py))
         list.at(row, rows0, i)
         [oa, ov, attr, buf, _, _, rem] = row
         try rem = ok() then fail() else ok() end
-        ui.field.index.at(ci, px - (8.0 + attrw) - 4.0, ui.input.body.text(), buf)
+        point(sx, _sy) = sc
+        ui.field.index.at(ci, px + sx - (8.0 + attrw) - 4.0, ui.input.body.text(), buf)
         rows2 = [
             nrow
             for
@@ -16289,7 +16542,9 @@ demo.db.entity.table.drag(
         try rem = ok() then fail() else ok() end
         db.datom(ui.morph.size(morph, size(_, _)))
         ui.view.param.of(attrw, morph, demo.db.entity.table.column())
-        ui.field.index.at(ci, px - (8.0 + attrw) - 4.0, ui.input.body.text(), buf)
+        demo.db.entity.table.scroll(sc, morph)
+        point(sx, _sy) = sc
+        ui.field.index.at(ci, px + sx - (8.0 + attrw) - 4.0, ui.input.body.text(), buf)
         rows2 = [
             nrow
             for
@@ -16479,10 +16734,11 @@ demo.db.entity.table.click(
 
     [morph, pt]::
         demo.db.entity.table.rows.of(rows0, morph)
-        db.datom(ui.morph.size(morph, size(w, _)))
+        db.datom(ui.morph.size(morph, size(w, h)))
         ui.view.param.of(attrw, morph, demo.db.entity.table.column())
+        demo.db.entity.table.scroll(sc, morph)
         try
-            demo.db.entity.table.cell.at([i, "attr"], rows0, w, attrw, pt)
+            demo.db.entity.table.cell.at([i, "attr"], rows0, w, h, attrw, sc, pt)
         then
             uuid.now(pk)
             try
@@ -16645,7 +16901,15 @@ demo.db.entity.table(
             demo.db.entity.table.rows.of(rows, morph)
             demo.db.entity.table.focus.of(focus, morph)
             demo.db.entity.table.rows.sections(secs, morph, rows, 0, focus, err_val, w, attrw)
-            list.append(kids0, [frame, id_sec], secs)
+            body = ui.section(
+                {
+                    ui.section.position() => point(0.0, 18.0)
+                    ui.section.size() => size(w, h - 18.0)
+                    ui.section.scrolling() => ui.section.scrolling()
+                }
+                secs
+            )
+            list.append(kids0, [frame, id_sec], [body])
             kids = kids0
         else
             kids = [frame]
@@ -16661,9 +16925,10 @@ demo.db.entity.table(
         try
             event = ui.event.pointer.down(pt)
             demo.db.entity.table.rows.of(rows_g, morph)
-            db.datom(ui.morph.size(morph, size(w_g, _)))
+            db.datom(ui.morph.size(morph, size(w_g, h_g)))
             ui.view.param.of(attrw_g, morph, demo.db.entity.table.column())
-            demo.db.entity.table.cell.at([_gi, "value"], rows_g, w_g, attrw_g, pt)
+            demo.db.entity.table.scroll(sc_g, morph)
+            demo.db.entity.table.cell.at([_gi, "value"], rows_g, w_g, h_g, attrw_g, sc_g, pt)
         then
             demo.db.entity.table.press.edit(morph, pt)
         or
@@ -16683,17 +16948,19 @@ demo.db.entity.table(
         or
             event = ui.event.click(pt, _)
             demo.db.entity.table.rows.of(rows_c, morph)
-            db.datom(ui.morph.size(morph, size(w_c, _)))
+            db.datom(ui.morph.size(morph, size(w_c, h_c)))
             ui.view.param.of(attrw_c, morph, demo.db.entity.table.column())
-            demo.db.entity.table.cell.at([_ci, _cf], rows_c, w_c, attrw_c, pt)
+            demo.db.entity.table.scroll(sc_c, morph)
+            demo.db.entity.table.cell.at([_ci, _cf], rows_c, w_c, h_c, attrw_c, sc_c, pt)
         then
             demo.db.entity.table.click(morph, pt)
         or
             event = ui.event.click(pt)
             demo.db.entity.table.rows.of(rows_c, morph)
-            db.datom(ui.morph.size(morph, size(w_c, _)))
+            db.datom(ui.morph.size(morph, size(w_c, h_c)))
             ui.view.param.of(attrw_c, morph, demo.db.entity.table.column())
-            demo.db.entity.table.cell.at([_ci, _cf], rows_c, w_c, attrw_c, pt)
+            demo.db.entity.table.scroll(sc_c, morph)
+            demo.db.entity.table.cell.at([_ci, _cf], rows_c, w_c, h_c, attrw_c, sc_c, pt)
         then
             demo.db.entity.table.click(morph, pt)
         else
@@ -16704,11 +16971,12 @@ demo.db.entity.table(
     // Refs: adr/0286-drops-write-the-draft.md (ADR-0286)
     // lint:allow splat-idiom
     ui.view.drop(cmd, morph, pt, value)::
-        db.pull(morph, [ui.morph.size(size(w, _)), ui.morph.value(val)])
+        db.pull(morph, [ui.morph.size(size(w, h)), ui.morph.value(val)])
         ui.view.param.of(attrw, morph, demo.db.entity.table.column())
+        demo.db.entity.table.scroll(sc, morph)
         box(val, _, _)
         demo.db.entity.table.rows.of(rows, morph)
-        demo.db.entity.table.cell.at([i, _field], rows, w, attrw, pt)
+        demo.db.entity.table.cell.at([i, _field], rows, w, h, attrw, sc, pt)
         list.at(row, rows, i)
         [_, _, attr, _, _, _, _] = row
         try attr = fail() then fail() else ok() end
@@ -16862,9 +17130,9 @@ demo.db.entity.table(
         apply([tree, m], rclause)
         ui.section(props, kids) = tree
         map.get(ok(size(300.0, 130.0)), props, ui.section.size())
-        // frame, identity, then two cells per datom (six datoms)
-        list.length(14, kids)
-        kids = [fr, id_sec, a0, v0, _a1, v1, _a2, _v2, _a3, _v3, _a4, _v4, _a5, _v5]
+        // frame, identity, then the armed body holding two cells per datom (six datoms)
+        list.length(3, kids)
+        kids = [fr, id_sec, body_sec]
         ui.rect(fp) = fr
         map.get(ok(demo.style.table.border()), fp, ui.rect.style())
         ui.section(ip, _) = id_sec
@@ -16874,15 +17142,21 @@ demo.db.entity.table(
         ui.drag(idv, idview) = drag
         test.eq(demo.drop.specimen(), idv)
         test.eq(demo.db.entity.table(), idview)
+        ui.section(bp, bkids) = body_sec
+        map.get(ok(point(0.0, 18.0)), bp, ui.section.position())
+        map.get(ok(size(300.0, 112.0)), bp, ui.section.size())
+        map.get(ok(ui.section.scrolling()), bp, ui.section.scrolling())
+        list.length(12, bkids)
+        bkids = [a0, v0, _a1, v1, _a2, _v2, _a3, _v3, _a4, _v4, _a5, _v5]
         // the first row's attr cell has the select marker; its value cell has the derived buffer
         ui.section(ap, akids) = a0
-        map.get(ok(point(4.0, 22.0)), ap, ui.section.position())
+        map.get(ok(point(4.0, 4.0)), ap, ui.section.position())
         map.get(ok(size(100.0, 14.0)), ap, ui.section.size())
         list.member(marker, akids)
         ui.rect(mp) = marker
         map.get(ok(ui.style.mark()), mp, ui.rect.style())
         ui.section(vp, vkids) = v0
-        map.get(ok(point(108.0, 22.0)), vp, ui.section.position())
+        map.get(ok(point(108.0, 4.0)), vp, ui.section.position())
         map.get(ok(size(188.0, 14.0)), vp, ui.section.size())
         // focused value cell (default focus [0, "value"]): field chrome and the lone caret
         list.first(chrome, vkids)
@@ -16898,7 +17172,7 @@ demo.db.entity.table(
         // name row (wherever EAVT order puts it) tears "hoverboard"
         demo.db.entity.table.rows.of(rows, m)
         list.index(ni, demo.drop.attr.name(), [a for list.member(r, rows), list.at(a, r, 0)])
-        v_name = @list.at(kids, 3 + 2 * ni)
+        v_name = @list.at(bkids, 2 * ni + 1)
         ui.section(vnp, _) = v_name
         map.get(ok(dragv), vnp, ui.section.drag())
         ui.drag(vv, vview) = dragv
@@ -16950,7 +17224,8 @@ demo.db.entity.table(
         db.datom(demo.db.entity.table(), ui.view.render(), rclause)
         apply([tree, m], rclause)
         ui.section(_, kids) = tree
-        vsec = @list.at(kids, 2 + 2 * ci + 1)
+        ui.section(_, bkids) = @list.at(kids, 2)
+        vsec = @list.at(bkids, 2 * ci + 1)
         ui.section(_, vkids) = vsec
         list.member(emark, vkids)
         ui.rect(ep) = emark
@@ -17121,7 +17396,8 @@ demo.db.entity.table(
         db.datom(demo.db.entity.table(), ui.view.render(), rclause)
         apply([tree, m], rclause)
         ui.section(_, kids) = tree
-        vs = @list.at(kids, 2 + 2 * ni + 1)
+        ui.section(_, bkids) = @list.at(kids, 2)
+        vs = @list.at(bkids, 2 * ni + 1)
         ui.section(_, vk) = vs
         list.member(emark, vk)
         ui.rect(ep) = emark
@@ -17188,7 +17464,8 @@ demo.db.entity.table(
         db.datom(demo.db.entity.table(), ui.view.render(), rclause)
         apply([tree2, m], rclause)
         ui.section(_, kids2) = tree2
-        cs = @list.at(kids2, 2 + 2 * ti + 1)
+        ui.section(_, bkids2) = @list.at(kids2, 2)
+        cs = @list.at(bkids2, 2 * ti + 1)
         ui.section(_, ck) = cs
         list.member(cmark, ck)
         ui.rect(cp) = cmark
@@ -17262,6 +17539,54 @@ demo.db.entity.table(
         test.eq(demo.db.entity.table.remove(m), cmd5)
         test.fail(apply([_, m, ui.event.click(point(20.0, 30.0), "browse")], hclause))
         test.fail(db.command.execute(_, ui.view.param.set(m, bitmap.scale(), 2)))
+    end
+
+    // lint:allow splat-idiom
+    test("a scrolled table maps clicks, presses, and drops through the stored offset")::
+        test.screen(_s, b, 400.0, 300.0)
+        test.morph(
+            m
+            demo.drop.specimen()
+            demo.db.entity.table()
+            point(10.0, 10.0)
+            size(300.0, 130.0)
+            b
+        )
+        rows8 = [
+            [demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"alpha\"", 0, 0, fail()]
+            [demo.drop.attr.count(), 1, demo.drop.attr.count(), "1", 0, 0, fail()]
+            [demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"alpha\"", 0, 0, fail()]
+            [demo.drop.attr.count(), 1, demo.drop.attr.count(), "1", 0, 0, fail()]
+            [demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"alpha\"", 0, 0, fail()]
+            [demo.drop.attr.count(), 1, demo.drop.attr.count(), "1", 0, 0, fail()]
+            [demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"alpha\"", 0, 0, fail()]
+            [demo.drop.attr.count(), 1, demo.drop.attr.count(), "1", 0, 0, fail()]
+        ]
+        db.transact(
+            _
+            [[m, demo.db.entity.table.rows(), rows8], [m, ui.morph.scroll(), point(0.0, 36.0)]]
+        )
+        // row 7 content y 130..144 sits at frame y 112..126 after the 36px scroll
+        test.deliver(m, ui.event.click(point(150.0, 119.0)))
+        test.eq([7, "value"], @demo.db.entity.table.focus.of(m))
+        // the click's press placed the caret in the row's value buffer
+        list.at(row7, @demo.db.entity.table.rows.of(m), 7)
+        list.at(caret7, row7, 4)
+        test.eq(1, caret7)
+        // identity row and body padding are outside the body viewport: clicks decline
+        test.deliver(m, ui.event.click(point(150.0, 10.0)))
+        test.eq([7, "value"], @demo.db.entity.table.focus.of(m))
+        // an attr-cell click opens the attr picker for the mapped row
+        test.deliver(m, ui.event.click(point(50.0, 119.0)))
+        list.first(pk, [p for db.datom(p, ui.morph.view(), ui.picker())])
+        test.ok(db.datom(ui.morph.value(pk, m)))
+        test.eq([7, "attr"], @demo.db.entity.table.focus.of(m))
+        // a drop on the mapped value cell writes row 7's draft
+        db.datom(demo.db.entity.table(), ui.view.drop(), dclause)
+        apply([cmd, m, point(150.0, 119.0), 5], dclause)
+        test.eq(demo.db.entity.table.drop(m, 7, 5), cmd)
+        // a drop on the identity band declines
+        test.fail(apply([_, m, point(150.0, 10.0), 5], dclause))
     end
 )
 

@@ -77,17 +77,25 @@ bitmap(
 
     ui.view.render(tree, morph)::
         db.pull(morph, [ui.morph.size(size(fw, fh)), ui.morph.value(bmp)])
-        db.datom(bitmap.size(bmp, bitmap.size(_w, _h)))
-        tree = ui.section({
+        db.datom(bitmap.size(bmp, bitmap.size(bw, bh)))
+        zoom = @ui.view.param.of(morph, bitmap.scale())
+        cw = bw * zoom * 1.0
+        ch = bh * zoom * 1.0
+        content = ui.section({
             ui.section.position() => point(0.0, 0.0)
-            ui.section.size() => size(fw, fh)
+            ui.section.size() => size(cw, ch)
         }, [
             ui.image({
                 ui.image.position() => point(0.0, 0.0)
                 ui.image.image() => bmp
-                ui.image.scale() => @ui.view.param.of(morph, bitmap.scale())
+                ui.image.scale() => zoom
             })
         ])
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(fw, fh)
+            ui.section.scrolling() => ui.section.scrolling()
+        }, [content])
     end
 
     // lint:allow splat-idiom
@@ -149,13 +157,13 @@ bitmap(
         then
             ui.view.param.of(z, morph, bitmap.scale())
             bitmap.scale.down(z2, z)
-            cmd = ui.view.param.set(morph, bitmap.scale(), z2)
+            cmd = bitmap.scale.set(morph, z2)
         or
             event = ui.event.click(_, "zoom in")
         then
             ui.view.param.of(z, morph, bitmap.scale())
             bitmap.scale.up(z2, z)
-            cmd = ui.view.param.set(morph, bitmap.scale(), z2)
+            cmd = bitmap.scale.set(morph, z2)
         else
             fail()
         end
@@ -184,9 +192,13 @@ bitmap(
         db.datom(ui.view.render(bitmap(), clause))
         apply([tree, morph], clause)
         ui.section(props, kids) = tree
-        map.get(ok(nil), props, ui.section.size())
-        test.eq(nil, size(300.0, 200.0))
-        ui.image(img_props) = @list.first(kids)
+        map.get(ok(size(300.0, 200.0)), props, ui.section.size())
+        map.get(ok(ui.section.scrolling()), props, ui.section.scrolling())
+        // one sized content section carries the primitive and the extent
+        kids = [content]
+        ui.section(cprops, ckids) = content
+        map.get(ok(size(12.0, 8.0)), cprops, ui.section.size())
+        ui.image(img_props) = @list.first(ckids)
         map.get(ok(img_ref), img_props, ui.image.image())
         test.eq(img_ref, bmp)
         map.get(ok(zoom), img_props, ui.image.scale())
@@ -195,7 +207,9 @@ bitmap(
         test.morph(bare, bmp, bitmap(), size(300.0, 200.0))
         apply([tree_default, bare], clause)
         ui.section(_, kids_default) = tree_default
-        ui.image(default_props) = @list.first(kids_default)
+        ui.section(cprops_d, ckids_d) = @list.first(kids_default)
+        map.get(ok(size(3.0, 2.0)), cprops_d, ui.section.size())
+        ui.image(default_props) = @list.first(ckids_d)
         map.get(ok(default_zoom), default_props, ui.image.scale())
         test.eq(default_zoom, 1)
     end
@@ -212,16 +226,16 @@ bitmap(
         db.datom(ui.view.inspector_handle(bitmap(), hclause))
         // absent scale reads the declared default 1: down clamps, up doubles
         apply([cmd0, m2, ui.event.click(point(20.0, 30.0), "zoom out")], hclause)
-        test.eq(ui.view.param.set(m2, bitmap.scale(), 1), cmd0)
+        test.eq(bitmap.scale.set(m2, 1), cmd0)
         apply([cmd1, m2, ui.event.click(point(110.0, 30.0), "zoom in")], hclause)
-        test.eq(ui.view.param.set(m2, bitmap.scale(), 2), cmd1)
+        test.eq(bitmap.scale.set(m2, 2), cmd1)
         db.command.execute(_, cmd1)
         test.ok(db.datom(bitmap.scale(m2, 2)))
         apply([cmd2, m2, ui.event.click(point(110.0, 30.0), "zoom in")], hclause)
-        test.eq(ui.view.param.set(m2, bitmap.scale(), 4), cmd2)
+        test.eq(bitmap.scale.set(m2, 4), cmd2)
         db.command.execute(_, cmd2)
         apply([cmd3, m2, ui.event.click(point(20.0, 30.0), "zoom out")], hclause)
-        test.eq(ui.view.param.set(m2, bitmap.scale(), 2), cmd3)
+        test.eq(bitmap.scale.set(m2, 2), cmd3)
         // an unclaimed tag declines, and the declaration guard refuses an
         // attr this view does not declare
         test.fail(apply([_, m2, ui.event.click(point(20.0, 30.0), "browse")], hclause))
@@ -1280,6 +1294,107 @@ bitmap.scale.down(
     end
 )
 
+// Refs: adr/0301-the-scrollable-bitmap.md (ADR-0301)
+// lint:allow splat-idiom
+bitmap.scale.set(
+    db.id("3b8a7e4c-1a9d-4e2f-8b3c-5d6e7f8a9b0c")
+    db.doc([
+        text.para([
+            "The bitmap view's zoom commit: "
+            text.code("bitmap.scale.set(morph, value)")
+            " writes the declared "
+            text.link(bitmap.scale())
+            " param retract-carried through the same declaration guard as "
+            text.link(ui.view.param.set())
+            ", and in the same stamped transaction clamps any stored "
+            text.link(ui.morph.scroll())
+            " to the new scaled content extent "
+            text.code("(bitmap.size × value)")
+            " minus the morph frame (no-slack clamp, retracting the attr when the clamped offset is zero) so zooming out never strands a void. A same-value write with a still-valid offset expands to the empty batch."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), int()])
+
+    // lint:allow splat-idiom
+    db.command.batch(batch, morph, value)::
+        db.datom(ui.morph.view(morph, view))
+        db.datom(ui.view.param(view, decl))
+        box(decl, _, items)
+        list.member(bitmap.scale(), items)
+        try
+            db.datom(bitmap.scale(morph, old))
+        then
+            try
+                old = value
+            then
+                pmoves = []
+            else
+                pmoves = [
+                    [db.op.retract(), morph, bitmap.scale(), old]
+                    [db.op.assert(), morph, bitmap.scale(), value]
+                ]
+            end
+        else
+            pmoves = [[db.op.assert(), morph, bitmap.scale(), value]]
+        end
+        try
+            bitmap.scroll.clamped(point(sx, sy), point(cx, cy), morph, value)
+            sx = cx
+            sy = cy
+        then
+            scm = []
+        or
+            bitmap.scroll.clamped(cur, point(cx, cy), morph, value)
+            cx = 0.0
+            cy = 0.0
+        then
+            scm = [[db.op.retract(), morph, ui.morph.scroll(), cur]]
+        or
+            bitmap.scroll.clamped(cur, point(cx, cy), morph, value)
+        then
+            scm = [
+                [db.op.retract(), morph, ui.morph.scroll(), cur]
+                [db.op.assert(), morph, ui.morph.scroll(), point(cx, cy)]
+            ]
+        else
+            scm = []
+        end
+        list.append(batch, pmoves, scm)
+    end
+
+    test()::
+        bitmap.fixture(bmp, 2, 2, bitmap.encoding.mono1(), $A0_80)
+        uuid.now(m)
+        db.transact(
+            _
+            [
+                [m, ui.morph.view(), bitmap()]
+                [m, ui.morph.value(), bmp]
+                [m, ui.morph.size(), size(6.0, 6.0)]
+                [m, bitmap.scale(), 4]
+                [m, ui.morph.scroll(), point(0.0, 2.0)]
+            ]
+        )
+        // zoom out to 2: content 4×4 fits the 6×6 frame, offset retracts
+        db.command.execute(_, bitmap.scale.set(m, 2))
+        test.ok(db.datom(bitmap.scale(m, 2)))
+        test.fail(db.datom(ui.morph.scroll(m, _)))
+        // zoom in to 4: content 8×8 allows y 2
+        db.command.execute(_, bitmap.scale.set(m, 4))
+        test.ok(db.datom(bitmap.scale(m, 4)))
+        db.transact(_, [[m, ui.morph.scroll(), point(0.0, 2.0)]])
+        // a same-value write keeps the in-range offset and still stamps
+        db.command.execute(tx, bitmap.scale.set(m, 4))
+        test.ok(db.datom(ui.morph.scroll(m, point(0.0, 2.0))))
+        db.datom(db.tx.command(tx, bitmap.scale.set(m, 4)))
+        // an undeclared view cannot take the zoom
+        uuid.now(bare)
+        db.transact(_, [[bare, ui.morph.view(), ui.picker()]])
+        test.fail(db.command.execute(_, bitmap.scale.set(bare, 2)))
+    end
+)
+
 // Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
 bitmap.scale.up(
     db.id("0b6a8f42-7a7d-7419-9a8a-8f5c3d0d6a02")
@@ -1300,6 +1415,66 @@ bitmap.scale.up(
         test.eq(@bitmap.scale.up(8), 16)
         test.eq(@bitmap.scale.up(32), 32)
         test.eq(@bitmap.scale.up(20), 32)
+    end
+)
+
+// Refs: adr/0301-the-scrollable-bitmap.md (ADR-0301)
+// lint:allow splat-idiom
+bitmap.scroll.clamped(
+    db.id("6f0c2e4a-8b1d-4c3e-9f5a-7d2b8e4c6a90")
+    db.doc([
+        text.para([
+            "The bitmap zoom scroll clamp: "
+            text.code("bitmap.scroll.clamped(old, out, morph, value)")
+            " reads the morph's stored "
+            text.link(ui.morph.scroll())
+            " as old and binds out to it clamped per axis to the no-slack ceiling for the scaled content extent "
+            text.code("(bitmap.size × value) − ui.morph.size")
+            " -- the deliberate zoom-out writer that keeps a void from stranding. Fails when the bitmap, size, frame, or stored offset is absent."
+        ])
+    ])
+    db.schema(predicate())
+
+    [old, out, morph, value]::
+        db.datom(ui.morph.value(morph, bmp))
+        db.datom(bitmap.size(bmp, bitmap.size(bw, bh)))
+        db.datom(ui.morph.size(morph, size(fw, fh)))
+        db.datom(ui.morph.scroll(morph, old))
+        point(sx, sy) = old
+        cw = bw * value * 1.0
+        ch = bh * value * 1.0
+        ord.max(maxx, 0.0, cw - fw)
+        ord.max(maxy, 0.0, ch - fh)
+        ord.max(x0, 0.0, sx)
+        ord.min(cx, maxx, x0)
+        ord.max(y0, 0.0, sy)
+        ord.min(cy, maxy, y0)
+        out = point(cx, cy)
+    end
+
+    test()::
+        bitmap.fixture(bmp, 2, 2, bitmap.encoding.mono1(), $A0_80)
+        uuid.now(m)
+        db.transact(
+            _
+            [
+                [m, ui.morph.value(), bmp]
+                [m, ui.morph.size(), size(4.0, 4.0)]
+                [m, ui.morph.scroll(), point(5.0, 6.0)]
+            ]
+        )
+        // scale 4: content 8×8 minus frame 4×4 clamps to (4, 4)
+        bitmap.scroll.clamped(old, out, m, 4)
+        test.eq(point(5.0, 6.0), old)
+        test.eq(point(4.0, 4.0), out)
+        // scale 2: content 4×4 fits, clamps to (0, 0)
+        bitmap.scroll.clamped(_, out2, m, 2)
+        test.eq(point(0.0, 0.0), out2)
+        // an offset inside the ceiling stays exact
+        db.retract(_, [[m, ui.morph.scroll(), point(5.0, 6.0)]])
+        db.transact(_, [[m, ui.morph.scroll(), point(1.0, 2.0)]])
+        bitmap.scroll.clamped(_, out3, m, 4)
+        test.eq(point(1.0, 2.0), out3)
     end
 )
 

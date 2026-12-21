@@ -1405,11 +1405,12 @@ fn glossary_entry_count() {
     // generic test.morph/test.screen.at/test.screen.on fixtures and the
     // domain fixture entries (bitmap/pattern/sound/song/color.theme/repl/
     // history-view/picker); ADR-0298 added db.type.alias, text.runs, and
-    // type.check.walk. Update this pin deliberately with any
-    // vocabulary growth.
+    // type.check.walk; ADR-0301/0302 added bitmap.scale.set,
+    // bitmap.scroll.clamped, and repl.session.tail. Update this pin
+    // deliberately with any vocabulary growth.
     assert_eq!(
         entries.len(),
-        864,
+        867,
         "glossary entry count changed; update this test deliberately"
     );
 }

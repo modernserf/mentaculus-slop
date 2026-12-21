@@ -1912,11 +1912,33 @@ impl Driver {
             return Ok(());
         };
         if *head == submit && items.len() == 3 {
-            return self.answer_submit(ref_of(&items[0]), ref_of(&items[1]), ref_of(&items[2]));
+            let session = ref_of(&items[0]);
+            self.answer_submit(session, ref_of(&items[1]), ref_of(&items[2]))?;
+            return self.tail_repl(session);
         }
         if *head == next && items.len() == 1 {
-            return self.answer_next(ref_of(&items[0]));
+            let session = ref_of(&items[0]);
+            self.answer_next(session)?;
+            return self.tail_repl(session);
         }
+        Ok(())
+    }
+
+    /// The REPL tail-follow writer (ADR-0302): the boundary answers a
+    /// submit/next by appending the transcript entries, then executes the
+    /// standard `repl.session.tail(session)` command so every morph
+    /// presenting the session reveals its newest bottom band through the
+    /// ordinary command flow (an empty batch vetoes, writing no transaction
+    /// when nothing changed).
+    fn tail_repl(&mut self, session: uuid::Uuid) -> Result<(), String> {
+        let cmd = {
+            let m = &self.machine;
+            Value::box_(
+                id(m, "repl.session.tail")?,
+                vec![Value::box_(session, Vec::new())],
+            )
+        };
+        machinery_execute(&mut self.machine, cmd)?;
         Ok(())
     }
 
@@ -2965,6 +2987,7 @@ struct ArmedScroll {
     extent: (f64, f64),
     viewport: (f64, f64),
     position: (f64, f64),
+    overflow_x: bool,
     overflow_y: bool,
 }
 
@@ -3139,6 +3162,7 @@ fn arm_scroll_walk(
             extent,
             viewport: (vw, vh),
             position: (cur_x, cur_y),
+            overflow_x,
             overflow_y,
         });
     }
@@ -3176,38 +3200,82 @@ fn arm_scroll_walk(
     }
 }
 
-/// The machinery scroll thumb section (ADR-0279): one capture-nothing
-/// sibling after the frame, in the right-edge outset strip over the
-/// ADR-0260 shadow L band (`frame right + ring stroke`, width the shadow
-/// outset), track height the armed viewport; the proportional thumb length
-/// is visible/extent and its top the offset's proportion of the track, in
-/// the bar's tint/tone split. Vertical scrolling only in v1.
+/// Which outset strip a machinery scroll thumb reports (ADR-0279/0280 as
+/// amended): vertical rides the right-edge strip, horizontal the
+/// bottom-edge strip.
+#[derive(Clone, Copy)]
+enum ThumbAxis {
+    Vertical,
+    Horizontal,
+}
+
+/// The machinery scroll thumb section (ADR-0279, ADR-0280 as amended): one
+/// capture-nothing sibling after the frame, in the outset strip for the
+/// overflowing axis over the ADR-0260 shadow L band -- the right edge
+/// (`frame right + ring stroke`, width the shadow outset) for vertical, or
+/// the bottom edge (`frame bottom + ring stroke`, height the shadow outset)
+/// for horizontal. Track span is the armed viewport; the proportional thumb
+/// length is visible/extent and its offset along the track the stored
+/// offset's proportion, in the bar's tint/tone split. Fitted axes emit none.
 fn scroll_thumb_section(
     ids: &Ids,
     armed: &ArmedScroll,
     frame: (f64, f64, f64, f64),
     offset: (f64, f64),
     tone: bool,
+    axis: ThumbAxis,
 ) -> Option<Value> {
-    let (px, py, fw, _fh) = frame;
-    let track_h = armed.viewport.1;
-    let extent_h = armed.extent.1;
-    if track_h <= 0.0 || extent_h <= track_h + 1e-9 {
-        return None;
-    }
+    let (px, py, fw, fh) = frame;
     let s = render::RESIZE_RING_STROKE;
     let d = render::CHROME_SHADOW_OUTSET;
-    let thumb_h = (track_h * track_h / extent_h).clamp(0.0, track_h);
-    let raw_top = (offset.1.max(0.0) / extent_h * track_h).clamp(0.0, (track_h - thumb_h).max(0.0));
+    let (sec_x, sec_y, sec_w, sec_h, rect_x, rect_y, rect_w, rect_h) = match axis {
+        ThumbAxis::Vertical => {
+            let track_h = armed.viewport.1;
+            let extent_h = armed.extent.1;
+            if track_h <= 0.0 || extent_h <= track_h + 1e-9 {
+                return None;
+            }
+            let thumb_h = (track_h * track_h / extent_h).clamp(0.0, track_h);
+            let raw_top =
+                (offset.1.max(0.0) / extent_h * track_h).clamp(0.0, (track_h - thumb_h).max(0.0));
+            (
+                px + fw + s,
+                py + armed.position.1,
+                d,
+                track_h,
+                0.0,
+                raw_top,
+                d,
+                thumb_h,
+            )
+        }
+        ThumbAxis::Horizontal => {
+            let track_w = armed.viewport.0;
+            let extent_w = armed.extent.0;
+            if track_w <= 0.0 || extent_w <= track_w + 1e-9 {
+                return None;
+            }
+            let thumb_w = (track_w * track_w / extent_w).clamp(0.0, track_w);
+            let raw_left =
+                (offset.0.max(0.0) / extent_w * track_w).clamp(0.0, (track_w - thumb_w).max(0.0));
+            (
+                px + armed.position.0,
+                py + fh + s,
+                track_w,
+                d,
+                raw_left,
+                0.0,
+                thumb_w,
+                d,
+            )
+        }
+    };
     let mut props = PropBuilder::new();
-    props.set(
-        ids.sec_position,
-        geometry(ids.point, px + fw + s, py + armed.position.1),
-    );
-    props.set(ids.sec_size, geometry(ids.size, d, track_h));
+    props.set(ids.sec_position, geometry(ids.point, sec_x, sec_y));
+    props.set(ids.sec_size, geometry(ids.size, sec_w, sec_h));
     let mut rect = PropBuilder::new();
-    rect.set(ids.rect_position, geometry(ids.point, 0.0, raw_top));
-    rect.set(ids.rect_size, geometry(ids.size, d, thumb_h));
+    rect.set(ids.rect_position, geometry(ids.point, rect_x, rect_y));
+    rect.set(ids.rect_size, geometry(ids.size, rect_w, rect_h));
     let style = if tone { ids.bar_tone } else { ids.bar_tint };
     rect.set(ids.rect_style, Value::box_(style, Vec::new()));
     Some(Value::box_(
@@ -3543,12 +3611,34 @@ fn assemble_morph_frame(
             )),
         }
     }
-    // The proportional scroll thumb (ADR-0279): one capture-nothing sibling
-    // after the frame/ring, in the right-edge outset strip over the shadow
-    // L band, whenever an armed section overflows vertically.
+    // The proportional scroll thumbs (ADR-0279/0280 as amended): one
+    // capture-nothing sibling per overflowing axis after the frame/ring --
+    // the right-edge strip for vertical, then the bottom-edge strip for
+    // horizontal -- over the shadow L's bands whenever an armed section
+    // overflows that axis.
+    let tone = ctx.selected == Some(morph);
     if let Some(a) = armed.iter().find(|a| a.overflow_y) {
-        let tone = ctx.selected == Some(morph);
-        if let Some(thumb) = scroll_thumb_section(ids, a, (px, py, w, h), (sox, soy), tone) {
+        if let Some(thumb) = scroll_thumb_section(
+            ids,
+            a,
+            (px, py, w, h),
+            (sox, soy),
+            tone,
+            ThumbAxis::Vertical,
+        ) {
+            children.push(thumb);
+            table.push(None, false, None);
+        }
+    }
+    if let Some(a) = armed.iter().find(|a| a.overflow_x) {
+        if let Some(thumb) = scroll_thumb_section(
+            ids,
+            a,
+            (px, py, w, h),
+            (sox, soy),
+            tone,
+            ThumbAxis::Horizontal,
+        ) {
             children.push(thumb);
             table.push(None, false, None);
         }
@@ -5597,7 +5687,7 @@ mod driver_tests {
         let morph = add_morph(
             &mut d,
             "fixture.board",
-            "fixture.scroll.view",
+            "fixture.scroll.wide.view",
             "x",
             30.0,
             40.0,
@@ -5634,31 +5724,253 @@ mod driver_tests {
             .iter()
             .position(|id| *id == frame)
             .expect("frame in plane");
-        // frame is followed by the ring and then the thumb sibling
-        let mut thumb_id = 0;
+        // frame is followed by the ring and then the vertical and horizontal
+        // thumb siblings
+        let mut vertical_id = 0;
+        let mut horizontal_id = 0;
         for id in &plane_kids[frame_pos + 1..] {
             let s = comp.section(*id).expect("sibling");
             if s.position == render::Point::new(154.0, 40.0)
                 && s.size == render::Size::new(4.0, 40.0)
             {
-                thumb_id = *id;
-                assert!(
-                    s.capture.is_empty(),
-                    "thumb captures nothing in select mode"
-                );
-                break;
+                vertical_id = *id;
+            } else if s.position == render::Point::new(30.0, 84.0)
+                && s.size == render::Size::new(120.0, 4.0)
+            {
+                horizontal_id = *id;
+            } else {
+                continue;
             }
+            assert!(
+                s.capture.is_empty(),
+                "thumb captures nothing in select mode"
+            );
         }
-        assert_ne!(thumb_id, 0, "the thumb sibling emits in select mode");
+        assert_ne!(vertical_id, 0, "the vertical thumb sibling emits");
+        assert_ne!(horizontal_id, 0, "the horizontal thumb sibling emits");
         let tone_id = d
             .reconciler
             .resource_id(ids.bar_tone)
             .expect("bar tone resource");
-        match &comp.section_ops(thumb_id).expect("thumb draw")[0] {
-            render::DrawOp::Rect { style, .. } => {
-                assert_eq!(*style, tone_id, "selected thumb takes the bar's tone");
+        for (name, thumb_id) in [("vertical", vertical_id), ("horizontal", horizontal_id)] {
+            match &comp.section_ops(thumb_id).expect("thumb draw")[0] {
+                render::DrawOp::Rect { style, .. } => {
+                    assert_eq!(*style, tone_id, "{name} thumb takes the bar's tone");
+                }
+                other => panic!("expected thumb rect, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn scroll_horizontal_thumb_geometry_and_commit() {
+        // ADR-0280 as amended: a horizontally overflowing armed section emits
+        // one capture-nothing proportional thumb in the bottom-edge outset
+        // strip over the shadow L's bottom band; a fitted vertical axis emits
+        // no vertical thumb, and the stored offset moves the thumb along its
+        // track.
+        let mut d = driver();
+        let _seed = fixture_entities(&d.machine).expect("fixture entities");
+        let morph = add_morph(
+            &mut d,
+            "fixture.board",
+            "fixture.scroll.wide.view",
+            "x",
+            30.0,
+            40.0,
+            120.0,
+            80.0,
+        );
+        d.render().expect("warm render");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let frame = d.frame_of[&morph];
+        let view_root = comp.section(frame).expect("frame").children[0];
+        let armed = comp.section(view_root).expect("view root").children[0];
+        let scroll = comp
+            .section(armed)
+            .expect("armed section")
+            .scroll
+            .expect("the armed section carries scroll state");
+        assert_eq!(scroll.extent, render::Size::new(200.0, 60.0));
+        let plane = d.board_plane_id().expect("plane");
+        let plane_kids = comp.section(plane).expect("plane").children.clone();
+        let pos = plane_kids
+            .iter()
+            .position(|id| *id == frame)
+            .expect("frame in plane");
+        // horizontal-only overflow: the next sibling is the horizontal thumb
+        let thumb_id = plane_kids[pos + 1];
+        let thumb_sec = comp.section(thumb_id).expect("thumb sibling");
+        assert_eq!(
+            thumb_sec.position,
+            render::Point::new(30.0, 124.0),
+            "bottom-edge outset strip below the frame and ring"
+        );
+        assert_eq!(thumb_sec.size, render::Size::new(120.0, 4.0));
+        assert!(thumb_sec.capture.is_empty(), "the thumb captures nothing");
+        let tint = d
+            .reconciler
+            .resource_id(ids.bar_tint)
+            .expect("bar tint resource");
+        let ops = comp.section_ops(thumb_id).expect("thumb draw");
+        assert_eq!(ops.len(), 1, "one proportional thumb rect");
+        match &ops[0] {
+            render::DrawOp::Rect {
+                position,
+                size,
+                style,
+            } => {
+                assert_eq!(*position, render::Point::new(0.0, 0.0));
+                assert_eq!(*size, render::Size::new(72.0, 4.0));
+                assert_eq!(*style, tint);
             }
             other => panic!("expected thumb rect, got {other:?}"),
+        }
+        // Commit through the compositor: clamps to max(0, 200 - 120) = 80.
+        comp.scroll_commit(
+            render::Point::new(40.0, 50.0),
+            render::Point::new(999.0, 0.0),
+            None,
+        );
+        let events = comp.take_events();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].section, armed);
+        d.deliver(&events[0])
+            .expect("delivery")
+            .delivered_or_panic();
+        let stored = d
+            .machine
+            .checkout
+            .attr_values(morph, ids.morph_scroll)
+            .into_iter()
+            .next()
+            .and_then(|v| stored_pair(&ids, &v));
+        assert_eq!(stored, Some((80.0, 0.0)), "clamped to max 80");
+        let msgs = d.render().expect("render after commit");
+        comp.apply_log(&msgs);
+        let plane_kids = comp.section(plane).expect("plane").children.clone();
+        let pos = plane_kids
+            .iter()
+            .position(|id| *id == frame)
+            .expect("frame in plane");
+        let thumb_id = plane_kids[pos + 1];
+        let ops = comp.section_ops(thumb_id).expect("thumb draw");
+        match &ops[0] {
+            render::DrawOp::Rect { position, size, .. } => {
+                assert_eq!(position.x, 48.0);
+                assert_eq!(position.y, 0.0);
+                assert_eq!(size.w, 72.0, "visible/extent fraction of the track");
+                assert_eq!(size.h, 4.0);
+            }
+            other => panic!("expected thumb rect, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn scroll_both_axes_emit_two_thumbs_and_commit() {
+        // ADR-0280 as amended: vertical then horizontal thumb siblings emit
+        // for a both-axes overflowing armed section, each following its own
+        // axis's offset and clamped commit.
+        let mut d = driver();
+        let _seed = fixture_entities(&d.machine).expect("fixture entities");
+        let morph = add_morph(
+            &mut d,
+            "fixture.board",
+            "fixture.scroll.wide.view",
+            "x",
+            30.0,
+            40.0,
+            120.0,
+            40.0,
+        );
+        d.render().expect("warm render");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let frame = d.frame_of[&morph];
+        let view_root = comp.section(frame).expect("frame").children[0];
+        let armed = comp.section(view_root).expect("view root").children[0];
+        let scroll = comp
+            .section(armed)
+            .expect("armed section")
+            .scroll
+            .expect("the armed section carries scroll state");
+        assert_eq!(scroll.extent, render::Size::new(200.0, 60.0));
+        let plane = d.board_plane_id().expect("plane");
+        let plane_kids = comp.section(plane).expect("plane").children.clone();
+        let pos = plane_kids
+            .iter()
+            .position(|id| *id == frame)
+            .expect("frame in plane");
+        let vertical_id = plane_kids[pos + 1];
+        let horizontal_id = plane_kids[pos + 2];
+        let vertical = comp.section(vertical_id).expect("vertical thumb");
+        let horizontal = comp.section(horizontal_id).expect("horizontal thumb");
+        assert_eq!(vertical.position, render::Point::new(154.0, 40.0));
+        assert_eq!(vertical.size, render::Size::new(4.0, 40.0));
+        assert_eq!(horizontal.position, render::Point::new(30.0, 84.0));
+        assert_eq!(horizontal.size, render::Size::new(120.0, 4.0));
+        assert!(vertical.capture.is_empty(), "vertical captures nothing");
+        assert!(horizontal.capture.is_empty(), "horizontal captures nothing");
+        match &comp.section_ops(vertical_id).expect("vertical draw")[0] {
+            render::DrawOp::Rect { position, size, .. } => {
+                assert_eq!(position.y, 0.0);
+                assert_eq!(size.h, 40.0 * 40.0 / 60.0);
+            }
+            other => panic!("expected vertical thumb rect, got {other:?}"),
+        }
+        match &comp.section_ops(horizontal_id).expect("horizontal draw")[0] {
+            render::DrawOp::Rect { position, size, .. } => {
+                assert_eq!(position.x, 0.0);
+                assert_eq!(size.w, 120.0 * 120.0 / 200.0);
+            }
+            other => panic!("expected horizontal thumb rect, got {other:?}"),
+        }
+        comp.scroll_commit(
+            render::Point::new(40.0, 50.0),
+            render::Point::new(999.0, 999.0),
+            None,
+        );
+        let events = comp.take_events();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].section, armed);
+        d.deliver(&events[0])
+            .expect("delivery")
+            .delivered_or_panic();
+        let stored = d
+            .machine
+            .checkout
+            .attr_values(morph, ids.morph_scroll)
+            .into_iter()
+            .next()
+            .and_then(|v| stored_pair(&ids, &v));
+        assert_eq!(stored, Some((80.0, 20.0)), "clamped per axis");
+        let msgs = d.render().expect("render after commit");
+        comp.apply_log(&msgs);
+        let plane_kids = comp.section(plane).expect("plane").children.clone();
+        let pos = plane_kids
+            .iter()
+            .position(|id| *id == frame)
+            .expect("frame in plane");
+        let vertical_id = plane_kids[pos + 1];
+        let horizontal_id = plane_kids[pos + 2];
+        match &comp.section_ops(vertical_id).expect("vertical draw")[0] {
+            render::DrawOp::Rect { position, .. } => {
+                let expected_top = 20.0 / 60.0 * 40.0;
+                assert!(
+                    (position.y - expected_top).abs() < 1e-9,
+                    "vertical thumb top {position:?} follows offset"
+                );
+            }
+            other => panic!("expected vertical thumb rect, got {other:?}"),
+        }
+        match &comp.section_ops(horizontal_id).expect("horizontal draw")[0] {
+            render::DrawOp::Rect { position, .. } => {
+                assert_eq!(position.x, 48.0);
+            }
+            other => panic!("expected horizontal thumb rect, got {other:?}"),
         }
     }
 
@@ -7999,6 +8311,78 @@ mod driver_tests {
         let logs = d.drain_repl_logs();
         assert_eq!(logs, vec!["repl console line\n".to_string()]);
         assert!(d.drain_repl_logs().is_empty(), "drained once");
+    }
+
+    #[test]
+    fn repl_boundary_tail_follows_a_presenting_morph() {
+        // ADR-0302: answering a submit appends the transcript entries and
+        // then executes repl.session.tail, writing the clamped reveal to every
+        // presenting morph's ui.morph.scroll.
+        let mut d = Driver::new(crate::glossary::fixture_machine());
+        let session = uuid::Uuid::now_v7();
+        let entry = uuid::Uuid::now_v7();
+        let err_entry = uuid::Uuid::now_v7();
+        let morph = add_morph(
+            &mut d,
+            "fixture.board",
+            "repl.session",
+            "x",
+            30.0,
+            40.0,
+            288.0,
+            40.0,
+        );
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        d.machine
+            .transact(
+                vec![
+                    (
+                        crate::db::Op::Retract,
+                        morph,
+                        ids.morph_value,
+                        Value::string("x".into()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        morph,
+                        ids.morph_value,
+                        Value::box_(session, Vec::new()),
+                    ),
+                ],
+                Value::string("bind the repl session".into()),
+            )
+            .expect("the morph value commits");
+        let value_attr = id(&d.machine, "repl.entry.value").expect("entry value attr");
+        let submit = Value::box_(
+            id(&d.machine, "repl.session.submit").expect("submit command"),
+            vec![
+                Value::box_(session, Vec::new()),
+                Value::box_(entry, Vec::new()),
+                Value::box_(err_entry, Vec::new()),
+            ],
+        );
+        d.machine
+            .transact(
+                vec![(
+                    crate::db::Op::Assert,
+                    entry,
+                    value_attr,
+                    Value::string("log(\"tail line\")".to_string()),
+                )],
+                submit,
+            )
+            .expect("submit commits");
+        d.service_repl().expect("the repl boundary answers");
+        // The log line plus the outcome entry (two 14px lines = 28px) over
+        // the 12px transcript viewport clamps the reveal target to 16px.
+        let stored = d
+            .machine
+            .checkout
+            .attr_values(morph, ids.morph_scroll)
+            .into_iter()
+            .next()
+            .and_then(|v| stored_pair(&ids, &v));
+        assert_eq!(stored, Some((0.0, 16.0)), "the tail follow lands clamped");
     }
 
     #[test]
