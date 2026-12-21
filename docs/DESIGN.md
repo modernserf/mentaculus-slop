@@ -347,6 +347,9 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0307 — Namespace node backfill, corpus schema markers, and dynamic promotion](adr/0307-namespace-corpus-and-dynamic-coverage.md)
 - [0308 — Namespace rule name, diagnostic ownership, docs, and enforcement tests](adr/0308-namespace-lint-docs-and-enforcement-tests.md)
 - [0309 — The route-corpus fixture roster — fixture real trees, the closed demo-tree exception, and the amendment record](adr/0309-the-route-corpus-fixture-roster.md)
+- [0310 — Ordered paint — a child-slot draw op, legacy-compatible `Draw`, and the single compositor walk](adr/0310-ordered-paint-list.md)
+- [0311 — Section-only paths and mixed-child deltas](adr/0311-section-paths-and-mixed-deltas.md)
+- [0312 — Interleaving acceptance, docs, verification level, and closeout](adr/0312-interleaving-tests-docs-closeout.md)
 
 ## Backlog
 
