@@ -3269,7 +3269,8 @@ impl Machine {
 
     /// Does `entity` reach `schema` through the schema graph? First step:
     /// `db.schema` membership or `db.schema.extends` edges out of `entity`
-    /// (the standard error cases carry both to their enum); further steps:
+    /// (an enum case carries just the `db.schema` edge — reading both here
+    /// means either edge matches); further steps:
     /// extends edges only — the inheritance edge, "membership is transitive
     /// through extends" (database.md § Types), so a sub-enum's cases reach
     /// the root enum. Cycle-safe (visited set); an edge value is an entity

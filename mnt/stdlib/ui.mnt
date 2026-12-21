@@ -1415,9 +1415,7 @@ ui.direction(
 
     test()::
         test.ok(db.datom(db.schema(ui.direction.x(), ui.direction())))
-        test.ok(db.datom(db.schema.extends(ui.direction.x(), ui.direction())))
         test.ok(db.datom(db.schema(ui.direction.y(), ui.direction())))
-        test.ok(db.datom(db.schema.extends(ui.direction.y(), ui.direction())))
         test.ok(db.datom(db.schema(ui.direction(), db.schema())))
         test.ok(db.datom(db.schema.extends(ui.direction(), db.type())))
         test.fail(ui.direction.x() = ui.direction.y())
@@ -1438,7 +1436,6 @@ ui.direction.x(
         ])
     ])
     db.schema(ui.direction())
-    db.schema.extends(ui.direction())
 )
 
 // Refs: adr/0079-view-local-layout.md (ADR-0079)
@@ -1455,7 +1452,6 @@ ui.direction.y(
         ])
     ])
     db.schema(ui.direction())
-    db.schema.extends(ui.direction())
 
     test()::
         test.ok(ui.direction.y() = ui.direction.y())
@@ -1908,7 +1904,6 @@ ui.event.any(
         ])
     ])
     db.schema(ui.event())
-    db.schema.extends(ui.event())
 )
 
 // Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
@@ -1930,7 +1925,6 @@ ui.event.click(
         ])
     ])
     db.schema(ui.event())
-    db.schema.extends(ui.event())
     db.shape([point()])
     db.shape([point(), string()])
 
@@ -1957,7 +1951,6 @@ ui.event.focus.gained(
         ])
     ])
     db.schema(ui.event())
-    db.schema.extends(ui.event())
 )
 
 // Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
@@ -1970,7 +1963,6 @@ ui.event.focus.lost(
         ])
     ])
     db.schema(ui.event())
-    db.schema.extends(ui.event())
 )
 
 // Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
@@ -1989,7 +1981,6 @@ ui.event.key(
         ])
     ])
     db.schema(ui.event())
-    db.schema.extends(ui.event())
     db.shape([string(), map()])
 
     test()::
@@ -2040,7 +2031,6 @@ ui.event.mod.alt(
         ])
     ])
     db.schema(ui.event.mod())
-    db.schema.extends(ui.event.mod())
 )
 
 // Refs: browser.md
@@ -2056,7 +2046,6 @@ ui.event.mod.control(
         ])
     ])
     db.schema(ui.event.mod())
-    db.schema.extends(ui.event.mod())
 )
 
 // Refs: browser.md
@@ -2072,7 +2061,6 @@ ui.event.mod.meta(
         ])
     ])
     db.schema(ui.event.mod())
-    db.schema.extends(ui.event.mod())
 )
 
 // Refs: adr/0010-ui-protocol.md (ADR-0010)
@@ -2089,7 +2077,6 @@ ui.event.mod.shift(
         ])
     ])
     db.schema(ui.event.mod())
-    db.schema.extends(ui.event.mod())
 )
 
 // Refs: adr/0010-ui-protocol.md (ADR-0010)
@@ -2106,7 +2093,6 @@ ui.event.moved(
         ])
     ])
     db.schema(ui.event())
-    db.schema.extends(ui.event())
     db.shape([point()])
 )
 
@@ -2120,7 +2106,6 @@ ui.event.pointer.down(
         ])
     ])
     db.schema(ui.event())
-    db.schema.extends(ui.event())
     db.shape([point()])
 )
 
@@ -2137,7 +2122,6 @@ ui.event.pointer.move(
         ])
     ])
     db.schema(ui.event())
-    db.schema.extends(ui.event())
     db.shape([point()])
 
     test()::
@@ -2157,7 +2141,6 @@ ui.event.pointer.up(
         ])
     ])
     db.schema(ui.event())
-    db.schema.extends(ui.event())
     db.shape([point()])
 )
 
@@ -2178,7 +2161,6 @@ ui.event.resized(
         ])
     ])
     db.schema(ui.event())
-    db.schema.extends(ui.event())
     db.shape([point(), size()])
 )
 
@@ -2193,7 +2175,6 @@ ui.event.scrolled(
         ])
     ])
     db.schema(ui.event())
-    db.schema.extends(ui.event())
     db.shape([point()])
 )
 
@@ -2208,7 +2189,6 @@ ui.event.selected(
         ])
     ])
     db.schema(ui.event())
-    db.schema.extends(ui.event())
     db.shape([point(), size()])
 )
 
@@ -2225,7 +2205,6 @@ ui.event.slid(
         ])
     ])
     db.schema(ui.event())
-    db.schema.extends(ui.event())
     db.shape([int()])
     db.shape([int(), string()])
 
@@ -2255,7 +2234,6 @@ ui.event.text(
         ])
     ])
     db.schema(ui.event())
-    db.schema.extends(ui.event())
     db.shape([string()])
 
     test()::
@@ -2276,7 +2254,6 @@ ui.event.torn(
         ])
     ])
     db.schema(ui.event())
-    db.schema.extends(ui.event())
     db.shape([point()])
 )
 
@@ -6400,9 +6377,8 @@ ui.justify(
 
     test()::
         test.ok(db.datom(db.schema(ui.justify.start(), ui.justify())))
-        test.ok(db.datom(db.schema.extends(ui.justify.middle(), ui.justify())))
+        test.ok(db.datom(db.schema(ui.justify.middle(), ui.justify())))
         test.ok(db.datom(db.schema(ui.justify.end(), ui.justify())))
-        test.ok(db.datom(db.schema.extends(ui.justify.end(), ui.justify())))
         test.ok(db.datom(db.schema(ui.justify(), db.schema())))
         test.ok(db.datom(db.schema.extends(ui.justify(), db.type())))
         test.fail(ui.justify.start() = ui.justify.end())
@@ -6419,7 +6395,6 @@ ui.justify.end(
         ])
     ])
     db.schema(ui.justify())
-    db.schema.extends(ui.justify())
 
     test()::
         test.ok(ui.justify.end() = ui.justify.end())
@@ -6437,7 +6412,6 @@ ui.justify.middle(
         ])
     ])
     db.schema(ui.justify())
-    db.schema.extends(ui.justify())
 )
 
 // Refs: adr/0079-view-local-layout.md (ADR-0079)
@@ -6454,7 +6428,6 @@ ui.justify.start(
         ])
     ])
     db.schema(ui.justify())
-    db.schema.extends(ui.justify())
 )
 
 // Refs: adr/0054-view-runtime-morph-presentation.md (ADR-0054)
@@ -11525,7 +11498,6 @@ ui.screen.layer.board(
         ])
     ])
     db.schema(ui.screen.layer())
-    db.schema.extends(ui.screen.layer())
 )
 
 // Refs: adr/0055-board-plane-viewport-pan.md (ADR-0055)
@@ -11544,7 +11516,6 @@ ui.screen.layer.chrome(
         ])
     ])
     db.schema(ui.screen.layer())
-    db.schema.extends(ui.screen.layer())
 )
 
 // Refs: adr/0076-screen-layer-visibility.md (ADR-0076)
@@ -13535,7 +13506,6 @@ ui.step.clamp(
         ])
     ])
     db.schema(ui.step.mode())
-    db.schema.extends(ui.step.mode())
 
     test()::
         test.ok(ui.step.clamp() = ui.step.clamp())
@@ -13563,8 +13533,6 @@ ui.step.mode(
     test()::
         test.ok(db.datom(db.schema(ui.step.clamp(), ui.step.mode())))
         test.ok(db.datom(db.schema(ui.step.wrap(), ui.step.mode())))
-        test.ok(db.datom(db.schema.extends(ui.step.clamp(), ui.step.mode())))
-        test.ok(db.datom(db.schema.extends(ui.step.wrap(), ui.step.mode())))
         test.ok(db.datom(db.schema(ui.step.mode(), db.schema())))
         test.ok(db.datom(db.schema.extends(ui.step.mode(), db.type())))
         test.fail(ui.step.clamp() = ui.step.wrap())
@@ -13586,7 +13554,6 @@ ui.step.wrap(
         ])
     ])
     db.schema(ui.step.mode())
-    db.schema.extends(ui.step.mode())
     db.shape([int()])
 
     test()::

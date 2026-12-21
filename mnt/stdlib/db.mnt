@@ -4399,11 +4399,10 @@ db.error.constraint(
         text.para([
             "A "
             text.code("db.schema(db.error())")
-            " case extending db.error via db.schema.extends, so a constraint value is a db.error for type checking; implements db.error.message."
+            " case, so a constraint value is a db.error for type checking; implements db.error.message."
         ])
     ])
     db.schema(db.error())
-    db.schema.extends(db.error())
     db.shape([value(), value(), value()])
 
     // lint:allow splat-idiom
@@ -4425,11 +4424,10 @@ db.error.does_not_exist(
         text.para([
             "A "
             text.code("db.schema(db.error())")
-            " case extending db.error via db.schema.extends, so a does_not_exist value is a db.error for type checking; implements db.error.message."
+            " case, so a does_not_exist value is a db.error for type checking; implements db.error.message."
         ])
     ])
     db.schema(db.error())
-    db.schema.extends(db.error())
     db.shape([string(), int()])
 
     // lint:allow splat-idiom
@@ -4474,11 +4472,10 @@ db.error.multiple_solutions(
         text.para([
             "A "
             text.code("db.schema(db.error())")
-            " case extending db.error via db.schema.extends, so a multiple_solutions value is a db.error for type checking; implements db.error.message."
+            " case, so a multiple_solutions value is a db.error for type checking; implements db.error.message."
         ])
     ])
     db.schema(db.error())
-    db.schema.extends(db.error())
     db.shape([int()])
 )
 
@@ -4495,11 +4492,10 @@ db.error.not_found(
         text.para([
             "A "
             text.code("db.schema(db.error())")
-            " case extending db.error via db.schema.extends, so a not_found value is a db.error for type checking; implements db.error.message."
+            " case, so a not_found value is a db.error for type checking; implements db.error.message."
         ])
     ])
     db.schema(db.error())
-    db.schema.extends(db.error())
     db.shape([value()])
 
     db.error.message(msg, db.error.not_found(v))::
@@ -4520,11 +4516,10 @@ db.error.parse(
         text.para([
             "A "
             text.code("db.schema(db.error())")
-            " case extending db.error via db.schema.extends, so a parse value is a db.error for type checking; implements db.error.message."
+            " case, so a parse value is a db.error for type checking; implements db.error.message."
         ])
     ])
     db.schema(db.error())
-    db.schema.extends(db.error())
     db.shape([span(), string()])
 
     db.error.message(msg, db.error.parse(_, expected))::
@@ -4550,13 +4545,12 @@ db.error.parse.incomplete(
         text.para([
             "A "
             text.code("db.schema(db.error())")
-            " case extending db.error via db.schema.extends; implements db.error.message. Produced by "
+            " case; implements db.error.message. Produced by "
             text.code("string.parse")
             "; never reaches the transcript on its own -- enter keeps editing instead of submitting it."
         ])
     ])
     db.schema(db.error())
-    db.schema.extends(db.error())
     db.shape([string(), [int(), int()]])
 
     db.error.message(msg, db.error.parse.incomplete(m, _))::
@@ -4575,13 +4569,12 @@ db.error.parse.invalid(
         text.para([
             "A "
             text.code("db.schema(db.error())")
-            " case extending db.error via db.schema.extends; implements db.error.message. Produced by "
+            " case; implements db.error.message. Produced by "
             text.code("string.parse")
             "."
         ])
     ])
     db.schema(db.error())
-    db.schema.extends(db.error())
     db.shape([string(), [int(), int()]])
 
     db.error.message(msg, db.error.parse.invalid(m, _))::
@@ -4600,11 +4593,10 @@ db.error.storage(
         text.para([
             "A "
             text.code("db.schema(db.error())")
-            " case extending db.error via db.schema.extends, so a storage value is a db.error for type checking; implements db.error.message."
+            " case, so a storage value is a db.error for type checking; implements db.error.message."
         ])
     ])
     db.schema(db.error())
-    db.schema.extends(db.error())
     db.shape([string()])
 
     db.error.message(msg, db.error.storage(what))::
@@ -4620,11 +4612,10 @@ db.error.type_mismatch(
             text.code("db.shape([string(), string()])")
             ": expected type name, received type name. A "
             text.code("db.schema(db.error())")
-            " case extending db.error via db.schema.extends, so a type_mismatch value is a db.error for type checking; implements db.error.message."
+            " case, so a type_mismatch value is a db.error for type checking; implements db.error.message."
         ])
     ])
     db.schema(db.error())
-    db.schema.extends(db.error())
     db.shape([string(), string()])
 
     test()::
@@ -4654,11 +4645,10 @@ db.error.unhandled(
         text.para([
             "A "
             text.code("db.schema(db.error())")
-            " case extending db.error via db.schema.extends, so an unhandled value is a db.error for type checking; implements db.error.message."
+            " case, so an unhandled value is a db.error for type checking; implements db.error.message."
         ])
     ])
     db.schema(db.error())
-    db.schema.extends(db.error())
     db.shape([value()])
 
     db.error.message(msg, db.error.unhandled(payload))::
@@ -4685,14 +4675,9 @@ db.error.wrapped(
         text.para([
             "Chains are inspected by unification on slots; the wrapper's message predicate renders the inner error's message -- no walk-the-chain API."
         ])
-        text.para([
-            "A "
-            text.code("db.schema(db.error())")
-            " case extending db.error via db.schema.extends; implements db.error.message."
-        ])
+        text.para(["A ", text.code("db.schema(db.error())"), " case; implements db.error.message."])
     ])
     db.schema(db.error())
-    db.schema.extends(db.error())
     db.shape([value(), value()])
 
     test()::

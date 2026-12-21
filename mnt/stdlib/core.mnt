@@ -2948,7 +2948,6 @@ ord.eq(
         ])
     ])
     db.schema(ord.ordering())
-    db.schema.extends(ord.ordering())
 
     test()::
         test.eq(@ord.cmp("x", "x"), ord.eq())
@@ -3012,7 +3011,6 @@ ord.gt(
     ])
     db.schema(predicate())
     db.schema(ord.ordering())
-    db.schema.extends(ord.ordering())
 
     [a, b]::
         ord.cmp(ord.gt(), a, b)
@@ -3086,7 +3084,6 @@ ord.lt(
     ])
     db.schema(predicate())
     db.schema(ord.ordering())
-    db.schema.extends(ord.ordering())
 
     [a, b]::
         ord.cmp(ord.lt(), a, b)
@@ -3192,11 +3189,8 @@ ord.ordering(
 
     test()::
         test.ok(db.datom(db.schema(ord.lt(), ord.ordering())))
-        test.ok(db.datom(db.schema.extends(ord.lt(), ord.ordering())))
         test.ok(db.datom(db.schema(ord.eq(), ord.ordering())))
-        test.ok(db.datom(db.schema.extends(ord.eq(), ord.ordering())))
         test.ok(db.datom(db.schema(ord.gt(), ord.ordering())))
-        test.ok(db.datom(db.schema.extends(ord.gt(), ord.ordering())))
         test.ok(db.datom(db.schema(ord.ordering(), db.schema())))
         test.ok(db.datom(db.schema.extends(ord.ordering(), db.type())))
     end

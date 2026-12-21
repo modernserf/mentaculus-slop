@@ -154,32 +154,22 @@ pub const SCHEMA_MEMBERSHIP_SEEDS: &[(&str, &str)] = &[
 ];
 
 /// Core schema-graph seeds transacted as `(entity, db.schema.extends,
-/// entity-ref)` datoms: the metaschema and the error enum extend `db.type`
-/// (their values are thereby type values), and each standard error case
-/// extends the enum — the case's values are the enum's values (ADR-0016
-/// decision 6's "cases join the enum twice"). Extends is the transitivity
-/// edge: a member of a sub-schema is thereby a member of every schema it
-/// extends, which is what makes a sub-enum's cases catchable under the root
-/// enum's receiver head (ADR-0034).
+/// entity-ref)` datoms: the metaschema and the two engine-constructed enums
+/// (`db.error`, `ord.ordering`) extend `db.type` — their values are thereby
+/// type values. Only the type edges live here: each case joins its enum
+/// directly (`db.schema`, in `SCHEMA_MEMBERSHIP_SEEDS`), and the first step
+/// of the schema walk follows `db.schema` as well as extends, so a case→enum
+/// extends edge would duplicate an existing direct edge and add nothing —
+/// dropped (it was ADR-0016 decision 6's "cases join the enum twice").
+/// Extends remains the transitivity edge: a member of a sub-schema is
+/// thereby a member of every schema the sub-schema extends, which is what
+/// makes enum cases catchable under schemas above the enum (ADR-0034).
 pub const SCHEMA_EXTENDS_SEEDS: &[(&str, &str)] = &[
     ("db.schema", "db.type"),
     ("db.error", "db.type"),
-    ("db.error.does_not_exist", "db.error"),
-    ("db.error.not_found", "db.error"),
-    ("db.error.type_mismatch", "db.error"),
-    ("db.error.constraint", "db.error"),
-    ("db.error.unhandled", "db.error"),
-    ("db.error.wrapped", "db.error"),
-    ("db.error.parse", "db.error"),
-    ("db.error.multiple_solutions", "db.error"),
-    ("db.error.storage", "db.error"),
     // The ordering enum (ADR-0037): extends db.type (the enum is a type
-    // expression), and the cases join twice — each case extends the enum so
-    // its values are the enum's values (the ADR-0016 decision-6 shape).
+    // expression); its cases join via db.schema in SCHEMA_MEMBERSHIP_SEEDS.
     ("ord.ordering", "db.type"),
-    ("ord.lt", "ord.ordering"),
-    ("ord.eq", "ord.ordering"),
-    ("ord.gt", "ord.ordering"),
 ];
 
 #[cfg(test)]
