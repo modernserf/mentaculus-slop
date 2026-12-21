@@ -340,6 +340,9 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0300 — The standard-scroll consumer contract and the scrollable entity table — fixed-chrome siblings, content coordinates, extent carriers, hit-test mapping, lifecycle writes, and the armed table body](adr/0300-standard-scroll-consumer-contract.md)
 - [0301 — The scrollable bitmap — scaled content wrapper, fitted-image fall-through, per-axis thumbs, and the `bitmap.scale.set` clamp writer](adr/0301-the-scrollable-bitmap.md)
 - [0302 — The fixed-input scrolling REPL transcript — extent spacer, boundary tail-follow, and fixed-sibling fall-through](adr/0302-the-fixed-input-scrolling-repl.md)
+- [0303 — Blessing the editable entity table as the standard `db.entity` view](adr/0303-the-blessed-entity-table.md)
+- [0304 — Retirement inventory, re-point sites, and test/golden migration for the entity table](adr/0304-retirement-and-repoint-inventory.md)
+- [0305 — Rewriting ADR-0082, affected-record amendments, docs, and backlog close](adr/0305-adr-0082-rewrite-and-doc-coherence.md)
 
 ## Backlog
 
