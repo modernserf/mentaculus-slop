@@ -79,3 +79,7 @@ Worked example (resize): while the user drags a resize handle, the browser draws
 - Text-editing gesture detail (view-mediated tier).
 - Capture-set event vocabulary (which event kinds exist; keyboard focus model).
 - A golden probe test comparing browser rasterization against published text metrics (blocked until a rendering engine exists to probe).
+
+## Amendment (2026-12-21, ordered paint): mixed draw/section order crosses the seam as a child-slot draw op
+
+[ADR-0310](0310-ordered-paint-list.md) extends decision 2's painter's order to primitives interleaved with child sections in one section. The wire representation is additive: `DrawOp::Child { index }` references a slot in `Section.children`; a `Draw` list containing `Child` ops is the section's complete ordered paint list, while a `Draw` without them keeps the legacy meaning (all primitives, then `Section.children` in order), so well-ordered emissions and persisted logs stay equivalent. `UpsertSection` and `ReorderChildren` keep their shapes; the compositor walks one ordered list and routes sections in the same section-list order (primitives remain anonymous and invisible to routing). [ADR-0311](0311-section-paths-and-mixed-deltas.md) pins section-only paths and mixed-child delta shapes, and [ADR-0312](0312-interleaving-tests-docs-closeout.md) records acceptance, docs, and closeout. This ADR's accepted prose is unchanged.

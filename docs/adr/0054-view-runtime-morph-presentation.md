@@ -161,3 +161,7 @@ The driver is the error boundary, per morph:
 ## Amendment (2026-12-20, active screen)
 
 [ADR-0289](0289-the-active-screen.md) makes the assembled screen database state: the driver resolves the `ui.screen.active` marker per assembly (absent = `ui.screen.root`; corrupt multi-carrier state fails loudly), and the delivery/pan/selection/tear/spawn seams resolve the same active screen. `Driver::set_screen` (the golden/test presented override) still wins for the render pass alone; the wasm core is rebuilt for the read seam.
+
+## Amendment (2026-12-21, section-only paths and mixed deltas)
+
+[ADR-0311](0311-section-paths-and-mixed-deltas.md) pins the reconciler/assembly section-path contract as **section-only indices** (sections among sections at each level, primitives skipped), matching `shadow_paths`, the driver's owner/tear/scroll/embed tables, and the compositor; [ADR-0067](0067-routing-publication.md)'s published clauses are aligned to the same contract. The mixed-child delta shape is settled by [ADR-0310](0310-ordered-paint-list.md)/[ADR-0311](0311-section-paths-and-mixed-deltas.md): a well-ordered section emits the legacy primitives-only `Draw`, an interleaved section emits an ordered `Draw` with `DrawOp::Child { index }` slots, a primitive crossing a child section is one replacement `Draw`, and a pure section permutation remains `ReorderChildren` alone. First-emission ids keep this record's tree-position discipline. This ADR's accepted prose is unchanged.

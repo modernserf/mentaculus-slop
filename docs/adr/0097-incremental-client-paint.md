@@ -113,3 +113,7 @@ store to equal a fresh full `paint` byte for byte.
   `paint_delta`), and the equivalence test pins incremental output to full
   output for every message and gesture shape, so a browser/native paint fork
   cannot open silently.
+
+## Amendment (2026-12-21, ordered paint): the child-slot draw op stays inside the pinned dirty ingresses
+
+[ADR-0310](0310-ordered-paint-list.md) adds `DrawOp::Child { index }` to the ordered paint list without adding a new message ingress: a primitive crossing a child section is a replacement `Draw` (dirtying the containing section's bounds as before), child-section set changes remain `UpsertSection` plus, in ordered form, a `Draw`, and a pure section permutation remains `ReorderChildren` (dirtying the parent). The compositor's paint and paint-delta walks share the same one ordered `paint_section` walk, so the backing-store equivalence test holds over interleaved trees as over legacy ones. This ADR's accepted prose is unchanged.

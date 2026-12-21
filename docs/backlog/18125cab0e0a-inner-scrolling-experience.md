@@ -3,8 +3,8 @@
 - **Kind**: decided, unbuilt
 - **Status**: open
 - **Origin**: `docs/workstreams/multiline-text.md`; `docs/browser.md`; ADR-0055; resolved by ADR-0279; implemented by the `morph-scroll` workstream; consumer migrations completed by `scroll-consumers` (ADRs 0300–0302)
-- **Depends on**: —
-- **Blocks**: the slideshow deck list (after #9b28019e3007)
+- **Depends on**: — (the interleaved-sections seam landed via ADRs 0310–0312; #9b28019e3007 closed)
+- **Blocks**: the slideshow deck list
 
 ## Task
 
@@ -15,3 +15,7 @@ ADR-0279 resolved the vocabulary and the `morph-scroll` workstream implemented i
 - **View-intercepted scroll** — a view capturing `scrolled` for infinite-load-style behavior; v1 gives views no scroll writes.
 - **Per-region offsets** — one offset per morph; two independent scroll regions in one morph reopen the item.
 - **Line-quantized wheel feel** — the pixel wheel scroll shows partial lines through the floor rule; if text fields specifically want per-line snapping, reopen decision 8's paint rule.
+
+## Landing note (2026-12-21)
+
+Interleaved section children landed (ADRs 0310–0312): exact painter's order within a section (`DrawOp::Child { index }` ordered `Draw` lists), section-only paths across the published route clauses and driver owner tables, and the fixture interleaved differential corpus. No scroll consumer was converted in that workstream; this item remains open and unstarted.

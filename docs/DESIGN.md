@@ -408,7 +408,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#8b169fa73ac7 — Vocabulary placement sweep](backlog/8b169fa73ac7-vocabulary-placement-sweep.md)
 - [#2c60792efa1b — Branch and commit language surface](backlog/2c60792efa1b-branch-commit-surface.md)
 - [#2f6c78a9f45e — Two-parent merge arm in `Checkout`](backlog/2f6c78a9f45e-two-parent-merge.md)
-- [#9b28019e3007 — Interleaved section children](backlog/9b28019e3007-interleaved-sections.md)
 - [#9f6564b08c43 — Confirm the ADR-0051 gate on real Safari](backlog/9f6564b08c43-safari-gate.md)
 - [#f33dfa488972 — Measurement and wrap primitives; doc-view self-host](backlog/f33dfa488972-measure-wrap-doc-view.md)
 - [#9ea9e3f075cb — Slideshow deck polish](backlog/9ea9e3f075cb-slideshow-polish.md)
