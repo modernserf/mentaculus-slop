@@ -80,7 +80,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - **picker** — The standard row-menu view (`ui.picker()`), configured per morph by its rows query, optional pick command, label clause, mark query, and optional column count; mounts through `ui.picker.mount` and picks through `ui.picker.run` in one stamped transaction. Menus are palette-marked (never self-select and never appear in the morph roster).
 - **inspector** — The pane showing the presented screen, board, selection, view, and the selected view's own editor section; its fixed tier is the mode toggle, screen picker, board/history picker, back/home/forward, new/find/undo, a rule, the value picker + `edit`, put/copy/close, the view picker + `+`, and the extension below. Pickers navigate (screen activate, history navigate, morph select, view re-point); `edit` opens the selected morph's entity editor and `+` adds a presentation. A screen window with the machinery bar replacing its retired hand-rolled grip band.
 - **mode** — The screen's board-layer interaction tool: browse (board morphs are plain view-interactive) or select (board morphs join the windowed posture — bar, gapped ring, machinery select/move/resize — while views stay interactive); screen chrome is windowed in every mode and views never read the mode.
-- **Commit** — The editor gesture that promotes a draft buffer into its subject (the draft→subject write, `string.editor.submit`); distinct from a transaction **commit**, the stamped database write every gesture rides.
+- **Commit** — The editor gesture that promotes a draft buffer into its subject (the draft→subject write: `string.editor.submit`, `db.entity.commit`); distinct from a transaction **commit**, the stamped database write every gesture rides.
 
 ## ADR Index
 
@@ -166,7 +166,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0079 — View-local layout — `ui.layout(out, params, children)` and the role-named size attrs](adr/0079-view-local-layout.md)
 - [0080 — Declared morph params — the view as the presenting morph's interface](adr/0080-declared-morph-params.md)
 - [0081 — The source view's measured columns and pretty data](adr/0081-source-view-measured-columns.md)
-- [0082 — The basic editors — `value.editor`, `db.entity.editor`, `string.parse.value`, and the inspector's create actions](adr/0082-basic-editors.md)
+- [0082 — The basic editors — `value.editor`, the editable `db.entity` table, `string.parse.value`, and the inspector's create actions](adr/0082-basic-editors.md)
 - [0083 — The inspector ladder pane — one palette, three tiers, mode-gated activeness](adr/0083-inspector-ladder-pane.md)
 - [0084 — The spring-loaded select](adr/0084-spring-select.md)
 - [0085 — The mode-free palette](adr/0085-mode-free-palette.md)
@@ -212,14 +212,14 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0138 — The creation form — the bitmap constructor's two-command wiring: the open registered, the form view's declared params, the commit transforming in place](adr/0138-the-creation-form.md)
 - [0139 — Pressed chrome — the grab-keyed declarative styling rule: `ui.section.press` names the pressed chrome, the click retarget's own winner paints it for the grab's duration, paint-time only](adr/0139-pressed-chrome.md)
 - [0141 — The tear-off drag prop — `ui.section.drag` carries the `ui.drag(value, view)` bundle, select mode's press branch tears derived content out of views, the release commits `ui.event.torn`](adr/0141-the-tear-off-drag-prop.md)
-- [0142 — The drop clause and the release rule — `ui.view.drop` the pure single-solution acceptance clause, the deepest containing frame resolves the release, `ui.morph.spawn` the standard writer, `demo.db.entity.table` the reference consumer](adr/0142-the-drop-clause-and-the-release-rule.md)
+- [0142 — The drop clause and the release rule — `ui.view.drop` the pure single-solution acceptance clause, the deepest containing frame resolves the release, `ui.morph.spawn` the standard writer, the standard `db.entity` table the reference consumer](adr/0142-the-drop-clause-and-the-release-rule.md)
 - [0143 — The morph drop — a select-mode morph drag's release runs the deepest frame's drop clause with the dragged morph's value, acceptance consuming the gesture, every decline falling through to placement](adr/0143-the-morph-tear.md)
 - [0144 — The view inspector clause — `ui.view.inspector`/`ui.view.inspector_handle` the trait's fourth and fifth clauses, extension-local coordinates, the dispatch fallback, the select-mode liveness argument, the ADR-0080 boundary restated](adr/0144-the-view-inspector-clause.md)
 - [0145 — The pane extension — the tall morph and the short background, EXT 128, the seed-time growth and the viewport amendment to ADR-0083, the ADR-0057 dither acceptance, the no-resize-machinery stance](adr/0145-the-pane-extension.md)
 - [0146 — The db.command editor — the label field and the style picker, the buffer on the edited morph, `db.command.edit`/`submit` and the declaration-guarded `ui.view.param.set`](adr/0146-the-db-command-editor.md)
 - [0147 — The cell — `ui.button.cell` the roster's who-line component: the square-cornered bordered card, the dynamic content beside the fixed tag, the section-clip clipping policy, the gallery exhibits](adr/0147-the-cell-preset.md)
 - [0148 — The pane re-flow and the one-number migration — the sketch's rows pinned as numbers (fixed height 208, the toolbar-order nav row, find's seat), the params/geometry lines shed knowingly, the empty state the cells themselves, the mount origin the one number, the viewport re-derived 480×354](adr/0148-the-pane-reflow-and-the-one-number-migration.md)
-- [0149 — The cell actions — the value cell's branching `demo.value.edit` (entity → `db.entity.editor` of the value, else `value.editor` over the selection via the subject rule), the view cell absorbing view as, edit morph's re-key, find's captureless seat, the dispatch roster](adr/0149-the-cell-actions.md)
+- [0149 — The cell actions — the value cell's branching `demo.value.edit` (retired by ADR-0290; entity values now open the `db.entity` table), the view cell absorbing view as, edit morph's re-key, find's captureless seat, the dispatch roster](adr/0149-the-cell-actions.md)
 - [0150 — The history menu — the board cell's menu over the maintained `ui.screen.history` datom, the whole stack with the current row marked, the one-batch pick (move + close), the #c67190eecdcd relationship stated (now a `ui.picker` config; ADR-0210/0211)](adr/0150-the-history-menu.md)
 - [0154 — The grouping paren — `( expr )` in operand position, and the box-head carve-out decided by line and paren shape: a newline before the operator is the item signal, on the same line an argument list is the item and a single closing expression continues infix; operand-start and item-start heads unchanged](adr/0154-the-grouping-paren.md)
 - [0155 — The slideshow deck's record — one ordered `list.of(ui.board())` value and a stored authoritative cursor (absent reads 0), the whole-list write as the undo/merge unit, the cursor-remap rules, and the named slide-entity migration](adr/0155-the-slideshow-record.md)
@@ -419,7 +419,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#1ae114b06ae4 — Window chrome remainder: close box, z-order controls, and cursor affordances](backlog/1ae114b06ae4-window-chrome-remainder.md)
 - [#370f88a12d6c — History group rows: per-member expansion](backlog/370f88a12d6c-history-per-member-expansion.md)
 - [#0bc4de95e55b — The find seat's omnibox: enumerate and create from existing values](backlog/0bc4de95e55b-find-omnibox.md)
-- [#789314146e4e — Consolidate db.entity and db.entity.editor into one editable table](backlog/789314146e4e-editable-entity-table.md)
 - [#94f57b4d9dd7 — Board templates — instantiate a marked board as a closure copy with an identity map](backlog/94f57b4d9dd7-board-templates.md)
 - [#573a7441c849 — Test fixture remainder: remaining inline setups and niche worlds](backlog/573a7441c849-test-fixture-remainder.md)
 

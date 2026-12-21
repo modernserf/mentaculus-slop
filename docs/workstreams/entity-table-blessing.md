@@ -56,3 +56,5 @@ The phase-1 table lives entirely in `mnt/demo.mnt` (`demo.db.entity.table.*`, `d
 - `docs/adr/` — the new ADR(s) in the reserved range, the rewritten ADR-0082, and append-only amendment pointers to affected historical records.
 - `docs/backlog/789314146e4e-editable-entity-table.md` — updated through the workstream and closed on landing (file deleted, index row removed); newly discovered deferrals minted as separate items with index rows.
 - `docs/workstreams/entity-table-blessing.md` is this charter (status recorded at merge). Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
+
+Status: merged into main on 2026-12-21.

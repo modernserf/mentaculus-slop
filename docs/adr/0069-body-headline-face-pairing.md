@@ -41,3 +41,5 @@ A second face now exists: **Body**, authored in the same Bits'n'Picas workflow a
 - Body's first export drew caps to `lineAscent` with a 0 line gap; proportion corrections ride the ordinary edit → save → build → re-bless loop, no code on the numbers.
 - The REPL's caret column (`caret × repl.session.view.cell`) is still monospace arithmetic over a proportional face — approximate until measurement is in-language (8.7).
 - `font_style` flags (DESIGN.md #23) remain open; neither face ships a bold/italic.
+
+> **Amendment (2026-12-21, [ADR-0303](0303-the-blessed-entity-table.md)/[ADR-0304](0304-retirement-and-repoint-inventory.md)):** the editable entity table is blessed as the standard `db.entity` view; the old read-only `db.entity` source render and its `db.entity.row_sections`/`db.entity.data_lines` helpers, the `db.entity.editor` family, `demo.db.entity.table`/`demo.style.table`, and the old entity fixture/world are retired and re-pointed. This record keeps its text as history; living behavior follows ADR-0303, ADR-0304, and the rewritten [ADR-0082](0082-basic-editors.md).

@@ -94,3 +94,5 @@ The **parse builtin is anticipated, not blocked on**. The design isolates it beh
 - `repl.session.forget` (and possibly a clear-transcript command) as the env-management vocabulary.
 - The parse builtin ADR — with this record's decision 6 as its requirements input, and the defines-onto-the-command-flow migration as its biggest consequence.
 - In-morph scrollback once the scroll gesture grows a morph-local form; undo of an evaluation (reverting the eval transactions without un-asking the goal) rides T5.3's general answer.
+
+> **Amendment (2026-12-21, [ADR-0303](0303-the-blessed-entity-table.md)/[ADR-0304](0304-retirement-and-repoint-inventory.md)):** the editable entity table is blessed as the standard `db.entity` view; the old read-only `db.entity` source render and its `db.entity.row_sections`/`db.entity.data_lines` helpers, the `db.entity.editor` family, `demo.db.entity.table`/`demo.style.table`, and the old entity fixture/world are retired and re-pointed. This record keeps its text as history; living behavior follows ADR-0303, ADR-0304, and the rewritten [ADR-0082](0082-basic-editors.md).

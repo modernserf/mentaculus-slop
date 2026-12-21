@@ -26,7 +26,7 @@ Each historical ADR that names a retired view or the old source-view layout rece
 
 ### 4. Goldens and backlog close
 
-Goldens are re-blessed only for the carriers whose pixels change after the re-point and recorded in this record's completion note. Backlog [#789314146e4e](../backlog/789314146e4e-editable-entity-table.md) is closed on landing: its file is deleted and its index row removed. No new backlog items are minted; the existing deferrals for column-gap drag, datalist/combobox unification, picker scrolling, inspector cell gestures, and keyboard shortcuts remain open.
+Goldens are re-blessed only for the carriers whose pixels change after the re-point and are recorded in [ADR-0304](0304-retirement-and-repoint-inventory.md). Backlog [#789314146e4e](../backlog/789314146e4e-editable-entity-table.md) is closed on landing: its file is deleted and its index row removed. No new backlog items are minted; the existing deferrals for column-gap drag, datalist/combobox unification, picker scrolling, inspector cell gestures, and keyboard shortcuts remain open.
 
 ## Consequences
 

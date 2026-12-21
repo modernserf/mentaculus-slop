@@ -4831,9 +4831,7 @@ ui.font.instance(
             text.code("ui.image")
             ", the whole bitmap pipeline) beside the codepoint, advance, and offset in source form. Rows stack at the instance's own line height (read from its metrics, the zoom rule's sum), the view-local walk "
             text.code("ui.font.instance.rows")
-            " the "
-            text.code("db.entity.row_sections")
-            " precedent. Captures nothing -- read-only and event-transparent."
+            ". Captures nothing -- read-only and event-transparent."
         ])
     ])
     db.schema(db.schema())
@@ -5030,7 +5028,7 @@ ui.font.instance.rows(
     db.id("01a2464f-048c-7257-b9f1-deea2d503088")
     db.doc([
         text.para([
-            "The character table's row walk: the codepoint list (codepoint-ascending, font.characters's order) folded into positioned row sections -- the db.entity.row_sections precedent, view-local."
+            "The character table's row walk: the codepoint list (codepoint-ascending, font.characters's order) folded into positioned row sections -- the view-local row-walk shape."
         ])
     ])
     db.schema(predicate())
@@ -5257,7 +5255,7 @@ ui.font.specs(
     db.id("01a2464f-048c-7257-b9f1-deef782b57b9")
     db.doc([
         text.para([
-            "The specimen walker: the spec list folded into positioned row sections, each through ui.font.place -- the db.entity.row_sections precedent, view-local."
+            "The specimen walker: the spec list folded into positioned row sections, each through ui.font.place -- the view-local row-walk shape."
         ])
     ])
     db.schema(predicate())
@@ -5475,8 +5473,8 @@ ui.input.body(
             " (the body face at 1x, line height 14) over the "
             text.link(ui.input.body.style())
             " chrome -- the standard editors' row face ("
-            text.link(db.entity.editor())
-            "'s datom rows, the REPL's input line;"
+            text.link(db.entity())
+            "'s value cells, the REPL's input line;"
             "). The component contract: the clause is "
             text.code("[sec, params, state]")
             " -- a params map keyed by the "
@@ -12848,9 +12846,7 @@ ui.section.drag(
             text.code("ui.event.torn")
             ": the deepest frame runs its "
             text.link(ui.view.drop())
-            " clause, an embed window without one structurally mounts on its sub-board, and every other frame -- plain, chrome, or a declining clause -- falls through to a screen-parented spawn of the stamped value under the stamped view at the ghost's released top-left, so a tear-off never dead-ends and a release over no frame lands the same way; a zero-delta release commits nothing (v1 a cell click is nothing). Browse mode is unchanged -- cells capture nothing there, the view event-transparent like "
-            text.code("db.entity")
-            "."
+            " clause, an embed window without one structurally mounts on its sub-board, and every other frame -- plain, chrome, or a declining clause -- falls through to a screen-parented spawn of the stamped value under the stamped view at the ghost's released top-left, so a tear-off never dead-ends and a release over no frame lands the same way; a zero-delta release commits nothing (v1 a cell click is nothing). Browse mode is unchanged -- cells capture nothing there."
         ])
     ])
     db.schema(db.attr())

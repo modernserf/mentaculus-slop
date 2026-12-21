@@ -24,3 +24,5 @@ ADR-0255 makes captions `db.doc` on the subject rendered by `db.doc.view`, whose
 **Harder**: the demo has one more pinned style entity and 37 additional morph datoms; the caption-bearing goldens re-bless, which is deliberate churn; a future caption style change touches the demo roster uniformly rather than a view-level default.
 
 **Follow-up work**: display-state caption galleries remain [#9fa660eba64e](../backlog/9fa660eba64e-display-state-galleries.md); no new backlog item is minted.
+
+> **Amendment (2026-12-21, [ADR-0303](0303-the-blessed-entity-table.md)/[ADR-0304](0304-retirement-and-repoint-inventory.md)):** the editable entity table is blessed as the standard `db.entity` view; the old read-only `db.entity` source render and its `db.entity.row_sections`/`db.entity.data_lines` helpers, the `db.entity.editor` family, `demo.db.entity.table`/`demo.style.table`, and the old entity fixture/world are retired and re-pointed. This record keeps its text as history; living behavior follows ADR-0303, ADR-0304, and the rewritten [ADR-0082](0082-basic-editors.md).

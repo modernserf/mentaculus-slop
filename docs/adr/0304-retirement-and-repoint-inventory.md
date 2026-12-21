@@ -44,7 +44,7 @@ The phase-1 executable table suite moves into the standard `db.entity` entry's `
 
 ### 4. Goldens
 
-Goldens are re-blessed only where pixels genuinely change: `db.entity`'s presentation changes every board depicting it, and the demo boards whose specimens/editors re-point (`demo.board.entity`, `demo.board.schema`, `demo.board.morph`, `demo.board.log`, `demo.board.branch`, `demo.board.screen`, `demo.board.view`, `demo.board.drops`, and any screen carrier whose presented board carries one). Each changed golden is recorded in ADR-0305 after the bless run; all other goldens stay byte-identical.
+Goldens are re-blessed only where pixels genuinely change. After the `render-demo --bless` audit, exactly nine carriers changed and were re-blessed: `docs/screenshots/demo.board.branch.png`, `demo.board.drops.png`, `demo.board.entity.png`, `demo.board.log.png`, `demo.board.morph.png`, `demo.board.schema.png`, `demo.board.screen.png`, `demo.board.test.png` (the `test.view` topic doc text updated from the retired sibling reference), and `demo.board.view.png`. All other goldens remain byte-identical. The glossary entry count pin moved from 867 to 903 (ADR-0303's promotion/retirement ledger plus `db.entity.fixture`).
 
 ## Consequences
 

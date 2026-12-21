@@ -35,3 +35,5 @@ Drops leave the subject untouched; the pending draft shows the dropped value unt
 **Harder**: a drop is not visible in the subject until Commit (by design); the buffer canonicalization is the source form `string.render(value)` rather than the old pretty-printed display text; dropped values must still be validated at Commit because the draft can be edited after the drop.
 
 **Follow-up work**: none beyond phase 2 in [#789314146e4e](../backlog/789314146e4e-editable-entity-table.md); drag accept/decline cues remain with the gesture-feedback line.
+
+> **Amendment (2026-12-21, [ADR-0303](0303-the-blessed-entity-table.md)/[ADR-0304](0304-retirement-and-repoint-inventory.md)):** the editable entity table is blessed as the standard `db.entity` view; the old read-only `db.entity` source render and its `db.entity.row_sections`/`db.entity.data_lines` helpers, the `db.entity.editor` family, `demo.db.entity.table`/`demo.style.table`, and the old entity fixture/world are retired and re-pointed. This record keeps its text as history; living behavior follows ADR-0303, ADR-0304, and the rewritten [ADR-0082](0082-basic-editors.md).

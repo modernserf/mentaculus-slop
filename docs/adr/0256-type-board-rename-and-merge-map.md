@@ -49,3 +49,5 @@ ADR-0253 fixes the inventory and the naming scheme (`demo.board.<topic>`, `galle
 **Harder**: this is a wholesale golden re-bless and a pinned-id retirement for dissolved boards; old sessions keep the old boards until a hard reset (seed-once, ADR-0058), while the new demo file's strict freshness probes force the definition re-land.
 
 **Follow-up work**: none — this record closes the inventory drift for ADR-0253.
+
+> **Amendment (2026-12-21, [ADR-0303](0303-the-blessed-entity-table.md)/[ADR-0304](0304-retirement-and-repoint-inventory.md)):** the editable entity table is blessed as the standard `db.entity` view; the old read-only `db.entity` source render and its `db.entity.row_sections`/`db.entity.data_lines` helpers, the `db.entity.editor` family, `demo.db.entity.table`/`demo.style.table`, and the old entity fixture/world are retired and re-pointed. This record keeps its text as history; living behavior follows ADR-0303, ADR-0304, and the rewritten [ADR-0082](0082-basic-editors.md).

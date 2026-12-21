@@ -35,3 +35,5 @@ The render ([ADR-0177](0177-the-color-editors-render.md)) lays out a swatch, fou
 ## Amendment (2026-12-20)
 
 [ADR-0277](0277-the-tear-off-landing-policy.md)'s amendment supersedes the no-fall-through sentence: a tear-off release over a declining swatch or any other non-accepting frame now falls through to the screen-parented spawn at the ghost's released top-left. The clause's accept/decline matrix is otherwise unchanged.
+
+> **Amendment (2026-12-21, [ADR-0303](0303-the-blessed-entity-table.md)/[ADR-0304](0304-retirement-and-repoint-inventory.md)):** the editable entity table is blessed as the standard `db.entity` view; the old read-only `db.entity` source render and its `db.entity.row_sections`/`db.entity.data_lines` helpers, the `db.entity.editor` family, `demo.db.entity.table`/`demo.style.table`, and the old entity fixture/world are retired and re-pointed. This record keeps its text as history; living behavior follows ADR-0303, ADR-0304, and the rewritten [ADR-0082](0082-basic-editors.md).

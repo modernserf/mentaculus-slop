@@ -37,3 +37,5 @@ The forks this record decides: the exact two-command wiring (which command the r
 ## Doc sync landed with this record
 
 DESIGN.md's ADR index and the `db.create` concept row (the form-ful shape named); browser.md's interaction-modes create paragraph (the form flow) and the editors paragraph's neighbor note; WORKPLAN's unsequenced row; the demo's freshness probe grows the form view (stale sessions re-land once); the `ui.view.init` open-question rows stand amended to this record's answer.
+
+> **Amendment (2026-12-21, [ADR-0303](0303-the-blessed-entity-table.md)/[ADR-0304](0304-retirement-and-repoint-inventory.md)):** the editable entity table is blessed as the standard `db.entity` view; the old read-only `db.entity` source render and its `db.entity.row_sections`/`db.entity.data_lines` helpers, the `db.entity.editor` family, `demo.db.entity.table`/`demo.style.table`, and the old entity fixture/world are retired and re-pointed. This record keeps its text as history; living behavior follows ADR-0303, ADR-0304, and the rewritten [ADR-0082](0082-basic-editors.md).

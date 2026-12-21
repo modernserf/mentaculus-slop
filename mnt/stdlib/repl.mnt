@@ -202,9 +202,7 @@ repl.session(
             text.link(ui.style.card())
             "), the transcript as one "
             text.code("ui.text")
-            " band per display line at the 14-logical-pixel body band -- newest at the bottom, the visible window the last page, band overflow clipped (cells clip, never wrap, the "
-            text.link(db.entity())
-            " stance) -- and the input line at the bottom edge: the \"> \" prompt a text section beside the field (always drawn -- the CLI's signature, and the empty session's one visible mark), the field the "
+            " band per display line at the 14-logical-pixel body band -- newest at the bottom, the visible window the last page, band overflow clipped (cells clip, never wrap, the standard views' stance) -- and the input line at the bottom edge: the \"> \" prompt a text section beside the field (always drawn -- the CLI's signature, and the empty session's one visible mark), the field the "
             text.link(ui.input.body())
             " preset "
             "carrying the [buffer, caret, anchor] triple -- the caret and selection riding the walk's measured arithmetic, ui.input staying prompt-free -- the capture set the preset's events key verbatim: the press so the field wins the pointer stream, the moves for the drag-extends-selection, the keys for the whole editing stream. The field stamps the fixed locator tag "

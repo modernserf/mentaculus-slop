@@ -42,3 +42,5 @@ The questions the triage left to this record: the prop's shape (a style-naming p
 ## Amendment (2026-12-19, move-drag silence)
 
 The move-drag silence now keys on the bar's `moved` in the windowed posture ([ADR-0250](0250-window-bar-and-ring.md)): frames drop `moved`, so a body press in select mode no longer silences pressed chrome — it paints the pressed look as a click press and selects its morph at release inside ([ADR-0252](0252-interactive-delivery.md)).
+
+> **Amendment (2026-12-21, [ADR-0303](0303-the-blessed-entity-table.md)/[ADR-0304](0304-retirement-and-repoint-inventory.md)):** the editable entity table is blessed as the standard `db.entity` view; the old read-only `db.entity` source render and its `db.entity.row_sections`/`db.entity.data_lines` helpers, the `db.entity.editor` family, `demo.db.entity.table`/`demo.style.table`, and the old entity fixture/world are retired and re-pointed. This record keeps its text as history; living behavior follows ADR-0303, ADR-0304, and the rewritten [ADR-0082](0082-basic-editors.md).

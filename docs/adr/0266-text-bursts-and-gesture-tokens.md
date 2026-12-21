@@ -26,3 +26,5 @@ ADR-0264 decides deterministic word bursts for text-field handlers and one share
 **Harder:** the prior-state scan is log-derived (bounded to the current token run), and the extractor is supplied per editor because draft-state attrs differ; a handler that commits an unrelated grouped write touching a different entity ends the session context. Adding a new text editor requires passing the right buffer attr and extractor.
 
 **Follow-up work:** the fit-pass companion-write token stays noted on `#cfa020ef6d80`; keyboard shortcuts and their targeting remain `#b49094bc4d8e`.
+
+> **Amendment (2026-12-21, [ADR-0303](0303-the-blessed-entity-table.md)/[ADR-0304](0304-retirement-and-repoint-inventory.md)):** the editable entity table is blessed as the standard `db.entity` view; the old read-only `db.entity` source render and its `db.entity.row_sections`/`db.entity.data_lines` helpers, the `db.entity.editor` family, `demo.db.entity.table`/`demo.style.table`, and the old entity fixture/world are retired and re-pointed. This record keeps its text as history; living behavior follows ADR-0303, ADR-0304, and the rewritten [ADR-0082](0082-basic-editors.md).

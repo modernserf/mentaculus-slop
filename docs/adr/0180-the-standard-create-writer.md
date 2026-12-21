@@ -80,3 +80,5 @@ Decision 9's recorded fourth-constructor trigger fired in both the pattern and c
 ## Amendment (2026-12-19, selection survives, mode retraction deletes)
 
 [ADR-0251](0251-layered-posture.md) removes decision 5's `ui.screen.mode` retraction from the screen branch: screen-mounted editors are typeable in every mode once view-bound delivery is unmasked (ADR-0252). The selection handoff and its retract-carried discipline stand.
+
+> **Amendment (2026-12-21, [ADR-0303](0303-the-blessed-entity-table.md)/[ADR-0304](0304-retirement-and-repoint-inventory.md)):** the editable entity table is blessed as the standard `db.entity` view; the old read-only `db.entity` source render and its `db.entity.row_sections`/`db.entity.data_lines` helpers, the `db.entity.editor` family, `demo.db.entity.table`/`demo.style.table`, and the old entity fixture/world are retired and re-pointed. This record keeps its text as history; living behavior follows ADR-0303, ADR-0304, and the rewritten [ADR-0082](0082-basic-editors.md).

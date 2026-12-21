@@ -5362,11 +5362,11 @@ string.render(
             text.link(string.display())
             " (display: strings bare, the "
             text.code("log")
-            " precedent; render: quoted, writeq-style). The clause-side consumer is "
+            " precedent; render: quoted, writeq-style). The clause-side consumers are "
             text.link(db.entity())
-            "'s ident column -- the attrs tabulated in canonical form -- and its data column's flat record: the value cells render through "
+            "'s draft value buffers and cell reading -- attrs and values in canonical form -- and the pretty form "
             text.link(string.render.pretty())
-            ", this predicate's single line staying the canonical form the pretty form presents"
+            " that the value view presents, this predicate's single line staying the canonical form the pretty form presents"
             "."
         ])
     ])
@@ -6373,9 +6373,7 @@ test.view(
     db.id("01a23f09-a8c7-747e-8b2b-1c33b53448cc")
     db.doc([
         text.para([
-            "The standard test view: a view of an entity -- the runner sibling of "
-            text.link(db.entity())
-            " whose rows are the subject's own "
+            "The standard test view: a view of an entity -- a standard entity view whose rows are the subject's own "
             text.code("test()")
             " attrs. The morph's "
             text.code("ui.morph.value")
@@ -7617,11 +7615,9 @@ uuid.format(
             " binds out to the lowercase 8-4-4-4-12 hyphenated RFC 9562 spelling of the 0-item uuid box -- the write half of the checked uuid↔text pair, "
             text.code("uuid.parse")
             "'s mirror"
-            ". Pure, deterministic, exactly one solution for a uuid box; a non-uuid input throws db.error.type_mismatch. Feeds the id-row displays: "
+            ". Pure, deterministic, exactly one solution for a uuid box; a non-uuid input throws db.error.type_mismatch. Feeds the id-row display: "
             text.link(db.entity())
-            " and "
-            text.link(db.entity.editor())
-            " render the identity as if it were the db.id attr through this"
+            " renders the identity as if it were the db.id attr through this"
             "."
         ])
     ])
@@ -7767,7 +7763,7 @@ value(
         ])
         text.para([
             text.link(string.render.pretty())
-            " renders any value -- unbound variables included -- so the view has no out-of-contract case: it is the fallback presentation every value carries, the flip vocabulary's common denominator. The same value reads as its source text here, as its datoms in "
+            " renders any value -- unbound variables included -- so the view has no out-of-contract case: it is the fallback presentation every value carries, the flip vocabulary's common denominator. The same value reads as its source text here, as its editable datom table in "
             text.link(db.entity())
             ", as its vocabulary's own presentation in the schema-specific view -- the demo's view board ("
             text.code("demo.board.view")
@@ -7943,8 +7939,8 @@ value.editor(
             " datom -- the editor edits "
             text.code("that")
             " morph's value: the buffer derives from the target's value and the submit writes the target retract-carried, the buffer params staying on the editor (per-morph, dying with it). The slot carrying the edited value itself -- a string, number, list, map -- is the self mode, today's contract byte for byte: the create flow's fresh editor, the editors board's exhibits. "
-            text.link(db.entity.editor())
-            "'s subject rule (the editor's value slot the target) mirrored one level up -- the value cell's dispatch mounts this shape over the selection ("
+            text.link(db.entity())
+            "'s subject rule (the morph's value slot the subject) mirrored one level up -- the value cell's dispatch mounts this shape over the selection ("
             text.link("adr/0149-the-cell-actions.md", ["ADR-0149"])
             ")."
         ])

@@ -44,3 +44,5 @@ The table's tests in `mnt/demo.mnt` cover, in executable `test()` attrs and glos
 **Harder**: the table's tests add runtime to the glossary suite; the live render/commit validation cost is repeated per render; the golden stabilizes the chosen cell chrome/marks; several follow-up items track real gaps (column drag, picker scroll/combobox, keyboard reachability, engine enforcement).
 
 **Follow-up work**: all deferred/phase-2 items listed above; upon phase-1 review approval, run phase 2 per #789314146e4e and rewrite ADR-0082.
+
+> **Amendment (2026-12-21, [ADR-0303](0303-the-blessed-entity-table.md)/[ADR-0304](0304-retirement-and-repoint-inventory.md)):** the editable entity table is blessed as the standard `db.entity` view; the old read-only `db.entity` source render and its `db.entity.row_sections`/`db.entity.data_lines` helpers, the `db.entity.editor` family, `demo.db.entity.table`/`demo.style.table`, and the old entity fixture/world are retired and re-pointed. This record keeps its text as history; living behavior follows ADR-0303, ADR-0304, and the rewritten [ADR-0082](0082-basic-editors.md).

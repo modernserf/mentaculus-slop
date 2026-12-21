@@ -11760,8 +11760,8 @@ mod demo_boot_tests {
                 .into_iter()
                 .next()
                 .map(|v| ref_of(&v)),
-            Some(id(&d.machine, "db.entity.editor").expect("db.entity.editor")),
-            "edit opens db.entity.editor over the selected morph"
+            Some(id(&d.machine, "db.entity").expect("db.entity")),
+            "edit opens db.entity over the selected morph"
         );
         assert_eq!(
             d.machine

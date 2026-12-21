@@ -1406,11 +1406,14 @@ fn glossary_entry_count() {
     // domain fixture entries (bitmap/pattern/sound/song/color.theme/repl/
     // history-view/picker); ADR-0298 added db.type.alias, text.runs, and
     // type.check.walk; ADR-0301/0302 added bitmap.scale.set,
-    // bitmap.scroll.clamped, and repl.session.tail. Update this pin
-    // deliberately with any vocabulary growth.
+    // bitmap.scroll.clamped, and repl.session.tail; ADR-0303/0304 promoted
+    // the editable entity table to db.entity.* (including db.entity.style.*
+    // and db.entity.fixture) and retired the old source view and
+    // db.entity.editor.* vocabulary. Update this pin deliberately with any
+    // vocabulary growth.
     assert_eq!(
         entries.len(),
-        867,
+        903,
         "glossary entry count changed; update this test deliberately"
     );
 }
@@ -1781,61 +1784,6 @@ fn adr_0017_recorded() {
     ] {
         parse_top(ex)
             .unwrap_or_else(|e| panic!("ADR-0017 usage form failed to parse: {ex:?}\n{e:?}"));
-    }
-}
-
-#[test]
-fn dbg_dump_insert_attrs() {
-    let mut machine = crate::glossary::template_machine();
-    let src = r#"
-uuid.now(subject)
-uuid.now(e)
-db.transact(_, [
-    [subject, ui.morph.value(), "alpha"]
-    [subject, ui.morph.view(), value()]
-])
-db.transact(_, [
-    [e, ui.morph.value(), subject]
-    [e, ui.morph.view(), db.entity.editor()]
-    [e, ui.morph.size(), size(320.0, 16.0)]
-    [e, db.entity.editor.buffer(), "[ui.morph.value(\"beta\")]"]
-    [e, db.entity.editor.caret(), 9]
-])
-// render: the field IS the tree (no error band)
-db.datom(db.entity.editor(), ui.view.render(), rclause)
-apply([tree, e], rclause)
-ui.section(props, kids) = tree
-map.get(ok(size(320.0, 16.0)), props, ui.section.size())
-kids = [sel, txt]
-ui.text(_, s) = txt
-test.eq("[ui.morph.value(\"beta\")]", s)
-// the keyboard flow through the handle clause: the press places the
-// caret (x 40 = grapheme 5), the arrow moves it, the key inserts
-test.deliver(e, ui.event.pointer.down(point(40.0, 4.0)))
-test.deliver(e, ui.event.key("arrow_left", _))
-test.deliver(e, ui.event.key("x", {}))
-db.datom(e, db.entity.editor.buffer(), actual)
-string.render(actuals, actual)
-"#;
-    let items = crate::parser::parse_top(src).expect("scratch parses");
-    let (p, named) =
-        crate::interp::lower::lower(&items, &mut machine.idents).expect("scratch lowers");
-    let sols: Vec<_> = machine.ask(p, named).by_ref().collect();
-    for s in &sols {
-        match s {
-            Ok(sol) => {
-                for (n, v) in &sol.bindings {
-                    eprintln!(
-                        "BINDING {n}: {}",
-                        crate::interp::printer::render(v, &machine.idents)
-                    );
-                }
-            }
-            Err(e) => eprintln!(
-                "THROW: {}",
-                crate::interp::printer::render(&e, &machine.idents)
-            ),
-        }
     }
 }
 

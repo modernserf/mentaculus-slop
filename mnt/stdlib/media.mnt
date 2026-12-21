@@ -1779,7 +1779,7 @@ color.editor(
         ])
         text.para([
             "The edit state is the "
-            text.link(db.entity.editor.rows())
+            text.link(db.entity.rows())
             " shape: "
             text.link(color.editor.rows())
             " (four "
@@ -2310,7 +2310,7 @@ color.editor.drag(
             "The color editor's field drag, computed: "
             text.code("color.editor.drag([rows2, focus2], rows0, w, focus0, pt)")
             " -- the focused row kept, the caret extended to the measured index, the anchor staying where the press put it ("
-            text.link(db.entity.editor.drag())
+            text.link(db.entity.drag())
             "'s shape). Pure -- the caller executes "
             text.link(color.editor.edit())
             " with the pair."
@@ -2595,7 +2595,7 @@ color.editor.rows(
             ", "
             text.code("a")
             "), "
-            text.link(db.entity.editor.rows())
+            text.link(db.entity.rows())
             "'s shape verbatim. Absent, the rows derive from the morph's value through "
             text.link(color.editor.rows.of())
             "; a write of the value disposes this attr, so the next render re-derives the canonical buffers."
