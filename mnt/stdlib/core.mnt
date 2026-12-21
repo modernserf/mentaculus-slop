@@ -3171,10 +3171,8 @@ ord.ordering(
             text.code("ord.eq()")
             ", or "
             text.code("ord.gt()")
-            ". Extends "
-            text.link(db.type())
-            " via "
-            text.link(db.schema.extends())
+            ". A member of "
+            text.link(db.schema())
             ", so the enum is a type expression -- "
             text.code("type.check(ord.ordering(), o)")
             " accepts any ordering value -- and a receiver head: "
@@ -3185,14 +3183,12 @@ ord.ordering(
         ])
     ])
     db.schema(db.schema())
-    db.schema.extends(db.type())
 
     test()::
         test.ok(db.datom(db.schema(ord.lt(), ord.ordering())))
         test.ok(db.datom(db.schema(ord.eq(), ord.ordering())))
         test.ok(db.datom(db.schema(ord.gt(), ord.ordering())))
         test.ok(db.datom(db.schema(ord.ordering(), db.schema())))
-        test.ok(db.datom(db.schema.extends(ord.ordering(), db.type())))
     end
 )
 
@@ -6524,10 +6520,8 @@ text.block(
         text.para([
             "Enum-type schema over the structured-text block cases: a block is a box whose head entity is a case schema and whose items conform to the case's "
             text.link(db.shape())
-            " -- a structured-text document is a list of blocks. Extends "
-            text.link(db.type())
-            " via "
-            text.link(db.schema.extends())
+            " -- a structured-text document is a list of blocks. A member of "
+            text.link(db.schema())
             ", so the enum is a type expression -- an inline-content slot typed "
             text.link(text.inline())
             " accepts any case. The "
@@ -6538,7 +6532,6 @@ text.block(
         ])
     ])
     db.schema(db.schema())
-    db.schema.extends(db.type())
 )
 
 // Refs: adr/0035-structured-text.md (ADR-0035)
@@ -6590,17 +6583,14 @@ text.inline(
             ". Inline content is a list of runs -- plain strings and these markup boxes; the bare 0-item box is not a run -- the entity mention is the label-less "
             text.link(text.link())
             " form"
-            ". Extends "
-            text.link(db.type())
-            " via "
-            text.link(db.schema.extends())
+            ". A member of "
+            text.link(db.schema())
             "."
             " and"
             "."
         ])
     ])
     db.schema(db.schema())
-    db.schema.extends(db.type())
 )
 
 // Refs: adr/0036-per-arity-shapes.md (ADR-0036)
@@ -6821,7 +6811,7 @@ type.check(
             text.code("db.shape")
             " for the box's arity, the shape's expressions walked positionally ("
             text.code("type.check.items")
-            "). The walk may succeed more than once when several membership paths reach the schema (an enum case joins its enum twice) -- every solution is success; consumers wanting one take any."
+            "). The walk may succeed more than once when several membership paths reach the schema -- every solution is success; consumers wanting one take any."
         ])
         text.para([
             "Expressions are read as data: the walker never binds a slot of the expression, so an unresolved slot in type position matches any item -- the wildcard reading of a type variable (type-level unification is the static pass's business). A ground non-box expression is no type expression at all and fails. A malformed constructor arity fails by missing its case and falling through to the schema-ref case, which fails the membership walk."
@@ -7130,7 +7120,7 @@ type.check.reaches(
             text.code("db.schema.extends")
             " edges composed -- the identity base case plus the two edge types. The walk threads a visited set so self- and short-cycle edges cannot chase themselves (the "
             text.code("db.schema")
-            " metaschema is a member of itself -- the pruning is ancestor-only, so reachability is preserved: a node already on the current path is never re-expanded). Several paths may reach one schema (an enum case joins its enum twice), so the walk can succeed more than once; every solution is membership."
+            " metaschema is a member of itself -- the pruning is ancestor-only, so reachability is preserved: a node already on the current path is never re-expanded). Several paths may reach one schema, so the walk can succeed more than once; every solution is membership."
         ])
     ])
 
@@ -7501,7 +7491,6 @@ value(
         text.para(["The top type expression: every value conforms to ", text.link(value()), "."])
     ])
     db.schema(db.schema())
-    db.schema.extends(db.type())
 
     db.schema(ui.view())
     ui.view.of(value())

@@ -1401,23 +1401,19 @@ ui.direction(
             "."
         ])
         text.para([
-            "Extends "
-            text.link(db.type())
-            " via "
-            text.link(db.schema.extends())
+            "A member of "
+            text.link(db.schema())
             ", so the enum is a type expression and a receiver head: "
             text.code("ui.direction(d)::")
             " type-member-matches either case."
         ])
     ])
     db.schema(db.schema())
-    db.schema.extends(db.type())
 
     test()::
         test.ok(db.datom(db.schema(ui.direction.x(), ui.direction())))
         test.ok(db.datom(db.schema(ui.direction.y(), ui.direction())))
         test.ok(db.datom(db.schema(ui.direction(), db.schema())))
-        test.ok(db.datom(db.schema.extends(ui.direction(), db.type())))
         test.fail(ui.direction.x() = ui.direction.y())
     end
 )
@@ -1872,17 +1868,14 @@ ui.event(
             " precedent: the 0-item case box is the capture-set member -- the routing filter -- and the delivered value is the same head with payload slots, the point payloads in the owning frame's frame-local coordinates. The addressing envelope (which section was hit) stays runtime-side; the delivered value is the event box alone."
         ])
         text.para([
-            "Extends "
-            text.link(db.type())
-            " via "
-            text.link(db.schema.extends())
+            "A member of "
+            text.link(db.schema())
             ", so the enum is a type expression and a receiver head: "
             text.code("ui.event(ev)::")
             " type-member-matches any event. Events enter the machine as ordinary use sends at the environment boundary -- no event head is engine-reserved, no transaction implied; an event carries no authority of its own, and any state change it causes is the handler's own choice of command (the command flow)."
         ])
     ])
     db.schema(db.schema())
-    db.schema.extends(db.type())
 
     test()::
         test.ok(ui.event.click() = ui.event.click())
@@ -2001,15 +1994,12 @@ ui.event.mod(
             "Enum-type schema over the keyboard modifier idents a "
             text.code("ui.event.key")
             " mods set can name"
-            ". Extends "
-            text.link(db.type())
-            " via "
-            text.link(db.schema.extends())
+            ". A member of "
+            text.link(db.schema())
             ", so the enum is a type expression over modifier values."
         ])
     ])
     db.schema(db.schema())
-    db.schema.extends(db.type())
 
     test()::
         test.ok(ui.event.mod.shift() = ui.event.mod.shift())
@@ -6363,24 +6353,20 @@ ui.justify(
             " pattern applied to layout params."
         ])
         text.para([
-            "Extends "
-            text.link(db.type())
-            " via "
-            text.link(db.schema.extends())
+            "A member of "
+            text.link(db.schema())
             ", so the enum is a type expression and a receiver head: "
             text.code("ui.justify(j)::")
             " type-member-matches any case."
         ])
     ])
     db.schema(db.schema())
-    db.schema.extends(db.type())
 
     test()::
         test.ok(db.datom(db.schema(ui.justify.start(), ui.justify())))
         test.ok(db.datom(db.schema(ui.justify.middle(), ui.justify())))
         test.ok(db.datom(db.schema(ui.justify.end(), ui.justify())))
         test.ok(db.datom(db.schema(ui.justify(), db.schema())))
-        test.ok(db.datom(db.schema.extends(ui.justify(), db.type())))
         test.fail(ui.justify.start() = ui.justify.end())
     end
 )
@@ -11466,17 +11452,14 @@ ui.screen.layer(
             " arity overload without the payload half)."
         ])
         text.para([
-            "Extends "
-            text.link(db.type())
-            " via "
-            text.link(db.schema.extends())
+            "A member of "
+            text.link(db.schema())
             ", so the enum is a type expression ("
             text.code("ui.screen.hidden")
             "'s attr type) and a receiver head. A future layer joins as a case plus its assembly reading -- never as new state shape."
         ])
     ])
     db.schema(db.schema())
-    db.schema.extends(db.type())
 
     test()::
         test.ok(ui.screen.layer.board() = ui.screen.layer.board())
@@ -13528,13 +13511,11 @@ ui.step.mode(
         ])
     ])
     db.schema(db.schema())
-    db.schema.extends(db.type())
 
     test()::
         test.ok(db.datom(db.schema(ui.step.clamp(), ui.step.mode())))
         test.ok(db.datom(db.schema(ui.step.wrap(), ui.step.mode())))
         test.ok(db.datom(db.schema(ui.step.mode(), db.schema())))
-        test.ok(db.datom(db.schema.extends(ui.step.mode(), db.type())))
         test.fail(ui.step.clamp() = ui.step.wrap())
     end
 )

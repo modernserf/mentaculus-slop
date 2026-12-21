@@ -4306,10 +4306,8 @@ db.error(
             " -- no error datoms are stored"
             ". Declares exactly one requirement, "
             text.link(db.error.message())
-            " (predicate-typed, implemented per case): the interface-method pattern. Extends "
-            text.link(db.type())
-            " via "
-            text.link(db.schema.extends())
+            " (predicate-typed, implemented per case): the interface-method pattern. A member of "
+            text.link(db.schema())
             ", so the enum is a type expression -- "
             text.code("type.check(db.error(), err)")
             " accepts any standard error."
@@ -4323,7 +4321,6 @@ db.error(
         ])
     ])
     db.schema(db.schema())
-    db.schema.extends(db.type())
 
     test()::
         catch(
@@ -7535,7 +7532,7 @@ db.type(
         ])
         text.para(["Type expressions are data, not programs;", "."])
         text.para([
-            "Membership need not be declared directly: schemas may extend db.type via db.schema.extends."
+            "Membership need not be declared directly: the membership walk composes db.schema and db.schema.extends edges, so every schema is a member through the metaschema -- db.schema() extends db.type()."
         ])
     ])
     db.schema(db.schema())

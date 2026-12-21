@@ -35,7 +35,9 @@ pub const KNOWN_ITEMS: &[&str] = &[
 ];
 
 /// Entities whose instances may appear in type-expression position; each must
-/// declare membership in `db.type` (directly or via `db.schema.extends`).
+/// declare membership in `db.type` (directly, or through the schema graph —
+/// `db.schema` and `db.schema.extends` edges composed, as the runtime walk
+/// does; the metaschema's extends edge makes every schema a type expression).
 pub const TYPE_CAPABLE: &[&str] = &[
     "value",
     "int",
@@ -658,7 +660,12 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Vec<Diagnostic
         }
     }
 
-    // 4. db.type membership closure, direct or through db.schema.extends.
+    // db.type membership closure, composed like the runtime walk
+    // (type.check.reaches): from a direct db.schema membership, follow
+    // db.schema and db.schema.extends edges — cycle-safe — until db.type
+    // appears. Only the db.schema metaschema carries a db.type extends
+    // edge; every other schema (and every member of one, e.g. value()'s
+    // primitives) reaches it through the metaclass edge.
     // Anonymous entries never key these maps meaningfully (the lookups are
     // by named entity), so they fold under the empty-string key.
     let mut direct_schemas: HashMap<&str, Vec<String>> = HashMap::new();
@@ -683,11 +690,14 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Vec<Diagnostic
             if s == target {
                 return true;
             }
-            // let-chain: mark visited, then walk extends edges
-            if seen.insert(s.clone())
-                && let Some(next) = extends_edges.get(s.as_str())
-            {
-                stack.extend(next.iter().cloned());
+            // let-chain: mark visited, then expand both edge types
+            if seen.insert(s.clone()) {
+                if let Some(next) = extends_edges.get(s.as_str()) {
+                    stack.extend(next.iter().cloned());
+                }
+                if let Some(next) = direct_schemas.get(s.as_str()) {
+                    stack.extend(next.iter().cloned());
+                }
             }
         }
         false
@@ -713,7 +723,7 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Vec<Diagnostic
                 entry.span,
                 "type-membership",
                 format!(
-                    "type-capable entity {name}() is not a member of db.type() (directly or via db.schema.extends)"
+                    "type-capable entity {name}() is not a member of db.type() (directly or through the schema graph)"
                 ),
             ));
         }
@@ -752,7 +762,7 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Vec<Diagnostic
     // closure check's shape. The item spelling is attr(value): the value must
     // be a ui.view.param box (one or two items — the per-arity shapes) whose
     // first item is a 0-item box naming an entry that is a member of
-    // db.attr(), directly or through db.schema.extends. Contract, not gate:
+    // db.attr(), directly or through the schema graph. Contract, not gate:
     // the check covers the declaration's shape only — nothing here rejects an
     // undeclared param attr or an undeclared morph attr.
     for entry in entries {
@@ -831,7 +841,7 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Vec<Diagnostic
                     decl_args[0].span,
                     "view-param",
                     format!(
-                        "entry {name}'s ui.view.param names {attr_head}(), which is not a member of db.attr() (directly or via db.schema.extends)"
+                        "entry {name}'s ui.view.param names {attr_head}(), which is not a member of db.attr() (directly or through the schema graph)"
                     ),
                 ));
             }
