@@ -42,6 +42,16 @@ pub const DB_CONSTRAINT: uuid::Uuid = uuid::uuid!("ed30e743-e05e-593f-8b3f-46afe
 /// `db.constraint.one` — constraint value: at most one value per
 /// entity/attr, enforced by explicit retraction (ADR-0009).
 pub const DB_CONSTRAINT_ONE: uuid::Uuid = uuid::uuid!("df22c821-a7ca-5e48-b362-0bf7ae521784");
+/// `db.constraint.namespace` — constraint value: a dotted `db.ident`
+/// record's immediate parent must be a namespace node (an entity carrying
+/// `db.schema(db.namespace())`) in the post-transaction state; the parent's
+/// own presence implies the ancestor chain (ADR-0047 as amended by ADR-0306).
+/// Declared on `db.ident`; enforced at commit plus the loader/validator.
+pub const DB_CONSTRAINT_NAMESPACE: uuid::Uuid = uuid::uuid!("f98f50c2-5b3b-5ed3-9da8-51d00595b99b");
+/// `db.namespace` — namespace schema: a namespace node carries
+/// `db.schema(db.namespace())`; also the predicate parsing an ident into its
+/// proper prefix namespace entities (ADR-0047 as amended by ADR-0306).
+pub const DB_NAMESPACE: uuid::Uuid = uuid::uuid!("c1db583d-3521-5656-9eee-af2fa9daac36");
 /// `predicate` — attribute holding a clause value: the code-in-DB attr the
 /// dispatch fallback executes (ADR-0025; ADR-0048). Core-seeded since
 /// stage 3: definitions transact in a bare session, before any glossary load.
@@ -96,7 +106,7 @@ pub const FAIL: uuid::Uuid = uuid::uuid!("b0bd6219-d853-5884-a4b1-4c82ce5e9beb")
 
 /// Every core ident as (name, id) pairs — the single source the seeding
 /// loop and tests iterate. Adding an ident later is one const plus one row.
-pub const ALL: [(&str, uuid::Uuid); 20] = [
+pub const ALL: [(&str, uuid::Uuid); 22] = [
     ("db.ident", DB_IDENT),
     ("predicate", PREDICATE),
     ("db.error.message", DB_ERROR_MESSAGE),
@@ -109,6 +119,8 @@ pub const ALL: [(&str, uuid::Uuid); 20] = [
     ("db.constraint", DB_CONSTRAINT),
     ("db.constraint.one", DB_CONSTRAINT_ONE),
     ("db.constraint.unique", DB_CONSTRAINT_UNIQUE),
+    ("db.constraint.namespace", DB_CONSTRAINT_NAMESPACE),
+    ("db.namespace", DB_NAMESPACE),
     ("db.index", DB_INDEX),
     ("db.index.avet", DB_INDEX_AVET),
     ("db.attr.type", DB_ATTR_TYPE),
@@ -188,6 +200,8 @@ mod tests {
         assert_eq!(id("db.constraint"), DB_CONSTRAINT);
         assert_eq!(id("db.constraint.one"), DB_CONSTRAINT_ONE);
         assert_eq!(id("db.constraint.unique"), DB_CONSTRAINT_UNIQUE);
+        assert_eq!(id("db.constraint.namespace"), DB_CONSTRAINT_NAMESPACE);
+        assert_eq!(id("db.namespace"), DB_NAMESPACE);
         assert_eq!(id("db.index"), DB_INDEX);
         assert_eq!(id("db.index.avet"), DB_INDEX_AVET);
         assert_eq!(id("db.attr.type"), DB_ATTR_TYPE);

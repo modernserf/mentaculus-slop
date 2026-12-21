@@ -168,6 +168,13 @@ pub enum LoadError {
         span: Span,
         other: String,
     },
+    /// A dotted `db.ident` record asserted by this load has a proper prefix
+    /// with no recorded ident in the post-batch state (ADR-0047(2), ADR-0306).
+    MissingNamespacePrefix {
+        head: String,
+        prefix: String,
+        span: Span,
+    },
     Transact(TxError),
 }
 
@@ -226,6 +233,9 @@ impl LoadError {
             LoadError::AnonymousDbIdCollision { other, .. } => {
                 format!("an anonymous entry's db.id collides with {other}'s id")
             }
+            LoadError::MissingNamespacePrefix { head, prefix, .. } => format!(
+                "dotted ident {head} is missing namespace prefix {prefix}"
+            ),
             LoadError::BareHeadItem { .. } => {
                 "bare-head clause literal (`err:: … end`) is not an entry item — \
                  it is the catch handler form (ADR-0016)"
@@ -255,6 +265,7 @@ impl LoadError {
             | LoadError::DbIdMismatch { span, .. }
             | LoadError::AnonymousMissingDbId { span }
             | LoadError::AnonymousDbIdCollision { span, .. }
+            | LoadError::MissingNamespacePrefix { span, .. }
             | LoadError::BareHeadItem { span } => Some(*span),
             LoadError::Transact(_) => None,
             LoadError::InSource { error, .. } => error.position(),
@@ -373,6 +384,10 @@ pub fn load_sources_into(
     let mut registered = 0;
     let mut anonymous = 0;
     let mut datoms: Vec<Datom> = Vec::new();
+    // Dotted identities newly asserted/re-pointed by this load — checked for
+    // proper-prefix existence once every source's pass 1 has resolved
+    // (batch-local, order-independent; ADR-0047(2), ADR-0306).
+    let mut asserted_dotted: Vec<(usize, String, Span)> = Vec::new();
 
     // The `db.id` ledger for this file: id → head, for the collision check
     // (two entries claiming one id is a fork the load refuses — ADR-0050
@@ -462,6 +477,9 @@ pub fn load_sources_into(
                     value: Value::string(head.clone()),
                     tx: uuid::Uuid::nil(),
                 });
+                if head.contains('.') {
+                    asserted_dotted.push((*si, head.clone(), entry.span));
+                }
                 registered += 1;
             }
             entity_ids.push(id);
@@ -513,12 +531,73 @@ pub fn load_sources_into(
                         value: Value::string(head.clone()),
                         tx: uuid::Uuid::nil(),
                     });
+                    if head.contains('.') {
+                        asserted_dotted.push((*si, head.clone(), entry.span));
+                    }
                     minted += 1;
                 }
             }
             claimed.insert(id, head.clone());
             pending.insert(head.clone(), id);
             entity_ids.push(id);
+        }
+    }
+
+    // Namespace prefix existence (ADR-0047 as amended by ADR-0306): every
+    // newly asserted dotted `db.ident` needs its immediate parent to be a
+    // namespace node — an entity carrying `db.schema(db.namespace())` — in
+    // the post-batch state. Only the immediate parent is checked: every
+    // dotted namespace node is itself subject to the same rule, so a present
+    // parent is evidence for the whole ancestor chain. The namespace set is
+    // order-independent across the whole batch (all named source entries),
+    // plus the basis's existing namespace nodes. Retractions are not gated.
+    if !asserted_dotted.is_empty() {
+        let mut namespace_nodes: std::collections::HashSet<String> =
+            std::collections::HashSet::new();
+        let namespace_box = Value::box_(crate::idents::DB_NAMESPACE, Vec::new());
+        for entity in checkout.entities_by_value(crate::idents::DB_SCHEMA, &namespace_box) {
+            for (name, entities) in &basis_ident_entities {
+                if entities.contains(&entity) {
+                    namespace_nodes.insert(name.clone());
+                }
+            }
+        }
+        for (_si, entry) in &entries {
+            let Some(head) = &entry.head else {
+                continue;
+            };
+            let marks_namespace = entry.items.iter().any(|item| {
+                matches!(
+                    &item.node,
+                    Ast::Box { head: h, items }
+                        if h == "db.schema"
+                            && matches!(&items[..], [only]
+                                if matches!(&only.node,
+                                    Ast::Box { head: nh, items: ni }
+                                        if nh == "db.namespace" && ni.is_empty()))
+                )
+            });
+            if marks_namespace {
+                namespace_nodes.insert(head.clone());
+            }
+        }
+        for (si, head, span) in &asserted_dotted {
+            let parent = head
+                .rsplit_once('.')
+                .map(|(p, _)| p)
+                .unwrap_or(head.as_str());
+            if !namespace_nodes.contains(parent)
+                && !crate::interp::builtins::is_reserved_prefix(parent)
+            {
+                return Err(attributed(
+                    sources[*si].path,
+                    LoadError::MissingNamespacePrefix {
+                        head: head.clone(),
+                        prefix: parent.to_string(),
+                        span: *span,
+                    },
+                ));
+            }
         }
     }
 
@@ -2554,7 +2633,7 @@ dbl(
             "one(db.id(\"a1400000-0000-4000-8000-0000000000d1\") db.doc(\"1\"))\n",
             "two(db.id(\"a1400000-0000-4000-8000-0000000000d2\") db.doc(\"2\"))\n",
             "idx(db.id(\"a1400000-0000-4000-8000-0000000000d3\")\n",
-            "    db.doc(\"multi-valued\")\n",
+            "    db.doc(\"multi-valued\") db.schema(db.namespace())\n",
             "    idx.v(one())\n",
             "    idx.v(two())\n",
             ")\n",
@@ -2566,7 +2645,7 @@ dbl(
             "one(db.id(\"a1400000-0000-4000-8000-0000000000d1\") db.doc(\"1\"))\n",
             "two(db.id(\"a1400000-0000-4000-8000-0000000000d2\") db.doc(\"2\"))\n",
             "idx(db.id(\"a1400000-0000-4000-8000-0000000000d3\")\n",
-            "    db.doc(\"multi-valued\")\n",
+            "    db.doc(\"multi-valued\") db.schema(db.namespace())\n",
             "    idx.v(one())\n",
             ")\n",
         );
@@ -2709,7 +2788,8 @@ dbl(
             schemas,
             vec![
                 Value::box_(value, vec![]),
-                Value::box_(predicate_builtin, vec![])
+                Value::box_(predicate_builtin, vec![]),
+                Value::box_(crate::idents::DB_NAMESPACE, vec![]),
             ]
         );
     }
@@ -3366,6 +3446,7 @@ probe(
         out = x
     end
 )
+splat(db.doc("splat fixture family"))
 splat.basic(
     db.id("656ffe98-b33a-5a8e-ad7e-8ee09495c3b0")
     db.doc("expression-position splat")
@@ -3846,6 +3927,7 @@ splat.param(
     const ATTR_PATTERN_FIXTURE: &str = concat!(
         "db.doc(db.id(\"a1400000-0000-4000-8000-0000000000d9\") db.doc(\"doc attr\") db.schema(db.attr()))\n",
         "db.attr(db.id(\"a1400000-0000-4000-8000-0000000000d1\") db.doc(\"attr schema\") db.schema(db.schema()))\n",
+        "probe(db.id(\"a1400000-0000-4000-8000-0000000000e0\") db.doc(\"probe family\") db.schema(db.namespace()))\n",
         "probe.count(db.id(\"a1400000-0000-4000-8000-0000000000e1\") db.doc(\"count attr\") db.schema(db.attr()))\n",
         "probe.thing(db.id(\"a1400000-0000-4000-8000-0000000000e2\") db.doc(\"thing\"))\n",
     );
@@ -4145,6 +4227,7 @@ splat.param(
         let first = format!(
             "db.doc(db.id(\"3d70f5bc-445a-5fd7-8051-a72dbccbc9f3\") db.doc(\"the doc attr\"))\n\
              helper(db.id(\"{helper_id}\") db.doc(\"helper\"))\n\
+             my(db.id(\"a1400000-0000-4000-8000-000000000204\") db.doc(\"my family\") db.schema(db.namespace()))\n\
              my.attr(db.id(\"{attr_id}\") db.doc(\"attr\"))\n"
         );
         let second = format!(
@@ -4320,6 +4403,182 @@ splat.param(
         )
         .unwrap_err();
         assert!(err.message().contains("collides"), "{}", err.message());
+    }
+
+    #[test]
+    fn namespace_prefixes_are_batch_local_and_order_independent() {
+        let parent =
+            "foo(db.id(\"a1400000-0000-4000-8000-000000000401\") db.schema(db.namespace()))\n";
+        let child = "foo.bar(db.id(\"a1400000-0000-4000-8000-000000000402\"))\n";
+        for order in [[parent, child], [child, parent]] {
+            let mut db = Db::new();
+            load_sources(
+                &mut db,
+                &[
+                    Source {
+                        path: "mnt/stdlib/a.mnt",
+                        text: order[0],
+                    },
+                    Source {
+                        path: "mnt/stdlib/b.mnt",
+                        text: order[1],
+                    },
+                ],
+            )
+            .expect("parent-first and child-first both satisfy the batch-local check");
+            let parent_id = id_of(&db, "foo");
+            let child_id = id_of(&db, "foo.bar");
+            let co = db.checkout();
+            assert!(
+                co.attr_values(parent_id, crate::idents::DB_SCHEMA)
+                    .contains(&Value::box_(crate::idents::DB_NAMESPACE, Vec::new()))
+            );
+            assert!(
+                co.datoms(Some(child_id), Some(crate::idents::DB_IDENT), None)
+                    .next()
+                    .is_some()
+            );
+        }
+    }
+
+    #[test]
+    fn missing_namespace_prefix_is_rejected() {
+        let child = "foo.bar(db.id(\"a1400000-0000-4000-8000-000000000403\") )\n";
+        let err = load_sources(
+            &mut Db::new(),
+            &[Source {
+                path: "mnt/stdlib/missing.mnt",
+                text: child,
+            }],
+        )
+        .unwrap_err();
+        assert!(
+            err.message().contains("missing namespace prefix foo"),
+            "{}",
+            err.message()
+        );
+        match err {
+            LoadError::InSource { path, error } => {
+                assert_eq!(path, "mnt/stdlib/missing.mnt");
+                match *error {
+                    LoadError::MissingNamespacePrefix { head, prefix, .. } => {
+                        assert_eq!(head, "foo.bar");
+                        assert_eq!(prefix, "foo");
+                    }
+                    other => panic!("expected MissingNamespacePrefix, got {other:?}"),
+                }
+            }
+            other => panic!("expected attributed MissingNamespacePrefix, got {other:?}"),
+        }
+        // A plain ident parent with no db.schema(db.namespace()) marker is
+        // not a namespace node, so it does not satisfy the rule.
+        let plain = "foo(db.id(\"a1400000-0000-4000-8000-000000000404\"))\n\
+foo.bar(db.id(\"a1400000-0000-4000-8000-000000000405\"))\n";
+        let err = load_glossary(&mut Db::new(), plain).unwrap_err();
+        assert!(
+            err.message().contains("missing namespace prefix foo"),
+            "{}",
+            err.message()
+        );
+    }
+
+    #[test]
+    fn only_the_immediate_parent_namespace_is_checked() {
+        // foo.bar is recorded but not a namespace node: foo.bar.baz's
+        // immediate parent fails even though foo is a namespace node.
+        let text = "foo(db.id(\"a1400000-0000-4000-8000-000000000406\") db.schema(db.namespace()))\n\
+foo.bar(db.id(\"a1400000-0000-4000-8000-000000000407\"))\n\
+foo.bar.baz(db.id(\"a1400000-0000-4000-8000-000000000408\"))\n";
+        let err = load_glossary(&mut Db::new(), text).unwrap_err();
+        match err {
+            LoadError::MissingNamespacePrefix { head, prefix, .. } => {
+                assert_eq!(head, "foo.bar.baz");
+                assert_eq!(prefix, "foo.bar");
+            }
+            other => panic!("expected MissingNamespacePrefix for immediate parent, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn re_point_is_refused_and_parent_retraction_is_not_gated() {
+        let parent =
+            "foo(db.id(\"a1400000-0000-4000-8000-000000000409\") db.schema(db.namespace()))\n";
+        let child = "foo.bar(db.id(\"a1400000-0000-4000-8000-000000000410\"))\n";
+        let mut db = Db::new();
+        load(&mut db, &format!("{parent}{child}"));
+        let parent_id = id_of(&db, "foo");
+        let child_id = id_of(&db, "foo.bar");
+
+        // A re-point through the source path is still refused as a fork.
+        let repointed = "foo.bar(db.id(\"a1400000-0000-4000-8000-000000000411\"))\n";
+        let err = load_glossary(&mut db, repointed).unwrap_err();
+        assert!(
+            matches!(err, LoadError::DbIdMismatch { .. }),
+            "expected DbIdMismatch, got {err:?}"
+        );
+
+        // Retracting the parent's ident record is not gated; the child's
+        // ident record survives.
+        let mut co = db.checkout();
+        db.transact(
+            &mut co,
+            None,
+            vec![Datom {
+                entity: parent_id,
+                attribute: crate::idents::DB_IDENT,
+                op: Op::Retract,
+                value: Value::string("foo".to_string()),
+                tx: uuid::Uuid::nil(),
+            }],
+        )
+        .expect("retraction is not gated");
+        assert!(
+            co.datoms(Some(child_id), Some(crate::idents::DB_IDENT), None)
+                .next()
+                .is_some()
+        );
+        assert_eq!(db.ident_id("foo"), None, "the parent chain is broken");
+    }
+
+    #[test]
+    fn backfilled_corpus_reload_is_idempotent_and_namespace_queryable() {
+        let pairs = crate::validator::read_stdlib_sources().expect("stdlib readable");
+        let sources: Vec<Source> = pairs
+            .iter()
+            .map(|(path, text)| Source {
+                path: path.as_str(),
+                text: text.as_str(),
+            })
+            .collect();
+        let demo = crate::validator::read_demo_text().expect("demo readable");
+        let demo_sources = [Source {
+            path: "mnt/demo.mnt",
+            text: demo.as_str(),
+        }];
+        let mut db = Db::new();
+        let first_stdlib = load_sources(&mut db, &sources).expect("stdlib load");
+        assert!(first_stdlib.datoms_inserted > 0);
+        load_sources(&mut db, &demo_sources).expect("demo load");
+        let second_stdlib = load_sources(&mut db, &sources).expect("stdlib reload");
+        assert_eq!(
+            second_stdlib.datoms_inserted, 0,
+            "unchanged corpus re-loads cleanly"
+        );
+        let second_demo = load_sources(&mut db, &demo_sources).expect("demo reload");
+        assert_eq!(
+            second_demo.datoms_inserted, 0,
+            "unchanged demo re-loads cleanly"
+        );
+        let co = db.checkout();
+        let namespace_nodes = co.entities_by_value(
+            crate::idents::DB_SCHEMA,
+            &Value::box_(crate::idents::DB_NAMESPACE, Vec::new()),
+        );
+        assert!(
+            namespace_nodes.contains(&db.ident_id("db").expect("db node recorded")),
+            "namespace nodes carry db.schema(db.namespace())"
+        );
+        assert!(namespace_nodes.contains(&db.ident_id("db.attr").unwrap()));
     }
 
     /// ADR-0194's loader work budget: compiling into a populated basis does

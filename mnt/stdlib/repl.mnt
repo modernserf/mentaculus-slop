@@ -1,6 +1,13 @@
 // Mentaculus standard library — the REPL session vocabulary (repl.* family).
 // Entries are sorted by ident; load with the sibling stdlib files (ADR-0230).
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+repl(
+    db.id("01a29989-3de0-7753-b183-f0388817ae26")
+    db.doc([text.para(["Namespace node grouping the repl.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0062-repl-session.md (ADR-0062)
 repl.entry(
     db.id("01a2373d-3687-71bd-a5be-97d41fb10a58")
@@ -19,6 +26,7 @@ repl.entry(
     db.schema.attr_required(repl.entry.seq())
     db.schema.attr_required(repl.entry.kind())
     db.schema.attr_required(repl.entry.value())
+    db.schema(db.namespace())
 )
 
 // Refs: browser.md
@@ -401,6 +409,7 @@ repl.session(
         test.deliver(morph, ui.event.key("enter", {}))
         test.ok(db.datom(repl.session.input(session, "foo(\n")))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: browser.md
@@ -544,7 +553,7 @@ repl.session.define(
         test.eq("define.test.thing", tn)
         db.datom(db.command.batch(repl.session.define(), batch_clause))
         apply([batch, s, tn, td], batch_clause)
-        test.eq(4, @list.length(batch))
+        test.eq(6, @list.length(batch))
         db.command.execute(_, repl.session.define(s, tn, td))
         test.ok(db.datom(_, db.ident(), "define.test.thing"))
         test.ok(db.datom(_, db.ident(), "define.test"))
@@ -566,6 +575,18 @@ repl.session.define(
         apply([1, out2], stored2)
         test.eq(11, out2)
     end
+    db.schema(db.namespace())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+repl.session.define.prefix(
+    db.id("01a29989-3de0-7753-b183-f03955f558b7")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the repl.session.define.prefix.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0023-ident-resolution.md (ADR-0023(b)); adr/0047-namespaces.md (ADR-0047)
@@ -575,7 +596,7 @@ repl.session.define.prefix.moves(
         text.para([
             "The define batch's namespace-prefix walk: "
             text.code("repl.session.define.prefix.moves(out, parts, i, n)")
-            " collects the assert moves for every unrecorded proper prefix of a dotted name -- parts is the dot-split name, i the current prefix length, n the part count. Prefix \"a.b.c\" yields stems \"a\" and \"a.b\" (the full name is the head's own move, not a prefix); a stem already recorded writes nothing (the no-op suppression). Each stem's entity is its UUIDv5 derivation ("
+            " collects the assert moves for every proper prefix of a dotted name -- parts is the dot-split name, i the current prefix length, n the part count. Prefix \"a.b.c\" yields stems \"a\" and \"a.b\" (the full name is the head's own move, not a prefix); a stem already recorded as an ident or already carrying db.schema(db.namespace()) writes nothing for that claim (the no-op suppression). Each stem's entity is its UUIDv5 derivation ("
             text.code("uuid.derive")
             " -- the create-by-writing rule, the same id the engine's define transaction records), satisfying the existence constraint batch-locally in the same transaction. Pure -- db.datom reads and uuid.derive only."
         ])
@@ -593,11 +614,19 @@ repl.session.define.prefix.moves(
             try
                 db.datom(stem_entity, db.ident(), stem)
             then
-                moves = []
+                ident_moves = []
             else
                 uuid.derive(stem_entity, stem)
-                moves = [[db.op.assert(), stem_entity, db.ident(), stem]]
+                ident_moves = [[db.op.assert(), stem_entity, db.ident(), stem]]
             end
+            try
+                db.datom(stem_entity, db.schema(), db.namespace())
+            then
+                schema_moves = []
+            else
+                schema_moves = [[db.op.assert(), stem_entity, db.schema(), db.namespace()]]
+            end
+            list.append(moves, ident_moves, schema_moves)
             i1 = i + 1
             list.append(out, moves, @repl.session.define.prefix.moves(parts, i1, n))
         end
@@ -607,7 +636,10 @@ repl.session.define.prefix.moves(
     test()::
         uuid.derive(e1, "deep")
         test.eq(
-            [[db.op.assert(), e1, db.ident(), "deep"]]
+            [
+                [db.op.assert(), e1, db.ident(), "deep"]
+                [db.op.assert(), e1, db.schema(), db.namespace()]
+            ]
             @repl.session.define.prefix.moves(["deep", "define"], 1, 2)
         )
         test.eq([], @repl.session.define.prefix.moves(["deep", "define"], 2, 2))
@@ -957,6 +989,15 @@ repl.session.enter(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+repl.session.entry(
+    db.id("01a29989-3de0-7753-b183-f03a04f1db83")
+    db.doc(
+        [text.para(["Namespace node grouping the repl.session.entry.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0062-repl-session.md (ADR-0062)
 repl.session.entry.lines(
     db.id("01a2373d-3687-71bd-a5be-97f9e3675ff2")
@@ -1024,6 +1065,15 @@ repl.session.env(
     db.schema(db.attr())
     db.attr.type(map.of(string(), value()))
     db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+repl.session.error(
+    db.id("01a29989-3de0-7753-b183-f03b02adbdf9")
+    db.doc(
+        [text.para(["Namespace node grouping the repl.session.error.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0020-schema-attr-required.md (ADR-0020)
@@ -1103,6 +1153,15 @@ repl.session.eval(
         apply([batch, s, e], clause)
         test.eq([], batch)
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+repl.session.field(
+    db.id("01a29989-3de0-7753-b183-f03c98bda565")
+    db.doc(
+        [text.para(["Namespace node grouping the repl.session.field.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0103-input-presets.md (ADR-0103); adr/0111-delivered-event-coordinate-space.md (ADR-0111)
@@ -1327,6 +1386,15 @@ repl.session.lines(
         pairs = [[1, ea], [2, eb]]
         test.eq(["> x", "ok()"], @repl.session.lines(pairs, 0, 2))
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+repl.session.mods(
+    db.id("01a29989-3de0-7753-b183-f03db953766d")
+    db.doc(
+        [text.para(["Namespace node grouping the repl.session.mods.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0053-text-editing-gesture.md (ADR-0053)

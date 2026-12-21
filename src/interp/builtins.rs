@@ -656,6 +656,25 @@ pub fn is_reserved(name: &str) -> bool {
         || VALUE_HEAD_NAMES.contains(&name)
 }
 
+/// Whether `name` is a recorded namespace prefix by derivation alone: a core
+/// ident, a reserved name, or a proper dotted prefix of any pinned
+/// core/reserved derivation (ADR-0306). These names resolve without a
+/// source-minted entity, so the namespace rules treat them as namespace
+/// evidence alongside explicit `db.schema(db.namespace())` nodes.
+pub fn is_reserved_prefix(name: &str) -> bool {
+    let is_prefix_of = |full: &str| {
+        full.strip_prefix(name)
+            .is_some_and(|rest| rest.starts_with('.'))
+    };
+    crate::idents::ALL
+        .iter()
+        .any(|(n, _)| *n == name || is_prefix_of(n))
+        || HEAD_NAMES
+            .iter()
+            .chain(VALUE_HEAD_NAMES.iter())
+            .any(|n| *n == name || is_prefix_of(n))
+}
+
 /// The dispatch-miss throw: the standard `db.error.does_not_exist(name,
 /// arity)` box (ADR-0022(d) as amended 2026-11-05 — unknown head and arity
 /// miss are the same error, for builtins and session-store clauses alike: an
@@ -7858,6 +7877,7 @@ pub(crate) fn constraint_ident(kind: ConstraintKind) -> uuid::Uuid {
         ConstraintKind::Unique => crate::idents::DB_CONSTRAINT_UNIQUE,
         ConstraintKind::Required => crate::idents::DB_SCHEMA_ATTR_REQUIRED,
         ConstraintKind::Type => crate::idents::DB_ATTR_TYPE,
+        ConstraintKind::Namespace => crate::idents::DB_CONSTRAINT_NAMESPACE,
     }
 }
 

@@ -1082,13 +1082,26 @@ impl Machine {
         let mut stem = name;
         while let Some(dot) = stem.rfind('.') {
             stem = &stem[..dot];
+            let stem_id = self
+                .idents
+                .resolve(stem)
+                .unwrap_or_else(|| crate::idents::id(stem));
             if self.idents.resolve(stem).is_none() {
                 triples.push((
                     Op::Assert,
-                    crate::idents::id(stem),
+                    stem_id,
                     crate::idents::DB_IDENT,
                     Value::string(stem.to_string()),
                 ));
+            }
+            let namespace_box = Value::box_(crate::idents::DB_NAMESPACE, Vec::new());
+            let already_node = self
+                .view
+                .attr_values(stem_id, crate::idents::DB_SCHEMA)
+                .iter()
+                .any(|v| v == &namespace_box);
+            if !already_node {
+                triples.push((Op::Assert, stem_id, crate::idents::DB_SCHEMA, namespace_box));
             }
         }
         let predicate_attr = crate::idents::PREDICATE;
@@ -4682,6 +4695,11 @@ predicate(db.doc("the predicate attr") db.schema(db.attr()))
 test(db.id("9ca92ec7-67e9-54f1-b3c9-5cfbe1acf402") db.doc("the test attr") db.schema(db.attr()))
 db.attr(db.id("2d49d879-a951-55fb-84db-7b7ea9072549") db.doc("attr schema"))
 db.doc(db.id("edcf9643-fdd6-5332-99e6-b611a46f4176") db.doc("the doc attr"))
+double(db.id("a1400000-0000-4000-8000-0000000000c1") db.doc("double family") db.schema(db.namespace()))
+chain(db.id("a1400000-0000-4000-8000-0000000000c2") db.doc("chain family") db.schema(db.namespace()))
+twice(db.id("a1400000-0000-4000-8000-0000000000c3") db.doc("twice family") db.schema(db.namespace()))
+literal(db.id("a1400000-0000-4000-8000-0000000000c4") db.doc("literal family") db.schema(db.namespace()))
+span(db.doc("span family") db.schema(db.namespace()))
 double.it(
     db.id("af4694aa-dc00-5f14-8403-94cf2e24f6d6")
     db.doc("doubles its second argument")
@@ -9137,7 +9155,8 @@ span.b(
         // own slot a trail link to it. Consumers that deref resolve the
         // chain; the store's transact decode used to read the slot raw and
         // misreport it as an unbound var (db.error.type_mismatch "var").
-        let appendix = "fx.mint(db.id(\"a1400066-0000-4000-8000-0000000000a1\") db.doc(\"m\") \
+        let appendix = "fx(db.id(\"a1400066-0000-4000-8000-0000000000a0\") db.doc(\"fx family\") db.schema(db.namespace()))\n\
+fx.mint(db.id(\"a1400066-0000-4000-8000-0000000000a1\") db.doc(\"m\") \
 [screen]::\n uuid.now(screen)\n db.transact(_, [[screen, ui.screen.size(), size(1.0, 1.0)]])\nend)\n";
         let (steps, _m) = run_loaded_with(
             "fx.mint(s), test.ok(db.datom(s, ui.screen.size(), size(1.0, 1.0)))",
@@ -9152,7 +9171,8 @@ span.b(
         // The log mechanic's display-style render derefs before printing
         // (ADR-0066): a payload bound only through a trail chain renders as
         // its value, not the variable's name.
-        let appendix = "fx.echo(db.id(\"a1400066-0000-4000-8000-0000000000a2\") db.doc(\"e\") \
+        let appendix = "fx(db.id(\"a1400066-0000-4000-8000-0000000000a3\") db.doc(\"fx family\") db.schema(db.namespace()))\n\
+fx.echo(db.id(\"a1400066-0000-4000-8000-0000000000a2\") db.doc(\"e\") \
 [out]:: uuid.now(out) log(out) end)\n";
         let (steps, mut m) = run_loaded_with("fx.echo(X)", appendix);
         assert_eq!(steps.len(), 1);

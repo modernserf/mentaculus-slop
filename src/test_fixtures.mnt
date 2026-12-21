@@ -15,6 +15,7 @@ fixture.theme(
     color.tint(color.rgba(120, 120, 200, 1.0))
     color.tone(color.rgba(200, 120, 40, 1.0))
     color.foreground(color.rgba(20, 20, 20, 1.0))
+    db.schema(db.namespace())
 )
 
 fixture.theme.alt(
@@ -30,6 +31,7 @@ fixture.board(
     db.id("5a443c2b-59b3-485c-9332-7a063560a293")
     db.schema(ui.board())
     db.label("fixture")
+    db.schema(db.namespace())
 )
 
 fixture.board.alt(
@@ -49,6 +51,7 @@ ui.screen.root(
     ui.screen.theme(fixture.theme())
     ui.screen.board(fixture.board())
     ui.screen.history([[fixture.board()], 0])
+    db.schema(db.namespace())
 )
 
 // The plain box view: a value-driven card that selects its morph on click --
@@ -248,6 +251,7 @@ fixture.editor(
     ui.view.handle(morph, event)::
         fixture.editor.deliver(morph, event)
     end
+    db.schema(db.namespace())
 )
 
 // The chrome view: a screen-parented pane with two tagged mode toggles (the
@@ -455,6 +459,7 @@ fixture.clock(
             )
         ])
     end
+    db.schema(db.namespace())
 )
 
 fixture.clock.bare(
@@ -503,6 +508,7 @@ fixture.tear(
             ui.section.size() => size(w, h)
         }, [cell])
     end
+    db.schema(db.namespace())
 )
 
 fixture.tear.sized(
@@ -902,6 +908,12 @@ fixture.doc(
     db.label("Fixture Doc")
 )
 
+fixture.repl(
+    db.id("01a299c8-ed74-768b-a2b2-16c1415c664d")
+    db.doc([text.para(["Namespace node grouping the fixture.repl.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 fixture.repl.session(
     db.id("51446639-b2b4-4d55-978f-49a4bd9ba1ea")
     db.doc("the route corpus's REPL session with one transcript entry")
@@ -977,4 +989,38 @@ fixture.morph.repl(
     ui.morph.size(size(288.0, 144.0))
     ui.morph.parent(fixture.board.route())
     ui.morph.value(fixture.repl.session())
+)
+
+fixture(
+    db.id("01a29989-3e85-7179-a2cb-1a74a1037b51")
+    db.doc([text.para(["Namespace node grouping the fixture.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+fixture.morph(
+    db.id("01a29989-3e85-7179-a2cb-1a75a949eb1a")
+    db.doc([text.para(["Namespace node grouping the fixture.morph.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+fixture.morph.box(
+    db.id("01a29989-3e85-7179-a2cb-1a76cbd0e4d0")
+    db.doc(
+        [text.para(["Namespace node grouping the fixture.morph.box.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+fixture.scroll(
+    db.id("01a29989-3e85-7179-a2cb-1a77b469a554")
+    db.doc([text.para(["Namespace node grouping the fixture.scroll.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+fixture.scroll.wide(
+    db.id("01a29989-3e85-7179-a2cb-1a78357b5649")
+    db.doc(
+        [text.para(["Namespace node grouping the fixture.scroll.wide.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
 )

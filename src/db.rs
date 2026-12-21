@@ -222,6 +222,10 @@ pub enum ConstraintKind {
     /// declared type expression (ADR-0295). Like `Required`, the kind's
     /// ident is the declaring attr: `db.attr.type` itself.
     Type,
+    /// `db.constraint.namespace` — an asserted dotted `db.ident` record's
+    /// immediate parent is not a namespace node (`db.schema(db.namespace())`)
+    /// in the post-tx state (ADR-0047 as amended by ADR-0306).
+    Namespace,
 }
 
 #[derive(Debug, Clone)]
@@ -276,6 +280,8 @@ struct AttrMeta {
     one: bool,
     /// `db.constraint(db.constraint.unique())` present.
     unique: bool,
+    /// `db.constraint(db.constraint.namespace())` present.
+    namespace: bool,
 }
 
 /// Post-tx `AttrMeta` per attr touched by a transaction's batch.
@@ -525,6 +531,7 @@ impl Checkout {
         );
         self.check_constraint_one(batch, meta)?;
         self.check_constraint_unique(batch, meta)?;
+        self.check_constraint_namespace(batch, meta)?;
         self.check_constraint_required(batch)?;
         self.check_attr_type(batch)?;
         Ok(())
@@ -641,6 +648,85 @@ impl Checkout {
                         constraint: ConstraintKind::Unique,
                     });
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// `db.constraint.namespace` (ADR-0047 as amended by ADR-0306): every
+    /// asserted dotted `db.ident` record's immediate parent must name an
+    /// entity that is a namespace node — carries `db.schema(db.namespace())`
+    /// — in the post-tx state. Only the immediate parent is checked: every
+    /// dotted namespace node is itself subject to the same rule, so a present
+    /// parent is evidence for its whole ancestor chain. Batch-local and
+    /// order-independent (the post-tx view folds the whole batch on top of
+    /// the basis); retraction is not gated.
+    fn check_constraint_namespace(
+        &self,
+        batch: &[Datom],
+        meta: &MetaSnapshot,
+    ) -> Result<(), TxError> {
+        let ident_attr = crate::idents::DB_IDENT;
+        if !meta.get(&ident_attr).copied().unwrap_or_default().namespace {
+            return Ok(());
+        }
+        let asserted: Vec<&Datom> = batch
+            .iter()
+            .filter(|d| {
+                d.op == Op::Assert
+                    && d.attribute == ident_attr
+                    && d.value
+                        .resolve_string()
+                        .is_ok_and(|name| name.contains('.'))
+            })
+            .collect();
+        if asserted.is_empty() {
+            return Ok(());
+        }
+        // Post-tx name→entities for db.ident: basis live facts plus this
+        // batch's asserts/retracts in log order.
+        let mut by_name: BTreeMap<String, BTreeSet<uuid::Uuid>> = BTreeMap::new();
+        for d in self.datoms(None, Some(ident_attr), None) {
+            if let Ok(name) = d.value.resolve_string() {
+                by_name
+                    .entry(name.to_string())
+                    .or_default()
+                    .insert(d.entity);
+            }
+        }
+        for d in batch.iter().filter(|d| d.attribute == ident_attr) {
+            let Ok(name) = d.value.resolve_string() else {
+                continue;
+            };
+            let set = by_name.entry(name.to_string()).or_default();
+            match d.op {
+                Op::Assert => {
+                    set.insert(d.entity);
+                }
+                Op::Retract => {
+                    set.remove(&d.entity);
+                }
+            }
+        }
+        let schema_box = Value::box_(crate::idents::DB_NAMESPACE, Vec::new());
+        for d in asserted {
+            let Ok(name) = d.value.resolve_string() else {
+                continue;
+            };
+            let parent = name.rsplit_once('.').map(|(p, _)| p).unwrap_or(name);
+            let ok = by_name.get(parent).is_some_and(|entities| {
+                entities.iter().any(|entity| {
+                    self.post_tx_values(*entity, crate::idents::DB_SCHEMA, batch)
+                        .iter()
+                        .any(|v| v == &schema_box)
+                })
+            });
+            if !ok {
+                return Err(TxError::ConstraintViolation {
+                    entity: d.entity,
+                    attribute: ident_attr,
+                    constraint: ConstraintKind::Namespace,
+                });
             }
         }
         Ok(())
@@ -1260,16 +1346,16 @@ impl Checkout {
     }
 }
 
-/// Post-tx applicability from declared value sets. Unknown `db.index` /
-/// `db.constraint` values are inert in this slice: the only index-kind value
-/// with an ident is `db.index.avet` (EAVT/AEVT are unconditional, VAET is
-/// ref-value-driven), and the only constraint values are `one` and `unique`.
+/// Post-tx applicability from declared value sets. The known index kind is
+/// `db.index.avet` (EAVT/AEVT are unconditional, VAET is ref-value-driven);
+/// the known constraint values are `one`, `unique`, and `namespace`.
 fn attr_meta_from(index_vals: &BTreeSet<Value>, constraint_vals: &BTreeSet<Value>) -> AttrMeta {
     let unique = constraint_vals.contains(&ref_value(crate::idents::DB_CONSTRAINT_UNIQUE));
     AttrMeta {
         avet: index_vals.contains(&ref_value(crate::idents::DB_INDEX_AVET)) || unique,
         one: constraint_vals.contains(&ref_value(crate::idents::DB_CONSTRAINT_ONE)),
         unique,
+        namespace: constraint_vals.contains(&ref_value(crate::idents::DB_CONSTRAINT_NAMESPACE)),
     }
 }
 
@@ -2768,6 +2854,72 @@ mod tests {
             db.entities_by_value(A, &Value::int(1)),
             co_before.entities_by_value(A, &Value::int(1))
         );
+    }
+
+    #[test]
+    fn namespace_constraint_checks_immediate_parent_batch_locally() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        let ns_box = Value::box_(crate::idents::DB_NAMESPACE, Vec::new());
+        db.transact(
+            &mut co,
+            None,
+            vec![
+                declare_constraint(DB_IDENT, crate::idents::DB_CONSTRAINT_NAMESPACE),
+                assert_d_on(E1, DB_IDENT, Value::string("foo".into())),
+                assert_d_on(E1, crate::idents::DB_SCHEMA, ns_box.clone()),
+            ],
+        )
+        .unwrap();
+        // A recorded namespace parent satisfies the constraint.
+        db.transact(
+            &mut co,
+            None,
+            vec![assert_d_on(E2, DB_IDENT, Value::string("foo.bar".into()))],
+        )
+        .unwrap();
+        // Missing immediate parent namespace is rejected.
+        let err = db
+            .transact(
+                &mut co,
+                None,
+                vec![assert_d_on(E2, DB_IDENT, Value::string("baz.qux".into()))],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(E2, DB_IDENT, ConstraintKind::Namespace));
+        // A plain ident parent is not a namespace node.
+        let err = db
+            .transact(
+                &mut co,
+                None,
+                vec![assert_d_on(
+                    E2,
+                    DB_IDENT,
+                    Value::string("foo.baz.qux".into()),
+                )],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(E2, DB_IDENT, ConstraintKind::Namespace));
+        // Batch-local: a namespace node and its dotted child in the same
+        // transaction satisfy the rule regardless of order.
+        let e3 = uuid::uuid!("00000000-0000-0000-0000-00000000e003");
+        db.transact(
+            &mut co,
+            None,
+            vec![
+                assert_d_on(E2, DB_IDENT, Value::string("alpha.beta".into())),
+                assert_d_on(e3, DB_IDENT, Value::string("alpha".into())),
+                assert_d_on(e3, crate::idents::DB_SCHEMA, ns_box),
+            ],
+        )
+        .unwrap();
+        // Retraction is not gated.
+        db.transact(
+            &mut co,
+            None,
+            vec![retract_d_on(E1, DB_IDENT, Value::string("foo".into()))],
+        )
+        .unwrap();
     }
 
     #[test]

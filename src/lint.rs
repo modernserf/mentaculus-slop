@@ -67,6 +67,10 @@ pub const RULES: &[Rule] = &[
         name: "unknown-rule",
         description: "a // lint:allow directive names a rule outside the registry",
     },
+    Rule {
+        name: "namespace-exists",
+        description: "a dotted entry's immediate parent is a namespace node (db.schema(db.namespace()))",
+    },
 ];
 
 /// All registered rules, in registry order.
@@ -1795,6 +1799,55 @@ fn check_splat_idiom(entries: &[Entry], out: &mut Vec<Diagnostic>) {
     }
 }
 
+/// Namespace existence (ADR-0047 as amended by ADR-0306): every dotted
+/// entry's immediate parent must be a namespace node — an entry carrying
+/// `db.schema(db.namespace())`. Only the immediate parent is checked: every
+/// dotted namespace node is itself checked, so presence implies the chain.
+fn marks_namespace(entry: &Entry) -> bool {
+    entry.items.iter().any(|i| {
+        matches!(
+            &i.node,
+            Ast::Box { head, items }
+                if head == "db.schema"
+                    && matches!(&items[..], [only]
+                        if matches!(&only.node,
+                            Ast::Box { head: nh, items: ni }
+                                if nh == "db.namespace" && ni.is_empty()))
+        )
+    })
+}
+
+fn check_namespace(
+    entries: &[Entry],
+    extra_namespaces: &HashSet<String>,
+    out: &mut Vec<Diagnostic>,
+) {
+    let mut namespaces: HashSet<&str> = entries
+        .iter()
+        .filter(|e| marks_namespace(e))
+        .filter_map(|e| e.head.as_deref())
+        .collect();
+    for name in extra_namespaces {
+        namespaces.insert(name.as_str());
+    }
+    for entry in entries {
+        let Some(name) = entry.head.as_deref() else {
+            continue;
+        };
+        let Some((expected, _leaf)) = name.rsplit_once('.') else {
+            continue;
+        };
+        if !namespaces.contains(expected) && !crate::interp::builtins::is_reserved_prefix(expected)
+        {
+            out.push(Diagnostic::warning(
+                head_span(entry),
+                "namespace-exists",
+                format!("entry {name} references missing namespace prefix {expected}"),
+            ));
+        }
+    }
+}
+
 /// The complete wave-1 syntactic pass over parsed entries.
 fn check_wave1(
     path: &Path,
@@ -1938,6 +1991,23 @@ pub fn lint_file(path: impl AsRef<Path>, src: &str) -> Vec<Diagnostic> {
     let attached = attached_comments(src, &toks);
     let (directives, mut diagnostics) = collect_directives(&entries, &attached);
     check_wave1(path, &entries, &attached, &mut diagnostics);
+    let mut extra_namespaces: HashSet<String> = HashSet::new();
+    if !path.as_os_str().is_empty()
+        && let Ok(sources) = crate::validator::read_stdlib_sources()
+    {
+        for (_, text) in sources {
+            if let Ok(es) = parse_entries(&text) {
+                for e in es {
+                    if marks_namespace(&e)
+                        && let Some(head) = e.head
+                    {
+                        extra_namespaces.insert(head);
+                    }
+                }
+            }
+        }
+    }
+    check_namespace(&entries, &extra_namespaces, &mut diagnostics);
     check_wave2(&entries, &mut diagnostics);
     check_splat_idiom(&entries, &mut diagnostics);
     apply_suppression(&directives, &mut diagnostics);
@@ -2020,9 +2090,33 @@ mod tests {
             "unused-param",
             "reserved-shadow",
             "unknown-rule",
+            "namespace-exists",
         ] {
             assert!(is_rule(expected), "registry missing {expected}");
         }
+    }
+
+    #[test]
+    fn namespace_rules_flag_missing_prefix_and_suppress() {
+        let src = "// Refs: database.md\nfoo.bar(db.doc([text.para([\"x\"])]))\n";
+        let diags = lint_source(src);
+        assert!(
+            diags.iter().any(|d| d.rule == "namespace-exists"
+                && d.message.contains("missing namespace prefix foo")),
+            "{diags:?}"
+        );
+        let ok = "// Refs: database.md\nfoo(db.doc([text.para([\"f\"])]) db.schema(db.namespace()))\nfoo.bar(db.doc([text.para([\"x\"])]))\n";
+        let diags = lint_source(ok);
+        assert!(
+            !diags.iter().any(|d| d.rule == "namespace-exists"),
+            "{diags:?}"
+        );
+        let suppressed = "// lint:allow namespace-exists\n// Refs: database.md\nfoo.bar(db.doc([text.para([\"x\"])]))\n";
+        let diags = lint_source(suppressed);
+        assert!(
+            !diags.iter().any(|d| d.rule == "namespace-exists"),
+            "{diags:?}"
+        );
     }
 
     #[test]

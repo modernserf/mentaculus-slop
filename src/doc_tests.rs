@@ -1413,7 +1413,7 @@ fn glossary_entry_count() {
     // vocabulary growth.
     assert_eq!(
         entries.len(),
-        903,
+        983,
         "glossary entry count changed; update this test deliberately"
     );
 }

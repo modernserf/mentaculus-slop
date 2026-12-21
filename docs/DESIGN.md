@@ -343,6 +343,9 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0303 — Blessing the editable entity table as the standard `db.entity` view](adr/0303-the-blessed-entity-table.md)
 - [0304 — Retirement inventory, re-point sites, and test/golden migration for the entity table](adr/0304-retirement-and-repoint-inventory.md)
 - [0305 — Rewriting ADR-0082, affected-record amendments, docs, and backlog close](adr/0305-adr-0082-rewrite-and-doc-coherence.md)
+- [0306 — Namespace schema marker, immediate-parent enforcement, and the `db.namespace` predicate](adr/0306-namespace-enforcement-surface.md)
+- [0307 — Namespace node backfill, corpus schema markers, and dynamic promotion](adr/0307-namespace-corpus-and-dynamic-coverage.md)
+- [0308 — Namespace rule name, diagnostic ownership, docs, and enforcement tests](adr/0308-namespace-lint-docs-and-enforcement-tests.md)
 - [0309 — The route-corpus fixture roster — fixture real trees, the closed demo-tree exception, and the amendment record](adr/0309-the-route-corpus-fixture-roster.md)
 
 ## Backlog
@@ -399,7 +402,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#c67190eecdcd — Navigation history view and general undo](backlog/c67190eecdcd-history-view-and-undo.md) — history view and per-row undo landed (ADR-0205/0206/0207); navigation remainders only
 - [#17407c76748d — Sequenced sound playback: mixing, multitrack, tuned samples, arrangement](backlog/17407c76748d-sequenced-sound.md)
 - [#6baaa294f0e3 — Filter-pattern `db_query` extension](backlog/6baaa294f0e3-filter-pattern-query.md)
-- [#451b93c51f44 — Namespace migration: glossary backfill, `db.namespace` attrs, enforcement](backlog/451b93c51f44-namespace-migration.md)
 - [#8b169fa73ac7 — Vocabulary placement sweep](backlog/8b169fa73ac7-vocabulary-placement-sweep.md)
 - [#2c60792efa1b — Branch and commit language surface](backlog/2c60792efa1b-branch-commit-surface.md)
 - [#2f6c78a9f45e — Two-parent merge arm in `Checkout`](backlog/2f6c78a9f45e-two-parent-merge.md)

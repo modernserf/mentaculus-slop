@@ -1,6 +1,13 @@
 // Mentaculus standard library — the UI, view, and display-protocol vocabulary (ui.* family).
 // Entries are sorted by ident; load with the sibling stdlib files (ADR-0230).
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui(
+    db.id("01a29989-3e19-75af-bc2f-644b5f89deba")
+    db.doc([text.para(["Namespace node grouping the ui.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0055-board-plane-viewport-pan.md (ADR-0055); adr/0093-view-punning.md (ADR-0093)
 //   adr/0104-the-embed.md (ADR-0104)
 //   DESIGN.md #67
@@ -97,6 +104,7 @@ ui.board(
         test.eq(ui.board.window.mark.style(), mstyle)
         test.ok(db.datom(ui.board.viewport(m, point(30.0, 20.0))))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0196-board-export-walk.md (ADR-0196)
@@ -168,7 +176,7 @@ ui.board.export(
         db.transact(
             _
             [
-                [b, db.ident(), "export.board.fixture"]
+                [b, db.ident(), "export_board_fixture"]
                 [b, db.schema(), ui.board()]
                 [b, db.label(), "Board"]
                 [m1, db.schema(), ui.morph()]
@@ -189,7 +197,7 @@ ui.board.export(
         string.join(
             expected
             [
-                "export.board.fixture("
+                "export_board_fixture("
                 "    db.id(\"01a29000-0000-7000-8000-000000000201\")"
                 "    db.label(\"Board\")"
                 "    db.schema(ui.board())"
@@ -198,7 +206,7 @@ ui.board.export(
                 "{"
                 "    db.id(\"01a29000-0000-7000-8000-000000000202\")"
                 "    db.schema(ui.morph())"
-                "    ui.morph.parent(export.board.fixture())"
+                "    ui.morph.parent(export_board_fixture())"
                 "    ui.morph.position(point(1.0, 2.0))"
                 "    ui.morph.size(size(10.0, 20.0))"
                 "    ui.morph.value(\"alpha\")"
@@ -208,7 +216,7 @@ ui.board.export(
                 "{"
                 "    db.id(\"01a29000-0000-7000-8000-000000000203\")"
                 "    db.schema(ui.morph())"
-                "    ui.morph.parent(export.board.fixture())"
+                "    ui.morph.parent(export_board_fixture())"
                 "    ui.morph.position(point(3.0, 4.0))"
                 "    ui.morph.size(size(30.0, 40.0))"
                 "    ui.morph.value([1, 2])"
@@ -224,6 +232,7 @@ ui.board.export(
         db.transact(_, [[nameless, db.schema(), ui.board()]])
         catch(err:: string(err) end, [ui.board.export(_, nameless)])
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0196-board-export-walk.md (ADR-0196)
@@ -330,6 +339,22 @@ ui.board.viewport(
     db.attr.type(point())
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.board.window(
+    db.id("01a29989-3e19-75af-bc2f-644c90127761")
+    db.doc([text.para(["Namespace node grouping the ui.board.window.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.board.window.mark(
+    db.id("01a29989-3e19-75af-bc2f-644d43ecf5fb")
+    db.doc(
+        [text.para(["Namespace node grouping the ui.board.window.mark.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0104-the-embed.md (ADR-0104)
 ui.board.window.mark.style(
     db.id("01a257a1-0000-7000-8000-000000000003")
@@ -365,6 +390,13 @@ ui.board.window.style(
     db.schema(ui.rect.style())
     ui.style.stroke_color(color.foreground())
     ui.style.stroke_width(1.0)
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.button(
+    db.id("01a29989-3e19-75af-bc2f-644ef9f24d08")
+    db.doc([text.para(["Namespace node grouping the ui.button.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0102-button-presets.md (ADR-0102); adr/0147-the-cell-preset.md (ADR-0147)
@@ -507,6 +539,16 @@ ui.button.cell(
         map.get(ok(off_st), off_rprops, ui.rect.style())
         test.eq(ui.button.cell.style.disabled(), off_st)
     end
+    db.schema(db.namespace())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.button.cell.label(
+    db.id("01a29989-3e19-75af-bc2f-644f37110a06")
+    db.doc(
+        [text.para(["Namespace node grouping the ui.button.cell.label.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0147-the-cell-preset.md (ADR-0147); adr/0139-pressed-chrome.md (ADR-0139)
@@ -525,6 +567,7 @@ ui.button.cell.label.style(
     ui.style.font_face(font.body.regular())
     ui.style.font_size(14.0)
     ui.style.text_color(color.foreground())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0147-the-cell-preset.md (ADR-0147); adr/0139-pressed-chrome.md (ADR-0139)
@@ -558,6 +601,7 @@ ui.button.cell.style(
     ui.style.stroke_width(1.0)
     ui.style.fill_color(color.background())
     ui.style.corner_radius([0.0, 0.0])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0147-the-cell-preset.md (ADR-0147)
@@ -622,6 +666,13 @@ ui.button.events(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.button.label(
+    db.id("01a29989-3e19-75af-bc2f-64509d6ea018")
+    db.doc([text.para(["Namespace node grouping the ui.button.label.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0069-body-headline-face-pairing.md (ADR-0069)
 ui.button.label.style(
     db.id("01a23cda-a70e-77e8-86b8-1998902d78b1")
@@ -636,6 +687,7 @@ ui.button.label.style(
     ui.style.font_face(font.headline.regular())
     ui.style.font_size(16.0)
     ui.style.text_color(color.foreground())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0139-pressed-chrome.md (ADR-0139)
@@ -747,6 +799,7 @@ ui.button.large(
             ]
         )
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0002-color-and-patterns.md (ADR-0002)
@@ -767,6 +820,7 @@ ui.button.large.style(
     ui.style.stroke_width(1.0)
     ui.style.fill_color(color.background())
     ui.style.corner_radius([9.0, 9.0])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0102-button-presets.md (ADR-0102)
@@ -884,6 +938,7 @@ ui.button.mini(
             ]
         )
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0102-button-presets.md (ADR-0102)
@@ -902,6 +957,7 @@ ui.button.mini.style(
     ui.style.stroke_width(1.0)
     ui.style.corner_radius([6.0, 6.0])
     ui.style.fill_color(color.background())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0102-button-presets.md (ADR-0102); browser.md § captureless-disabled
@@ -1218,6 +1274,7 @@ ui.button.toggle(
         map.get(ok(ui.capture(u_kinds)), u_props, ui.section.capture())
         test.eq({ui.event.click()}, u_kinds)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: browser.md
@@ -1246,6 +1303,15 @@ ui.button.toggle.is_toggled(
             toggled = fail()
         end
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.button.toggle.style(
+    db.id("01a29989-3e19-75af-bc2f-64517efc0439")
+    db.doc([
+        text.para(["Namespace node grouping the ui.button.toggle.style.* ident family (ADR-0047)."])
+    ])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0139-pressed-chrome.md (ADR-0139)
@@ -1425,6 +1491,7 @@ ui.direction(
         test.ok(db.datom(db.schema(ui.direction(), db.schema())))
         test.fail(ui.direction.x() = ui.direction.y())
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0079-view-local-layout.md (ADR-0079)
@@ -1462,6 +1529,13 @@ ui.direction.y(
         test.ok(ui.direction.y() = ui.direction.y())
         test.fail(ui.direction.y() = ui.direction.x())
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.doc(
+    db.id("01a29989-3e19-75af-bc2f-6452f958222b")
+    db.doc([text.para(["Namespace node grouping the ui.doc.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr-0201-doc-links-and-browse-interaction.md (ADR-0201)
@@ -1584,6 +1658,13 @@ ui.doc.links(
             [ui.doc.links(_, "plain string", 200.0)]
         )
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.doc.style(
+    db.id("01a29989-3e19-75af-bc2f-6453ea4e70a0")
+    db.doc([text.para(["Namespace node grouping the ui.doc.style.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: browser.md
@@ -1795,6 +1876,13 @@ ui.drag(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.element(
+    db.id("01a29989-3e19-75af-bc2f-645491b066f7")
+    db.doc([text.para(["Namespace node grouping the ui.element.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0054-view-runtime-morph-presentation.md (ADR-0054)
 //   adr/0010-ui-protocol.md (ADR-0010); adr/0079-view-local-layout.md (ADR-0079)
 ui.element.size(
@@ -1892,6 +1980,7 @@ ui.event(
         test.ok(ui.event.any() = ui.event.any())
         test.fail(ui.event.any() = ui.event.click())
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
@@ -1941,6 +2030,13 @@ ui.event.click(
         test.eq(tag, "home")
         test.fail(ui.event.click(point(3.0, 4.0)) = ui.event.click(point(3.0, 4.0), "home"))
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.event.focus(
+    db.id("01a29989-3e19-75af-bc2f-64556f128084")
+    db.doc([text.para(["Namespace node grouping the ui.event.focus.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
@@ -2015,6 +2111,7 @@ ui.event.mod(
         test.fail(ui.event.mod.shift() = ui.event.mod.control())
         test.fail(ui.event.mod.shift() = "shift")
     end
+    db.schema(db.namespace())
 )
 
 // Refs: browser.md
@@ -2093,6 +2190,13 @@ ui.event.moved(
     ])
     db.schema(ui.event())
     db.shape([point()])
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.event.pointer(
+    db.id("01a29989-3e19-75af-bc2f-64567f91bb00")
+    db.doc([text.para(["Namespace node grouping the ui.event.pointer.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052); adr/0111-delivered-event-coordinate-space.md (ADR-0111)
@@ -2256,6 +2360,13 @@ ui.event.torn(
     db.shape([point()])
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.field(
+    db.id("01a29989-3e19-75af-bc2f-6457f3f0f56b")
+    db.doc([text.para(["Namespace node grouping the ui.field.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: browser.md
 ui.field.backspace(
     db.id("01a2487f-be16-7597-b6f0-cdea9db85890")
@@ -2298,6 +2409,13 @@ ui.field.backspace(
         test.eq("ho", b2)
         test.eq(1, c2)
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.field.burst(
+    db.id("01a29989-3e19-75af-bc2f-64582db3b399")
+    db.doc([text.para(["Namespace node grouping the ui.field.burst.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
@@ -2455,6 +2573,15 @@ ui.field.burst.effects(
             out_new = current_buf
         end
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.field.burst.extract(
+    db.id("01a29989-3e19-75af-bc2f-6459b3f8a6bb")
+    db.doc([
+        text.para(["Namespace node grouping the ui.field.burst.extract.* ident family (ADR-0047)."])
+    ])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
@@ -2702,6 +2829,7 @@ ui.field.burst.nonword(
             nb > 0
         end
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
@@ -3147,6 +3275,13 @@ ui.field.edit(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.field.index(
+    db.id("01a29989-3e19-75af-bc2f-645abca342d6")
+    db.doc([text.para(["Namespace node grouping the ui.field.index.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0056-proportional-bitmap-faces.md (ADR-0056)
 //   adr/0053-text-editing-gesture.md (ADR-0053)
 ui.field.index.at(
@@ -3280,6 +3415,13 @@ ui.field.line(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.field.mods(
+    db.id("01a29989-3e19-75af-bc2f-645b264f0179")
+    db.doc([text.para(["Namespace node grouping the ui.field.mods.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0053-text-editing-gesture.md (ADR-0053)
 ui.field.mods.plain(
     db.id("01a2487f-be16-7597-b6f0-cde7253523af")
@@ -3335,6 +3477,15 @@ ui.field.move(
         ui.field.move([_bn, cn, _an], "hello", 2, 4, 99)
         test.eq(5, cn)
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.field.multiline(
+    db.id("01a29989-3e19-75af-bc2f-645cb667ab01")
+    db.doc(
+        [text.para(["Namespace node grouping the ui.field.multiline.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0247-the-multiline-field.md (ADR-0247)
@@ -4562,6 +4713,7 @@ ui.font(
             line
         )
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0078-faces-as-database-content.md (ADR-0078)
@@ -4600,6 +4752,7 @@ ui.font.character(
     db.schema.attr_required(ui.font.character.codepoint())
     db.schema.attr_required(ui.font.character.width())
     db.schema.attr_required(ui.font.character.offset())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0056-proportional-bitmap-faces.md (ADR-0056)
@@ -4631,6 +4784,15 @@ ui.font.character.offset(
     db.schema(db.attr())
     db.attr.type([int(), int()])
     db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.font.character.set(
+    db.id("01a29989-3e1a-7304-83df-46cfee67ed76")
+    db.doc([
+        text.para(["Namespace node grouping the ui.font.character.set.* ident family (ADR-0047)."])
+    ])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0078-faces-as-database-content.md (ADR-0078 decision 5)
@@ -4900,6 +5062,7 @@ ui.font.instance(
         test.ok(db.datom(ui.font.character.codepoint(sp_img, 33)))
         label = ui.text(_, "33 x 2 @ [0, 8]")
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0056-proportional-bitmap-faces.md (ADR-0056)
@@ -5311,6 +5474,13 @@ ui.font.zoom1(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.gesture(
+    db.id("01a29989-3e1a-7304-83df-46d0c6340855")
+    db.doc([text.para(["Namespace node grouping the ui.gesture.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0266-text-bursts-and-gesture-tokens.md (ADR-0266)
 ui.gesture.token(
     db.id("b3f6a6f0-1b1c-4b0e-a7e8-6f0a2b3c4d5e")
@@ -5347,6 +5517,7 @@ ui.image(
     ])
     db.schema(ui.primitive())
     db.shape([map()])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
@@ -5458,6 +5629,13 @@ ui.image.scale(
     ])
     db.schema(db.attr())
     db.attr.type(int())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.input(
+    db.id("01a29989-3e1a-7304-83df-46d16c8d60ed")
+    db.doc([text.para(["Namespace node grouping the ui.input.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0111-delivered-event-coordinate-space.md (ADR-0111)
@@ -5582,6 +5760,7 @@ ui.input.body(
         map.get(ok(ui.capture(kinds)), iprops, ui.section.capture())
         test.eq({ui.event.pointer.down(), ui.event.pointer.move(), ui.event.key()}, kinds)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0090-quantized-corner-rounding.md (ADR-0090); adr/0103-input-presets.md (ADR-0103)
@@ -5600,6 +5779,7 @@ ui.input.body.style(
     ui.style.stroke_color(color.foreground())
     ui.style.stroke_width(1.0)
     ui.style.fill_color(color.background())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0103-input-presets.md (ADR-0103)
@@ -5799,6 +5979,7 @@ ui.input.headline(
         map.get(ok(tst), tprops2, ui.text.style())
         test.eq(tst, ui.input.headline.text())
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0090-quantized-corner-rounding.md (ADR-0090); adr/0103-input-presets.md (ADR-0103)
@@ -5817,6 +5998,7 @@ ui.input.headline.style(
     ui.style.stroke_color(color.foreground())
     ui.style.stroke_width(1.0)
     ui.style.fill_color(color.background())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0103-input-presets.md (ADR-0103)
@@ -6042,6 +6224,7 @@ ui.input.multiline(
         ui.section(ofprops, _) = ofield
         test.fail(map.get(ok(_c2), ofprops, ui.section.capture()))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr-0248-the-string-editor.md (ADR-0248); adr-0090-quantized-corner-rounding.md (ADR-0090)
@@ -6060,6 +6243,7 @@ ui.input.multiline.style(
     ui.style.stroke_color(color.foreground())
     ui.style.stroke_width(1.0)
     ui.style.fill_color(color.background())
+    db.schema(db.namespace())
 )
 
 // Refs: adr-0248-the-string-editor.md (ADR-0248)
@@ -6378,6 +6562,7 @@ ui.justify(
         test.ok(db.datom(db.schema(ui.justify(), db.schema())))
         test.fail(ui.justify.start() = ui.justify.end())
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0079-view-local-layout.md (ADR-0079)
@@ -6768,6 +6953,7 @@ ui.layout(
             [ui.layout(_, {}, [ui.text({}, "bare")])]
         )
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0079-view-local-layout.md (ADR-0079)
@@ -6855,6 +7041,7 @@ ui.line(
     ])
     db.schema(ui.primitive())
     db.shape([map(), point(), point()])
+    db.schema(db.namespace())
 )
 
 // Refs: browser.md
@@ -7035,6 +7222,7 @@ ui.morph(
     db.schema.attr_required(ui.morph.position())
     db.schema.attr_required(ui.morph.size())
     db.schema.attr_required(ui.morph.parent())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0211-picker-mount-and-one-stamp-picks.md (ADR-0211); adr/0070-interaction-modes.md (ADR-0070)
@@ -7759,6 +7947,7 @@ ui.morph.scroll(
         test.ok(db.datom(ui.morph.scroll(m, point(0.0, 14.0))))
         test.fail(db.datom(ui.morph.scroll(m, point(0.0, 0.0))))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0279-the-morph-scroll-offset.md (ADR-0279)
@@ -7935,6 +8124,13 @@ ui.morph.view(
     db.schema(db.attr())
     db.attr.type(ui.view())
     db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.pattern(
+    db.id("01a29989-3e1a-7304-83df-46d27fcb3fcc")
+    db.doc([text.para(["Namespace node grouping the ui.pattern.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0057-screen-chrome-drop-shadow.md (ADR-0057)
@@ -8290,6 +8486,7 @@ ui.picker(
         test.fail(db.datom(ui.morph.view(m, _)))
         test.ok(db.datom(db.doc(b2, "picked")))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0210-the-standard-picker-view.md (ADR-0210); adr/0291-the-morph-picker-roster.md (ADR-0291)
@@ -9558,6 +9755,7 @@ ui.rect(
     ])
     db.schema(ui.primitive())
     db.shape([map()])
+    db.schema(db.namespace())
 )
 
 // Refs: browser.md
@@ -9717,6 +9915,13 @@ ui.rect.style(
         map.get(ok(backdrop_style), bp, ui.rect.style())
         test.eq(ui.style.background(), backdrop_style)
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.route(
+    db.id("01a29989-3e1a-7304-83df-46d38677c77c")
+    db.doc([text.para(["Namespace node grouping the ui.route.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0061-pure-local-move-gesture.md (ADR-0061)
@@ -9980,6 +10185,7 @@ ui.route.hit(
         // plane
         test.eq([0], @ui.route.hit(board, point(130.0, 20.0), ui.event.scrolled()))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
@@ -10010,6 +10216,7 @@ ui.route.hit.captures(
         map.get(ok(ui.capture(set)), props, ui.section.capture())
         try map.member(kind, set) then ok() else map.member(ui.event.any(), set) end
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr-0250-window-bar-and-ring.md (ADR-0250)
@@ -10260,6 +10467,16 @@ ui.route.local(
         // the chrome (a root child): its own frame, section-local again
         test.eq(point(70.0, 10.0), @ui.route.local(board_tree, [1], point(190.0, 20.0)))
     end
+    db.schema(db.namespace())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.route.local.frame(
+    db.id("01a29989-3e1a-7304-83df-46d4380096be")
+    db.doc(
+        [text.para(["Namespace node grouping the ui.route.local.frame.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0111-delivered-event-coordinate-space.md (ADR-0111)
@@ -10403,6 +10620,7 @@ ui.route.origin(
             out = point(x0, y0)
         end
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0067-routing-publication.md (ADR-0067)
@@ -10522,6 +10740,7 @@ ui.route.press(
         test.eq([], @ui.route.press(g2, board_tree, point(210.0, 160.0)))
         test.eq(fail(), g2)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0250-window-bar-and-ring.md (ADR-0250)
@@ -10767,6 +10986,7 @@ ui.route.release(
         // the free arm: nothing on the tree captures pointer.up, dropped
         test.eq([], @ui.route.release(board_tree, point(150.0, 100.0), fail(), point(0.0, 0.0)))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0127-click-commit-retargeting.md (ADR-0127)
@@ -11073,6 +11293,7 @@ ui.screen(
     db.schema(db.schema())
     db.schema.attr_required(ui.screen.size())
     db.schema.attr_required(ui.screen.origin())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0289-the-active-screen.md (ADR-0289)
@@ -11477,6 +11698,7 @@ ui.screen.history(
     ])
     db.schema(db.attr())
     db.attr.type([list.of(ui.board()), int()])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0076-screen-layer-visibility.md (ADR-0076)
@@ -11531,6 +11753,7 @@ ui.screen.layer(
         test.ok(ui.screen.layer.board() = ui.screen.layer.board())
         test.fail(ui.screen.layer.chrome() = ui.screen.layer.board())
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0055-board-plane-viewport-pan.md (ADR-0055)
@@ -11712,6 +11935,7 @@ ui.screen.mode(
     db.schema(db.attr())
     db.attr.type(value())
     db.constraint(db.constraint.one())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0070-interaction-modes.md (ADR-0070)
@@ -12552,6 +12776,7 @@ ui.screen.spring(
         test.ok(db.datom(ui.screen.spring(v, ui.screen.spring())))
         test.fail(db.datom(ui.screen.spring(ui.screen.mode(), _)))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: browser.md
@@ -12767,6 +12992,7 @@ ui.section(
     ])
     db.schema(db.schema())
     db.shape([map(), list.of(value())])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0052-capture-set-event-vocabulary.md (ADR-0052)
@@ -12917,6 +13143,7 @@ ui.section.extent(
         // malformed / non-section values fail
         test.fail(ui.section.extent(_, ui.text({}, "x")))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0261-the-post-commit-fit-pass.md (ADR-0261)
@@ -13304,6 +13531,7 @@ ui.slider(
         map.get(ok(off_st), bop, ui.rect.style())
         test.eq(off_st, ui.slider.style.disabled())
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
@@ -13358,6 +13586,7 @@ ui.slider.style(
     ui.style.stroke_color(color.foreground())
     ui.style.stroke_width(1.0)
     ui.style.fill_color(color.background())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
@@ -13398,6 +13627,13 @@ ui.slider.tag(
     db.schema(db.attr())
     db.attr.type(string())
     db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.slider.thumb(
+    db.id("01a29989-3e1a-7304-83df-46d524c96c96")
+    db.doc([text.para(["Namespace node grouping the ui.slider.thumb.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
@@ -13453,6 +13689,13 @@ ui.slider.thumb_x(
         ui.slider.thumb_x(range.to(0, 101), 100, 160.0, x4)
         test.eq(152.0, x4)
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.slider.track(
+    db.id("01a29989-3e1a-7304-83df-46d6ab63232b")
+    db.doc([text.para(["Namespace node grouping the ui.slider.track.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
@@ -13519,6 +13762,7 @@ ui.step(
         test.fail(type.check(ui.step(), ui.step(7, 4)))
         test.fail(type.check(ui.step(), ui.step(7, 4, 120, ui.direction.x())))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
@@ -13591,6 +13835,13 @@ ui.step.wrap(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.style(
+    db.id("01a29989-3e1a-7304-83df-46d7fbad5802")
+    db.doc([text.para(["Namespace node grouping the ui.style.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0100-screen-theme.md (ADR-0100)
 ui.style.background(
     db.id("01a252c8-d896-7ff2-4dff-0f739197b571")
@@ -13606,6 +13857,22 @@ ui.style.background(
     ])
     db.schema(ui.rect.style())
     ui.style.fill_color(color.background())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.style.bar(
+    db.id("01a29989-3e1a-7304-83df-46d8b9971a04")
+    db.doc([text.para(["Namespace node grouping the ui.style.bar.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.style.bar.label(
+    db.id("01a29989-3e1a-7304-83df-46d92abe0278")
+    db.doc(
+        [text.para(["Namespace node grouping the ui.style.bar.label.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0250-window-bar-and-ring.md (ADR-0250)
@@ -13722,6 +13989,13 @@ ui.style.fail(
     ])
     db.schema(ui.rect.style())
     ui.style.fill_color(color.tint())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.style.field(
+    db.id("01a29989-3e1a-7304-83df-46da8949260e")
+    db.doc([text.para(["Namespace node grouping the ui.style.field.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // The single-line text field (ADR-0082 decision 2): the demo editor's
@@ -13873,6 +14147,13 @@ ui.style.pass(
     ui.style.fill_color(color.tone())
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.style.ring(
+    db.id("01a29989-3e1a-7304-83df-46db3e404e61")
+    db.doc([text.para(["Namespace node grouping the ui.style.ring.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0074-pure-local-resize-gesture.md (ADR-0074)
 ui.style.ring.tint(
     db.id("01a2400a-0000-7000-8000-0000000000c3")
@@ -14003,6 +14284,7 @@ ui.text(
     ])
     db.schema(ui.primitive())
     db.shape([map(), string()])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0010-ui-protocol.md (ADR-0010)
@@ -14224,6 +14506,13 @@ ui.text.style(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.tree(
+    db.id("01a29989-3e1a-7304-83df-46dcfea0c126")
+    db.doc([text.para(["Namespace node grouping the ui.tree.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0159-the-tag-locator-vocabulary.md (ADR-0159)
 ui.tree.tagged(
     db.id("01a2800a-0000-7000-8000-000000000001")
@@ -14319,6 +14608,7 @@ ui.tree.tagged(
         }, [])
         test.ok(ui.tree.tagged(_, root, "root"))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0159-the-tag-locator-vocabulary.md (ADR-0159)
@@ -14433,6 +14723,7 @@ ui.view(
     ])
     db.schema(db.schema())
     db.schema.attr_required(ui.view.render())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0060-stored-queries.md (ADR-0060); adr/0059-typed-commands.md (ADR-0059)
@@ -14835,6 +15126,7 @@ ui.view.param(
         // defaulted one
         test.fail(db.datom(ui.view.param(v, ui.view.param(db.query.filter(), _))))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0080-declared-morph-params.md (ADR-0080); adr/0060-stored-queries.md (ADR-0060)
@@ -15084,6 +15376,13 @@ ui.view.render(
     db.constraint(db.constraint.one())
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.view.song(
+    db.id("01a29989-3e1a-7304-83df-46dd2553bd5c")
+    db.doc([text.para(["Namespace node grouping the ui.view.song.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0183-the-playback-spine.md (ADR-0183); adr/0185-the-transport-and-the-seam.md (ADR-0185)
 ui.view.song.marks(
     db.id("01a27238-3490-701a-969c-c87fb210ef01")
@@ -15129,6 +15428,13 @@ ui.view.song.marks(
             @ui.view.song.marks([song.event(snd, 0, 1.0), song.event(snd2, 50, 0.5)], 100, 98.0)
         )
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ui.view.tear(
+    db.id("01a29989-3e1a-7304-83df-46de988225d9")
+    db.doc([text.para(["Namespace node grouping the ui.view.tear.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0278-the-tear-off-sizing-policy.md (ADR-0278)

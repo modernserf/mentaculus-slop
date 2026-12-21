@@ -1,5 +1,7 @@
 # Workstream: namespace-migration
 
+> **Approach revision (2026-12-21):** the workstream implements the schema-marker shape settled in [ADR-0306](../adr/0306-namespace-enforcement-surface.md)–[ADR-0308](../adr/0308-namespace-lint-docs-and-enforcement-tests.md): namespace nodes carry `db.schema(db.namespace())`, membership is the dotted ident (no per-entity parent attr), the immediate parent namespace is checked at commit/loader/validator/lint, and `db.namespace(ns, ident)` parses the prefix chain. The triage text below is retained as history; where it names the earlier attr shape, the ADRs govern.
+
 Charter (seeded from triage in the primary workspace): implement backlog [#451b93c51f44](../backlog/451b93c51f44-namespace-migration.md) — backfill namespace nodes, add `db.namespace(parent)` datoms across the dotted corpus, and enforce [ADR-0047](../adr/0047-namespaces.md)'s prefix-existence and string-coherence rules in the loader and validator. ADR-0047 is Accepted and every substantive fork in it is settled; the migration is the last unbuilt slice of that decision. [#8b169fa73ac7](../backlog/8b169fa73ac7-vocabulary-placement-sweep.md) (the ADR-0073 placement sweep) depends on this item and follows it.
 
 ## Problem
@@ -8,7 +10,7 @@ Nothing of ADR-0047 has landed: there is no `db.namespace` entry, no `db.constra
 
 ## Decisions already made at triage (do not relitigate)
 
-- **ADR-0047 decisions 1–6 stand.** Namespaces are a naming convention, not a module system. Resolution stays flat through ADR-0023; there is no scope, import, visibility, or module entity, and dispatch never consults namespaces. One existence constraint requires every proper dotted prefix of an asserted or re-pointed `db.ident` record to be recorded by the end of the same transaction (batch-local, order-independent, retraction not gated). `db.namespace(parent)` is a ref-valued attr on each dotted entity, reverse-enumerable through VAET and coherence-checked against the ident string. Namespace nodes are ordinary ident carriers with a `db.doc` and no marker schema. Reserved and core idents coexist under ADR-0023(c)'s shadow rule. Files stay uninterpreted transport; one combined load is one transaction.
+- **ADR-0047 decisions 1–6 stand.** Namespaces are a naming convention, not a module system. Resolution stays flat through ADR-0023; there is no scope, import, visibility, or module entity, and dispatch never consults namespaces. One existence constraint requires every proper dotted prefix of an asserted or re-pointed `db.ident` record to be recorded by the end of the same transaction (batch-local, order-independent, retraction not gated). Namespace nodes are ordinary ident carriers with `db.schema(db.namespace())` (revised from the triaged `db.namespace(parent)` attr shape, see ADR-0306). Reserved and core idents coexist under ADR-0023(c)'s shadow rule. Files stay uninterpreted transport; one combined load is one transaction.
 - **The corpus is the relocated one.** Work in `mnt/stdlib/*.mnt` and `mnt/demo.mnt`; the `docs/glossary.mnt` path in ADR-0047 is historical. No file move, no family-per-file split, and no new file-format semantics.
 - **This workstream precedes the placement sweep.** [#8b169fa73ac7](../backlog/8b169fa73ac7-vocabulary-placement-sweep.md)'s 64 ADR-0073 re-points come after this migration; this workstream does not rename any existing vocabulary ident. Its closeout keeps that item open with a note that the backfill lint must be re-run when the sweep lands.
 - **No engine or protocol redesign.** No module-aware resolution, no second name→entity path, no changes to dispatch, lowering, the emitter, the renderer, or the screen protocol. Any engine work is confined to the enforcement surface the ADRs choose in slice 1.
@@ -53,4 +55,4 @@ Nothing of ADR-0047 has landed: there is no `db.namespace` entry, no `db.constra
 - `docs/backlog/451b93c51f44-namespace-migration.md` — closed on landing (file deleted, index row removed); newly discovered deferrals minted as separate hash-addressed items with index rows.
 - `docs/workstreams/namespace-migration.md` is this charter (status recorded at merge). Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 
-Status: open.
+Status: merged into main on 2026-12-21.

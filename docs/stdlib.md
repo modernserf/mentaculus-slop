@@ -473,6 +473,13 @@ Every value admits the **standard value ordering** — the type-tag-first total 
 
 Deferred (not decided against): comparator-driven generic algorithms — sort-by-key, clause-valued comparators, `list.sort` by an alternative ordering — buildable since ADR-0033's clause values, but a separate higher-order-surface decision.
 
+### Namespaces
+
+The namespace vocabulary lives in `mnt/stdlib/db.mnt` and the backfilled corpus carries its structure ([ADR-0047](adr/0047-namespaces.md), [ADR-0306](adr/0306-namespace-enforcement-surface.md), [ADR-0307](adr/0307-namespace-corpus-and-dynamic-coverage.md)). Every namespace prefix in `mnt/stdlib/*.mnt`, `mnt/demo.mnt`, and the loaded fixture source is an ordinary entry carrying `db.schema(db.namespace())`; members carry no parent attr. Reserving the two vocabulary entries as core idents keeps the engine constants and source derivations on one id:
+
+- `db.namespace` — the namespace schema marker (`db.schema(db.namespace())` on every namespace node) and the predicate `db.namespace(ns, ident)`, which parses a 0-item ident box into its proper prefix namespace entities root first (`db.namespace(ns, foo.bar.baz())` yields `foo()` then `foo.bar()`).
+- `db.constraint.namespace()` — the constraint value declared on `db.ident` (`db.ident` also declares `db.index(db.index.avet())`): a dotted `db.ident` record must have a namespace node for its immediate parent in the post-transaction state, batch-local and order-independent; the presence of the immediate parent implies the ancestor chain. Enforced at commit (`ConstraintKind::Namespace`), by the loader (hard error), the validator (error), and the lint pass (`namespace-exists` warnings, suppressible via `// lint:allow namespace-exists`). Dynamic definitions promote missing or unmarked prefixes to namespace nodes; retraction is not gated.
+
 ### Database entity view
 
 The standard editable entity table is `db.entity()` ([ADR-0303](adr/0303-the-blessed-entity-table.md), [ADR-0304](adr/0304-retirement-and-repoint-inventory.md)), the punned default view of the `db.entity` schema entry: a whole-table draft in declared params `db.entity.rows`/`.focus`/`.error`, the attr-column width `db.entity.column`, table chrome/marks `db.entity.style.*`, typed cell reads and the commit diff, the attr picker, draft-writing drop, scroll/reveal helpers, and the standard fixture `db.entity.fixture`. Its behavior is described in [browser.md](browser.md); the old read-only source view and `db.entity.editor` vocabulary are retired.

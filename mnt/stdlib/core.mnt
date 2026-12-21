@@ -541,6 +541,7 @@ bytes(
         test.ok(bytes($))
         test.fail(bytes("hello"))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0028-bytes-operations.md (ADR-0028); stdlib.md § Bytes
@@ -571,6 +572,13 @@ bytes.at(
             [bytes.at(_probe1, $6869, "x")]
         )
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+bytes.base64(
+    db.id("01a29989-3d53-7527-b0a0-7df191d4faa6")
+    db.doc([text.para(["Namespace node grouping the bytes.base64.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: stdlib.md § Bytes
@@ -681,6 +689,13 @@ bytes.concat(
             [bytes.concat(_probe1, 1, $)]
         )
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+bytes.hex(
+    db.id("01a29989-3d53-7527-b0a0-7df28635e9b3")
+    db.doc([text.para(["Namespace node grouping the bytes.hex.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0027-bytes-literal.md (ADR-0027); stdlib.md § Bytes
@@ -897,6 +912,13 @@ clause(
     db.schema(db.type())
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+collect(
+    db.id("01a29989-3d53-7527-b0a0-7df3061b54da")
+    db.doc([text.para(["Namespace node grouping the collect.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0011-effects-and-cancellation.md (ADR-0011 decision 7)
 collect.stop(
     db.doc([
@@ -1045,6 +1067,13 @@ diagnostic(
     db.shape([string(), span()])
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+env(
+    db.id("01a29989-3d53-7527-b0a0-7df430748963")
+    db.doc([text.para(["Namespace node grouping the env.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0231-the-display-loop-wake-and-the-ambient-read.md (ADR-0231)
 //   adr/0011-effects-and-cancellation.md (ADR-0011)
 env.unix(
@@ -1073,6 +1102,13 @@ env.unix(
         test.ok(int(a))
         test.fail(env.unix(-1))
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+example(
+    db.id("01a29989-3d53-7527-b0a0-7df59bbb77d0")
+    db.doc([text.para(["Namespace node grouping the example.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0210-the-standard-picker-view.md (ADR-0210)
@@ -1339,6 +1375,13 @@ example.veto(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+expect(
+    db.id("01a29989-3d53-7527-b0a0-7df660f79fcc")
+    db.doc([text.para(["Namespace node grouping the expect.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: stdlib.md
 expect.eq(
     db.id("01a1f02b-1fe5-7088-a294-e2b135923945")
@@ -1406,6 +1449,7 @@ float(
         test.fail(float(1))
         test.fail(float("hello"))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0075-bitmap-values.md (ADR-0075); stdlib.md § Bitmaps
@@ -1459,6 +1503,7 @@ ground(
         test.fail(ground({1 => u}))
         test.ok(ground({1 => 2}))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0198-quick-roster-tier-boundary.md (ADR-0198); stdlib.md § Primitives
@@ -1527,6 +1572,7 @@ int(
             [int(1, 2)]
         )
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0197-derived-vocab-enablers.md (ADR-0197); stdlib.md § Primitives
@@ -1821,6 +1867,7 @@ list(
         test.fail(list(range.to(0, 10)))
         test.fail(list({1, 2, 3}))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: stdlib.md
@@ -2432,6 +2479,7 @@ map(
         test.ok(map({}))
         test.fail(map([1, 2, 3]))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0005-map-pair-syntax.md (ADR-0005)
@@ -2886,6 +2934,13 @@ option(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+ord(
+    db.id("01a29989-3d53-7527-b0a0-7df76b9559a3")
+    db.doc([text.para(["Namespace node grouping the ord.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0024-operator-entities.md (ADR-0024); stdlib.md § Ordering
 ord.cmp(
     db.doc([
@@ -3202,6 +3257,13 @@ ord.ordering(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+parse(
+    db.id("01a29989-3d53-7527-b0a0-7df89d75f1e9")
+    db.doc([text.para(["Namespace node grouping the parse.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0011-effects-and-cancellation.md (ADR-0011); adr/0013-splat-desugaring.md (ADR-0013)
 //   stdlib.md § Parsing
 parse.run(
@@ -3305,6 +3367,7 @@ parser(
         ])
     ])
     db.shape([clause()])
+    db.schema(db.namespace())
 )
 
 // Refs: stdlib.md § Parsing
@@ -3551,6 +3614,7 @@ point(
     ])
     db.schema(db.type())
     db.shape([float(), float()])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0006-argument-order.md (ADR-0006); stdlib.md § Geometry
@@ -3612,6 +3676,7 @@ predicate(
     db.schema(db.attr())
     db.schema(db.type())
     db.attr.type(predicate())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0197-derived-vocab-enablers.md (ADR-0197); stdlib.md § Primitives
@@ -3715,6 +3780,7 @@ random(
     test()::
         test.ok([x]:: use(random(x)), float(x), x >= 0.0, x < 1.0 end)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0017-range-values-and-goals.md (ADR-0017 range values)
@@ -3803,6 +3869,7 @@ range(
     test()::
         test.eq([x for range(x, range.to(0, 3))], [0, 1, 2])
     end
+    db.schema(db.namespace())
 )
 
 // Refs: stdlib.md § Ranges; adr/0017-range-values-and-goals.md (ADR-0017)
@@ -3950,6 +4017,7 @@ size(
     ])
     db.schema(db.type())
     db.shape([float(), float()])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0006-argument-order.md (ADR-0006); stdlib.md § Geometry
@@ -4011,6 +4079,7 @@ span(
     ])
     db.schema(db.type())
     db.shape([int(), int(), int()])
+    db.schema(db.namespace())
 )
 
 // Refs: stdlib.md § Parsing; adr/0006-argument-order.md (ADR-0006)
@@ -4106,6 +4175,7 @@ string(
         test.ok(string("hello"))
         test.fail(string(1))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0012-fixed-operator-set.md (ADR-0012); stdlib.md § Strings
@@ -4415,6 +4485,7 @@ string.editor(
         // the registry declares the view for string values
         test.ok(db.datom(ui.view.of(string.editor(), string())))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr-0248-the-string-editor.md (ADR-0248)
@@ -4537,6 +4608,15 @@ string.editor.edit(
         db.command.execute(_, string.editor.edit(e, "hi", 2, 2, 14.0, fail()))
         test.fail(db.datom(string.editor.column(e, _)))
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+string.editor.param(
+    db.id("01a29989-3d53-7527-b0a0-7df9f8a00b02")
+    db.doc(
+        [text.para(["Namespace node grouping the string.editor.param.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
 )
 
 // Refs: adr-0248-the-string-editor.md (ADR-0248)
@@ -5250,6 +5330,7 @@ string.parse(
         string.parse(rm, "p(x):: x = 1 end bar(2)")
         fail(db.error.parse.invalid(_, _)) = rm
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0063-string-parse.md (ADR-0063 decision 3)
@@ -5378,6 +5459,7 @@ string.render(
         test.eq(@string.render("hi"), "\"hi\"")
         test.eq(@string.render(string.concat()), "string.concat()")
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0077-pretty-printing.md (ADR-0077); adr/0078-faces-as-database-content.md (ADR-0078)
@@ -5699,6 +5781,13 @@ string.trim_start(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+string.utf8(
+    db.id("01a29989-3d53-7527-b0a0-7dfae7e88795")
+    db.doc([text.para(["Namespace node grouping the string.utf8.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: stdlib.md § Strings
 string.utf8.decode(
     db.doc([
@@ -5782,6 +5871,7 @@ test(
     ])
     db.schema(db.attr())
     db.attr.type(predicate())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0055-board-plane-viewport-pan.md (ADR-0055)
@@ -6249,6 +6339,7 @@ test.screen(
         test.ok(db.datom(ui.screen.board(s, b)))
         test.ok(db.datom(ui.screen.origin(s, point(0.0, 0.0))))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0068-screen-history-navigation.md (ADR-0068)
@@ -6544,6 +6635,7 @@ test.view(
         map.get(no_capture, props, ui.section.capture())
         test.eq(no_capture, fail())
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0072-test-description.md (ADR-0072); adr/0079-view-local-layout.md (ADR-0079)
@@ -6686,6 +6778,13 @@ test.view.row_sections(
         gdx = ui.text(_, "bang")
         test.eq([], @test.view.row_sections([], 200.0))
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+text(
+    db.id("01a29989-3d53-7527-b0a0-7dfb95e3ff1c")
+    db.doc([text.para(["Namespace node grouping the text.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: stdlib.md § Structured text; adr/0035-structured-text.md (ADR-0035)
@@ -6991,6 +7090,13 @@ try_then_else(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+type(
+    db.id("01a29989-3d53-7527-b0a0-7dfcb03216fa")
+    db.doc([text.para(["Namespace node grouping the type.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: database.md § Conformity; database.md § Conformity vs. static analysis
 type.check(
     db.id("01a1f02b-1fe5-7088-a294-e280e74328bb")
@@ -7037,7 +7143,7 @@ type.check(
             text.code("db.shape")
             " for the box's arity, the shape's expressions walked positionally ("
             text.code("type.check.items")
-            "). The walk may succeed more than once when several membership paths reach the schema -- every solution is success; consumers wanting one take any."
+            "). The walk yields one solution (a frontier search over the schema graph, deterministic and cycle-safe)."
         ])
         text.para([
             "Expressions are read as data: the walker never binds a slot of the expression, so an unresolved slot in type position matches any item -- the wildcard reading of a type variable (type-level unification is the static pass's business). A ground non-box expression is no type expression at all and fails. A malformed constructor arity fails by missing its case and falling through to the schema-ref case, which fails the membership walk."
@@ -7126,6 +7232,7 @@ type.check(
         // order sensitivity mirrors the unary predicates
         test.fail(type.check(int(), _nv))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: stdlib.md
@@ -7344,52 +7451,52 @@ type.check.reaches(
             text.code("db.schema")
             " and "
             text.code("db.schema.extends")
-            " edges composed -- the identity base case plus the two edge types. The walk threads a visited set so self- and short-cycle edges cannot chase themselves (the "
-            text.code("db.schema")
-            " metaschema is a member of itself -- the pruning is ancestor-only, so reachability is preserved: a node already on the current path is never re-expanded). Several paths may reach one schema, so the walk can succeed more than once; every solution is membership."
+            " edges composed -- the identity base case plus the two edge types. The walk is a deterministic breadth-first frontier over the schema graph with a visited set, so cycles cannot chase themselves and the predicate yields one solution for a reachable schema (the identity base and the visited prune keep reachability exact)."
         ])
     ])
 
     [e, t]::
-        seed = {e => ok()}
-        type.check.reaches.walk(e, t, seed)
+        type.check.reaches.walk([e], t, [e])
     end
+    db.schema(db.namespace())
 )
 
 // Refs: stdlib.md
+// lint:allow splat-idiom
 type.check.reaches.walk(
     db.id("01a24c25-063e-7d30-ad93-f926468f0b42")
     db.doc([
         text.para([
-            "The guarded leg of "
+            "The frontier leg of "
             text.code("type.check.reaches")
-            ": the identity base, then one clause per edge type -- each expanding an unvisited neighbor (a visited one prunes the branch) and recursing with it added to the set."
+            ": it pops one node, succeeds on identity with the target, else appends its unvisited schema and extends neighbors to the queue and recurses once with the expanded visited list."
         ])
     ])
 
-    [e, t, _]::
-        e = t
-    end
-
-    [e, t, seen]::
-        db.datom(db.schema(e, m))
+    [queue, t, seen]::
+        list.cons(queue, e, rest)
         try
-            map.member(m, seen)
+            e = t
         then
-            fail()
+            ok()
         else
-            type.check.reaches.walk(m, t, @map.put(seen, m, ok()))
-        end
-    end
-
-    [e, t, seen]::
-        db.datom(db.schema.extends(e, m))
-        try
-            map.member(m, seen)
-        then
-            fail()
-        else
-            type.check.reaches.walk(m, t, @map.put(seen, m, ok()))
+            fresh_schemas = [
+                m
+                for
+                    db.datom(db.schema(e, m))
+                    try list.member(m, seen) then fail() else ok() end
+            ]
+            fresh_extends = [
+                m
+                for
+                    db.datom(db.schema.extends(e, m))
+                    try list.member(m, seen) then fail() else ok() end
+                    try list.member(m, fresh_schemas) then fail() else ok() end
+            ]
+            list.append(fresh, fresh_schemas, fresh_extends)
+            list.append(seen1, seen, fresh)
+            list.append(queue1, rest, fresh)
+            type.check.reaches.walk(queue1, t, seen1)
         end
     end
 )
@@ -7574,6 +7681,13 @@ use(
         ])
     ])
     db.schema(predicate.builtin())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+uuid(
+    db.id("01a29989-3d53-7527-b0a0-7dfdb7e0b4aa")
+    db.doc([text.para(["Namespace node grouping the uuid.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0063-string-parse.md (ADR-0063 decision 5); stdlib.md § Uuids
@@ -7906,6 +8020,7 @@ value(
         map.get(no_capture, props, ui.section.capture())
         test.eq(no_capture, fail())
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0103-input-presets.md (ADR-0103); adr/0053-text-editing-gesture.md (ADR-0053)
@@ -8116,6 +8231,7 @@ value.editor(
         test.fail(g7 = g4)
         test.fail(g8 = g7)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0082-basic-editors.md (ADR-0082)

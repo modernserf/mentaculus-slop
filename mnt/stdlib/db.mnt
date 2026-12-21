@@ -1,6 +1,13 @@
 // Mentaculus standard library — the database vocabulary (db.* family).
 // Entries are sorted by ident; load with the sibling stdlib files (ADR-0230).
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db(
+    db.id("01a29989-3d8d-7229-bb50-a89ac6874560")
+    db.doc([text.para(["Namespace node grouping the db.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: database.md
 db.attr(
     db.id("01a1f02b-1fe5-7088-a294-e275b7bc6b82")
@@ -13,6 +20,7 @@ db.attr(
     db.schema.attr_required(db.attr.type())
     db.schema.attr(db.index())
     db.schema.attr(db.constraint())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0008-branching-transaction-log.md (ADR-0008)
@@ -51,6 +59,13 @@ db.branch(
         ])
     ])
     db.schema(db.schema())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.bytecode(
+    db.id("01a29989-3d8d-7229-bb50-a89bc00280f1")
+    db.doc([text.para(["Namespace node grouping the db.bytecode.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: database.md
@@ -414,6 +429,7 @@ db.command(
         // an unclaimed tag that no roster member names declines
         test.fail(apply([_, morph, ui.event.click(point(60.0, 90.0), "browse")], hclause))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0059-typed-commands.md (ADR-0059)
@@ -823,6 +839,13 @@ db.command.label_of(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.command.style(
+    db.id("01a29989-3d8d-7229-bb50-a89c17bda3ad")
+    db.doc([text.para(["Namespace node grouping the db.command.style.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0146-the-db-command-editor.md (ADR-0146)
 db.command.style.rows(
     db.id("01a2688e-bdd7-73a0-b507-49d36b51aa57")
@@ -1020,6 +1043,21 @@ db.constraint(
     db.schema(db.schema())
     db.schema(db.attr())
     db.attr.type(db.constraint())
+    db.schema(db.namespace())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047); adr/0306-namespace-enforcement-surface.md (ADR-0306)
+db.constraint.namespace(
+    db.doc([
+        text.para([
+            "Constraint value: a dotted "
+            text.link(db.ident())
+            " record's immediate parent must be a namespace node carrying "
+            text.code("db.schema(db.namespace())")
+            " in the post-transaction state; because every dotted namespace node satisfies the same rule, the immediate parent is evidence for the whole ancestor chain. Enforced at commit (batch-local and order-independent), in the loader, and by the validator/lint (ADR-0306). Retraction is not gated: dropping a parent ident breaks the chain and the namespace-exists lint flags it."
+        ])
+    ])
+    db.schema(db.constraint())
 )
 
 // Refs: adr/0009-explicit-retraction.md (ADR-0009)
@@ -1118,6 +1156,7 @@ db.create(
         db.command.execute(_, ui.screen.mode.set(s, ui.screen.mode.select()))
         test.ok(db.datom(ui.screen.mode(s, ui.screen.mode.select())))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0135-the-constructor-registry-and-the-new-flow.md (ADR-0135)
@@ -1190,6 +1229,7 @@ db.doc(
     ])
     db.schema(db.attr())
     db.attr.type(union(string(), list.of(text.block())))
+    db.schema(db.namespace())
 )
 
 // Refs: adr-0200-doc-views-and-doc-browsing.md (ADR-0200)
@@ -1913,6 +1953,14 @@ db.doc.view(
         test.fail(db.command.execute(_, ui.view.param.set(m, bitmap.scale(), 2)))
         test.fail(db.datom(bitmap.scale(m, _)))
     end
+    db.schema(db.namespace())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.doc.view.body(
+    db.id("01a29989-3d8d-7229-bb50-a89de0484f0d")
+    db.doc([text.para(["Namespace node grouping the db.doc.view.body.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr-0254-doc-view-param-contract.md (ADR-0254)
@@ -1963,6 +2011,13 @@ db.doc.view.body.styles(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.doc.view.card(
+    db.id("01a29989-3d8d-7229-bb50-a89e08ad1363")
+    db.doc([text.para(["Namespace node grouping the db.doc.view.card.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr-0254-doc-view-param-contract.md (ADR-0254)
 db.doc.view.card.style(
     db.id("8c9970ce-6bf0-4104-b70e-e72a1acc1c15")
@@ -2005,6 +2060,15 @@ db.doc.view.card.styles(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.doc.view.heading(
+    db.id("01a29989-3d8d-7229-bb50-a89fec8fb92e")
+    db.doc(
+        [text.para(["Namespace node grouping the db.doc.view.heading.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
 // Refs: adr-0254-doc-view-param-contract.md (ADR-0254)
 db.doc.view.heading.style(
     db.id("e0828f5c-36a2-49ea-bce5-ea692ef21322")
@@ -2045,6 +2109,15 @@ db.doc.view.heading.styles(
     test()::
         test.eq([ui.doc.style.heading(), ui.doc.style.caption()], @db.doc.view.heading.styles())
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.doc.view.style(
+    db.id("01a29989-3d8d-7229-bb50-a8a0a37f0a42")
+    db.doc(
+        [text.para(["Namespace node grouping the db.doc.view.style.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
@@ -2918,6 +2991,7 @@ db.entity(
         // a drop on the identity band declines
         test.fail(apply([_, m, point(150.0, 10.0), 5], dclause))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284)
@@ -2974,6 +3048,13 @@ db.entity.add(
         // two rows extent 36 over viewport 30: the appended band reveals at 6
         test.ok(db.datom(ui.morph.scroll(m2, point(0.0, 6.0))))
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.entity.attr(
+    db.id("01a29989-3d8d-7229-bb50-a8a15dc36c2c")
+    db.doc([text.para(["Namespace node grouping the db.entity.attr.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0285-attr-picker-and-inspector-actions.md (ADR-0285)
@@ -3179,6 +3260,13 @@ db.entity.attrs(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.entity.cell(
+    db.id("01a29989-3d8d-7229-bb50-a8a2dfa4b629")
+    db.doc([text.para(["Namespace node grouping the db.entity.cell.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
 // lint:allow splat-idiom
 db.entity.cell.at(
@@ -3343,6 +3431,7 @@ db.entity.column(
     db.schema(db.attr())
     db.attr.type(float())
     db.constraint(db.constraint.one())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
@@ -3489,6 +3578,7 @@ db.entity.desired(
             [[db.label(), "alpha", db.label(), "\"unterminated", 0, 0, fail()]]
         ))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284)
@@ -3583,6 +3673,7 @@ db.entity.drag(
         test.eq([0, "value"], focus)
         test.eq("\"alpha\"", @list.at(@list.at(rows, 0), 3))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
@@ -3761,7 +3852,7 @@ db.entity.entry(
         db.transact(
             _
             [
-                [e, db.ident(), "export.sample"]
+                [e, db.ident(), "export_entry_sample"]
                 [e, db.label(), "Sample"]
                 [e, db.doc(), "first"]
                 [e, db.doc(), "second"]
@@ -3772,7 +3863,7 @@ db.entity.entry(
         string.join(
             expected
             [
-                "export.sample("
+                "export_entry_sample("
                 "    db.id(\"01a29000-0000-7000-8000-000000000101\")"
                 "    db.doc(\"first\")"
                 "    db.doc(\"second\")"
@@ -3817,10 +3908,11 @@ db.entity.entry(
         ok(holder) = cr
         db.transact(
             _
-            [[holder, db.ident(), "export.clause.holder"], [holder, ui.morph.value(), clause]]
+            [[holder, db.ident(), "export_clause_holder"], [holder, ui.morph.value(), clause]]
         )
         catch(err2:: string(err2) end, [db.entity.entry(_, holder)])
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0195-entry-rendering-and-reference-policy.md (ADR-0195)
@@ -3974,6 +4066,7 @@ db.entity.error(
     db.schema(db.attr())
     db.attr.type(value())
     db.constraint(db.constraint.one())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
@@ -4073,6 +4166,7 @@ db.entity.focus(
     db.schema(db.attr())
     db.attr.type([int(), string()])
     db.constraint(db.constraint.one())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
@@ -4141,6 +4235,7 @@ db.entity.key(
         test.eq("\"alpha\"!", @list.at(@list.at(rows, 0), 3))
         test.eq([0, "value"], focus)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
@@ -4240,6 +4335,13 @@ db.entity.marks(
         db.entity.marks(ms, 100.0, ok(), fail(), ok())
         test.eq(2, @list.length(ms))
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.entity.param(
+    db.id("01a29989-3d8d-7229-bb50-a8a3340c7b8c")
+    db.doc([text.para(["Namespace node grouping the db.entity.param.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284)
@@ -4359,6 +4461,7 @@ db.entity.press(
         list.at(c0, r0, 4)
         test.ok(c0 >= 0)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
@@ -4466,6 +4569,7 @@ db.entity.remove(
         test.eq(ok(), @list.at(@list.at(rows, ti), 6))
         test.ok(db.datom(subject, db.doc(), "gift"))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284)
@@ -4597,6 +4701,22 @@ db.entity.reveal(
         db.entity.reveal(r3, m, [])
         test.eq(0.0, r3)
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.entity.row(
+    db.id("01a29989-3d8d-7229-bb50-a8a47b70d52e")
+    db.doc([text.para(["Namespace node grouping the db.entity.row.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.entity.row.attr(
+    db.id("01a29989-3d8d-7229-bb50-a8a56c765bb7")
+    db.doc(
+        [text.para(["Namespace node grouping the db.entity.row.attr.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
@@ -4841,6 +4961,15 @@ db.entity.row.tear(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.entity.row.value(
+    db.id("01a29989-3d8d-7229-bb50-a8a63360fbc3")
+    db.doc(
+        [text.para(["Namespace node grouping the db.entity.row.value.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
 // lint:allow splat-idiom
 db.entity.row.value.edited(
@@ -4886,6 +5015,7 @@ db.entity.rows(
     db.schema(db.attr())
     db.attr.type(list.of(list.of(value())))
     db.constraint(db.constraint.one())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
@@ -4894,7 +5024,7 @@ db.entity.rows.of(
     db.id("481a105a-1636-4b40-af0d-9f075af00cba")
     db.doc([
         text.para([
-            "The entity table's rows read: db.entity.rows.of(rows, morph) binds the stored draft when present, else derives one [attr, value, attr, string.render(value), 0, 0, fail()] row per subject datom in db.datom EAVT order. One clause for render, handle, drop, and the commands alike."
+            "The entity table's rows read: db.entity.rows.of(rows, morph) binds the stored draft when present, else derives one [attr, value, attr, string.render(value), 0, 0, fail()] row per subject datom in db.datom EAVT order, omitting the db.schema(db.namespace()) membership datom so namespace markers stay inert at paint time. One clause for render, handle, drop, and the commands alike."
         ])
     ])
     db.schema(predicate())
@@ -4907,7 +5037,13 @@ db.entity.rows.of(
         else
             db.datom(ui.morph.value(morph, subject))
             box(subject, e, _)
-            out = [[a, v, a, text, 0, 0, fail()] for db.datom(e, a, v), string.render(text, v)]
+            out = [
+                [a, v, a, text, 0, 0, fail()]
+                for
+                    db.datom(e, a, v)
+                    try a = db.schema() then v != db.namespace() else ok() end
+                    string.render(text, v)
+            ]
         end
     end
 
@@ -4995,6 +5131,7 @@ db.entity.scroll(
     [out, morph]::
         try db.datom(ui.morph.scroll(morph, out)) then ok() else out = point(0.0, 0.0) end
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0300-standard-scroll-consumer-contract.md (ADR-0300)
@@ -5060,6 +5197,13 @@ db.entity.scroll.moves(
     end
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.entity.state(
+    db.id("01a29989-3d8d-7229-bb50-a8a761badf86")
+    db.doc([text.para(["Namespace node grouping the db.entity.state.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0284-draft-vocabulary-and-commit.md (ADR-0284)
 // lint:allow splat-idiom
 db.entity.state.moves(
@@ -5101,6 +5245,13 @@ db.entity.state.moves(
         db.entity.state.moves(fm, m, rows, [0, "attr"])
         test.eq([[db.op.assert(), m, db.entity.focus(), [0, "attr"]]], fm)
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.entity.style(
+    db.id("01a29989-3d8d-7229-bb50-a8a8a524cbba")
+    db.doc([text.para(["Namespace node grouping the db.entity.style.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // -- The drop-targets workstream: tear-off and drop-accept. --------------
@@ -5189,6 +5340,13 @@ db.entity.tear(
         test.eq(db.entity(), @db.entity.tear(db.label()))
         test.eq(value(), @db.entity.tear("plain"))
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.entity.value(
+    db.id("01a29989-3d8d-7229-bb50-a8a9fb54fdc6")
+    db.doc([text.para(["Namespace node grouping the db.entity.value.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0283-the-editable-entity-table.md (ADR-0283)
@@ -5291,6 +5449,7 @@ db.error(
         )
         test.eq(all, db.error.not_found(3))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0022-prototype-interpreter-scope.md (ADR-0022(g) as amended)
@@ -5438,6 +5597,7 @@ db.error.parse(
     db.error.message(msg, db.error.parse(_, expected))::
         string.concat(msg, "parse error: expected ", expected)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0063-string-parse.md (ADR-0063 decision 4)
@@ -5616,7 +5776,8 @@ db.error.wrapped(
     end
 )
 
-// Refs: adr/0189-db-label-vocabulary.md (ADR-0189)
+// Refs: adr/0189-db-label-vocabulary.md (ADR-0189); adr/0047-namespaces.md (ADR-0047)
+//   adr/0306-namespace-enforcement-surface.md (ADR-0306)
 db.ident(
     db.doc([
         text.para([
@@ -5624,11 +5785,17 @@ db.ident(
             text.link(db.label())
             " and prose documentation is "
             text.link(db.doc())
-            "."
+            ". Dotted names carry "
+            text.link(db.namespace())
+            " schema structure and the "
+            text.link(db.constraint.namespace())
+            " immediate-parent existence rule; AVET is declared for the high-cardinality-string use alongside the constraint."
         ])
     ])
     db.schema(db.attr())
     db.attr.type(string())
+    db.index(db.index.avet())
+    db.constraint(db.constraint.namespace())
 )
 
 // Refs: adr/0189-db-label-vocabulary.md (ADR-0189)
@@ -5657,8 +5824,8 @@ db.ident_of(
 
     test()::
         uuid.now(labeled)
-        db.transact(_, [[labeled, db.ident(), "doc.target"], [labeled, db.label(), "Display Name"]])
-        test.eq("doc.target", @db.ident_of(labeled))
+        db.transact(_, [[labeled, db.ident(), "doc_target"], [labeled, db.label(), "Display Name"]])
+        test.eq("doc_target", @db.ident_of(labeled))
         uuid.now(bare)
         db.ident_of(fallback, bare)
         string.render(rendered, bare)
@@ -5679,6 +5846,7 @@ db.index(
     db.schema(db.schema())
     db.schema(db.attr())
     db.attr.type(value())
+    db.schema(db.namespace())
 )
 
 // Refs: database.md
@@ -5799,15 +5967,15 @@ db.label_of(
             _
             [
                 [both, db.label(), "Home Page"]
-                [both, db.ident(), "demo.home"]
-                [ident_only, db.ident(), "demo.ident.only"]
+                [both, db.ident(), "label_home"]
+                [ident_only, db.ident(), "label_ident_only"]
                 [label_only, db.label(), "Labeled"]
                 [collide_a, db.label(), "Shared"]
                 [collide_b, db.label(), "Shared"]
             ]
         )
         test.eq("Home Page", @db.label_of(both))
-        test.eq("demo.ident.only", @db.label_of(ident_only))
+        test.eq("label_ident_only", @db.label_of(ident_only))
         test.eq("Labeled", @db.label_of(label_only))
         test.eq(@string.render(bare), @db.label_of(bare))
         // labels may collide: both entities resolve to the same display text
@@ -5815,6 +5983,56 @@ db.label_of(
         test.eq("Shared", @db.label_of(collide_b))
         // non-entity input is the rendered fallback, never a failure
         test.eq(@string.render("plain"), @db.label_of("plain"))
+    end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047); adr/0306-namespace-enforcement-surface.md (ADR-0306)
+db.namespace(
+    db.doc([
+        text.para([
+            "Namespace schema: a namespace node is an entity carrying "
+            text.code("db.schema(db.namespace())")
+            ". A dotted "
+            text.link(db.ident())
+            " record requires its immediate parent to be such a node in the post-transaction state; because every dotted namespace node satisfies the same rule, the presence of the immediate parent is evidence for the whole ancestor chain (ADR-0047 as amended by ADR-0306)."
+        ])
+        text.para([
+            "The predicate "
+            text.code("db.namespace(ns, ident)")
+            " parses an ident value (a 0-item box) into its proper dotted prefixes and yields each corresponding namespace entity as a 0-item box, root first: "
+            text.code("db.namespace(ns, foo.bar.baz())")
+            " yields "
+            text.code("foo()")
+            " then "
+            text.code("foo.bar()")
+            ". A single-segment ident has no proper prefix and fails; missing or non-namespace prefix entities yield no solution."
+        ])
+    ])
+    db.schema(db.schema())
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [ns, ident]::
+        box(ident, head, [])
+        db.ident_of(name, head)
+        string.split(parts, name, ".")
+        list.length(n, parts)
+        range.to(k, 1, n)
+        prefix_parts = [part for range.to(j, 0, k), list.at(part, parts, j)]
+        string.join(prefix, prefix_parts, ".")
+        db.datom(ent, db.ident(), prefix)
+        db.datom(ent, db.schema(), db.namespace())
+        ns = ent
+    end
+
+    test()::
+        test.eq([db(), db.constraint()], [ns for db.namespace(ns, db.constraint.one())])
+        test.eq(
+            [db(), db.entity(), db.entity.attr()]
+            [ns for db.namespace(ns, db.entity.attr.list())]
+        )
+        test.fail(db.namespace(_, db()))
+        test.fail(db.namespace(_, "db.constraint.one"))
     end
 )
 
@@ -5828,6 +6046,7 @@ db.op(
         ])
     ])
     db.schema(db.schema())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0009-explicit-retraction.md (ADR-0009)
@@ -6036,27 +6255,27 @@ db.qualified_label(
             _
             [
                 [both, db.label(), "Home Page"]
-                [both, db.ident(), "demo.home"]
-                [same, db.label(), "same.name"]
-                [same, db.ident(), "same.name"]
+                [both, db.ident(), "qualified_home"]
+                [same, db.label(), "qualified_same"]
+                [same, db.ident(), "qualified_same"]
                 [label_only, db.label(), "Labeled"]
-                [ident_only, db.ident(), "demo.ident.only"]
+                [ident_only, db.ident(), "qualified_ident"]
                 [empty_label, db.label(), ""]
-                [empty_label, db.ident(), "demo.empty"]
+                [empty_label, db.ident(), "qualified_empty"]
                 [collide_a, db.label(), "Shared"]
-                [collide_a, db.ident(), "demo.a"]
+                [collide_a, db.ident(), "qualified_a"]
                 [collide_b, db.label(), "Shared"]
-                [collide_b, db.ident(), "demo.b"]
+                [collide_b, db.ident(), "qualified_b"]
             ]
         )
-        test.eq("Home Page - demo.home", @db.qualified_label(both))
-        test.eq("same.name", @db.qualified_label(same))
+        test.eq("Home Page - qualified_home", @db.qualified_label(both))
+        test.eq("qualified_same", @db.qualified_label(same))
         test.eq("Labeled", @db.qualified_label(label_only))
-        test.eq("demo.ident.only", @db.qualified_label(ident_only))
-        test.eq("demo.empty", @db.qualified_label(empty_label))
+        test.eq("qualified_ident", @db.qualified_label(ident_only))
+        test.eq("qualified_empty", @db.qualified_label(empty_label))
         // colliding labels disambiguate by ident
-        test.eq("Shared - demo.a", @db.qualified_label(collide_a))
-        test.eq("Shared - demo.b", @db.qualified_label(collide_b))
+        test.eq("Shared - qualified_a", @db.qualified_label(collide_a))
+        test.eq("Shared - qualified_b", @db.qualified_label(collide_b))
         test.eq(@string.render(bare), @db.qualified_label(bare))
         test.eq(@string.render("plain"), @db.qualified_label("plain"))
     end
@@ -6497,6 +6716,7 @@ db.query(
         test.fail(db.command.execute(_, ui.view.param.set(m, bitmap.scale(), 2)))
         test.fail(db.datom(bitmap.scale(m, _)))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0060-stored-queries.md (ADR-0060)
@@ -6920,6 +7140,7 @@ db.schema(
     db.schema.extends(db.type())
     db.schema(db.attr())
     db.attr.type(db.schema())
+    db.schema(db.namespace())
 )
 
 // Refs: database.md
@@ -7055,6 +7276,13 @@ db.transaction(
     db.schema(db.attr())
     db.constraint(db.constraint.one())
     db.attr.type(value())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.tx(
+    db.id("01a29989-3d8d-7229-bb50-a8aa9cdd9a25")
+    db.doc([text.para(["Namespace node grouping the db.tx.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0205-undo-semantics.md (ADR-0205)
@@ -7351,6 +7579,14 @@ db.tx.group(
     db.schema(db.attr())
     db.constraint(db.constraint.one())
     db.attr.type(value())
+    db.schema(db.namespace())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.tx.group.run(
+    db.id("01a29989-3d8d-7229-bb50-a8abc6fc6cb9")
+    db.doc([text.para(["Namespace node grouping the db.tx.group.run.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0265-transaction-groups-and-span-undo.md (ADR-0265)
@@ -7533,6 +7769,7 @@ db.tx.history(
         db.query.run(rows3, db.tx.history())
         list.member(g3, rows3)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr-0207-history-view-and-undo-gesture.md (ADR-0207)
@@ -7959,6 +8196,7 @@ db.tx.history.view(
         list.length(na, @db.tx.log())
         test.eq(nb, na)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0206-db-tx-read-surfaces.md (ADR-0206)
@@ -8077,6 +8315,13 @@ db.tx.set_of(
         db.tx.set_of(s, [1, 2, 1])
         test.eq([1, 2], @map.keys(s))
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+db.tx.span(
+    db.id("01a29989-3d8d-7229-bb50-a8ac85a58e2a")
+    db.doc([text.para(["Namespace node grouping the db.tx.span.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0265-transaction-groups-and-span-undo.md (ADR-0265)
@@ -8227,6 +8472,7 @@ db.tx.undo(
             [db.command.execute(_, db.tx.undo(ghost))]
         )
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0265-transaction-groups-and-span-undo.md (ADR-0265)
@@ -8345,6 +8591,7 @@ db.tx.undo.group(
         test.eq(db.tx.undo.group.resolve(tx2, res), stamp)
         test.fail(db.datom(db.tx.group(rtx, _)))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0265-transaction-groups-and-span-undo.md (ADR-0265)
@@ -8462,6 +8709,7 @@ db.type(
         test.fail(type.check(db.type(), 5))
         test.fail(type.check(db.type(), "not a type"))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: database.md § Types; adr/0003-type-expressions.md (ADR-0003); adr/0298-named-type-aliases.md (ADR-0298)

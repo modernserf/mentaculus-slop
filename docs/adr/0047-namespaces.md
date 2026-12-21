@@ -50,3 +50,7 @@ The value is a ref (the 0-item box, [ADR-0019](0019-uuid-values.md)), so reverse
 ## Amendment (2026-12-17, stdlib relocation)
 
 [ADR-0230](0230-stdlib-relocation-and-multi-source-load.md) records the decided relocation: the vocabulary lives under `mnt/stdlib/` (five sorted files: core, db, ui, media, repl), demo data at `mnt/demo.mnt`, and the loader accepts multiple named sources in one combined pass/one transaction, so file organization imposes no parent-before-child order.
+
+## Amendment (2026-12-21, namespace migration landing)
+
+The migration workstream settled the implementation forks in [ADR-0306](0306-namespace-enforcement-surface.md), [ADR-0307](0307-namespace-corpus-and-dynamic-coverage.md), and [ADR-0308](0308-namespace-lint-docs-and-enforcement-tests.md), and revised the structure shape before landing: decisions 1, 4, 5, and 6 stand, while decision 2's full-path recorded-prefix test is implemented as an immediate-parent namespace-node check (the schema marker makes the immediate parent evidence for the ancestor chain) and decision 3's per-entity `db.namespace(parent)` ref attr is replaced by the `db.namespace` schema marker on namespace nodes plus the `db.namespace(ns, ident)` prefix predicate. The `db.constraint.namespace()` declaration is live at commit via `ConstraintKind::Namespace`, alongside the loader and validator/lint surfaces. The accepted decision prose above is not rewritten.

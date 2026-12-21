@@ -5329,7 +5329,7 @@ mod driver_tests {
                         crate::db::Op::Assert,
                         morph,
                         crate::idents::DB_IDENT,
-                        Value::string(format!("fixture.morph.test.{morph}")),
+                        Value::string(format!("fixture_morph_test_{morph}")),
                     ),
                     (
                         crate::db::Op::Assert,
@@ -5390,7 +5390,7 @@ mod driver_tests {
                         crate::db::Op::Assert,
                         morph,
                         crate::idents::DB_IDENT,
-                        Value::string(format!("fixture.morph.test.{morph}")),
+                        Value::string(format!("fixture_morph_test_{morph}")),
                     ),
                     (
                         crate::db::Op::Assert,
@@ -6061,7 +6061,7 @@ mod driver_tests {
         // retracts are never checked, so the reference dangles legally.
         let ghost = crate::ids::now_v7();
         assert!(crate::faces::face_table(&d.machine, ghost).is_err());
-        let style_ident = "test.ghost.style";
+        let style_ident = "test_ghost_style";
         let style = crate::ids::now_v7();
         let body = id(&d.machine, "font.body.regular").expect("the body instance");
         let mut rig = vec![
@@ -6111,7 +6111,7 @@ mod driver_tests {
         let results = run(
             &mut d.machine,
             "catch(db.error.type_mismatch(exp, got):: test.eq(exp, \"ui.font.instance\") end,\
-             \n [string.render.pretty(s, [1], 232.0, test.ghost.style())])",
+             \n [string.render.pretty(s, [1], 232.0, test_ghost_style())])",
         );
         assert_eq!(results.len(), 1, "the catch fires over the dangling ref");
         assert!(results[0].is_ok(), "and binds the expected/got pair");
@@ -6291,15 +6291,15 @@ mod driver_tests {
             "the seeded theme's background slot is the exposed plane"
         );
 
-        // The recolor: execute the command in-language (the screen minted a
-        // test ident; `test.screen` is a recorded prefix, so the namespace
-        // constraint holds) and re-render.
+        // The recolor: execute the command in-language (the screen carries a
+        // single-segment test ident, so the namespace constraint holds) and
+        // re-render.
         let screen = id(&d.machine, "ui.screen.root").expect("screen");
         let ident = (
             crate::db::Op::Assert,
             screen,
             crate::idents::DB_IDENT,
-            Value::string("test.screen.under.theme".to_string()),
+            Value::string("test_screen_under_theme".to_string()),
         );
         d.machine
             .transact(vec![ident], Value::string("the theme-test ident".into()))
@@ -6307,7 +6307,7 @@ mod driver_tests {
         d.machine.sync_ident_datoms();
         let results = run(
             &mut d.machine,
-            "db.command.execute(_, ui.screen.set_theme(test.screen.under.theme(), fixture.theme.alt()))",
+            "db.command.execute(_, ui.screen.set_theme(test_screen_under_theme(), fixture.theme.alt()))",
         );
         assert_eq!(results.len(), 1);
         assert!(results[0].is_ok(), "the command executes: {:?}", results[0]);
@@ -6676,7 +6676,7 @@ mod driver_tests {
                         crate::db::Op::Assert,
                         broken,
                         crate::idents::DB_IDENT,
-                        Value::string("fixture.broken".into()),
+                        Value::string("fixture_broken".into()),
                     ),
                     (
                         crate::db::Op::Assert,
@@ -7122,7 +7122,7 @@ mod driver_tests {
                         crate::db::Op::Assert,
                         broken,
                         crate::idents::DB_IDENT,
-                        Value::string("fixture.broken.chrome".into()),
+                        Value::string("fixture_broken_chrome".into()),
                     ),
                     (
                         crate::db::Op::Assert,
@@ -10814,14 +10814,29 @@ mod demo_boot_tests {
         // load refuses, the boot continues without re-seeding.
         let mut forked = crate::glossary::load_machine_with(&[&glossary]);
         let foreign = crate::ids::now_v7();
+        let demo_node = crate::ids::now_v7();
         forked
             .transact(
-                vec![(
-                    crate::db::Op::Assert,
-                    foreign,
-                    crate::idents::DB_IDENT,
-                    Value::string("demo.card".into()),
-                )],
+                vec![
+                    (
+                        crate::db::Op::Assert,
+                        demo_node,
+                        crate::idents::DB_IDENT,
+                        Value::string("demo".into()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        demo_node,
+                        crate::idents::DB_SCHEMA,
+                        Value::box_(crate::idents::DB_NAMESPACE, Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        foreign,
+                        crate::idents::DB_IDENT,
+                        Value::string("demo.card".into()),
+                    ),
+                ],
                 Value::string("age: a foreign entry ident".into()),
             )
             .expect("aged");

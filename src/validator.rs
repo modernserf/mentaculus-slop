@@ -19,6 +19,7 @@ pub const KNOWN_ITEMS: &[&str] = &[
     // defined-entry rule at check 2 — no listing here, ever.
     "db.constraint",
     "db.doc",
+    "db.namespace",
     "db.error.message",
     // The `db.id` pseudo-attr (ADR-0050 decision 5): reader-consumed, never
     // stored — the lint checks its shape here and skips it in the ident
@@ -1182,6 +1183,47 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Vec<Diagnostic
         }
     }
 
+    // 7. Namespace existence (ADR-0047 as amended by ADR-0306): every
+    // dotted entry's immediate parent must be a namespace node — an entry
+    // carrying `db.schema(db.namespace())`. Only the immediate parent is
+    // checked: every dotted namespace node is itself subject to the same
+    // rule, so a present parent is evidence for the whole ancestor chain.
+    let namespace_nodes: HashSet<&str> = entries
+        .iter()
+        .filter(|e| {
+            e.head.is_some()
+                && e.items.iter().any(|i| {
+                    matches!(
+                        &i.node,
+                        Ast::Box { head, items }
+                            if head == "db.schema"
+                                && matches!(&items[..], [only]
+                                    if matches!(&only.node,
+                                        Ast::Box { head: nh, items: ni }
+                                            if nh == "db.namespace" && ni.is_empty()))
+                    )
+                })
+        })
+        .filter_map(|e| e.head.as_deref())
+        .collect();
+    for entry in entries {
+        let Some(name) = entry.head.as_deref() else {
+            continue;
+        };
+        let Some((expected, _leaf)) = name.rsplit_once('.') else {
+            continue;
+        };
+        if !namespace_nodes.contains(expected)
+            && !crate::interp::builtins::is_reserved_prefix(expected)
+        {
+            errors.push(Diagnostic::error(
+                entry.span,
+                "namespace-exists",
+                format!("entry {name} references missing namespace prefix {expected}"),
+            ));
+        }
+    }
+
     errors
 }
 
@@ -1292,7 +1334,8 @@ pub fn lint_glossary_diagnostics() -> Result<Vec<Diagnostic>, String> {
     if entries.is_empty() {
         return Err("no entries parsed from stdlib".into());
     }
-    Ok(validate_diagnostics(&entries))
+    let diags = validate_diagnostics(&entries);
+    Ok(diags)
 }
 
 /// Full pipeline for the demo data file: parse `mnt/demo.mnt` and validate
@@ -1312,7 +1355,8 @@ pub fn lint_demo_diagnostics() -> Result<Vec<Diagnostic>, String> {
     if data.is_empty() {
         return Err("no entries parsed from the demo data file".into());
     }
-    Ok(validate_glossary_and_data_diagnostics(&base, &data))
+    let diags = validate_glossary_and_data_diagnostics(&base, &data);
+    Ok(diags)
 }
 
 /// Validate DB-notation example fences embedded in a markdown doc: parse
@@ -1710,18 +1754,26 @@ mod tests {
             "float(db.doc(\"f\") db.schema(value()))\n",
             "string(db.doc(\"s\") db.schema(value()))\n",
             "bytes(db.doc(\"b\") db.schema(value()))\n",
-            "map(db.doc(\"m\") db.schema(value()))\n",
+            "map(db.doc(\"m\") db.schema(value()) db.schema(db.namespace()))\n",
             "box(db.doc(\"bx\") db.schema(value()))\n",
-            "color(db.doc(\"c\") db.schema(db.schema()))\n",
+            "color(db.doc(\"c\") db.schema(db.schema()) db.schema(db.namespace()))\n",
             "pattern(db.doc(\"p\") db.schema(db.schema()))\n",
+            "list(db.doc(\"l\") db.schema(db.schema()) db.schema(db.namespace()))\n",
+            "bitmap(db.doc(\"bm\") db.schema(db.schema()) db.schema(db.namespace()))\n",
+            "text(db.doc(\"tx\") db.schema(db.schema()) db.schema(db.namespace()))\n",
+            "db(db.doc(\"d\") db.schema(db.schema()) db.schema(db.namespace()))\n",
+            "ui(db.doc(\"ui\") db.schema(db.schema()) db.schema(db.namespace()))\n",
+            "ui.view(db.doc(\"uv\") db.schema(db.schema()) db.schema(db.namespace()))\n",
+            "range(db.doc(\"r\") db.schema(db.schema()) db.schema(db.namespace()))\n",
+            "some(db.doc(\"sm\") db.schema(db.schema()) db.schema(db.namespace()))\n",
+            "alias(db.doc(\"al\") db.schema(db.schema()) db.schema(db.namespace()))\n",
+            "test(db.doc(\"tst\") db.schema(db.schema()) db.schema(db.namespace()))\n",
             "ui.primitive(db.doc(\"ui\") db.schema(db.schema()))\n",
-            "db.type(db.doc(\"t\") db.schema(db.schema()))\n",
+            "db.type(db.doc(\"t\") db.schema(db.schema()) db.schema(db.namespace()))\n",
             "union(db.doc(\"u\") db.schema(db.type()))\n",
             "list.of(db.doc(\"lo\") db.schema(db.type()))\n",
             "map.of(db.doc(\"mo\") db.schema(db.type()))\n",
             "predicate(db.doc(\"p\") db.schema(db.type()))\n",
-            // operator entities are entries like any other (ADR-0024); the
-            // range.to stub below references < and >= in its clause
             "<(db.doc(\"lt\"))\n",
             ">=(db.doc(\"ge\"))\n",
             "color.rgba(db.doc(\"rgba\") db.schema(color()) db.shape([int(), int(), int(), float()]))\n",
@@ -1729,20 +1781,19 @@ mod tests {
             "size(db.doc(\"sz\") db.shape([float(), float()]))\n",
             "bitmap.size(db.doc(\"bs\") db.schema(db.attr()) db.attr.type(bitmap.size()) db.shape([int(), int()]))\n",
             "db.doc(db.doc(\"doc\") db.schema(db.attr()))\n",
-            "db.attr(db.doc(\"attr\") db.schema(db.schema()))\n",
+            "db.attr(db.doc(\"attr\") db.schema(db.schema()) db.schema(db.namespace()))\n",
             "db.attr.type(db.doc(\"at\") db.schema(db.attr()))\n",
             "db.type.alias(db.doc(\"ta\") db.schema(db.attr()) db.attr.type(db.type()))\n",
             "db.schema.attr(db.doc(\"sa\") db.schema(db.attr()))\n",
             "db.schema.extends(db.doc(\"se\") db.schema(db.attr()))\n",
             "db.shape(db.doc(\"sh\") db.schema(db.attr()))\n",
-            "db.schema(db.doc(\"sc\") db.schema(db.schema()) db.schema(db.attr()) db.schema.attr(db.schema.attr()) db.schema.extends(db.type()))\n",
-            // structured-text vocabulary (ADR-0035): the TYPE_CAPABLE enums
-            // and the shape-required block/inline cases, as valid stubs
+            "db.schema(db.doc(\"sc\") db.schema(db.schema()) db.schema(db.attr()) db.schema.attr(db.schema.attr()) db.schema.extends(db.type()) db.schema(db.namespace()))\n",
+            "db.namespace(db.doc(\"ns\") db.schema(db.schema()) db.schema(predicate()))\n",
             "text.block(db.doc(\"tb\") db.schema(db.schema()) db.schema.extends(db.type()))\n",
             "text.inline(db.doc(\"ti\") db.schema(db.schema()) db.schema.extends(db.type()))\n",
             "text.para(db.doc(\"tp\") db.schema(text.block()) db.shape([text.runs()]))\n",
             "text.heading(db.doc(\"th\") db.schema(text.block()) db.shape([text.runs()]))\n",
-            "text.items(db.doc(\"titems\") db.schema(text.block()) db.shape([list.of(text.runs())]) )\n",
+            "text.items(db.doc(\"titems\") db.schema(text.block()) db.shape([list.of(text.runs())]))\n",
             "text.em(db.doc(\"tem\") db.schema(text.inline()) db.shape([text.runs()]))\n",
             "text.strong(db.doc(\"ts\") db.schema(text.inline()) db.shape([text.runs()]))\n",
             "text.code(db.doc(\"tc\") db.schema(text.inline()) db.shape([string()]))\n",
@@ -1858,6 +1909,38 @@ mod tests {
         let errs = validate(&es).unwrap_err();
         assert!(errs.contains("undefined ident ghost"), "{errs}");
         assert!(errs.contains("undefined ident phantom"), "{errs}");
+    }
+
+    #[test]
+    fn namespace_rules_report_missing_prefix() {
+        // Missing immediate parent namespace node.
+        let es = entries("foo.bar(db.doc(\"x\"))\n");
+        let diags = validate_diagnostics(&es);
+        assert!(
+            diags.iter().any(|d| d.rule == "namespace-exists"
+                && d.message.contains("missing namespace prefix foo")),
+            "{diags:?}"
+        );
+        // A plain ident entry for foo is not enough: the immediate parent
+        // must carry db.schema(db.namespace()).
+        let es = entries("foo(db.doc(\"f\"))\nfoo.bar(db.doc(\"x\"))\n");
+        let diags = validate_diagnostics(&es);
+        assert!(
+            diags.iter().any(|d| d.rule == "namespace-exists"
+                && d.message.contains("missing namespace prefix foo")),
+            "{diags:?}"
+        );
+        // A namespace node satisfies the rule; only the immediate parent is
+        // needed because the dotted parent carries the same marker.
+        let es = entries(concat!(
+            "foo(db.doc(\"f\") db.schema(db.namespace()))\n",
+            "foo.bar(db.doc(\"x\"))\n",
+        ));
+        let diags = validate_diagnostics(&es);
+        assert!(
+            diags.iter().all(|d| d.rule != "namespace-exists"),
+            "{diags:?}"
+        );
     }
 
     #[test]

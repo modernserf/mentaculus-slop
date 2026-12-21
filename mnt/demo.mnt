@@ -1148,6 +1148,7 @@ demo.morph.query(
         db.query.run(rows, demo.morph.query(s))
         test.ok(list.member(m, rows))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0291-the-morph-picker-roster.md (ADR-0291)
@@ -1584,6 +1585,7 @@ demo.inspector.extension(
         db.command.execute(_, ui.screen.select(screen, shape))
         test.fail(demo.inspector.extension(insp, screen, ui.event.key("enter", {})))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0144-the-view-inspector-clause.md (ADR-0144)
@@ -1674,6 +1676,7 @@ demo.inspector.extension.focus(
             ok()
         end
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0144-the-view-inspector-clause.md (ADR-0144); adr/0145-the-pane-extension.md (ADR-0145)
@@ -1825,6 +1828,7 @@ demo.inspector.fit(
         db.transact(_, [[screen, ui.screen.size(), size(480.0, 100.0)]])
         test.eq(190.0, @demo.inspector.fit.height(insp))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0083-inspector-ladder-pane.md (ADR-0083)
@@ -3265,6 +3269,7 @@ demo.morph.new.color(
         test.eq(p2x, p1x + 20.0)
         test.eq(p2y, p1y + 20.0)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0214-the-theme-constructor.md (ADR-0214)
@@ -4020,6 +4025,7 @@ demo.form.bitmap(
         test.fail(db.datom(demo.form.bitmap.width(f, _)))
         test.fail(db.datom(ui.screen.selected(s, _)))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0138-the-creation-form.md (ADR-0138)
@@ -4086,6 +4092,7 @@ demo.form.bitmap.encoding(
     ])
     db.schema(db.attr())
     db.attr.type(bitmap.encoding())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0138-the-creation-form.md (ADR-0138)
@@ -5158,6 +5165,7 @@ demo.form.pattern(
         test.fail(db.datom(demo.form.pattern.width(f, _)))
         test.fail(db.datom(ui.screen.selected(s, _)))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0218-the-pattern-constructor.md (ADR-0218); adr/0138-the-creation-form.md (ADR-0138)
@@ -8344,6 +8352,7 @@ demo.inspector(
         // dead space declines
         test.fail(apply([_, insp, point(20.0, 100.0), shape], dclause))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0155-the-slideshow-record.md (ADR-0155)
@@ -8775,6 +8784,7 @@ demo.gallery(
         list.length(n, kids)
         test.ok(n > 6)
     end
+    db.schema(db.namespace())
 )
 
 // The demo boards and their content: the screen singleton, the boards,
@@ -8792,6 +8802,7 @@ ui.screen.root(
     ui.screen.board(demo.board())
     ui.screen.history([[demo.board()], 0])
     test.screenshot("docs/screenshots/ui.screen.root.png")
+    db.schema(db.namespace())
 )
 
 ui.screen.root.dark(
@@ -8812,6 +8823,7 @@ demo.board(
     db.doc(
         "A home board: a large two-dimensional space the viewport pans over. Everything on it is a morph -- a value plus a view, positioned in the database. The buttons regroup by cluster: language, interface, media, and showcases. The panel at the right is viewport-fixed chrome that survives board switches."
     )
+    db.schema(db.namespace())
 )
 
 demo.board.text(
@@ -8986,6 +8998,7 @@ demo.editor(
     ui.morph.value("morphs!")
     demo.editor.caret(7)
     demo.editor.anchor(7)
+    db.schema(db.namespace())
 )
 
 demo.morph.text.card(
@@ -9117,6 +9130,7 @@ demo.clock(
         test.ok(db.datom(demo.clock(), ui.view.tick(), 1000))
         test.ok(ui.view.fits(demo.clock(), demo.clock()))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0232-the-clock-view-and-the-constructor.md (ADR-0232)
@@ -9775,6 +9789,7 @@ demo.morph.chrome(
     ui.morph.parent(ui.screen.root())
     ui.morph.value("inspector")
     demo.inspector.home(demo.board())
+    db.schema(db.namespace())
 )
 
 // The dark root's inspector: the root singleton's chrome, re-parented --
@@ -9813,6 +9828,7 @@ demo.repl.session(
     repl.session.anchor(0)
     repl.session.env({})
     repl.session.seq(0)
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0102-button-presets.md (ADR-0102)
@@ -9846,6 +9862,7 @@ demo.gallery.preset(
         )
         apply([tree, params, label], component)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0102-button-presets.md (ADR-0102)
@@ -9939,6 +9956,7 @@ demo.gallery.pressed(
             ui.text({ui.text.position() => point(4.0, 1.0), ui.text.style() => label}, s)
         ])
     end
+    db.schema(db.namespace())
 )
 
 demo.gallery.pressed.card(
@@ -10027,6 +10045,7 @@ demo.gallery.input(
         )
         apply([tree, params, state], component)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0103-input-presets.md (ADR-0103)
@@ -10599,6 +10618,7 @@ demo.morph.value.specimen(
     ui.morph.size(size(200.0, 18.0))
     ui.morph.parent(demo.board.value())
     ui.morph.value(demo.editors.specimen())
+    db.schema(db.namespace())
 )
 
 {
@@ -10824,6 +10844,7 @@ demo.bitmap.editor.tool(
     db.schema(db.schema())
     db.attr.type(demo.bitmap.editor.tool())
     db.constraint(db.constraint.one())
+    db.schema(db.namespace())
 )
 
 demo.bitmap.editor.tool.ink(
@@ -11155,6 +11176,7 @@ demo.bitmap.editor.tool_rows(
         ui.rect(mp) = @list.first(fk)
         map.get(ok(ui.style.selected()), mp, ui.rect.style())
     end
+    db.schema(db.namespace())
 )
 
 demo.bitmap.editor.tool_rows.walk(
@@ -11303,6 +11325,7 @@ demo.bitmap.editor.stroke(
         db.command.execute(_, demo.bitmap.editor.stroke(m, bitmap.position(5, 3)))
         test.ok(db.datom(demo.bitmap.editor.last(m, bitmap.position(5, 3))))
     end
+    db.schema(db.namespace())
 )
 
 demo.bitmap.editor.stroke.end(
@@ -12041,6 +12064,7 @@ demo.editor.bitmap(
         test.ok(db.datom(demo.bitmap.editor.color(m3, color.rgba(64, 64, 64, 1.0))))
         test.fail(db.datom(ui.morph.view(pm, _)))
     end
+    db.schema(db.namespace())
 )
 
 // -- The bitmap palette: a stored rgba8 palette and its swatch grid. -------
@@ -12219,6 +12243,7 @@ demo.palette(
         test.ok(db.datom(ui.screen.selected(s, m)))
         test.fail(db.datom(demo.bitmap.editor.color(ed, _)))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0229-the-palette-mount-and-pick.md (ADR-0229)
@@ -12796,6 +12821,7 @@ demo.pattern.editor.stroke(
         test.ok(db.datom(demo.pattern.editor.last(m, bitmap.position(1, 2))))
         test.ok(db.datom(demo.pattern.editor.ink(m, 1)))
     end
+    db.schema(db.namespace())
 )
 
 demo.pattern.editor.stroke.end(
@@ -13289,6 +13315,7 @@ demo.editor.pattern(
         test.fail(db.command.execute(_, ui.view.param.set(m2, bitmap.scale(), 2)))
         test.fail(db.datom(bitmap.scale(m2, _)))
     end
+    db.schema(db.namespace())
 )
 
 demo.morph.pattern.editor(
@@ -13757,6 +13784,7 @@ demo.character.editor.caret(
     ])
     db.schema(db.schema())
     db.attr.type(demo.character.editor.caret())
+    db.schema(db.namespace())
 )
 
 demo.character.editor.caret.width(
@@ -13801,6 +13829,7 @@ demo.character.editor.drag(
     db.schema(db.attr())
     db.attr.type(demo.character.editor.caret())
     db.constraint(db.constraint.one())
+    db.schema(db.namespace())
 )
 
 demo.character.editor.caret.style(
@@ -14508,6 +14537,7 @@ demo.editor.character(
     ui.view.handle(morph, event)::
         demo.editor.character.deliver(morph, event)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0142-the-drop-clause-and-the-release-rule.md (ADR-0142)
@@ -14612,6 +14642,7 @@ demo.slideshow(
         ])
     ])
     db.schema(db.schema())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0155-the-slideshow-record.md (ADR-0155)
@@ -16076,6 +16107,7 @@ demo.slideshow.editor(
         ]
         list.length(1, remotes)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
@@ -16363,6 +16395,7 @@ demo.slideshow.remote(
         test.ok(db.datom(ui.screen.board(s, two)))
         test.ok(db.datom(demo.slideshow.cursor(show, 1)))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0157-the-two-views-and-the-remote.md (ADR-0157)
@@ -16824,6 +16857,7 @@ demo.morph.style.specimen.body(
     ui.morph.size(size(336.0, 120.0))
     ui.morph.parent(demo.board.style())
     ui.morph.value(demo.style.body())
+    db.schema(db.namespace())
 )
 
 demo.morph.style.specimen.body.narrow(
@@ -17624,6 +17658,7 @@ demo.match3(
         ui.section(_, rkids) = @ui.tree.tagged(sec2, "alt")
         ui.rect(_) = @list.first(rkids)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0223-the-match3-model.md (ADR-0223)
@@ -18782,6 +18817,7 @@ demo.match3.tileset(
         )
         test.ok(db.datom(t, db.schema(), demo.match3.tileset()))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0224-the-match3-view.md (ADR-0224)
@@ -19601,6 +19637,7 @@ demo.animation.loop(
         map.get(ok(ref0), ip0, ui.image.image())
         test.eq(demo.animation.sprite.0(), ref0)
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
@@ -19705,6 +19742,7 @@ demo.animation.mixed(
         test.eq(ui.step(1, 3, 200, ui.step.wrap()), sv)
         test.eq(3, @list.length(kids))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0233-the-looping-step-phase.md (ADR-0233)
@@ -20148,6 +20186,7 @@ demo.caption.board(
     ui.morph.parent(demo.board())
     db.doc.view.heading.style(ui.doc.style.caption())
     ui.morph.value(demo.board())
+    db.schema(db.namespace())
 )
 
 demo.caption.board.text(
@@ -21516,4 +21555,1018 @@ demo.morph.home.link.song(
     ui.morph.parent(demo.board())
     ui.morph.value(ui.screen.navigate(demo.board.song(), {}))
     db.label("song")
+)
+
+demo(
+    db.id("01a29989-3e67-74c6-b73a-3299cb2c7ef5")
+    db.doc([text.para(["Namespace node grouping the demo.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.animation(
+    db.id("01a29989-3e67-74c6-b73a-329a5941ab3a")
+    db.doc([text.para(["Namespace node grouping the demo.animation.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.animation.bitmap(
+    db.id("01a29989-3e67-74c6-b73a-329b3da91eb1")
+    db.doc([
+        text.para(["Namespace node grouping the demo.animation.bitmap.* ident family (ADR-0047)."])
+    ])
+    db.schema(db.namespace())
+)
+
+demo.animation.sprite(
+    db.id("01a29989-3e67-74c6-b73a-329c56aa0bc5")
+    db.doc([
+        text.para(["Namespace node grouping the demo.animation.sprite.* ident family (ADR-0047)."])
+    ])
+    db.schema(db.namespace())
+)
+
+demo.bitmap(
+    db.id("01a29989-3e67-74c6-b73a-329d3966129e")
+    db.doc([text.para(["Namespace node grouping the demo.bitmap.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.bitmap.editor(
+    db.id("01a29989-3e67-74c6-b73a-329e5460aefe")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.bitmap.editor.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.bitmap.editor.grid(
+    db.id("01a29989-3e67-74c6-b73a-329f32fd3689")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.bitmap.editor.grid.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.bitmap.editor.paint(
+    db.id("01a29989-3e67-74c6-b73a-32a0620d22dc")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.bitmap.editor.paint.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.board_morphs(
+    db.id("01a29989-3e67-74c6-b73a-32a13211ca43")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.board_morphs.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.caption(
+    db.id("01a29989-3e67-74c6-b73a-32a228e1b7d6")
+    db.doc([text.para(["Namespace node grouping the demo.caption.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.caption.morph(
+    db.id("01a29989-3e67-74c6-b73a-32a34a7164ae")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.caption.morph.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.caption.morph.animation(
+    db.id("01a29989-3e67-74c6-b73a-32a4d83c2cba")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.caption.morph.animation.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.caption.morph.animation.cycle(
+    db.id("01a29989-3e67-74c6-b73a-32a5c7f36965")
+    db.doc([
+        text.para([
+            "Namespace node grouping the demo.caption.morph.animation.cycle.* ident family (ADR-0047)."
+        ])
+    ])
+    db.schema(db.namespace())
+)
+
+demo.caption.morph.repl(
+    db.id("01a29989-3e67-74c6-b73a-32a64a980c9f")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.caption.morph.repl.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.character(
+    db.id("01a29989-3e67-74c6-b73a-32a7395b3e56")
+    db.doc([text.para(["Namespace node grouping the demo.character.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.character.editor(
+    db.id("01a29989-3e67-74c6-b73a-32a8daaad897")
+    db.doc([
+        text.para(["Namespace node grouping the demo.character.editor.* ident family (ADR-0047)."])
+    ])
+    db.schema(db.namespace())
+)
+
+demo.create(
+    db.id("01a29989-3e67-74c6-b73a-32a97d4b6138")
+    db.doc([text.para(["Namespace node grouping the demo.create.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.doc(
+    db.id("01a29989-3e67-74c6-b73a-32aa0478168c")
+    db.doc([text.para(["Namespace node grouping the demo.doc.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.drop(
+    db.id("01a29989-3e67-74c6-b73a-32abb87d9370")
+    db.doc([text.para(["Namespace node grouping the demo.drop.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.drop.attr(
+    db.id("01a29989-3e67-74c6-b73a-32acef76446f")
+    db.doc([text.para(["Namespace node grouping the demo.drop.attr.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.editor.bitmap.canvas(
+    db.id("01a29989-3e67-74c6-b73a-32ad245d831a")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.editor.bitmap.canvas.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.editor.bitmap.paint(
+    db.id("01a29989-3e67-74c6-b73a-32ae24d2596a")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.editor.bitmap.paint.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.editor.character.canvas(
+    db.id("01a29989-3e67-74c6-b73a-32affc6178c6")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.editor.character.canvas.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.editor.character.paint(
+    db.id("01a29989-3e67-74c6-b73a-32b03e28b54a")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.editor.character.paint.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.editor.pattern.canvas(
+    db.id("01a29989-3e67-74c6-b73a-32b13dd09d1c")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.editor.pattern.canvas.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.editor.pattern.cell(
+    db.id("01a29989-3e67-74c6-b73a-32b295b2054b")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.editor.pattern.cell.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.editors(
+    db.id("01a29989-3e67-74c6-b73a-32b32cae11a3")
+    db.doc([text.para(["Namespace node grouping the demo.editors.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.form(
+    db.id("01a29989-3e67-74c6-b73a-32b4f7fd011a")
+    db.doc([text.para(["Namespace node grouping the demo.form.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.gallery.style(
+    db.id("01a29989-3e67-74c6-b73a-32b59a9f3aed")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.gallery.style.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.history(
+    db.id("01a29989-3e67-74c6-b73a-32b67110c047")
+    db.doc([text.para(["Namespace node grouping the demo.history.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.history.view(
+    db.id("01a29989-3e67-74c6-b73a-32b72ede57ef")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.history.view.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.match3.tile(
+    db.id("01a29989-3e67-74c6-b73a-32b8247c2d18")
+    db.doc([text.para(["Namespace node grouping the demo.match3.tile.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph(
+    db.id("01a29989-3e67-74c6-b73a-32b99211080c")
+    db.doc([text.para(["Namespace node grouping the demo.morph.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph.animation(
+    db.id("01a29989-3e67-74c6-b73a-32ba4320ddf6")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.morph.animation.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.morph.animation.cycle(
+    db.id("01a29989-3e67-74c6-b73a-32bb78e40ab4")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.morph.animation.cycle.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.morph.bitmap(
+    db.id("01a29989-3e67-74c6-b73a-32bce76e08bd")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.morph.bitmap.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.morph.board(
+    db.id("01a29989-3e67-74c6-b73a-32bd3be15026")
+    db.doc([text.para(["Namespace node grouping the demo.morph.board.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph.branch(
+    db.id("01a29989-3e67-74c6-b73a-32be3b66d974")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.morph.branch.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.morph.branch.src(
+    db.id("01a29989-3e67-74c6-b73a-32bff1ffe3e5")
+    db.doc([
+        text.para(["Namespace node grouping the demo.morph.branch.src.* ident family (ADR-0047)."])
+    ])
+    db.schema(db.namespace())
+)
+
+demo.morph.color(
+    db.id("01a29989-3e67-74c6-b73a-32c0ef8211f1")
+    db.doc([text.para(["Namespace node grouping the demo.morph.color.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph.color.swatch(
+    db.id("01a29989-3e67-74c6-b73a-32c17f375d26")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.morph.color.swatch.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.morph.font(
+    db.id("01a29989-3e67-74c6-b73a-32c28a27839f")
+    db.doc([text.para(["Namespace node grouping the demo.morph.font.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph.font.specimen(
+    db.id("01a29989-3e67-74c6-b73a-32c3529420b1")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.morph.font.specimen.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.morph.frame(
+    db.id("01a29989-3e67-74c6-b73a-32c42b999683")
+    db.doc([text.para(["Namespace node grouping the demo.morph.frame.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph.games(
+    db.id("01a29989-3e67-74c6-b73a-32c53ea56ca9")
+    db.doc([text.para(["Namespace node grouping the demo.morph.games.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph.graphics(
+    db.id("01a29989-3e67-74c6-b73a-32c641ff3f0b")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.morph.graphics.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.morph.graphics.shape(
+    db.id("01a29989-3e67-74c6-b73a-32c7104f7bcf")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.morph.graphics.shape.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.morph.home(
+    db.id("01a29989-3e67-74c6-b73a-32c8549bdca0")
+    db.doc([text.para(["Namespace node grouping the demo.morph.home.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph.home.link(
+    db.id("01a29989-3e67-74c6-b73a-32c9a9104d12")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.morph.home.link.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.morph.log(
+    db.id("01a29989-3e67-74c6-b73a-32caec9e3bc8")
+    db.doc([text.para(["Namespace node grouping the demo.morph.log.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph.log.src(
+    db.id("01a29989-3e67-74c6-b73a-32cb65b95738")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.morph.log.src.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.morph.new(
+    db.id("01a29989-3e67-74c6-b73a-32cc69a92a20")
+    db.doc([text.para(["Namespace node grouping the demo.morph.new.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph.new.bitmap(
+    db.id("01a29989-3e67-74c6-b73a-32cd970a1589")
+    db.doc([
+        text.para(["Namespace node grouping the demo.morph.new.bitmap.* ident family (ADR-0047)."])
+    ])
+    db.schema(db.namespace())
+)
+
+demo.morph.new.pattern(
+    db.id("01a29989-3e67-74c6-b73a-32ced9b508fd")
+    db.doc([
+        text.para(["Namespace node grouping the demo.morph.new.pattern.* ident family (ADR-0047)."])
+    ])
+    db.schema(db.namespace())
+)
+
+demo.morph.new.repl(
+    db.id("01a29989-3e67-74c6-b73a-32cf32e0a6fb")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.morph.new.repl.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.morph.pattern(
+    db.id("01a29989-3e67-74c6-b73a-32d0b9e40f7d")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.morph.pattern.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.morph.repl(
+    db.id("01a29989-3e67-74c6-b73a-32d17ac0e21a")
+    db.doc([text.para(["Namespace node grouping the demo.morph.repl.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph.schema(
+    db.id("01a29989-3e67-74c6-b73a-32d270f1608b")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.morph.schema.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.morph.schema.src(
+    db.id("01a29989-3e67-74c6-b73a-32d37c3ee6c8")
+    db.doc([
+        text.para(["Namespace node grouping the demo.morph.schema.src.* ident family (ADR-0047)."])
+    ])
+    db.schema(db.namespace())
+)
+
+demo.morph.screen(
+    db.id("01a29989-3e67-74c6-b73a-32d4cb1a4d82")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.morph.screen.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.morph.slideshow(
+    db.id("01a29989-3e67-74c6-b73a-32d50db0e5f6")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.morph.slideshow.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.morph.style(
+    db.id("01a29989-3e67-74c6-b73a-32d60da0fa91")
+    db.doc([text.para(["Namespace node grouping the demo.morph.style.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph.style.specimen(
+    db.id("01a29989-3e67-74c6-b73a-32d725b2cadc")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.morph.style.specimen.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.morph.style.swatch(
+    db.id("01a29989-3e67-74c6-b73a-32d8bf688f3f")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.morph.style.swatch.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.morph.text(
+    db.id("01a29989-3e67-74c6-b73a-32d9034f6312")
+    db.doc([text.para(["Namespace node grouping the demo.morph.text.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph.text.editor(
+    db.id("01a29989-3e67-74c6-b73a-32da958f4a5b")
+    db.doc([
+        text.para(["Namespace node grouping the demo.morph.text.editor.* ident family (ADR-0047)."])
+    ])
+    db.schema(db.namespace())
+)
+
+demo.morph.text.specimen(
+    db.id("01a29989-3e67-74c6-b73a-32db7104caca")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.morph.text.specimen.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.morph.theme(
+    db.id("01a29989-3e67-74c6-b73a-32dc5d7405a1")
+    db.doc([text.para(["Namespace node grouping the demo.morph.theme.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph.theme.hot(
+    db.id("01a29989-3e67-74c6-b73a-32dd3160dc2f")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.morph.theme.hot.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.morph.theme.hot.dog(
+    db.id("01a29989-3e67-74c6-b73a-32de2697a7cb")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.morph.theme.hot.dog.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.morph.theme.solarized(
+    db.id("01a29989-3e67-74c6-b73a-32dfe5950f37")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.morph.theme.solarized.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.morph.value(
+    db.id("01a29989-3e67-74c6-b73a-32e05c361aa0")
+    db.doc([text.para(["Namespace node grouping the demo.morph.value.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph.view(
+    db.id("01a29989-3e67-74c6-b73a-32e115c6905d")
+    db.doc([text.para(["Namespace node grouping the demo.morph.view.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.morph.view.select(
+    db.id("01a29989-3e67-74c6-b73a-32e276e985a5")
+    db.doc([
+        text.para(["Namespace node grouping the demo.morph.view.select.* ident family (ADR-0047)."])
+    ])
+    db.schema(db.namespace())
+)
+
+demo.nav(
+    db.id("01a29989-3e67-74c6-b73a-32e3e938962e")
+    db.doc([text.para(["Namespace node grouping the demo.nav.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.pattern(
+    db.id("01a29989-3e67-74c6-b73a-32e4674e8ffb")
+    db.doc([text.para(["Namespace node grouping the demo.pattern.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.pattern.editor(
+    db.id("01a29989-3e67-74c6-b73a-32e5d987cbab")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.pattern.editor.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.pattern.editor.byte(
+    db.id("01a29989-3e67-74c6-b73a-32e65bab1901")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.pattern.editor.byte.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.pattern.editor.grid(
+    db.id("01a29989-3e67-74c6-b73a-32e7db12af09")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.pattern.editor.grid.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.query(
+    db.id("01a29989-3e67-74c6-b73a-32e8225d84ec")
+    db.doc([text.para(["Namespace node grouping the demo.query.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.repl(
+    db.id("01a29989-3e67-74c6-b73a-32e95fe5a11a")
+    db.doc([text.para(["Namespace node grouping the demo.repl.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.screen(
+    db.id("01a29989-3e67-74c6-b73a-32ea05fafd65")
+    db.doc([text.para(["Namespace node grouping the demo.screen.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.slideshow.board(
+    db.id("01a29989-3e67-74c6-b73a-32eb9f38e45b")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.slideshow.board.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.slideshow.new(
+    db.id("01a29989-3e67-74c6-b73a-32ece41704b1")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.slideshow.new.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.slideshow.picker(
+    db.id("01a29989-3e67-74c6-b73a-32eda620f2dd")
+    db.doc([
+        text.para(["Namespace node grouping the demo.slideshow.picker.* ident family (ADR-0047)."])
+    ])
+    db.schema(db.namespace())
+)
+
+demo.song(
+    db.id("01a29989-3e67-74c6-b73a-32eedd8fea8e")
+    db.doc([text.para(["Namespace node grouping the demo.song.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.sound(
+    db.id("01a29989-3e67-74c6-b73a-32ef59eb956b")
+    db.doc([text.para(["Namespace node grouping the demo.sound.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.source(
+    db.id("01a29989-3e67-74c6-b73a-32f08fb98ed9")
+    db.doc([text.para(["Namespace node grouping the demo.source.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.style(
+    db.id("01a29989-3e67-74c6-b73a-32f119c7d3ae")
+    db.doc([text.para(["Namespace node grouping the demo.style.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.style.match3(
+    db.id("01a29989-3e67-74c6-b73a-32f27eeb7882")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.style.match3.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.test(
+    db.id("01a29989-3e67-74c6-b73a-32f3111b58b7")
+    db.doc([text.para(["Namespace node grouping the demo.test.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.test.bitmap(
+    db.id("01a29989-3e67-74c6-b73a-32f48db87681")
+    db.doc([text.para(["Namespace node grouping the demo.test.bitmap.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.test.bitmap.editor(
+    db.id("01a29989-3e67-74c6-b73a-32f5d7c09da8")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.test.bitmap.editor.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.test.character(
+    db.id("01a29989-3e67-74c6-b73a-32f662d5a3cf")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.test.character.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.test.character.editor(
+    db.id("01a29989-3e67-74c6-b73a-32f7568e0356")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.test.character.editor.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.test.form(
+    db.id("01a29989-3e67-74c6-b73a-32f8d3e65c5d")
+    db.doc([text.para(["Namespace node grouping the demo.test.form.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.test.form.bitmap(
+    db.id("01a29989-3e67-74c6-b73a-32f9b40a40f6")
+    db.doc([
+        text.para(["Namespace node grouping the demo.test.form.bitmap.* ident family (ADR-0047)."])
+    ])
+    db.schema(db.namespace())
+)
+
+demo.test.form.pattern(
+    db.id("01a29989-3e67-74c6-b73a-32facab36d65")
+    db.doc([
+        text.para(["Namespace node grouping the demo.test.form.pattern.* ident family (ADR-0047)."])
+    ])
+    db.schema(db.namespace())
+)
+
+demo.test.inspector(
+    db.id("01a29989-3e67-74c6-b73a-32fb3017d6b8")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.test.inspector.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.test.match3(
+    db.id("01a29989-3e67-74c6-b73a-32fcf4b2e469")
+    db.doc([text.para(["Namespace node grouping the demo.test.match3.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.test.pattern(
+    db.id("01a29989-3e67-74c6-b73a-32fde40fb716")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.test.pattern.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.test.pattern.editor(
+    db.id("01a29989-3e67-74c6-b73a-32fe84953572")
+    db.doc([
+        text.para(
+            ["Namespace node grouping the demo.test.pattern.editor.* ident family (ADR-0047)."]
+        )
+    ])
+    db.schema(db.namespace())
+)
+
+demo.test.slideshow(
+    db.id("01a29989-3e67-74c6-b73a-32ff5783aacd")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.test.slideshow.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.text(
+    db.id("01a29989-3e67-74c6-b73a-3300bf2b88f6")
+    db.doc([text.para(["Namespace node grouping the demo.text.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.text.specimen(
+    db.id("01a29989-3e67-74c6-b73a-330101c41e20")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.text.specimen.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.theme(
+    db.id("01a29989-3e67-74c6-b73a-33028fef6134")
+    db.doc([text.para(["Namespace node grouping the demo.theme.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.theme.hot(
+    db.id("01a29989-3e67-74c6-b73a-3303eba972c4")
+    db.doc([text.para(["Namespace node grouping the demo.theme.hot.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.theme.hot.dog(
+    db.id("01a29989-3e67-74c6-b73a-3304aa6f4b21")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.theme.hot.dog.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.theme.solarized(
+    db.id("01a29989-3e67-74c6-b73a-33054a004893")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.theme.solarized.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.topic(
+    db.id("01a29989-3e67-74c6-b73a-3306e1e143d5")
+    db.doc([text.para(["Namespace node grouping the demo.topic.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.topic.animation(
+    db.id("01a29989-3e67-74c6-b73a-33078ce40a97")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.topic.animation.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.topic.bitmap(
+    db.id("01a29989-3e67-74c6-b73a-330805918574")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.topic.bitmap.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.topic.branch(
+    db.id("01a29989-3e67-74c6-b73a-3309967120fe")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.topic.branch.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.topic.color(
+    db.id("01a29989-3e67-74c6-b73a-330a0dea4b9e")
+    db.doc([text.para(["Namespace node grouping the demo.topic.color.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.topic.command(
+    db.id("01a29989-3e67-74c6-b73a-330b9def4c30")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.topic.command.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.topic.embeds(
+    db.id("01a29989-3e67-74c6-b73a-330c1faef3b0")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.topic.embeds.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.topic.entity(
+    db.id("01a29989-3e67-74c6-b73a-330d30cc3c32")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.topic.entity.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.topic.font(
+    db.id("01a29989-3e67-74c6-b73a-330e602e8f89")
+    db.doc([text.para(["Namespace node grouping the demo.topic.font.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.topic.frame(
+    db.id("01a29989-3e67-74c6-b73a-330f76669f1f")
+    db.doc([text.para(["Namespace node grouping the demo.topic.frame.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.topic.log(
+    db.id("01a29989-3e67-74c6-b73a-3310246e8d92")
+    db.doc([text.para(["Namespace node grouping the demo.topic.log.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.topic.morph(
+    db.id("01a29989-3e67-74c6-b73a-33112e072fa1")
+    db.doc([text.para(["Namespace node grouping the demo.topic.morph.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.topic.pattern(
+    db.id("01a29989-3e67-74c6-b73a-3312dd12f6e8")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.topic.pattern.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.topic.query(
+    db.id("01a29989-3e67-74c6-b73a-3313dc7b1e21")
+    db.doc([text.para(["Namespace node grouping the demo.topic.query.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.topic.repl(
+    db.id("01a29989-3e67-74c6-b73a-331444646aea")
+    db.doc([text.para(["Namespace node grouping the demo.topic.repl.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.topic.schema(
+    db.id("01a29989-3e67-74c6-b73a-331505a7fb9e")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.topic.schema.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.topic.screen(
+    db.id("01a29989-3e67-74c6-b73a-33162d8baf94")
+    db.doc(
+        [text.para(["Namespace node grouping the demo.topic.screen.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
+)
+
+demo.topic.song(
+    db.id("01a29989-3e67-74c6-b73a-3317177dca4b")
+    db.doc([text.para(["Namespace node grouping the demo.topic.song.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.topic.sound(
+    db.id("01a29989-3e67-74c6-b73a-33182a2505b4")
+    db.doc([text.para(["Namespace node grouping the demo.topic.sound.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.topic.style(
+    db.id("01a29989-3e67-74c6-b73a-331918661c66")
+    db.doc([text.para(["Namespace node grouping the demo.topic.style.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.topic.test(
+    db.id("01a29989-3e67-74c6-b73a-331a9df0e1ff")
+    db.doc([text.para(["Namespace node grouping the demo.topic.test.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.topic.text(
+    db.id("01a29989-3e67-74c6-b73a-331b1ccd9b49")
+    db.doc([text.para(["Namespace node grouping the demo.topic.text.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.topic.theme(
+    db.id("01a29989-3e67-74c6-b73a-331cc1d98a0f")
+    db.doc([text.para(["Namespace node grouping the demo.topic.theme.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.topic.value(
+    db.id("01a29989-3e67-74c6-b73a-331dd24e7884")
+    db.doc([text.para(["Namespace node grouping the demo.topic.value.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.topic.view(
+    db.id("01a29989-3e67-74c6-b73a-331ed74aa671")
+    db.doc([text.para(["Namespace node grouping the demo.topic.view.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.view(
+    db.id("01a29989-3e67-74c6-b73a-331fcec32cdd")
+    db.doc([text.para(["Namespace node grouping the demo.view.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.view.as(
+    db.id("01a29989-3e67-74c6-b73a-332004d1201f")
+    db.doc([text.para(["Namespace node grouping the demo.view.as.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )

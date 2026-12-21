@@ -242,6 +242,7 @@ bitmap(
         test.fail(db.command.execute(_, ui.view.param.set(m2, pattern.scale(), 2)))
         test.fail(db.datom(pattern.scale(m2, _)))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0128-bitmap-primitives.md (ADR-0128 decisions 3-4)
@@ -444,6 +445,7 @@ bitmap.blit(
             ]
         )
     end
+    db.schema(db.namespace())
 )
 
 // Refs: stdlib.md
@@ -683,6 +685,7 @@ bitmap.encoding(
     db.schema(db.schema())
     db.attr.type(bitmap.encoding())
     db.constraint(db.constraint.one())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0002-color-and-patterns.md (ADR-0002)
@@ -1098,6 +1101,7 @@ bitmap.line(
             ]
         )
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0075-bitmap-values.md (ADR-0075)
@@ -1268,6 +1272,7 @@ bitmap.scale(
     ])
     db.schema(db.attr())
     db.attr.type(int())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
@@ -1416,6 +1421,13 @@ bitmap.scale.up(
         test.eq(@bitmap.scale.up(32), 32)
         test.eq(@bitmap.scale.up(20), 32)
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+bitmap.scroll(
+    db.id("01a29989-3dbf-7157-8899-2cd8fa5b7851")
+    db.doc([text.para(["Namespace node grouping the bitmap.scroll.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0301-the-scrollable-bitmap.md (ADR-0301)
@@ -1728,6 +1740,7 @@ color(
         test.ok(ui.view.fits(color(), color.tint()))
         test.fail(ui.view.fits(color(), 7))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0176-the-slider-and-the-slide-gesture.md (ADR-0176)
@@ -2124,6 +2137,16 @@ color.editor(
         // and the registry stamp
         test.ok(db.datom(ui.view.of(color.editor(), color.rgba())))
     end
+    db.schema(db.namespace())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+color.editor.channel(
+    db.id("01a29989-3dbf-7157-8899-2cd97b5ec779")
+    db.doc(
+        [text.para(["Namespace node grouping the color.editor.channel.* ident family (ADR-0047)."])]
+    )
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0178-the-color-editors-interaction.md (ADR-0178)
@@ -2603,6 +2626,7 @@ color.editor.rows(
     ])
     db.schema(db.attr())
     db.attr.type(value())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0177-the-color-editors-render.md (ADR-0177)
@@ -3171,6 +3195,7 @@ color.theme(
         identity_un = ui.text(_, @db.label_of(unnamed))
         test.ok(db.datom(unm, ui.morph.view(), color.theme()))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0002-color-and-patterns.md (ADR-0002); adr/0100-screen-theme.md (ADR-0100)
@@ -3434,6 +3459,13 @@ color.transparent(
     db.schema(color())
 )
 
+// Refs: adr/0047-namespaces.md (ADR-0047)
+font(
+    db.id("01a29989-3dc0-7627-9330-de242e6c46f9")
+    db.doc([text.para(["Namespace node grouping the font.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
 // Refs: adr/0078-faces-as-database-content.md (ADR-0078)
 //   adr/0069-body-headline-face-pairing.md (ADR-0069)
 font.body(
@@ -3448,6 +3480,7 @@ font.body(
         ])
     ])
     db.schema(ui.font())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0078-faces-as-database-content.md (ADR-0078)
@@ -3560,6 +3593,7 @@ font.headline(
         ])
     ])
     db.schema(ui.font())
+    db.schema(db.namespace())
 )
 
 // Refs: stdlib.md
@@ -3642,6 +3676,13 @@ font.measure(
             [font.measure(_w4, 42, ui.doc.style.body())]
         )
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+headline(
+    db.id("01a29989-3dc0-7627-9330-de25c0d7815d")
+    db.doc([text.para(["Namespace node grouping the headline.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0167-the-theme-view-render.md (ADR-0167)
@@ -3941,6 +3982,7 @@ pattern(
     test("pattern.view.tiles pins the tiling arithmetic")::
         test.eq([[0, 0, 2, 2], [4, 0, 2, 2]], @pattern.view.tiles(2, $80_00, 8, 4, 2))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0216-the-pattern-view.md (ADR-0216)
@@ -4078,6 +4120,7 @@ pattern.scale(
     ])
     db.schema(db.attr())
     db.attr.type(int())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0271-standard-view-param-inspector-sections.md (ADR-0271)
@@ -4175,6 +4218,13 @@ pattern.size(
     db.schema(db.attr())
     db.attr.type(bitmap.size())
     db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+pattern.view(
+    db.id("01a29989-3dc0-7627-9330-de26eadaaf2c")
+    db.doc([text.para(["Namespace node grouping the pattern.view.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0184-the-song-value.md (ADR-0184)
@@ -4493,6 +4543,7 @@ song(
         test.deliver(morph, ui.event.click(point(60.0, 70.0), "stop"))
         test.fail(db.datom(ui.screen.song_playing(s, _)))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
@@ -4528,6 +4579,7 @@ song.add(
             [song.event(a, 10, 1.0), song.event(b, 10, 0.5), song.event(c, 20, 1.0)]
         )
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
@@ -4985,6 +5037,7 @@ song.plan(
             [song.plan(_bad, nope, 0, 10, 0)]
         )
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
@@ -5222,6 +5275,7 @@ song.remove(
         test.eq(@song.remove([song.event(a, 10, 1.0)], 0), [])
         test.fail(song.remove(_, [song.event(a, 10, 1.0)], 1))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
@@ -5776,6 +5830,7 @@ sound(
         )
         test.fail(db.datom(trail, ui.morph.value(), _))
     end
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0173-sound-values.md (ADR-0173)
@@ -5865,6 +5920,7 @@ sound.encoding(
     db.schema(db.schema())
     db.attr.type(sound.encoding())
     db.constraint(db.constraint.one())
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0173-sound-values.md (ADR-0173 decision 3)
@@ -6288,6 +6344,13 @@ sound.stop(
             [sound.stop(7)]
         )
     end
+)
+
+// Refs: adr/0047-namespaces.md (ADR-0047)
+sound.view(
+    db.id("01a29989-3dc0-7627-9330-de2771fac3eb")
+    db.doc([text.para(["Namespace node grouping the sound.view.* ident family (ADR-0047)."])])
+    db.schema(db.namespace())
 )
 
 // Refs: adr/0173-sound-values.md (ADR-0173 decision 6)
