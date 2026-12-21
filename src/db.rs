@@ -808,16 +808,28 @@ impl Checkout {
     /// Does `value` conform to the type expression `expr`? The native
     /// mirror of the closed grammar's `type.check` walk — the write path
     /// cannot call clauses, so the grammar reads here over the same data:
-    /// a 0-item expression is the grammar head or a schema ref (membership
-    /// for entity values; membership plus the head's `db.shape` for box
-    /// values, arity-overloaded — any declared shape may match, mirroring
-    /// the checker's every-solution-is-success); a compound expression is
-    /// the fixed-length list, `list.of`, `map.of`, or `union` constructor;
-    /// anything else falls through to the schema-ref reading with the
-    /// expression's slots ignored (the walker never binds them — the
-    /// parameterized-schema reading). A ground non-box expression is no
+    /// a named alias dereferences before grammar matching (`db.type.alias`
+    /// read post-tx, one zero-argument target, chains transitive, cycles
+    /// fail); a 0-item expression is the grammar head or a schema ref
+    /// (membership for entity values; membership plus the head's `db.shape`
+    /// for box values, arity-overloaded — any declared shape may match,
+    /// mirroring the checker's every-solution-is-success); a compound
+    /// expression is the fixed-length list, `list.of`, `map.of`, or `union`
+    /// constructor; anything else falls through to the schema-ref reading
+    /// with the expression's slots ignored (the walker never binds them —
+    /// the parameterized-schema reading). A ground non-box expression is no
     /// type expression at all and conforms nothing, matching `type.check`.
     fn value_conforms(&self, value: &Value, expr: &Value, batch: &[Datom]) -> bool {
+        self.value_conforms_seen(value, expr, batch, &mut std::collections::HashSet::new())
+    }
+
+    fn value_conforms_seen(
+        &self,
+        value: &Value,
+        expr: &Value,
+        batch: &[Datom],
+        seen: &mut std::collections::HashSet<uuid::Uuid>,
+    ) -> bool {
         let ValueData::Box {
             id: head,
             items: eitems,
@@ -825,6 +837,28 @@ impl Checkout {
         else {
             return false;
         };
+        // Alias resolution happens before grammar matching: an entity
+        // carrying `db.type.alias` is an alias, its ref takes zero
+        // arguments, exactly one target is read post-tx, and the visited
+        // path set keeps a cycle (direct or through compound members) from
+        // looping — malformed and cyclic targets fail closed.
+        if let Some(alias_attr) = self.entity_named("db.type.alias", batch) {
+            let targets = self.post_tx_values(*head, alias_attr, batch);
+            if !targets.is_empty() {
+                if targets.len() != 1 || !eitems.is_empty() {
+                    return false;
+                }
+                let Some(target) = targets.iter().next() else {
+                    return false;
+                };
+                if !seen.insert(*head) {
+                    return false;
+                }
+                let conforms = self.value_conforms_seen(value, target, batch, seen);
+                seen.remove(head);
+                return conforms;
+            }
+        }
         if eitems.is_empty() {
             return match self.ident_name(*head, batch).as_deref() {
                 Some("value") => true, // the top type: every value conforms
@@ -856,7 +890,7 @@ impl Checkout {
                     }
                     _ => false,
                 },
-                _ => self.schema_ref_conforms(value, *head, batch),
+                _ => self.schema_ref_conforms(value, *head, batch, seen),
             };
         }
         match self.ident_name(*head, batch).as_deref() {
@@ -870,7 +904,7 @@ impl Checkout {
                 items
                     .iter()
                     .zip(eitems.iter())
-                    .all(|(v, e)| self.value_conforms(v, e, batch))
+                    .all(|(v, e)| self.value_conforms_seen(v, e, batch, seen))
             }
             Some("list.of") if eitems.len() == 1 => {
                 let ValueData::Box { id, items } = &*value.0 else {
@@ -881,20 +915,23 @@ impl Checkout {
                 }
                 items
                     .iter()
-                    .all(|v| self.value_conforms(v, &eitems[0], batch))
+                    .all(|v| self.value_conforms_seen(v, &eitems[0], batch, seen))
             }
             Some("map.of") if eitems.len() == 2 => {
                 let ValueData::Map(m) = &*value.0 else {
                     return false;
                 };
                 m.iter().all(|(k, v)| {
-                    self.value_conforms(k, &eitems[0], batch)
-                        && v.as_ref()
-                            .map_or(true, |vv| self.value_conforms(vv, &eitems[1], batch))
+                    self.value_conforms_seen(k, &eitems[0], batch, seen)
+                        && v.as_ref().map_or(true, |vv| {
+                            self.value_conforms_seen(vv, &eitems[1], batch, seen)
+                        })
                 })
             }
-            Some("union") => eitems.iter().any(|e| self.value_conforms(value, e, batch)),
-            _ => self.schema_ref_conforms(value, *head, batch),
+            Some("union") => eitems
+                .iter()
+                .any(|e| self.value_conforms_seen(value, e, batch, seen)),
+            _ => self.schema_ref_conforms(value, *head, batch, seen),
         }
     }
 
@@ -903,7 +940,13 @@ impl Checkout {
     /// a box value additionally by its head's declared `db.shape` —
     /// arity-exact against any one of the head's declared shapes (the
     /// arity-overload reading), the shape's expressions walked positionally.
-    fn schema_ref_conforms(&self, value: &Value, schema: uuid::Uuid, batch: &[Datom]) -> bool {
+    fn schema_ref_conforms(
+        &self,
+        value: &Value,
+        schema: uuid::Uuid,
+        batch: &[Datom],
+        seen: &mut std::collections::HashSet<uuid::Uuid>,
+    ) -> bool {
         let ValueData::Box { id, items } = &*value.0 else {
             return false; // only boxes can be family members
         };
@@ -950,7 +993,7 @@ impl Checkout {
             items
                 .iter()
                 .zip(sexprs.iter())
-                .all(|(v, e)| self.value_conforms(v, e, batch))
+                .all(|(v, e)| self.value_conforms_seen(v, e, batch, seen))
         })
     }
 
@@ -1785,7 +1828,7 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::idents::{DB_CONSTRAINT, DB_IDENT};
+    use crate::idents::{DB_ATTR_TYPE, DB_CONSTRAINT, DB_IDENT};
     use crate::value::{Value, VarId};
 
     const A: uuid::Uuid = uuid::uuid!("00000000-0000-0000-0000-00000000a001");
@@ -1877,6 +1920,105 @@ mod tests {
         co.vaet
             .iter()
             .any(|e| e.0.value == *value && e.0.entity == entity && e.0.attribute == attribute)
+    }
+
+    fn named_id(name: &str) -> uuid::Uuid {
+        crate::idents::id(name)
+    }
+
+    fn ref_box(name: &str) -> Value {
+        ref_value(named_id(name))
+    }
+
+    fn box_expr(name: &str, args: Vec<Value>) -> Value {
+        Value::box_(named_id(name), args)
+    }
+
+    fn alias_attr_id() -> uuid::Uuid {
+        named_id("db.type.alias")
+    }
+
+    fn alias_datom(alias: &str, target: Value) -> Datom {
+        assert_d_on(named_id(alias), alias_attr_id(), target)
+    }
+
+    /// Seed the synthetic vocabulary names the alias/conformance tests read
+    /// through `db.ident`, with every closed-grammar head a `db.type` member.
+    fn seed_alias_vocab(db: &mut Db, co: &mut Checkout) {
+        let names = [
+            "db.type.alias",
+            "db.type",
+            "db.shape",
+            "db.command",
+            "ui.view.of",
+            "db.create.type",
+            "int",
+            "float",
+            "string",
+            "bytes",
+            "value",
+            "box",
+            "list",
+            "map",
+            "predicate",
+            "list.of",
+            "map.of",
+            "union",
+            "thing",
+            "ghost",
+            "alias_a",
+            "alias_b",
+            "alias_c",
+            "alias_d",
+            "alias_e",
+            "alias_f",
+            "alias_g",
+            "alias_m",
+            "alias_bad",
+            "alias_nonmember",
+        ];
+        let mut datoms: Vec<Datom> = names
+            .iter()
+            .map(|name| assert_d_on(named_id(name), DB_IDENT, Value::string((*name).to_string())))
+            .collect();
+        for head in [
+            "int",
+            "float",
+            "string",
+            "bytes",
+            "value",
+            "box",
+            "list",
+            "map",
+            "predicate",
+            "list.of",
+            "map.of",
+            "union",
+        ] {
+            datoms.push(assert_d_on(
+                named_id(head),
+                crate::idents::DB_SCHEMA,
+                ref_box("db.type"),
+            ));
+        }
+        db.transact(co, None, datoms).unwrap();
+    }
+
+    /// Define a `db.type.alias` entity and stamp its `db.type` membership.
+    fn define_alias(db: &mut Db, co: &mut Checkout, alias: &str, target: Value) {
+        db.transact(
+            co,
+            None,
+            vec![
+                assert_d_on(
+                    named_id(alias),
+                    crate::idents::DB_SCHEMA,
+                    ref_box("db.type"),
+                ),
+                alias_datom(alias, target),
+            ],
+        )
+        .unwrap();
     }
 
     /// The planned lookup's (entity, attribute, value) triples as a set —
@@ -3785,6 +3927,351 @@ mod tests {
         };
         let replayed = Db::replay_frames(&[frame]).unwrap();
         assert_eq!(replayed.tx_timestamp(fixed), Some(12345));
+    }
+
+    #[test]
+    fn alias_conformance_dereferences_compounds_chains_and_later_targets() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        seed_alias_vocab(&mut db, &mut co);
+        // db.type.alias's own value is a type expression: declared db.type()
+        db.transact(
+            &mut co,
+            None,
+            vec![assert_d_on(
+                alias_attr_id(),
+                DB_ATTR_TYPE,
+                ref_box("db.type"),
+            )],
+        )
+        .unwrap();
+        let compound = box_expr(
+            "list.of",
+            vec![box_expr("union", vec![ref_box("string"), ref_box("int")])],
+        );
+        define_alias(&mut db, &mut co, "alias_a", compound.clone());
+        define_alias(&mut db, &mut co, "alias_b", ref_box("alias_a"));
+        define_alias(&mut db, &mut co, "alias_c", ref_box("alias_b"));
+        db.transact(
+            &mut co,
+            None,
+            vec![
+                assert_d_on(A, DB_ATTR_TYPE, ref_box("alias_c")),
+                assert_d_on(
+                    E1,
+                    A,
+                    Value::list(vec![Value::int(1), Value::string("s".into())]),
+                ),
+            ],
+        )
+        .unwrap();
+        // a member outside the compound target is rejected
+        let err = db
+            .transact(
+                &mut co,
+                None,
+                vec![assert_d_on(E2, A, Value::list(vec![Value::float(1.5)]))],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(E2, A, ConstraintKind::Type));
+
+        // a target changed in a later transaction governs subsequent writes
+        db.transact(
+            &mut co,
+            None,
+            vec![
+                Datom {
+                    entity: named_id("alias_a"),
+                    attribute: alias_attr_id(),
+                    op: Op::Retract,
+                    value: compound,
+                    tx: uuid::Uuid::nil(),
+                },
+                alias_datom("alias_a", ref_box("string")),
+            ],
+        )
+        .unwrap();
+        db.transact(
+            &mut co,
+            None,
+            vec![assert_d_on(E2, A, Value::string("now string".into()))],
+        )
+        .unwrap();
+        let err = db
+            .transact(&mut co, None, vec![assert_d_on(E1, A, Value::int(7))])
+            .unwrap_err();
+        assert_eq!(err, violation(E1, A, ConstraintKind::Type));
+    }
+
+    #[test]
+    fn aliases_work_across_all_type_holding_attrs() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        seed_alias_vocab(&mut db, &mut co);
+        db.transact(
+            &mut co,
+            None,
+            vec![
+                assert_d_on(alias_attr_id(), DB_ATTR_TYPE, ref_box("db.type")),
+                assert_d_on(named_id("ui.view.of"), DB_ATTR_TYPE, ref_box("db.type")),
+                assert_d_on(named_id("db.create.type"), DB_ATTR_TYPE, ref_box("db.type")),
+            ],
+        )
+        .unwrap();
+        define_alias(&mut db, &mut co, "alias_a", ref_box("int"));
+
+        // db.attr.type: an alias declaration enforces the target on writes
+        db.transact(
+            &mut co,
+            None,
+            vec![assert_d_on(A, DB_ATTR_TYPE, ref_box("alias_a"))],
+        )
+        .unwrap();
+        db.transact(&mut co, None, vec![assert_d_on(E1, A, Value::int(1))])
+            .unwrap();
+        let err = db
+            .transact(
+                &mut co,
+                None,
+                vec![assert_d_on(E2, A, Value::string("x".into()))],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(E2, A, ConstraintKind::Type));
+
+        // db.shape: a schema ref's shape item resolves the alias
+        let thing = named_id("thing");
+        let shape_attr = named_id("db.shape");
+        db.transact(
+            &mut co,
+            None,
+            vec![assert_d_on(
+                thing,
+                shape_attr,
+                Value::list(vec![ref_box("alias_a")]),
+            )],
+        )
+        .unwrap();
+        db.transact(
+            &mut co,
+            None,
+            vec![assert_d_on(PLAIN, DB_ATTR_TYPE, ref_box("thing"))],
+        )
+        .unwrap();
+        db.transact(
+            &mut co,
+            None,
+            vec![assert_d_on(
+                E1,
+                PLAIN,
+                Value::box_(thing, vec![Value::int(3)]),
+            )],
+        )
+        .unwrap();
+        let err = db
+            .transact(
+                &mut co,
+                None,
+                vec![assert_d_on(
+                    E2,
+                    PLAIN,
+                    Value::box_(thing, vec![Value::string("bad".into())]),
+                )],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(E2, PLAIN, ConstraintKind::Type));
+
+        // ui.view.of / db.create.type: alias ref boxes conform to db.type()
+        db.transact(
+            &mut co,
+            None,
+            vec![
+                assert_d_on(E1, named_id("ui.view.of"), ref_box("alias_a")),
+                assert_d_on(E1, named_id("db.create.type"), ref_box("alias_a")),
+            ],
+        )
+        .unwrap();
+        let ghost = ref_box("ghost");
+        let err = db
+            .transact(
+                &mut co,
+                None,
+                vec![assert_d_on(E2, named_id("ui.view.of"), ghost.clone())],
+            )
+            .unwrap_err();
+        assert_eq!(
+            err,
+            violation(E2, named_id("ui.view.of"), ConstraintKind::Type)
+        );
+        let err = db
+            .transact(
+                &mut co,
+                None,
+                vec![assert_d_on(E2, named_id("db.create.type"), ghost)],
+            )
+            .unwrap_err();
+        assert_eq!(
+            err,
+            violation(E2, named_id("db.create.type"), ConstraintKind::Type)
+        );
+    }
+
+    #[test]
+    fn alias_cycles_and_malformed_definitions_fail_closed() {
+        let mut db = Db::new();
+        let mut co = db.checkout();
+        seed_alias_vocab(&mut db, &mut co);
+        db.transact(
+            &mut co,
+            None,
+            vec![assert_d_on(
+                alias_attr_id(),
+                DB_ATTR_TYPE,
+                ref_box("db.type"),
+            )],
+        )
+        .unwrap();
+
+        // direct cycle: a -> a()
+        define_alias(&mut db, &mut co, "alias_a", ref_box("alias_a"));
+        db.transact(
+            &mut co,
+            None,
+            vec![assert_d_on(A, DB_ATTR_TYPE, ref_box("alias_a"))],
+        )
+        .unwrap();
+        let err = db
+            .transact(&mut co, None, vec![assert_d_on(E1, A, Value::int(1))])
+            .unwrap_err();
+        assert_eq!(err, violation(E1, A, ConstraintKind::Type));
+
+        // indirect cycle through a union still satisfies a non-cyclic arm
+        define_alias(
+            &mut db,
+            &mut co,
+            "alias_b",
+            box_expr("union", vec![ref_box("alias_c"), ref_box("int")]),
+        );
+        define_alias(&mut db, &mut co, "alias_c", ref_box("alias_b"));
+        db.transact(
+            &mut co,
+            None,
+            vec![assert_d_on(PLAIN, DB_ATTR_TYPE, ref_box("alias_b"))],
+        )
+        .unwrap();
+        db.transact(&mut co, None, vec![assert_d_on(E1, PLAIN, Value::int(2))])
+            .unwrap();
+        let err = db
+            .transact(
+                &mut co,
+                None,
+                vec![assert_d_on(E2, PLAIN, Value::string("no".into()))],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(E2, PLAIN, ConstraintKind::Type));
+
+        // a bare two-alias cycle fails closed: both entities are db.type
+        // members before either target names the other
+        db.transact(
+            &mut co,
+            None,
+            vec![
+                assert_d_on(
+                    named_id("alias_e"),
+                    crate::idents::DB_SCHEMA,
+                    ref_box("db.type"),
+                ),
+                assert_d_on(
+                    named_id("alias_f"),
+                    crate::idents::DB_SCHEMA,
+                    ref_box("db.type"),
+                ),
+            ],
+        )
+        .unwrap();
+        define_alias(&mut db, &mut co, "alias_e", ref_box("alias_f"));
+        define_alias(&mut db, &mut co, "alias_f", ref_box("alias_e"));
+        db.transact(
+            &mut co,
+            None,
+            vec![assert_d_on(BWORK, DB_ATTR_TYPE, ref_box("alias_e"))],
+        )
+        .unwrap();
+        let err = db
+            .transact(&mut co, None, vec![assert_d_on(E1, BWORK, Value::int(1))])
+            .unwrap_err();
+        assert_eq!(err, violation(E1, BWORK, ConstraintKind::Type));
+
+        // multiple alias targets are malformed and fail closed
+        define_alias(&mut db, &mut co, "alias_m", ref_box("int"));
+        db.transact(
+            &mut co,
+            None,
+            vec![alias_datom("alias_m", ref_box("string"))],
+        )
+        .unwrap();
+        let extra_m = uuid::uuid!("00000000-0000-0000-0000-00000000a0f8");
+        db.transact(
+            &mut co,
+            None,
+            vec![assert_d_on(extra_m, DB_ATTR_TYPE, ref_box("alias_m"))],
+        )
+        .unwrap();
+        let err = db
+            .transact(&mut co, None, vec![assert_d_on(E1, extra_m, Value::int(1))])
+            .unwrap_err();
+        assert_eq!(err, violation(E1, extra_m, ConstraintKind::Type));
+
+        // alias ref with arguments is malformed
+        define_alias(&mut db, &mut co, "alias_g", ref_box("int"));
+        db.transact(
+            &mut co,
+            None,
+            vec![assert_d_on(
+                BOOT,
+                DB_ATTR_TYPE,
+                box_expr("alias_g", vec![ref_box("int")]),
+            )],
+        )
+        .unwrap();
+        let err = db
+            .transact(&mut co, None, vec![assert_d_on(E1, BOOT, Value::int(1))])
+            .unwrap_err();
+        assert_eq!(err, violation(E1, BOOT, ConstraintKind::Type));
+
+        // malformed constructor arity inside a target fails conformance
+        define_alias(&mut db, &mut co, "alias_bad", box_expr("list.of", vec![]));
+        let extra = uuid::uuid!("00000000-0000-0000-0000-00000000a0f9");
+        db.transact(
+            &mut co,
+            None,
+            vec![assert_d_on(extra, DB_ATTR_TYPE, ref_box("alias_bad"))],
+        )
+        .unwrap();
+        let err = db
+            .transact(
+                &mut co,
+                None,
+                vec![assert_d_on(E1, extra, Value::list(vec![Value::int(1)]))],
+            )
+            .unwrap_err();
+        assert_eq!(err, violation(E1, extra, ConstraintKind::Type));
+
+        // malformed non-box target: in a fresh store without the alias attr
+        // type declaration the write lands, and the walker still fails closed
+        let mut db2 = Db::new();
+        let mut co2 = db2.checkout();
+        seed_alias_vocab(&mut db2, &mut co2);
+        define_alias(&mut db2, &mut co2, "alias_nonmember", Value::int(5));
+        db2.transact(
+            &mut co2,
+            None,
+            vec![assert_d_on(A, DB_ATTR_TYPE, ref_box("alias_nonmember"))],
+        )
+        .unwrap();
+        let err = db2
+            .transact(&mut co2, None, vec![assert_d_on(E1, A, Value::int(1))])
+            .unwrap_err();
+        assert_eq!(err, violation(E1, A, ConstraintKind::Type));
     }
 
     #[test]

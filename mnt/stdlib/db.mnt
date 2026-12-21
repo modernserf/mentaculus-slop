@@ -7553,3 +7553,144 @@ db.type(
         test.fail(type.check(db.type(), "not a type"))
     end
 )
+
+// Refs: database.md § Types; adr/0003-type-expressions.md (ADR-0003); adr/0298-named-type-aliases.md (ADR-0298)
+db.type.alias(
+    db.id("7a14e02a-eb65-4d51-9ec2-cca8e4b9b2ec")
+    db.doc([
+        text.para([
+            "Named type alias target: an entity carrying one "
+            text.code("db.type.alias(target)")
+            " datom is an alias -- a zero-item ref "
+            text.code("name()")
+            " in type position resolves transparently to "
+            text.code("target")
+            " (transitively through chains) before grammar matching. The alias entity declares "
+            text.link(db.schema())
+            " membership in "
+            text.link(db.type())
+            " so the ref passes the usage gate; refs take no arguments (aliases are non-parameterized), targets read from the current basis, and cycles fail the check rather than looping (the validator rejects cyclic and malformed definitions)."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(db.type())
+    db.constraint(db.constraint.one())
+
+    // lint:allow splat-idiom
+    test()::
+        // compound target and a chain b -> a
+        uuid.now(a)
+        uuid.now(b)
+        box(ref_a, a, [])
+        box(ref_b, b, [])
+        db.transact(
+            _
+            [
+                [a, db.schema(), db.type()]
+                [b, db.schema(), db.type()]
+                [a, db.type.alias(), list.of(union(string(), int()))]
+                [b, db.type.alias(), ref_a]
+            ]
+        )
+        test.ok(type.check(ref_b, [1, "s"]))
+        test.fail(type.check(ref_b, [1, 1.5]))
+        test.fail(type.check(ref_b, {1}))
+        // the alias ref itself is a db.type member (membership, not target)
+        test.ok(type.check(db.type(), ref_a))
+
+        // all type-holding attrs: db.attr.type declares an alias; writes
+        // dereference it, and a nonconforming write throws the type
+        // constraint naming db.attr.type()
+        uuid.now(attr)
+        uuid.now(e)
+        db.transact(_, [[attr, db.attr.type(), ref_a]])
+        db.transact(_, [[e, attr, [1, "s"]]])
+        catch(
+            db.error.constraint(ce, ca, ck)::
+                test.eq(e, ce)
+                test.eq(attr, ca)
+                test.eq(db.attr.type(), ck)
+            end
+            [db.transact(_, [[e, attr, 1.5]])]
+        )
+
+        // db.shape: a schema ref's shape item resolves the alias
+        uuid.now(thing)
+        uuid.now(attr2)
+        uuid.now(subject2)
+        box(v_ok, thing, [[3]])
+        box(v_bad, thing, [[1.5]])
+        db.transact(
+            _
+            [
+                [thing, db.schema(), db.type()]
+                [thing, db.shape(), [ref_a]]
+                [attr2, db.attr.type(), thing]
+                [subject2, attr2, v_ok]
+            ]
+        )
+        catch(
+            db.error.constraint(ce2, _ca2, ck2)::
+                test.eq(subject2, ce2)
+                test.eq(db.attr.type(), ck2)
+            end
+            [db.transact(_, [[subject2, attr2, v_bad]])]
+        )
+
+        // ui.view.of and db.create.type accept the alias ref as a db.type
+        // expression value
+        uuid.now(view_holder)
+        uuid.now(create_holder)
+        db.transact(
+            _
+            [[view_holder, ui.view.of(), ref_a], [create_holder, db.create.type(), ref_a]]
+        )
+        test.ok(db.datom(view_holder, ui.view.of(), ref_a))
+        test.ok(db.datom(create_holder, db.create.type(), ref_a))
+
+        // malformed: an alias ref with args fails; a malformed target fails
+        uuid.now(ga)
+        uuid.now(mb)
+        box(gref, ga, [])
+        box(garg, ga, [1])
+        box(mref, mb, [])
+        db.transact(
+            _
+            [
+                [ga, db.schema(), db.type()]
+                [ga, db.type.alias(), int()]
+                [mb, db.schema(), db.type()]
+                [mb, db.type.alias(), list.of()]
+            ]
+        )
+        test.ok(type.check(gref, 1))
+        test.fail(type.check(garg, 1))
+        test.fail(type.check(mref, [1]))
+
+        // cycles fail closed without hanging: direct and through union
+        uuid.now(c1)
+        uuid.now(c2)
+        uuid.now(c3)
+        uuid.now(c4)
+        box(c1ref, c1, [])
+        box(c2ref, c2, [])
+        box(c3ref, c3, [])
+        box(c4ref, c4, [])
+        db.transact(
+            _
+            [
+                [c1, db.schema(), db.type()]
+                [c2, db.schema(), db.type()]
+                [c1, db.type.alias(), c2ref]
+                [c2, db.type.alias(), c1ref]
+                [c3, db.schema(), db.type()]
+                [c4, db.schema(), db.type()]
+                [c3, db.type.alias(), union(c4ref, int())]
+                [c4, db.type.alias(), c3ref]
+            ]
+        )
+        test.fail(type.check(c1ref, 1))
+        test.ok(type.check(c3ref, 2))
+        test.fail(type.check(c3ref, "no"))
+    end
+)

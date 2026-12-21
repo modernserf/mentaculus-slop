@@ -6995,38 +6995,18 @@ type.check(
         text.para([
             "Expressions are read as data: the walker never binds a slot of the expression, so an unresolved slot in type position matches any item -- the wildcard reading of a type variable (type-level unification is the static pass's business). A ground non-box expression is no type expression at all and fails. A malformed constructor arity fails by missing its case and falling through to the schema-ref case, which fails the membership walk."
         ])
+        text.para([
+            "Named aliases dereference before grammar matching: a head entity carrying "
+            text.code("db.type.alias(target)")
+            " resolves transparently to its target expression, transitively through chains ("
+            text.code("type.check.walk")
+            " carries a visited set so a cycle fails rather than looping; alias refs take zero arguments, and a malformed or multiple target fails)."
+        ])
     ])
     db.schema(predicate())
 
     [expr, v]::
-        try
-            box(expr)
-        then
-            box(expr, head, parts)
-            type.check.expr(head, parts, v)
-        or
-            int(expr)
-        then
-            fail()
-        or
-            float(expr)
-        then
-            fail()
-        or
-            string(expr)
-        then
-            fail()
-        or
-            bytes(expr)
-        then
-            fail()
-        or
-            map(expr)
-        then
-            fail()
-        else
-            ok()
-        end
+        type.check.walk({}, expr, v)
     end
 
     test()::
@@ -7118,7 +7098,7 @@ type.check.expr(
         ])
     ])
 
-    [value(), _, v]::
+    [_seen, value(), _, v]::
         try
             box(v)
         then
@@ -7148,59 +7128,59 @@ type.check.expr(
         end
     end
 
-    [int(), _, v]::
+    [_seen, int(), _, v]::
         int(v)
     end
 
-    [float(), _, v]::
+    [_seen, float(), _, v]::
         float(v)
     end
 
-    [string(), _, v]::
+    [_seen, string(), _, v]::
         string(v)
     end
 
-    [bytes(), _, v]::
+    [_seen, bytes(), _, v]::
         bytes(v)
     end
 
-    [box(), _, v]::
+    [_seen, box(), _, v]::
         box(v)
     end
 
-    [map(), _, v]::
+    [_seen, map(), _, v]::
         map(v)
     end
 
-    [predicate(), _, v]::
+    [_seen, predicate(), _, v]::
         predicate(v)
     end
 
     // the type of a type expression: membership is the whole check — the
     // instances are the expression values themselves (entity refs and
     // constructor boxes), so no shape step (ADR-0294)
-    [db.type(), _, v]::
+    [_seen, db.type(), _, v]::
         try box(v, vid, _) then type.check.reaches(vid, db.type()) else fail() end
     end
 
-    [list(), parts, v]::
-        type.check.list(parts, v)
+    [seen, list(), parts, v]::
+        type.check.list(seen, parts, v)
     end
 
-    [list.of(), parts, v]::
-        type.check.list_of(parts, v)
+    [seen, list.of(), parts, v]::
+        type.check.list_of(seen, parts, v)
     end
 
-    [map.of(), parts, v]::
-        type.check.map_of(parts, v)
+    [seen, map.of(), parts, v]::
+        type.check.map_of(seen, parts, v)
     end
 
-    [union(), parts, v]::
-        type.check.union(parts, v)
+    [seen, union(), parts, v]::
+        type.check.union(seen, parts, v)
     end
 
-    [head, _, v]::
-        type.check.schema(head, v)
+    [seen, head, _, v]::
+        type.check.schema(seen, head, v)
     end
 )
 
@@ -7213,7 +7193,7 @@ type.check.items(
         ])
     ])
 
-    [items, types]::
+    [seen, items, types]::
         try
             items = []
         then
@@ -7221,8 +7201,8 @@ type.check.items(
         else
             list.cons(items, x, rest_i)
             list.cons(types, t, rest_t)
-            type.check(t, x)
-            type.check.items(rest_i, rest_t)
+            type.check.walk(seen, t, x)
+            type.check.items(seen, rest_i, rest_t)
         end
     end
 )
@@ -7241,7 +7221,7 @@ type.check.list(
     ])
 
     // lint:allow splat-idiom
-    [parts, v]::
+    [seen, parts, v]::
         try
             parts = []
         then
@@ -7254,7 +7234,7 @@ type.check.list(
             box(v, vid, vitems)
             vid = list()
             list.length(n, vitems)
-            type.check.items(vitems, parts)
+            type.check.items(seen, vitems, parts)
         end
     end
 )
@@ -7271,12 +7251,12 @@ type.check.list_of(
     ])
 
     // lint:allow splat-idiom
-    [parts, v]::
+    [seen, parts, v]::
         parts = [t]
         box(v)
         box(v, vid, vitems)
         vid = list()
-        hits = [1 for list.member(el, vitems), type.check(t, el)]
+        hits = [1 for list.member(el, vitems), type.check.walk(seen, t, el)]
         list.length(nh, hits)
         list.length(nv, vitems)
         nh = nv
@@ -7295,10 +7275,16 @@ type.check.map_of(
     ])
 
     // lint:allow splat-idiom
-    [parts, v]::
+    [seen, parts, v]::
         parts = [kt, vt]
         map(v)
-        hits = [1 for map.item(k, val, v), type.check(kt, k), type.check(vt, val)]
+        hits = [
+            1
+            for
+                map.item(k, val, v)
+                type.check.walk(seen, kt, k)
+                type.check.walk(seen, vt, val)
+        ]
         all = [1 for map.item(_k, _val, v)]
         list.length(nh, hits)
         list.length(na, all)
@@ -7380,7 +7366,7 @@ type.check.schema(
         ])
     ])
 
-    [head, v]::
+    [seen, head, v]::
         try
             box(v)
         then
@@ -7405,7 +7391,7 @@ type.check.schema(
                 list.length(ns, sh)
                 list.length(nv, vitems)
                 ns = nv
-                type.check.items(vitems, sh)
+                type.check.items(seen, vitems, sh)
             end
         else
             fail()
@@ -7425,9 +7411,77 @@ type.check.union(
     ])
 
     // lint:allow splat-idiom
-    [parts, v]::
-        hits = [1 for list.member(p, parts), type.check(p, v)]
+    [seen, parts, v]::
+        hits = [1 for list.member(p, parts), type.check.walk(seen, p, v)]
         @list.length(hits) > 0
+    end
+)
+
+// Refs: database.md § Types; adr/0034-receiver-heads.md (ADR-0034); adr/0298-named-type-aliases.md (ADR-0298)
+type.check.walk(
+    db.id("01a24c23-38fc-7f8e-9e6c-5c5b8a7d2f11")
+    db.doc([
+        text.para([
+            "The guarded expression walk behind "
+            text.code("type.check(expr, v)")
+            ": named aliases dereference before grammar matching -- a head entity carrying exactly one "
+            text.code("db.type.alias")
+            " target resolves to that target (zero args only; transitive chains cycle-fail through the seen set), and every other box dispatches the closed grammar through "
+            text.code("type.check.expr")
+            ". Non-box primitive expressions fail (unresolved slots match anything); the seen map is threaded through every recursive constructor check."
+        ])
+    ])
+    db.schema(predicate())
+
+    // lint:allow splat-idiom
+    [seen, expr, v]::
+        try
+            box(expr, head, parts)
+        then
+            list.collect(alias_targets, [t]:: db.datom(db.type.alias(head, t)) end)
+            list.length(alias_count, alias_targets)
+            try
+                alias_count = 0
+            then
+                type.check.expr(seen, head, parts, v)
+            or
+                alias_count = 1
+            then
+                list.first(target, alias_targets)
+                parts = []
+                try
+                    map.member(head, seen)
+                then
+                    fail()
+                else
+                    type.check.walk(@map.put(seen, head, ok()), target, v)
+                end
+            else
+                fail()
+            end
+        or
+            int(expr)
+        then
+            fail()
+        or
+            float(expr)
+        then
+            fail()
+        or
+            string(expr)
+        then
+            fail()
+        or
+            bytes(expr)
+        then
+            fail()
+        or
+            map(expr)
+        then
+            fail()
+        else
+            ok()
+        end
     end
 )
 
