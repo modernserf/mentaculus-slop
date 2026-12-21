@@ -388,7 +388,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#c67190eecdcd — Navigation history view and general undo](backlog/c67190eecdcd-history-view-and-undo.md) — history view and per-row undo landed (ADR-0205/0206/0207); navigation remainders only
 - [#17407c76748d — Sequenced sound playback: mixing, multitrack, tuned samples, arrangement](backlog/17407c76748d-sequenced-sound.md)
 - [#6baaa294f0e3 — Filter-pattern `db_query` extension](backlog/6baaa294f0e3-filter-pattern-query.md)
-- [#85dab90987ce — AVET backfill and purge seam in `Checkout::apply`](backlog/85dab90987ce-avet-backfill-purge.md)
 - [#451b93c51f44 — Namespace migration: glossary backfill, `db.namespace` attrs, enforcement](backlog/451b93c51f44-namespace-migration.md)
 - [#8b169fa73ac7 — Vocabulary placement sweep](backlog/8b169fa73ac7-vocabulary-placement-sweep.md)
 - [#2c60792efa1b — Branch and commit language surface](backlog/2c60792efa1b-branch-commit-surface.md)
@@ -402,7 +401,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#611137e47346 — Runtime fixtures: the table view and the route corpus](backlog/611137e47346-runtime-fixture-remainders.md)
 - [#57f61046668f — Go-to-definition tier 2: session-backed resolution, references, rename](backlog/57f61046668f-goto-definition-tier2.md)
 - [#9a46bfeacfcd — Enforce declared `db.attr.type` on writes](backlog/9a46bfeacfcd-db-attr-type-enforcement.md)
-- [#9b0f26e54fbf — `demo.morph.close` selection decline for sub-board parents](backlog/9b0f26e54fbf-sub-board-close-selection.md)
 - [#15d60e2faf4a — Board export delivery: file write, export command, clipboard, download](backlog/15d60e2faf4a-board-export-delivery.md)
 - [#0fa024f55ef2 — Doc link resolver and affordance cues: external targets, hover, cursor, and accept feedback](backlog/0fa024f55ef2-doc-link-affordances.md)
 - [#bd45163454d5 — In-view undo conflict resolution and dangling-reference hints](backlog/bd45163454d5-undo-resolution-surface.md)

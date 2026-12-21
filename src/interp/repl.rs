@@ -536,6 +536,7 @@ mod tests {
             "[color.background(), db.index(), db.index.avet()]])\n",
             "\n",
             "db.datom(e, color.background(), 1)\n",
+            "\n",
             "db.datom(e, color.background(), v)\n",
             ";\n;\n",
             "db.transact(_, [[magenta(), db.ident(), \"magenta\"], [magenta(), color.background(), 2]])\n",
@@ -592,15 +593,16 @@ mod tests {
             // entry 11: AVET + unique declared on color.background in one tx
             "ok()\n ? ",
             "> ",
-            // entry 12: the documented AVET non-retro-indexing gap (#55):
-            // sky's pre-declaration 1 is invisible to the (attr, value) shape
-            "fail()\n> ",
+            // entry 12: ADR-0039 backfills AVET on declaration, so sky's
+            // pre-declaration 1 is visible to the (attr, value) shape
+            "e = sky()\n ? ",
+            "> ",
             // entry 13: attr-only still sees both rows
             "e = sky()\nv = 1\n ? ",
             "e = sea()\nv = 2\n ? ",
             "fail()\n> ",
-            // entry 14: the unique-constraint throw — the lookup backstop
-            // (AVET ∪ scan) sees sea's pre-declaration 2
+            // entry 14: the unique-constraint throw — the retro-indexed AVET
+            // sees sea's pre-declaration 2
             "Error: constraint violation: db.constraint.unique() on color.background()\n> ",
             // entry 15, with the recorded deviation above: succeeds, so the
             // handler never runs and the pattern's vars stay unbound

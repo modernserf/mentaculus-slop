@@ -7445,7 +7445,7 @@ span.b(
     }
 
     #[test]
-    fn avet_gating_and_the_non_retro_indexing_gap() {
+    fn avet_gating_and_retro_indexing() {
         let runs = run_entries(&[
             "db.transact(_, [[thing.one(), attr.u(), 1], [thing.two(), attr.u(), 2]])",
             // (attr, value) before declaration: AEVT range + value filter
@@ -7453,8 +7453,8 @@ span.b(
             // declare AVET (metadata datoms take effect before data datoms
             // within a tx — here there are none)
             "db.transact(_, [[attr.u(), db.index(), db.index.avet()]])",
-            // question #55, observed end-to-end: sky's-style pre-declaration
-            // value is invisible to the (attr, value) shape now
+            // ADR-0039: declaration backfills the pre-declaration datoms, so
+            // the (attr, value) shape now sees them through AVET
             "db.datom(e, attr.u(), 1)",
             // attr-only still sees both rows (AEVT is unconditional)
             "l = [v for db.datom(e, attr.u(), v)]",
@@ -7463,9 +7463,10 @@ span.b(
             "db.datom(e, attr.v(), 9)",
         ]);
         assert_eq!(runs[1].len(), 1, "pre-declaration: visible via AEVT filter");
-        assert!(
-            runs[3].is_empty(),
-            "#55: AVET holds only post-declaration datoms"
+        assert_eq!(
+            runs[3].len(),
+            1,
+            "ADR-0039: declaration backfilled the pre-declaration datom into AVET"
         );
         let mut l = list_binding(runs[4][0].as_ref().unwrap(), "l");
         l.sort();
@@ -7478,13 +7479,14 @@ span.b(
     }
 
     #[test]
-    fn unique_constraint_throw_including_the_pre_declaration_backstop() {
+    fn unique_constraint_throw_with_retro_indexed_lookup() {
         let runs = run_entries(&[
             "db.transact(_, [[thing.holder(), attr.un(), 7]])",
             // declare unique: the declaration-time state has holder@7
             "db.transact(_, [[attr.un(), db.constraint(), db.constraint.unique()]])",
-            // a NEW entity claiming 7: rejected via the lookup backstop
-            // (AVET ∪ scan), so the pre-declaration holder is still seen
+            // a NEW entity claiming 7: rejected via AVET, which the
+            // declaration backfilled (ADR-0039), so the pre-declaration
+            // holder is still seen
             "db.transact(_, [[other.claimant(), attr.un(), 7]])",
             // and the rejection is the standard error value, catchable as data
             "catch(db.error.constraint(en, at, c):: log(c) end, [db.transact(_, [[other.claimant(), attr.un(), 7]])])",

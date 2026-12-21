@@ -7078,7 +7078,9 @@ ui.morph.close_batch(
             text.code("ui.morph.close_batch(batch, morph)")
             " binds batch to the retraction of every datom on the morph (its five required attrs and all extra data; db.id is not a datom) plus, when the morph is the presenting screen's selection, the "
             text.link(ui.screen.selected())
-            " retraction. The shape "
+            " retraction. The presenting screen resolves through the outward walk "
+            text.link(ui.morph.presenting())
+            " (first-found, ADR-0133/ADR-0202), so a sub-board-parented morph's close still reaches the screen through its embed chain; a morph on no presented plane closes without touching selection. The shape "
             text.code("demo.morph.close")
             " established, standardized for "
             text.link(ui.picker.run())
@@ -7090,7 +7092,7 @@ ui.morph.close_batch(
     [batch, morph]::
         kills = [[db.op.retract(), morph, A, V] for db.datom(morph, A, V)]
         try
-            ui.screen.of(s, morph)
+            list.first([s, _off], [[s, off] for ui.morph.presenting(s, off, morph, [])])
         then
             try
                 db.datom(ui.screen.selected(s, morph))

@@ -289,8 +289,8 @@ enum DatomPlan {
     /// complete).
     EavtRange,
     /// (·,a,v) with the attr AVET-declared: exact (a,v) in AVET, entity
-    /// ascending. AVET holds datoms only from the declaration on — the
-    /// documented non-retro-indexing gap (database.md open question #55).
+    /// ascending. AVET retro-indexes on declaration (ADR-0039), so the
+    /// shape is complete over the attr's live datoms.
     Avet,
     /// (·,a,v) without AVET: AEVT range on a + value filter.
     AevtFilter,
@@ -339,7 +339,9 @@ impl Checkout {
     /// `db.index`/`db.constraint` datoms are folded on top of the current
     /// metadata *before* any data datom is applied (post-tx snapshot), so a
     /// transaction that declares `db.index.avet` on an attr and first uses
-    /// it lands its data in AVET from that tx on.
+    /// it lands its data in AVET from that tx on. The same apply detects
+    /// each touched attr's pre/post AVET-declaration transition and
+    /// backfills on entry or purges on exit (ADR-0039).
     pub fn apply(&mut self, batch: &[Datom]) {
         assert!(
             batch.windows(2).all(|w| w[0] <= w[1]),
@@ -350,6 +352,27 @@ impl Checkout {
     }
 
     fn apply_with(&mut self, batch: &[Datom], meta: &MetaSnapshot) {
+        // ADR-0039: AVET membership is a pointwise function of the post-tx
+        // basis. Detect metadata transitions per touched attr before any
+        // data datom applies: entering AVET backfills the attr's pre-tx
+        // live datoms from AEVT; leaving purges its AVET entries.
+        let touched_attrs: BTreeSet<uuid::Uuid> = batch
+            .iter()
+            .filter(|d| {
+                d.attribute == crate::idents::DB_INDEX
+                    || d.attribute == crate::idents::DB_CONSTRAINT
+            })
+            .map(|d| d.entity)
+            .collect();
+        for attr in touched_attrs {
+            let pre = self.attr_meta(attr).avet;
+            let post = meta.get(&attr).copied().unwrap_or_default().avet;
+            if !pre && post {
+                self.avet_backfill(attr);
+            } else if pre && !post {
+                self.avet_purge(attr);
+            }
+        }
         for d in batch {
             match d.op {
                 Op::Assert => {
@@ -378,6 +401,44 @@ impl Checkout {
                     remove_all(&mut self.vaet, VaetEntry(lo), VaetEntry(hi));
                 }
             }
+        }
+    }
+
+    /// Copy every pre-tx live datom on `attr` from AEVT into AVET.
+    fn avet_backfill(&mut self, attr: uuid::Uuid) {
+        let lo = AevtEntry(probe(
+            uuid::Uuid::nil(),
+            attr,
+            least_value(),
+            uuid::Uuid::nil(),
+        ));
+        let entries: Vec<Datom> = self
+            .aevt
+            .range(lo..)
+            .take_while(|e| e.0.attribute == attr)
+            .map(|e| e.0.clone())
+            .collect();
+        for d in entries {
+            self.avet.insert(AvetEntry(d));
+        }
+    }
+
+    /// Drop every AVET entry for `attr`.
+    fn avet_purge(&mut self, attr: uuid::Uuid) {
+        let lo = AvetEntry(probe(
+            uuid::Uuid::nil(),
+            attr,
+            least_value(),
+            uuid::Uuid::nil(),
+        ));
+        let victims: Vec<AvetEntry> = self
+            .avet
+            .range(lo..)
+            .take_while(|e| e.0.attribute == attr)
+            .cloned()
+            .collect();
+        for e in victims {
+            self.avet.remove(&e);
         }
     }
 
@@ -539,21 +600,15 @@ impl Checkout {
             }
         }
         for (attribute, value) in &pairs {
-            // pre-tx claimants of (attr, value): the AVET projection,
-            // unioned with a scan. AVET is maintained only from the attr's
-            // declaration on — no retro-indexing — so values asserted
-            // before the unique constraint (or the index) was declared must
-            // still be seen, or the declaration would silently open a
-            // bypass. (Unique implies AVET membership for later writes; the
-            // scan is the completeness backstop.)
-            let mut post: BTreeSet<uuid::Uuid> =
-                self.avet_entities(*attribute, value).into_iter().collect();
-            post.extend(
-                self.eavt
-                    .iter()
-                    .filter(|d| d.0.attribute == *attribute && d.0.value == *value)
-                    .map(|d| d.0.entity),
-            );
+            // pre-tx claimants of (attr, value), through the planned
+            // lookup. An already-AVET attr answers from AVET (complete by
+            // ADR-0039's retro-indexing invariant); a declaration landing in
+            // this same tx still has pre-tx metadata, so it plans AEVT+filter
+            // and sees the pre-declaration holders.
+            let mut post: BTreeSet<uuid::Uuid> = self
+                .datoms(None, Some(*attribute), Some(value))
+                .map(|d| d.entity)
+                .collect();
             // …then the tx's own datoms for this (attr, value) fold on top
             // in log order: same-shape retracts free their entity, same-tx
             // claims count.
@@ -688,23 +743,6 @@ impl Checkout {
             }
         }
         vals
-    }
-
-    /// Pre-tx entities asserting `(attr, value)`, via the AVET projection.
-    fn avet_entities(&self, attribute: uuid::Uuid, value: &Value) -> Vec<uuid::Uuid> {
-        let lo = AvetEntry(probe(
-            uuid::Uuid::nil(),
-            attribute,
-            value.clone(),
-            uuid::Uuid::nil(),
-        ));
-        let hi = AvetEntry(probe(
-            uuid::Uuid::max(),
-            attribute,
-            value.clone(),
-            uuid::Uuid::max(),
-        ));
-        self.avet.range(lo..=hi).map(|e| e.0.entity).collect()
     }
 
     // reads
@@ -1756,7 +1794,8 @@ mod tests {
         for i in 0..40 {
             let batch: Vec<Datom> = if i == 20 {
                 // mid-stream declaration: AVET membership on BWORK begins
-                // with this tx — earlier BWORK datoms must stay out of AVET
+                // with this tx, and ADR-0039 backfills the earlier BWORK
+                // datoms into AVET
                 let r = vec![declare_index(BWORK, crate::idents::DB_INDEX_AVET)];
                 r
             } else {
@@ -1816,8 +1855,9 @@ mod tests {
 
         // all four checkout projections agree with an independent fold of
         // the log: per-tx batches in TEAV order, post-tx metadata snapshot
-        // per batch, asserts inserted under that batch's policy, retracts
-        // removing every matching entry
+        // per batch, AVET backfilled/purged on metadata transitions, asserts
+        // inserted under that batch's policy, retracts removing every
+        // matching entry
         let oracle = fold_log_oracle(db.datoms());
         assert_eq!(checkout_tuples(&co), oracle);
         // and per-transaction replay reproduces the incremental checkout
@@ -1856,10 +1896,11 @@ mod tests {
 
     /// An independent re-derivation of the four projections from the log:
     /// group datoms by tx (contiguous in TEAV order), snapshot the tx's
-    /// final index/constraint metadata, then fold the batch — asserts
-    /// inserted under that tx's policy, retracts removing every matching
-    /// entry regardless of asserting tx. Written against plain tuples so a
-    /// drift between `Checkout` and the log's truth cannot hide.
+    /// final index/constraint metadata, backfill/purge AVET on declaration
+    /// transitions (ADR-0039), then fold the batch — asserts inserted under
+    /// that tx's policy, retracts removing every matching entry regardless
+    /// of asserting tx. Written against plain tuples so a drift between
+    /// `Checkout` and the log's truth cannot hide.
     fn fold_log_oracle<'a>(
         datoms: impl Iterator<Item = &'a Datom>,
     ) -> (EavtAevtTuples, EavtAevtTuples, AvetTuples, VaetTuples) {
@@ -1882,6 +1923,21 @@ mod tests {
             constraint_decls: &mut BTreeSet<(uuid::Uuid, Value)>,
         ) {
             use crate::idents::{DB_CONSTRAINT, DB_CONSTRAINT_UNIQUE, DB_INDEX, DB_INDEX_AVET};
+            let metadata_attrs: BTreeSet<uuid::Uuid> = batch
+                .iter()
+                .filter(|d| d.attribute == DB_INDEX || d.attribute == DB_CONSTRAINT)
+                .map(|d| d.entity)
+                .collect();
+            let pre: BTreeMap<uuid::Uuid, bool> = metadata_attrs
+                .iter()
+                .map(|a| {
+                    (
+                        *a,
+                        index_decls.contains(&(*a, ref_value(DB_INDEX_AVET)))
+                            || constraint_decls.contains(&(*a, ref_value(DB_CONSTRAINT_UNIQUE))),
+                    )
+                })
+                .collect();
             // post-tx metadata snapshot: the tx's own metadata datoms fold
             // on top of the running declarations before any data datom
             for d in batch {
@@ -1905,6 +1961,20 @@ mod tests {
                 index_decls.contains(&(a, ref_value(DB_INDEX_AVET)))
                     || constraint_decls.contains(&(a, ref_value(DB_CONSTRAINT_UNIQUE)))
             };
+            // ADR-0039: backfill on false->true, purge on true->false.
+            for (a, was) in &pre {
+                let now = avet_on(*a);
+                if !*was && now {
+                    let backfill: Vec<_> = aevt
+                        .iter()
+                        .filter(|(aa, _, _, _)| *aa == *a)
+                        .map(|(aa, e, v, tx)| (*aa, v.clone(), *e, *tx))
+                        .collect();
+                    avet.extend(backfill);
+                } else if *was && !now {
+                    avet.retain(|(aa, _, _, _)| *aa != *a);
+                }
+            }
             for d in batch {
                 match d.op {
                     Op::Assert => {
@@ -2002,8 +2072,8 @@ mod tests {
         )
         .unwrap();
         // tx4: drop the declaration and retract E1's data in the same tx;
-        // entries asserted while membership held stay in AVET (no rebuild),
-        // which replay must reproduce
+        // the exit transition purges the attr's AVET entries (including the
+        // backfilled ones), which replay must reproduce
         db.transact(
             &mut co,
             None,
@@ -2014,8 +2084,10 @@ mod tests {
             ],
         )
         .unwrap();
-
-        // the log is TEAV-ordered: per-tx batches are contiguous
+        assert!(!avet_has(&co, BOOT, &Value::int(1), E1));
+        assert!(!avet_has(&co, BOOT, &Value::int(2), E2));
+        assert!(!avet_has(&co, BOOT, &Value::int(3), E2));
+        assert!(!avet_has(&co, BOOT, &Value::int(4), E2));
         let datoms: Vec<&Datom> = db.datoms().collect();
         assert!(datoms.windows(2).all(|w| w[0].tx <= w[1].tx));
         // full-log replay produces the identical checkout state
@@ -2268,9 +2340,10 @@ mod tests {
         let mut db = Db::new();
         let mut co = db.checkout();
         // value asserted while the attr is unconstrained: no AVET entry is
-        // created (AVET is not retro-indexed when the declaration lands)
+        // created yet (the attr is not declared)
         db.transact(&mut co, None, vec![assert_d_on(E1, UNIQ, Value::int(1))])
             .unwrap();
+        assert!(!avet_has(&co, UNIQ, &Value::int(1), E1));
         // declaring the constraint in a later tx must not open a bypass:
         // the collision with the pre-declaration value is still rejected
         let err = db
@@ -2286,7 +2359,8 @@ mod tests {
         assert_eq!(err, violation(E2, UNIQ, ConstraintKind::Unique));
         // atomicity: the collision wrote nothing
         assert!(co.attr_values(E2, UNIQ).is_empty());
-        // declaring without a colliding write commits
+        // declaring without a colliding write commits, and the declaration
+        // backfills the pre-declaration value into AVET (ADR-0039)
         db.transact(
             &mut co,
             None,
@@ -2296,6 +2370,7 @@ mod tests {
             )],
         )
         .unwrap();
+        assert!(avet_has(&co, UNIQ, &Value::int(1), E1));
         // the pre-declaration holder re-asserting its own value is not a
         // collision, and its value is still visible
         db.transact(&mut co, None, vec![assert_d_on(E1, UNIQ, Value::int(1))])
@@ -2870,9 +2945,8 @@ mod tests {
         let mut co = db.checkout();
         // metadata before any data datoms (the avet_vaet_membership_policy
         // idiom), so AVET holds every value of DECL and UNIQ (unique implies
-        // AVET) and the set-compare needs no post-declaration carve-out —
-        // the pre-declaration gap itself is pinned separately, deliberately,
-        // by planned_lookup_avet_predeclaration_gap
+        // AVET); pre-declaration backfill is pinned separately by
+        // avet_retro_indexes_on_declaration_and_purges_on_retraction
         db.transact(
             &mut co,
             None,
@@ -3054,20 +3128,25 @@ mod tests {
     }
 
     #[test]
-    fn planned_lookup_avet_predeclaration_gap() {
+    fn avet_retro_indexes_on_declaration_and_purges_on_retraction() {
         let mut db = Db::new();
         let mut co = db.checkout();
         // values asserted while the attr is undeclared
-        db.transact(
-            &mut co,
-            None,
-            vec![
-                assert_d_on(E1, BWORK, Value::int(1)),
-                assert_d_on(E2, BWORK, Value::int(1)),
-            ],
-        )
-        .unwrap();
-        // declare AVET, then assert more values
+        let tx1 = db
+            .transact(
+                &mut co,
+                None,
+                vec![
+                    assert_d_on(E1, BWORK, Value::int(1)),
+                    assert_d_on(E2, BWORK, Value::int(1)),
+                ],
+            )
+            .unwrap();
+        assert!(!avet_has(&co, BWORK, &Value::int(1), E1));
+        assert_eq!(co.entities_by_value(BWORK, &Value::int(1)), vec![E1, E2]);
+
+        // declaring AVET backfills the pre-declaration datoms and indexes
+        // the same tx's new assertion; the (·,a,v) shape is complete.
         db.transact(
             &mut co,
             None,
@@ -3077,34 +3156,46 @@ mod tests {
             ],
         )
         .unwrap();
-
-        // dispatch is by declaration: the (·,a,v) shape plans to AVET even
-        // though AVET does not hold the pre-declaration datoms (open
-        // question #55's premise)
+        assert!(avet_has(&co, BWORK, &Value::int(1), E1));
+        assert!(avet_has(&co, BWORK, &Value::int(1), E2));
+        assert!(avet_has(&co, BWORK, &Value::int(2), E1));
         let v1 = Value::int(1);
         assert_eq!(co.plan_datom(None, Some(BWORK), Some(&v1)), DatomPlan::Avet);
-        assert_eq!(co.plan_datom(None, Some(BWORK), None), DatomPlan::AevtRange);
-
-        // (·,a,v) answers from AVET: pre-declaration value 1 is invisible,
-        // post-declaration value 2 is visible
-        assert!(
+        assert_eq!(
             co.datoms(None, Some(BWORK), Some(&Value::int(1)))
-                .next()
-                .is_none()
+                .map(|d| d.entity)
+                .collect::<Vec<_>>(),
+            vec![E1, E2]
         );
-        let holders: Vec<uuid::Uuid> = co
-            .datoms(None, Some(BWORK), Some(&Value::int(2)))
-            .map(|d| d.entity)
-            .collect();
-        assert_eq!(holders, vec![E1]);
 
-        // (·,a,·) answers from AEVT: sees all datoms, pre-declaration
-        // included
-        let all: BTreeSet<(uuid::Uuid, i64)> = co
-            .datoms(None, Some(BWORK), None)
-            .filter_map(|d| d.value.resolve_int().ok().map(|i| (d.entity, i)))
-            .collect();
-        assert_eq!(all, BTreeSet::from([(E1, 1), (E2, 1), (E1, 2)]));
+        // a checkout over a basis before the declaration never backfills
+        let early = db.checkout_at(tx1.0).unwrap();
+        assert!(!avet_has(&early, BWORK, &Value::int(1), E1));
+        assert_eq!(early.entities_by_value(BWORK, &Value::int(1)), vec![E1, E2]);
+
+        // retracting the declaration purges every AVET entry for the attr
+        db.transact(
+            &mut co,
+            None,
+            vec![retract_index(BWORK, crate::idents::DB_INDEX_AVET)],
+        )
+        .unwrap();
+        assert!(!avet_has(&co, BWORK, &Value::int(1), E1));
+        assert!(!avet_has(&co, BWORK, &Value::int(1), E2));
+        assert!(!avet_has(&co, BWORK, &Value::int(2), E1));
+        assert_eq!(co.entities_by_value(BWORK, &Value::int(1)), vec![E1, E2]);
+
+        // re-declaration backfills again
+        db.transact(
+            &mut co,
+            None,
+            vec![declare_index(BWORK, crate::idents::DB_INDEX_AVET)],
+        )
+        .unwrap();
+        assert!(avet_has(&co, BWORK, &Value::int(1), E1));
+        assert!(avet_has(&co, BWORK, &Value::int(1), E2));
+        assert!(avet_has(&co, BWORK, &Value::int(2), E1));
+        assert_eq!(co, db.checkout());
     }
 
     #[test]

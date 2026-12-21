@@ -1163,7 +1163,7 @@ db.datom(
             "Slots are fully-ground-or-free: a partially-ground value term plans as a free slot and unifies per solution, ordinary unification; the attribute slot is the attr uuid (idents resolve at the caller)."
         ])
         text.para([
-            "Unknown attrs and plain misses alike yield zero solutions -- fail, never an error. The attribute+value shape reads AVET only from the attr's declaration on (question #55). The low-level index API stays engine-internal; this predicate and db.query are its language surface."
+            "Unknown attrs and plain misses alike yield zero solutions -- fail, never an error. The attribute+value shape is complete over the attr's values: AVET retro-indexes on declaration (ADR-0039), so pre-declaration datoms are visible. The low-level index API stays engine-internal; this predicate and db.query are its language surface."
         ])
         text.para([
             "The read family's division of labor: this three-arg form for the head-wildcard shapes (a bound or free attr position the sugar cannot name), the one-argument attr-headed form (ADR-0120) for the single fact whose attr is bound, and "

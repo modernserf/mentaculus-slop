@@ -6010,29 +6010,20 @@ demo.morph.close(
             text.code("demo.morph.close(morph)")
             " retracts every datom of the morph ("
             text.code("db.datom(morph, attr, value)")
-            " enumeration -- the five required attrs and the extra data; db.id is not a datom) and, when it names the closed morph, the screen's "
+            " enumeration -- the five required attrs and the extra data; db.id is not a datom) and, when it names the closed morph, the presenting screen's "
             text.code("ui.screen.selected")
-            " -- otherwise the palette would render a selection that no longer exists. The log keeps the history: a cold start replays the retracts, nothing dangles. The palette's select half executes it."
+            " -- otherwise the palette would render a selection that no longer exists. The walk is "
+            text.link(ui.morph.close_batch())
+            ": the presenting screen resolves through "
+            text.link(ui.morph.presenting())
+            ", so a sub-board-parented morph's close still clears the screen's selection through its embed chain. The log keeps the history: a cold start replays the retracts, nothing dangles. The palette's select half executes it."
         ])
     ])
     db.schema(db.command())
     db.shape([ui.morph()])
 
     db.command.batch(batch, morph)::
-        kills = [[db.op.retract(), morph, A, V] for db.datom(morph, A, V)]
-        try
-            ui.screen.of(s, morph)
-        then
-            try
-                db.datom(ui.screen.selected(s, morph))
-            then
-                list.append(batch, kills, [[db.op.retract(), s, ui.screen.selected(), morph]])
-            else
-                batch = kills
-            end
-        else
-            batch = kills
-        end
+        ui.morph.close_batch(batch, morph)
     end
 
     test()::
@@ -6072,6 +6063,31 @@ demo.morph.close(
         db.command.execute(_, demo.morph.close(m2))
         test.fail(db.datom(ui.morph.value(m2, _)))
         test.ok(db.datom(ui.screen.selected(s, other)))
+        // a sub-board-parented close still reaches the presenting screen
+        // through the outward walk (ADR-0133) and clears its selection
+        uuid.now(subc)
+        uuid.now(innerc)
+        uuid.now(embedc)
+        db.retract(_, [[s, ui.screen.selected(), other]])
+        db.transact(
+            _
+            [
+                [innerc, ui.morph.view(), demo.shape()]
+                [innerc, ui.morph.position(), point(150.0, 100.0)]
+                [innerc, ui.morph.size(), size(40.0, 30.0)]
+                [innerc, ui.morph.parent(), subc]
+                [innerc, ui.morph.value(), "nested"]
+                [embedc, ui.morph.view(), ui.board()]
+                [embedc, ui.morph.position(), point(40.0, 50.0)]
+                [embedc, ui.morph.size(), size(200.0, 160.0)]
+                [embedc, ui.morph.parent(), b]
+                [embedc, ui.morph.value(), subc]
+                [s, ui.screen.selected(), innerc]
+            ]
+        )
+        db.command.execute(_, demo.morph.close(innerc))
+        test.fail(db.datom(ui.morph.value(innerc, _)))
+        test.fail(db.datom(ui.screen.selected(s, _)))
     end
 )
 
