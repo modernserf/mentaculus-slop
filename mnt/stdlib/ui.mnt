@@ -15013,9 +15013,9 @@ ui.view.render(
             ". Pure: the clause reads the checkout and performs nothing -- no writes, no use sends -- so the driver's first-solution invocation is deterministic (views are pure functions; pure-program schedules are deterministic)."
         ])
         text.para([
-            "The interface-method pattern: "
-            text.code("predicate()")
-            " is not a type expression in the closed type grammar -- the predicate-typed attr is the documented exception, "
+            "The interface-method pattern: a predicate-typed attr ("
+            text.code("db.attr.type(predicate())")
+            "), "
             text.link(db.error.message())
             "'s precedent. The runtime reads the stored clause value and applies it -- apply([tree, morph], clause)."
         ])

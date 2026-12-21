@@ -6686,6 +6686,22 @@ pub fn type_check(expected: &'static str, m: &mut Machine, args: &[Term]) -> Flo
     }
 }
 
+/// `predicate/1` — the callable-value check, the type-check family's
+/// discipline: never throws, fails on an unresolved argument. v is a
+/// predicate value iff it materializes to a `clause` box — an inline clause
+/// literal materializes to the same box (unify.rs § Clause), and the stored
+/// clause is that box read back. A call box is just a box (predicate.arity
+/// reports "box" for one — the same reading), so it fails here too.
+pub fn predicate1(m: &mut Machine, args: &[Term]) -> Flow {
+    let Some(v) = materialize(&m.subst, &args[0]) else {
+        return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
+    };
+    match &*deref_value(&m.subst, &v).0 {
+        ValueData::Box { id, .. } if *id == crate::idents::CLAUSE => Flow::Proceed,
+        _ => Flow::Fail,
+    }
+}
+
 // ---- box/3: the box value's structural view (glossary box) ----
 //
 // `box(v, id, items)` holds iff `v` unifies with the box whose head id is

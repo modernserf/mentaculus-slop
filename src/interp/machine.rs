@@ -2499,6 +2499,11 @@ impl Machine {
             ("bytes", 1) => builtins::type_check("bytes", self, args),
             ("map", 1) => builtins::type_check("map", self, args),
             ("box", 1) => builtins::type_check("box", self, args),
+            // predicate/1: the callable-value check — a clause box (an inline
+            // clause literal materializes to the same box). The declarative
+            // mirror is the closed-grammar predicate() ref; the schema-ref
+            // catch-all in type.check.expr never sees it.
+            ("predicate", 1) => builtins::predicate1(self, args),
             _ => {
                 // DB-resident clauses (ADR-0025, stage 1; multi-clause ADR-0048
                 // stage 2; the session store retired, stage 3): the builtins'

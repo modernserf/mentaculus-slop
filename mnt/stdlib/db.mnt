@@ -438,9 +438,9 @@ db.command.batch(
             ": the clause reads the checkout and performs nothing -- no writes, no use sends -- so the expansion is deterministic, the command is inspectable before it commits, and the same command value expands identically on every checkout it meets. Failure is a veto (the command produces no transaction -- silent, the head-match-commitment discipline); a throw is a loud decline; the clause is total by construction where it can be (ui.screen.navigate's absent-value cases)."
         ])
         text.para([
-            "The interface-method pattern: "
-            text.code("predicate()")
-            " is not a type expression in the closed type grammar -- the predicate-typed attr is the documented exception, "
+            "The interface-method pattern: a predicate-typed attr ("
+            text.code("db.attr.type(predicate())")
+            "), "
             text.link(db.error.message())
             "'s precedent. The executor reads the stored clause value and applies it to the command box's items."
         ])
@@ -4443,10 +4443,9 @@ db.error.message(
             " receiving the error box and binding msg to the human-facing message."
         ])
         text.para([
-            "Computed at render time, never stored per-value; the interface-method pattern"
-            ". "
-            text.code("predicate()")
-            " is not a type expression in the closed type grammar -- the predicate-typed attr is the documented exception."
+            "Computed at render time, never stored per-value; the interface-method pattern: a predicate-typed attr ("
+            text.code("db.attr.type(predicate())")
+            ")."
         ])
     ])
     db.schema(db.attr())

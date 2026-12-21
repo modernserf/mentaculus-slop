@@ -1,0 +1,28 @@
+# ADR-0294: Schema edge discipline — cases join once, the metaschema bridges `db.type`, `predicate()` joins the grammar
+
+- **Status**: Accepted
+- **Date**: 2026-12-20
+
+## Context
+
+Three accumulations of redundancy and exception had grown around the schema graph and the type grammar:
+
+1. **Cases joined their enums twice.** ADR-0016 decision 6 gave every standard error case both `db.schema(db.error())` (case-of) and `db.schema.extends(db.error())` (a case's values are thereby enum values), and ADR-0037 decision 1 repeated the shape for `ord.ordering`; the ui enums (`ui.direction`, `ui.event`, `ui.event.mod`, `ui.justify`, `ui.screen.layer`, `ui.step.mode`) and the structured-text enums copied it. But the schema walks already read both edge types — receiver-head matching (ADR-0034) on the first step, `type.check.reaches` at every step — so an extends edge whose target is already a direct `db.schema` membership adds zero reachability. It is datom volume, seed surface, and prose that says "twice" where once is meant.
+2. **Every schema re-declared its type-expression-ness.** ADR-0003's schema subsumption named `value: db.type` and `db.schema: db.type` as the extends examples, and each enum carried its own `db.schema.extends(db.type())` — a dozen edges all saying "this schema is a type expression". The metaschema's own edge already spans them: a schema is a member of `db.schema()`, and `db.schema` extends `db.type`, so the composed walk reaches `db.type` from every schema (and from every member of one — `value`'s primitives included). Only the static validator's closure missed this: it walked extends edges only after the first step, so it depended on `value`'s edge for `int()` and friends — the one place the redundant edges still looked load-bearing.
+3. **`predicate()` was locked out of the grammar by a documented exception.** The interface-method attrs (`db.error.message`, `ui.view.render`, `db.command.expand`) each carried prose: "`predicate()` is not a type expression in the closed type grammar — the predicate-typed attr is the documented exception". The exclusion was an artifact of the value model, not a decision: predicate values are clause boxes, so the schema-ref membership case could never recognize them — the grammar simply had no callable ref.
+
+## Decision
+
+1. **An edge must earn its place.** A `db.schema.extends` edge whose target is already a direct `db.schema` membership of the same entity is omitted — the case→enum extends edges are gone (superseding ADR-0016 decision 6's "cases join the enum twice" and the ADR-0037/ui/text repeats): a case joins its enum once, by `db.schema`. Extends remains the inheritance edge for genuine sub-schemas (`predicate.builtin` → `predicate()`, glyph → `bitmap()`), where nothing direct duplicates it.
+2. **The metaschema is the sole `db.type` bridge.** The only extends edge to `db.type` — core seed and glossary alike — is `db.schema`'s own (`db.schema.extends(db.type())` on the metaschema, amending ADR-0003's examples: `db.schema: db.type` stays, `value: db.type` is dropped). Every schema is thereby a type expression through the metaclass edge, without an individual marker. The static validator's membership closure composes `db.schema` and `db.schema.extends` edges at every step — the same walk the runtime does (`type.check.reaches`) — so the static gate and runtime checking read one graph, and `int()` and friends reach `db.type` through `value` → `db.schema` → `db.type` like everything else. `db.error` and `ord.ordering` keep their enum status (receiver heads, core seeds) with membership edges alone.
+3. **`predicate()` is a normal type expression.** It declares `db.schema(db.type())` directly (the `union`/`list.of`/`map.of` pattern) and joins the closed grammar as the callable ref: the native `predicate/1` (family discipline — never throws, unresolved fails; a value conforms iff it materializes to a `clause` box, the form both inline clause literals and stored clauses take; a call box is just a box and fails), the `type.check.expr` clause `[predicate(), _, v]:: predicate(v)` ahead of the schema-ref catch-all, and `predicate` in the validator's policed `TYPE_CAPABLE` set. The interface-method sites now read "a predicate-typed attr (`db.attr.type(predicate())`)" — the documented exception is retired (amending ADR-0003's grammar enumeration and `db.type` marker examples).
+
+The ADRs amended at these points (ADR-0003, ADR-0016 decision 6, ADR-0037 decision 1) stand as history; this ADR is the record of the forks' resolution.
+
+## Consequences
+
+**Easier**: one mechanism answers every reachability question — compose `db.schema` and `db.schema.extends`, cycle-safe — in receiver-head matching, `type.check`, and the static gate alike. New enums declare membership only; new sub-schemas declare extends only when they actually generalize; the glossary and the core seeds shed a dozen redundant datoms. Predicate-typed attrs are checkable values (`type.check(predicate(), c)`), so the interface-method pattern needs no asterisk.
+
+**Harder**: the ADR-0003 reading of subsumption ("membership is the transitive closure over extends edges") is no longer the closure's definition anywhere — prose or code that reasons extends-only from a starting set will silently under-approximate; the composed walk is the contract, documented in database.md § Types. Readers of ADR-0016 decision 6 or ADR-0037 decision 1 meet the historical spelling and need this ADR for the current one.
+
+**Follow-up**: none — no reopen conditions, no backlog items; the remainders of the three superseded spellings are fully drained (corpus, seeds, validator, docs, and the entry docs re-derived in the same pass).

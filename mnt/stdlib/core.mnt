@@ -3592,8 +3592,14 @@ predicate(
         text.para([
             "An element of a clause's body: a call form that may have multiple solutions, evaluated with backtracking and concurrency."
         ])
+        text.para([
+            "A type expression: "
+            text.code("type.check(predicate(), v)")
+            " conforms the callable values -- clause literals and stored clauses, the native clause-call discipline's operand forms."
+        ])
     ])
     db.schema(db.attr())
+    db.schema(db.type())
     db.attr.type(predicate())
 )
 
@@ -6793,7 +6799,9 @@ type.check(
             text.code("list()")
             ", "
             text.code("map()")
-            " are the structural refs (a list is a box; a map is not); a fixed-length expression "
+            " are the structural refs (a list is a box; a map is not); "
+            text.code("predicate()")
+            " conforms the callable values -- clause literals and stored clauses; a fixed-length expression "
             text.code("[T1, ..., Tn]")
             " matches a list of that arity positionally; "
             text.code("list.of(t)")
@@ -6873,6 +6881,13 @@ type.check(
         test.ok(type.check(list(), [1, "a"]))
         test.fail(type.check(list(), {1}))
         test.ok(type.check(map(), {1 => 2}))
+        // the callable ref -- clause literals and stored clauses conform;
+        // call boxes are boxes, not callables; unresolved fails like the
+        // rest of the family (order sensitivity)
+        test.ok(type.check(predicate(), [x]:: x = 1 end))
+        test.fail(type.check(predicate(), 5))
+        test.fail(type.check(predicate(), box(1)))
+        test.fail(type.check(predicate(), _up))
         test.ok(type.check(map(), {1}))
         test.fail(type.check(map(), [1]))
         // parameterized constructors
@@ -6924,7 +6939,9 @@ type.check.expr(
             text.code("type.check(expr, v)")
             ": the head ident picks the case -- the closed grammar ("
             text.code("value()")
-            ", the primitive and structural refs, the constructors) first in clause-index order, the schema-ref catch-all last -- so a malformed constructor arity falls through to the membership walk and fails there. Head patterns are box literals (patterns are expressions); the "
+            ", the primitive and structural refs, "
+            text.code("predicate()")
+            ", the constructors) first in clause-index order, the schema-ref catch-all last -- so a malformed constructor arity falls through to the membership walk and fails there. Head patterns are box literals (patterns are expressions); the "
             text.code("_")
             " slot skips the expression's own parts where the case ignores them."
         ])
@@ -6982,6 +6999,10 @@ type.check.expr(
 
     [map(), _, v]::
         map(v)
+    end
+
+    [predicate(), _, v]::
+        predicate(v)
     end
 
     [list(), parts, v]::

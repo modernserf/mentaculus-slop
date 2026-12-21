@@ -53,6 +53,10 @@ pub const TYPE_CAPABLE: &[&str] = &[
     "union",
     "list.of",
     "map.of",
+    // The callable ref: predicate values are clause boxes, so the
+    // predicate-typed attrs (the interface-method pattern) type-check
+    // through the closed grammar's predicate() ref.
+    "predicate",
     // The structured-text enums appear in type position inside db.doc's
     // attr.type union (ADR-0035).
     "text.block",
@@ -1277,6 +1281,7 @@ mod tests {
             "union(db.doc(\"u\") db.schema(db.type()))\n",
             "list.of(db.doc(\"lo\") db.schema(db.type()))\n",
             "map.of(db.doc(\"mo\") db.schema(db.type()))\n",
+            "predicate(db.doc(\"p\") db.schema(db.type()))\n",
             // operator entities are entries like any other (ADR-0024); the
             // range.to stub below references < and >= in its clause
             "<(db.doc(\"lt\"))\n",

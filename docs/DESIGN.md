@@ -333,6 +333,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0291 — The morph picker roster — the selectable closure, grid density, and the pick that only selects](adr/0291-the-morph-picker-roster.md)
 - [0292 — Cell drag/drop — re-draggable references and per-region pane drops](adr/0292-the-cell-drag-drop.md)
 - [0293 — The screen picker — the roster row, the mark, and the activation pick](adr/0293-the-screen-picker.md)
+- [0294 — Schema edge discipline — cases join once, the metaschema bridges `db.type`, `predicate()` joins the grammar](adr/0294-schema-edge-discipline.md)
 
 ## Backlog
 

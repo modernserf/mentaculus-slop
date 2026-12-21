@@ -16,7 +16,7 @@ ADR-0024(5) sketched the family (`ord.cmp(compare, a, b)`, `ord.min(min, a, b)`,
 
 ## Decision
 
-1. **The three-way result is an enum: `ord.ordering`.** An enum-type schema (the ADR-0016 pattern): `db.schema(ord.ordering())` members extending `ord.ordering()` via `db.schema.extends`, the enum extending `db.type()` — so `ord.ordering()` is a type expression and a receiver head (`ord.ordering(o):: …` type-member-matches any ordering value, ADR-0034). Three cases, **0-item boxes** (the uuid-value shape — the result carries no payload beyond which case it is):
+1. **The three-way result is an enum: `ord.ordering`.** An enum-type schema (the ADR-0016 pattern): `db.schema(ord.ordering())` members extending `ord.ordering()` via `db.schema.extends`, the enum extending `db.type()` — so `ord.ordering()` is a type expression and a receiver head (`ord.ordering(o):: …` type-member-matches any ordering value, ADR-0034). Three cases, **0-item boxes** (the uuid-value shape — the result carries no payload beyond which case it is): _(Since superseded by [ADR-0294](0294-schema-edge-discipline.md): the case→enum and enum→`db.type` extends edges are dropped — cases join once by `db.schema`, and the enum is a type expression through the metaschema.)_
 
    - `ord.lt()` — the first value orders before the second.
    - `ord.eq()` — the values order equal (which, per the `src/value.rs` invariant, means `=` succeeds: the ordering's Equal coincides with value equality).
