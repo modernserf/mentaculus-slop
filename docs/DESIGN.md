@@ -335,6 +335,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0293 — The screen picker — the roster row, the mark, and the activation pick](adr/0293-the-screen-picker.md)
 - [0294 — Schema edge discipline — cases join once, the metaschema bridges `db.type`, `predicate()` joins the grammar](adr/0294-schema-edge-discipline.md)
 - [0295 — Declared `db.attr.type` enforced on writes](adr/0295-declared-attr-type-enforcement.md)
+- [0296 — `.mnt` test fixtures — generic `test.*` helpers, domain fixtures beside their subjects, demo worlds, and the constructor boundary](adr/0296-mnt-test-fixture-taxonomy.md)
 
 ## Backlog
 
