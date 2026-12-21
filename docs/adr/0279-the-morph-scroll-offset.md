@@ -56,3 +56,5 @@ The triage notes on #18125cab0e0a propose the shape (a standard per-morph scroll
 ## Amendment (2026-12-21, horizontal thumbs)
 
 Decision 7's deferral of horizontal thumbs is resolved by [ADR-0280](0280-the-scroll-thumb.md)'s amendment: an armed section overflowing horizontally emits the mirrored capture-nothing proportional thumb in the shadow L's bottom outset band, beside the vertical right-edge thumb; the rest of decision 7 stands.
+
+> **Amendment (2026-12-21, scroll-experience):** the follow-up remainders are resolved by ADR-0317 (draggable per-axis thumbs), ADR-0318 (modifier/middle-button drag-to-scroll), ADR-0319 (explicit view-intercepted `ui.event.scrolled`), ADR-0320 (named `ui.morph.scroll.region` offsets keyed by stable region strings), and ADR-0321 (field-local `ui.section.scroll.snap` line quantization shared with caret-follow). Decision 1's one-offset rule, decision 3's view-never-receives rule, and decision 8's pixel-only wheel feel are narrowed accordingly; the standard clamp/reveal/substrate stands.

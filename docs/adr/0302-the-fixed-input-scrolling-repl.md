@@ -23,3 +23,5 @@
 **Harder:** tail-follow commits an extra stamped `repl.session.tail` transaction only when an offset changes (the boundary's evaluation entries already commit separately), and the transcript still walks every line to build bands (kept deliberately; a virtualization remainder would need a cheap line count or windowed line fold). A future multiline REPL input with its own scrolling would need per-region offsets, reopening #18125cab0e0a.
 
 **Follow-ups:** no new backlog item; per-region offsets and the other deferred scroll mechanics remain in [#18125cab0e0a](../backlog/18125cab0e0a-inner-scrolling-experience.md), and the REPL input remains the body preset on the fixed chrome band.
+
+> **Amendment (2026-12-21, scroll-experience):** the REPL transcript stays on the default `ui.morph.scroll` region (ADR-0320) with pixel wheel feel (no snap prop, ADR-0321); its thumb uses the draggable scrub gesture (ADR-0317), and the real multiline input remains a default-region field with line snap if its own armed section is added later.

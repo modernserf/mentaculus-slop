@@ -24,3 +24,5 @@ ADR-0279 decisions 3, 4, and 6 fix the gesture's semantics (pure-local provision
 **Easier:** one measurement seam and one cached transform path serves every consumer; scroll commit routing uses the existing capture-gated hit-test and ownership tables; the browser keeps one additional pure-local gesture state beside the pan.
 
 **Harder:** extent must be represented by child sections in the armed subtree, so virtualizing views need a spacer section; the driver's section→morph table and the reconciler's side-table signature grow with the feature; the cached extent is one assembly-pass stale between a content mutation and the next render.
+
+> **Amendment (2026-12-21, scroll-experience):** the wire `Scroll` gains optional `region` and `snap` fields and the side table targets carry `region`, `intercepted`, and `snap` (ADR-0319/0320/0321); the client wheel and drag accumulation applies the shared line snap when opted in; a view-captured armed target falls through to the view handler instead of the driver write; thumb scrub reuses the same commit path (ADR-0317).

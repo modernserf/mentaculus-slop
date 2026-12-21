@@ -21,3 +21,5 @@ The standard `bitmap()` view renders one `ui.image` primitive at the frame origi
 **Harder:** the content wrapper's size must stay exactly in step with the compositor's `ui.image` scale arithmetic (both integer `zoom × pixel` extents); zoom writes are a consumer-specific command rather than the generic param setter. Both axes overflowing emit two capture-nothing thumb siblings (vertical then horizontal), and a horizontal-only overflow gets its bottom-edge thumb.
 
 **Follow-ups:** no new backlog item; the rest of the scroll remainders stay in [#18125cab0e0a](../backlog/18125cab0e0a-inner-scrolling-experience.md), and promoting the demo bitmap editor remains [#f82f7013b200](../backlog/f82f7013b200-bitmap-editor-promotion.md).
+
+> **Amendment (2026-12-21, scroll-experience):** the bitmap stays on the default `ui.morph.scroll` region (ADR-0320) and keeps pixel wheel feel (both axes; no `ui.section.scroll.snap` prop, ADR-0321); its per-axis thumbs use the draggable scrub gesture (ADR-0317).

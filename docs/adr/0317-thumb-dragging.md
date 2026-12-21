@@ -1,0 +1,25 @@
+# ADR-0317: Thumb dragging — the captured scrub thumb, track arithmetic, and release commit
+
+- **Status**: Accepted
+- **Date**: 2026-12-21
+
+## Context
+
+[ADR-0280](0280-the-scroll-thumb.md) decision 4 made the proportional thumb capture-nothing and static; #18125cab0e0a (closed) carries making it draggable to scrub as a remaining deferral. The thumb section is track-sized (`d × viewport_h` or `viewport_w × d`, one machinery sibling after the frame/ring per overflowing axis), so a press on it currently routes nothing and a long roster cannot be scrubbed. The questions are its capture/owner entries, the press-select rule, the pixel-to-offset arithmetic including fractional thumbs, the interaction with nested-armed wheel routing and selection, and the commit shape.
+
+## Decision
+
+1. **Capture and owner entries.** Each thumb section gains `{pointer.down}` in its own capture set (no other member, no tag); it remains a machinery sibling outside the morph frame, owned by the owning morph in a driver `thumbs` id map beside the bar/ring maps. The assembly stamps a new prop `ui.section.scroll.thumb` carrying `ui.scroll.thumb(axis, region)` (`"vertical"`/`"horizontal"`, region `""` for default or the region key) so the compositor matches the thumb to its armed target section by the region key within the preceding sibling frame's subtree.
+2. **Press-select and consumption.** A thumb press is a machinery chrome press: the driver executes `ui.screen.select` at press for non-palette morphs (ADR-0252's chrome rule, extended to this sibling), consuming the press; palette morphs skip the select write. Every other event delivered to the thumb section drops. The thumb is captured by the compositor's own scrub gesture, so the frame's `pointer.down` grab never competes.
+3. **Track arithmetic and the minimum grab target.** The compositor owns the gesture like the slider: press inside the thumb's visual band — expanded around its center to at least `SCROLL_THUMB_MIN_GRAB = 8` logical pixels along the track, clamped to the track — keeps the pointer's grab delta; a press elsewhere on the track centers the thumb under the pointer. Movement clamps the thumb top/left to `[0, track − thumb_len]`; the offset is the inverse of ADR-0280's proportional placement, `offset = clamp(thumb_pos / track · extent, 0, max(0, extent − track))`, with `thumb_len = track² / extent`. A section with `ui.section.scroll.snap` quantizes its offset through the same line helper as the wheel (ADR-0321); the vertical axis applies the snap, the horizontal axis stays pixel. The coordinate space is the thumb track's root position along that axis, so nested embeds and panned planes cancel out.
+4. **Provisional paint and commit.** At the press and every move the compositor paints the armed target's content translated provisionally through the existing `set_gesture_scroll` channel and ghosts the thumb's own rect through a paint-time thumb-offset channel; hit-testing ignores both. On release the compositor emits one `ui.event.scrolled(offset)` addressed to the armed target section when the effective offset changed (zero-delta suppressed); the driver's ordinary `scroll_morph` clamp/write path commits the database state. No new event kind and no `slid` shape: scrubbing is the wheel's commit with a drag gesture.
+5. **Routing interactions.** Wheel routing is unchanged: the thumb captures no `scrolled` and is hit-test transparent to wheel commits except where topmost-capturing rules already find it; thumb scrubs addressed to the target pass through the same armed-section branch as wheel commits, including view interception (ADR-0319) and region keys (ADR-0320). Selection's release-inside body arm never sees the thumb release because the driver consumes the thumb grab.
+6. **Pins.** Unit pins cover thumb capture, target matching, minimum-grab clamping, vertical/horizontal arithmetic, zero-delta suppression, tone in select mode, and content translation; the browser e2e adds a scrub row on the demo scroll board. Rest-state pixels are unchanged apart from the capture set (no golden re-bless on existing carriers); the new demo board and its exhibits are added without altering existing board goldens.
+
+## Consequences
+
+**Easier**: the thumb becomes a real scrubber with one commit shape shared with the wheel and driver, and no new style or event vocabulary; horizontal and per-region thumbs ride the same arithmetic.
+
+**Harder**: the compositor gains one pointer gesture state and a provisional thumb-offset channel, and the structural thumb-to-armed matching relies on the sibling emission order and unique region keys in one morph.
+
+> Amendments by pointer: [ADR-0280](0280-the-scroll-thumb.md) decision 4's capture-nothing/static posture is narrowed to the track's paint minus the thumb's hit target; [ADR-0279](0279-the-morph-scroll-offset.md) decision 7's follow-up is resolved; [ADR-0070](0070-interaction-modes.md), [ADR-0252](0252-interactive-delivery.md), and [ADR-0052](0052-capture-set-event-vocabulary.md) note the thumb press-select/capture extension.

@@ -667,6 +667,161 @@ fixture.scroll.wide.view(
     end
 )
 
+// The two-region scroll fixture view (ADR-0320): two armed sections stacked
+// vertically, each with its own stable region key and 60px content extent
+// inside half the morph height, so a short morph overflows both independently.
+fixture.scroll.regions(
+    db.id("f6b5d36d-f785-4eba-8823-d4d8d0bfd6ff")
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h))])
+        half = h / 2.0
+        top_rows = [
+            ui.section({
+                ui.section.position() => point(0.0, 20.0 * i)
+                ui.section.size() => size(w, 20.0)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, 20.0)
+                    ui.rect.style() => ui.style.card()
+                })
+            ])
+            for
+                range.to(i, 0, 3)
+        ]
+        bot_rows = [
+            ui.section({
+                ui.section.position() => point(0.0, 20.0 * j)
+                ui.section.size() => size(w, 20.0)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, 20.0)
+                    ui.rect.style() => ui.style.card()
+                })
+            ])
+            for
+                range.to(j, 0, 3)
+        ]
+        top = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, half)
+                ui.section.scrolling() => ui.section.scrolling("top")
+            }
+            top_rows
+        )
+        bottom = ui.section(
+            {
+                ui.section.position() => point(0.0, half)
+                ui.section.size() => size(w, half)
+                ui.section.scrolling() => ui.section.scrolling("bottom")
+            }
+            bot_rows
+        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [top, bottom])
+    end
+)
+
+// The view-intercepted scroll fixture view (ADR-0319): the armed section
+// captures ui.event.scrolled itself, so the driver delivers the proposed
+// offset to the view handler instead of writing ui.morph.scroll.
+fixture.scroll.intercept(
+    db.id("6769fc53-778a-4fa2-9e10-429c32ea7e95")
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h))])
+        rows = [
+            ui.section({
+                ui.section.position() => point(0.0, 20.0 * i)
+                ui.section.size() => size(w, 20.0)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, 20.0)
+                    ui.rect.style() => ui.style.card()
+                })
+            ])
+            for
+                range.to(i, 0, 5)
+        ]
+        roster = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.scrolling() => ui.section.scrolling()
+                ui.section.capture() => ui.capture({ui.event.scrolled()})
+            }
+            rows
+        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [
+            ui.rect({
+                ui.rect.position() => point(0.0, 0.0)
+                ui.rect.size() => size(w, h)
+                ui.rect.style() => ui.style.card()
+            })
+            roster
+        ])
+    end
+
+    ui.view.handle(morph, event)::
+        try
+            event = ui.event.scrolled(point(x, y))
+        then
+            db.command.execute(_, ui.morph.scroll.set(morph, point(x, y)))
+        else
+            ok()
+        end
+    end
+)
+
+// The line-quantized scroll fixture view (ADR-0321): an armed section with
+// rows giving a 100px extent and a 14px line-snap opt-in.
+fixture.scroll.snap(
+    db.id("2a9bea00-e474-4b6a-ac89-80830bea4e0a")
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h))])
+        rows = [
+            ui.section({
+                ui.section.position() => point(0.0, 20.0 * i)
+                ui.section.size() => size(w, 20.0)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, 20.0)
+                    ui.rect.style() => ui.style.card()
+                })
+            ])
+            for
+                range.to(i, 0, 5)
+        ]
+        roster = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.scrolling() => ui.section.scrolling()
+                ui.section.scroll.snap() => 14.0
+            }
+            rows
+        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [roster])
+    end
+)
+
 // The route-corpus roster (ADR-0309): the fixture views, doc, REPL session,
 // and morphs that replace the demo-tree presentation record in
 // `src/render/mod.rs`'s route-publication sweeps. The morphs hang off an

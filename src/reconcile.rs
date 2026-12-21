@@ -379,6 +379,9 @@ pub(crate) struct ShadowSection {
     /// `ui.section.scrolling` prop, carrying the morph's `ui.morph.scroll`
     /// offset and the assembly-derived content extent. Absent = not armed.
     pub(crate) scroll: Option<crate::render::scene::Scroll>,
+    /// The draggable scroll thumb marker (ADR-0317): presence of
+    /// `ui.section.scroll.thumb`. Absent = not a thumb.
+    pub(crate) scroll_thumb: Option<crate::render::scene::ScrollThumb>,
     /// The playhead's mapping (ADR-0183/0185): presence of the
     /// `ui.section.playhead` prop, decoded to its origin frame and length —
     /// protocol-final content like the tag (a mapping-only change is one
@@ -690,14 +693,33 @@ impl<'m> Resolver<'m> {
             Some(v) => Some(crate::emit::slider_of(m, &v, "ui.section.slider")?),
             None => None,
         };
-        // ADR-0279: presence of `ui.section.scrolling` marks an armed
-        // section; the assembly's side table carries the morph offset and
-        // derived extent (the resolver computes no geometry).
-        let scrolling = prop(m, &props, "ui.section.scrolling")?.is_some();
-        let scroll = if scrolling {
-            self.scroll.get(path).copied()
-        } else {
-            None
+        // ADR-0279/0320/0321: presence of `ui.section.scrolling` marks an
+        // armed section; the assembly's side table carries the morph offset
+        // and derived extent, while the prop names its region key and the
+        // optional `ui.section.scroll.snap` supplies the line height.
+        let scrolling = match prop(m, &props, "ui.section.scrolling")? {
+            Some(v) => Some(crate::emit::scroll_key_of(m, &v, "ui.section.scrolling")?),
+            None => None,
+        };
+        let scroll = match (&scrolling, self.scroll.get(path)) {
+            (Some(region), Some(sc)) => {
+                let mut out = sc.clone();
+                out.region = region.clone();
+                out.snap = match prop(m, &props, "ui.section.scroll.snap")? {
+                    Some(v) => Some(crate::emit::float_of(&v, "ui.section.scroll.snap")?),
+                    None => None,
+                };
+                Some(out)
+            }
+            _ => None,
+        };
+        let scroll_thumb = match prop(m, &props, "ui.section.scroll.thumb")? {
+            Some(v) => Some(crate::emit::scroll_thumb_of(
+                m,
+                &v,
+                "ui.section.scroll.thumb",
+            )?),
+            None => None,
         };
         // ADR-0183/0185: the playhead's mapping rides the props as
         // ui.section.playhead — a ui.playhead(origin, frames) value. Absent =
@@ -733,6 +755,7 @@ impl<'m> Resolver<'m> {
             drag_size,
             slider,
             scroll,
+            scroll_thumb,
             playhead,
             step,
             cycle,
@@ -1569,6 +1592,7 @@ impl<'a> Walk<'a> {
                     || new.drag_size != p.drag_size
                     || new.slider != p.slider
                     || new.scroll != p.scroll
+                    || new.scroll_thumb != p.scroll_thumb
                     || new.playhead != p.playhead
                     || new.step != p.step
                     || new.cycle != p.cycle
@@ -1600,7 +1624,8 @@ impl<'a> Walk<'a> {
                 slider: new
                     .slider
                     .map(|(min, max)| crate::render::scene::Slider { min, max }),
-                scroll: new.scroll,
+                scroll: new.scroll.clone(),
+                scroll_thumb: new.scroll_thumb.clone(),
                 playhead: new.playhead,
                 step: new.step,
                 cycle: new.cycle,

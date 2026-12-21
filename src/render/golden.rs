@@ -102,6 +102,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         log.push(Message::Draw { section: 1, ops });
         log

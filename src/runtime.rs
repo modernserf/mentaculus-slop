@@ -437,6 +437,15 @@ fn demo_definitions_fresh(m: &Machine) -> bool {
     {
         return false;
     }
+    // ADR-0317..0321's scroll exhibits: a log seeded before them re-lands
+    // the demo definitions once so the scroll board and its exhibits arrive.
+    if id(m, "demo.scroll.regions").is_err()
+        || id(m, "demo.scroll.intercept").is_err()
+        || id(m, "demo.scroll.drag").is_err()
+        || id(m, "demo.board.scroll").is_err()
+    {
+        return false;
+    }
     // ADR-0189's label migration: the stored demo boards must carry db.label
     // — a log seeded before the migration carries the retired
     // demo.board.label verbatim and re-lands the demo definitions once.
@@ -620,6 +629,8 @@ pub struct Driver {
     /// the assembly-derived extent/viewport the driver clamps wheel commits
     /// against. Rebuilt every render from the assembly's side table.
     scroll_sections: std::collections::HashMap<u64, ScrollTarget>,
+    /// Machinery scroll thumb sections (ADR-0317): id -> owning morph.
+    thumbs: std::collections::HashMap<u64, ThumbTarget>,
     /// The parked REPL stream (ADR-0062 decision 5): the detached execution
     /// state of the evaluation a submit started, waiting for enter-again.
     /// `None` — no evaluation in flight, or it exhausted/threw.
@@ -763,11 +774,24 @@ pub(crate) struct EmbedFrameRect {
 /// morph and the extent/viewport cached from the assembly pass (the
 /// per-gesture clamp reuses the measured extent; content changes re-measure
 /// at the next assembly).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct ScrollTarget {
     pub(crate) morph: uuid::Uuid,
     pub(crate) extent: render::Size,
     pub(crate) viewport: render::Size,
+    /// The stable region key (ADR-0320): None = default `ui.morph.scroll`.
+    pub(crate) region: Option<String>,
+    /// Whether the view itself captured `ui.event.scrolled` (ADR-0319).
+    pub(crate) intercepted: bool,
+    /// The line-height snap opt-in (ADR-0321): None = pixel feel.
+    pub(crate) snap: Option<f64>,
+}
+
+/// One machinery thumb section's driver entry (ADR-0317): section id ->
+/// owning morph for the chrome press-select arm.
+#[derive(Clone, Copy)]
+pub(crate) struct ThumbTarget {
+    pub(crate) morph: uuid::Uuid,
 }
 
 /// A tear-off stamp's release payload (ADR-0141): the stamped value and
@@ -848,6 +872,7 @@ impl Driver {
             bars: std::collections::HashMap::new(),
             rings: std::collections::HashMap::new(),
             scroll_sections: std::collections::HashMap::new(),
+            thumbs: std::collections::HashMap::new(),
             repl_parked: None,
             repl_running: None,
             repl_high_water,
@@ -1278,6 +1303,7 @@ impl Driver {
         let mut scroll_wire: std::collections::HashMap<Vec<usize>, crate::render::scene::Scroll> =
             std::collections::HashMap::new();
         let mut scroll_targets: Vec<(Vec<usize>, ScrollTarget)> = Vec::new();
+        let mut thumb_targets: Vec<(Vec<usize>, usize, uuid::Uuid)> = Vec::new();
         if let Some(board_id) = board_id {
             let origin = m
                 .checkout
@@ -1354,6 +1380,7 @@ impl Driver {
                     tears: &mut tear_paths,
                     scroll_wire: &mut scroll_wire,
                     scroll_targets: &mut scroll_targets,
+                    thumb_targets: &mut thumb_targets,
                     frames: &mut frame_rects,
                     containment: &mut containment,
                     tick_ms: &mut tick_ms,
@@ -1398,6 +1425,7 @@ impl Driver {
                 tears: &mut tear_paths,
                 scroll_wire: &mut scroll_wire,
                 scroll_targets: &mut scroll_targets,
+                thumb_targets: &mut thumb_targets,
                 frames: &mut frame_rects,
                 containment: &mut containment,
                 tick_ms: &mut tick_ms,
@@ -1445,6 +1473,7 @@ impl Driver {
         self.bars.clear();
         self.rings.clear();
         self.scroll_sections.clear();
+        self.thumbs.clear();
         if let Some(paths) = self.reconciler.shadow_paths() {
             for (path, id) in paths {
                 let (owner, frame, kind) = self.root_children.resolve(&path);
@@ -1485,7 +1514,18 @@ impl Driver {
             if let Some(paths) = self.reconciler.shadow_paths() {
                 for (path, target) in &scroll_targets {
                     if let Some((_, id)) = paths.iter().find(|(p, _)| p == path) {
-                        self.scroll_sections.insert(*id, *target);
+                        self.scroll_sections.insert(*id, target.clone());
+                    }
+                }
+            }
+        }
+        // Machinery thumb sections' owning morphs (ADR-0317): the assembly
+        // recorded each thumb's absolute shadow path; resolve to section ids.
+        if !thumb_targets.is_empty() {
+            if let Some(paths) = self.reconciler.shadow_paths() {
+                for (path, _axis, morph) in &thumb_targets {
+                    if let Some((_, id)) = paths.iter().find(|(p, _)| p == path) {
+                        self.thumbs.insert(*id, ThumbTarget { morph: *morph });
                     }
                 }
             }
@@ -1588,25 +1628,43 @@ impl Driver {
             };
         }
 
-        // Armed scrolling sections (ADR-0279): the scroll commit is
+        // Machinery scroll thumbs (ADR-0317): the thumb section is chrome —
+        // a press selects its owning morph at press under the ADR-0252
+        // chrome rule (palette skip), consuming; the drag itself is
+        // compositor-owned and commits one scrolled event on the armed
+        // target, and every other event on the thumb drops.
+        if let Some(thumb) = self.thumbs.get(&ev.section).copied() {
+            return match &ev.kind {
+                EventKind::PointerDown(_) | EventKind::PointerDownShift(_) => {
+                    let ids = Ids::resolve(m)?;
+                    let palette = palette_view(m, &ids, thumb.morph)?;
+                    if palette {
+                        Ok(Delivery::Delivered(0))
+                    } else {
+                        let toggle = matches!(ev.kind, EventKind::PointerDownShift(_));
+                        machinery_select(m, &ids, thumb.morph, toggle, false)?;
+                        Ok(Delivery::Delivered(1))
+                    }
+                }
+                _ => Ok(Delivery::Dropped),
+            };
+        }
+
+        // Armed scrolling sections (ADR-0279/0319): the scroll commit is
         // machinery's — the driver clamps the published offset against the
-        // assembly-derived extent with the no-slack law and writes
-        // ui.morph.scroll retract-carried. Every other event on the armed
+        // assembly-derived extent with the no-slack law (and quantizes a
+        // snap-opted section) and writes the region's scroll attr
+        // retract-carried. A view that explicitly captured `ui.event.scrolled`
+        // intercepts: the event falls through to its handler with the
+        // proposed offset verbatim (ADR-0319). Every other event on the armed
         // section (a multiline field's press/key/text stream) falls through
         // to the ordinary owner delivery.
         if let EventKind::Scrolled(p) = &ev.kind {
-            if let Some(target) = self.scroll_sections.get(&ev.section).copied() {
-                scroll_morph(
-                    m,
-                    target.morph,
-                    p.x,
-                    p.y,
-                    target.extent.w,
-                    target.extent.h,
-                    target.viewport.w,
-                    target.viewport.h,
-                )?;
-                return Ok(Delivery::Delivered(1));
+            if let Some(target) = self.scroll_sections.get(&ev.section).cloned() {
+                if !target.intercepted {
+                    scroll_morph(m, p.x, p.y, &target)?;
+                    return Ok(Delivery::Delivered(1));
+                }
             }
         }
 
@@ -2362,11 +2420,15 @@ pub(crate) struct Ids {
     event_resized: uuid::Uuid,
     event_scrolled: uuid::Uuid,
     event_selected: uuid::Uuid,
+    event_any: uuid::Uuid,
     screen_theme: uuid::Uuid,
     background_style: uuid::Uuid,
     db_label: uuid::Uuid,
     morph_position: uuid::Uuid,
     morph_scroll: uuid::Uuid,
+    morph_scroll_region: uuid::Uuid,
+    sec_scroll_thumb: uuid::Uuid,
+    ui_scroll_thumb: uuid::Uuid,
     morph_size: uuid::Uuid,
     morph_view: uuid::Uuid,
     morph_value: uuid::Uuid,
@@ -2438,11 +2500,15 @@ impl Ids {
             event_resized: id(m, "ui.event.resized")?,
             event_scrolled: id(m, "ui.event.scrolled")?,
             event_selected: id(m, "ui.event.selected")?,
+            event_any: id(m, "ui.event.any")?,
             screen_theme: id(m, "ui.screen.theme")?,
             background_style: id(m, "ui.style.background")?,
             db_label: id(m, "db.label")?,
             morph_position: id(m, "ui.morph.position")?,
             morph_scroll: id(m, "ui.morph.scroll")?,
+            morph_scroll_region: id(m, "ui.morph.scroll.region")?,
+            sec_scroll_thumb: id(m, "ui.section.scroll.thumb")?,
+            ui_scroll_thumb: id(m, "ui.scroll.thumb")?,
             morph_size: id(m, "ui.morph.size")?,
             morph_view: id(m, "ui.morph.view")?,
             morph_value: id(m, "ui.morph.value")?,
@@ -2694,6 +2760,8 @@ struct AssemblyCtx<'a> {
     /// Armed scrolling sections' commit targets keyed by absolute shadow
     /// path, resolved to section ids after reconcile.
     scroll_targets: &'a mut Vec<(Vec<usize>, ScrollTarget)>,
+    /// Machinery thumb sections' owning morphs keyed by absolute shadow path.
+    thumb_targets: &'a mut Vec<(Vec<usize>, usize, uuid::Uuid)>,
     /// Every assembled morph frame's rect (ADR-0142): the release
     /// resolution's containment table, embeds included (their own frames
     /// are the structural spawn's targets).
@@ -3064,6 +3132,10 @@ struct ArmedScroll {
     position: (f64, f64),
     overflow_x: bool,
     overflow_y: bool,
+    region: Option<String>,
+    offset: (f64, f64),
+    snap: Option<f64>,
+    intercepted: bool,
 }
 
 /// Add one event kind to a section's capture prop, preserving existing
@@ -3161,21 +3233,24 @@ fn extent_walk(
     Ok(())
 }
 
-/// The scroll-arming walk (ADR-0279): finds every `ui.section.scrolling`
-/// section in the view tree, derives its content extent over its child
-/// sections, adds `ui.event.scrolled` to its capture set iff it overflows
-/// (a fitted armed section captures nothing, the wheel falls through), and
-/// records the armed section for the thumb and the driver's commit target.
-/// Returns the rewritten tree when any capture changed.
+/// The scroll-arming walk (ADR-0279/0320/0321): finds every
+/// `ui.section.scrolling` section in the view tree, resolves its region key
+/// and offset, derives its content extent over its child sections, adds
+/// `ui.event.scrolled` to its capture set iff it overflows and the view did
+/// not already capture it (an explicit view capture opts into interception,
+/// ADR-0319; a fitted armed section captures nothing, the wheel falls
+/// through), and records the armed section for the thumb and the driver's
+/// commit target. Returns the rewritten tree when any capture changed.
 #[allow(clippy::too_many_arguments)]
 fn arm_scroll_walk(
     m: &Machine,
     ids: &Ids,
     tree: &Value,
-    offset: (f64, f64),
     path: &mut Vec<usize>,
     ox: f64,
     oy: f64,
+    offsets: &std::collections::HashMap<Option<String>, (f64, f64)>,
+    regions: &mut std::collections::HashSet<Option<String>>,
     out: &mut Vec<ArmedScroll>,
 ) -> Result<Option<Value>, String> {
     let (head, items) = tree
@@ -3204,10 +3279,19 @@ fn arm_scroll_walk(
     };
     let cur_x = ox + sx;
     let cur_y = oy + sy;
-    let armed = crate::emit::prop(m, &props, "ui.section.scrolling")?.is_some();
+    let scrolling = match crate::emit::prop(m, &props, "ui.section.scrolling")? {
+        Some(v) => Some(crate::emit::scroll_key_of(m, &v, "ui.section.scrolling")?),
+        None => None,
+    };
     let mut new_props = props.clone();
     let mut stamped = false;
-    if armed {
+    if let Some(region) = scrolling {
+        if !regions.insert(region.clone()) {
+            return Err(format!(
+                "duplicate scroll region key {:?} within one morph",
+                region.clone().unwrap_or_default()
+            ));
+        }
         let (vw, vh) = match crate::emit::prop(m, &props, "ui.section.size")? {
             Some(v) => stored_pair(ids, &v).unwrap_or((0.0, 0.0)),
             None => (0.0, 0.0),
@@ -3224,6 +3308,7 @@ fn arm_scroll_walk(
         }
         let overflow_x = extent.0 > vw + 1e-9;
         let overflow_y = extent.1 > vh + 1e-9;
+        let intercepted = capture_has_kind(ids, &props, ids.event_scrolled)?;
         if overflow_x || overflow_y {
             if let Some(new_cap) = add_capture_kind(ids, &props, ids.event_scrolled)? {
                 let key = Value::box_(ids.sec_capture, Vec::new());
@@ -3231,7 +3316,11 @@ fn arm_scroll_walk(
                 stamped = true;
             }
         }
-        let _ = offset; // offset is applied by the wire, not baked into the tree
+        let snap = match crate::emit::prop(m, &props, "ui.section.scroll.snap")? {
+            Some(v) => Some(crate::emit::float_of(&v, "ui.section.scroll.snap")?),
+            None => None,
+        };
+        let offset = offsets.get(&region).copied().unwrap_or((0.0, 0.0));
         out.push(ArmedScroll {
             rel_path: path.clone(),
             extent,
@@ -3239,6 +3328,10 @@ fn arm_scroll_walk(
             position: (cur_x, cur_y),
             overflow_x,
             overflow_y,
+            region,
+            offset,
+            snap,
+            intercepted,
         });
     }
     let mut new_children: Vec<Value> = Vec::with_capacity(children_items.len());
@@ -3251,7 +3344,8 @@ fn arm_scroll_walk(
             .unwrap_or(false);
         if is_section {
             path.push(sec_i);
-            let rewritten = arm_scroll_walk(m, ids, child, offset, path, cur_x, cur_y, out)?;
+            let rewritten =
+                arm_scroll_walk(m, ids, child, path, cur_x, cur_y, offsets, regions, out)?;
             path.pop();
             sec_i += 1;
             match rewritten {
@@ -3275,6 +3369,80 @@ fn arm_scroll_walk(
     }
 }
 
+/// Whether a section's own capture set carries a kind (directly or via
+/// `ui.event.any`) before the assembly's machinery arming — the view
+/// interception test (ADR-0319).
+fn capture_has_kind(
+    ids: &Ids,
+    props: &im::OrdMap<Value, Option<Value>>,
+    kind: uuid::Uuid,
+) -> Result<bool, String> {
+    let key = Value::box_(ids.sec_capture, Vec::new());
+    let Some(Some(cap)) = props.get(&key) else {
+        return Ok(false);
+    };
+    let (head, items) = cap
+        .resolve_box()
+        .map_err(|_| "the capture prop is not a box".to_string())?;
+    if head != ids.ui_capture || items.len() != 1 {
+        return Err("the capture prop is not a ui.capture value".into());
+    }
+    let set = items[0]
+        .resolve_map()
+        .map_err(|_| "ui.capture's set is not a map".to_string())?;
+    Ok(set.contains_key(&Value::box_(kind, Vec::new()))
+        || set.contains_key(&Value::box_(ids.event_any, Vec::new())))
+}
+
+/// The morph's stored scroll offsets per region (ADR-0320): the default
+/// `ui.morph.scroll` under None, every `ui.morph.scroll.region` entry under
+/// its string key.
+fn scroll_offsets(
+    m: &Machine,
+    ids: &Ids,
+    morph: uuid::Uuid,
+) -> Result<std::collections::HashMap<Option<String>, (f64, f64)>, String> {
+    let mut out = std::collections::HashMap::new();
+    if let Some(v) = m
+        .checkout
+        .attr_values(morph, ids.morph_scroll)
+        .into_iter()
+        .next()
+    {
+        out.insert(None, stored_pair(ids, &v).unwrap_or((0.0, 0.0)));
+    }
+    for v in m.checkout.attr_values(morph, ids.morph_scroll_region) {
+        let Ok((head, items)) = v.resolve_box() else {
+            continue;
+        };
+        if head != crate::idents::LIST || items.len() != 2 {
+            continue;
+        }
+        let key = items[0]
+            .resolve_string()
+            .map_err(|_| "ui.morph.scroll.region: key is not a string".to_string())?
+            .to_string();
+        if key.is_empty() {
+            continue;
+        }
+        if let Some(pt) = stored_pair(ids, &items[1]) {
+            out.insert(Some(key), pt);
+        }
+    }
+    Ok(out)
+}
+
+/// The line-quantized scroll offset (ADR-0321), mirroring
+/// `ui.morph.scroll.line`: line 0's boundary is 0, line k >= 1's is
+/// `3 + k * lh`, chosen by `floor((offset - 3) / lh + 0.5)` clamped at 0.
+fn quantize_scroll(offset: f64, lh: f64) -> f64 {
+    if offset <= 0.0 || lh <= 0.0 {
+        return offset.max(0.0);
+    }
+    let k = ((offset - 3.0) / lh + 0.5).floor();
+    if k < 1.0 { 0.0 } else { 3.0 + k * lh }
+}
+
 /// Which outset strip a machinery scroll thumb reports (ADR-0279/0280 as
 /// amended): vertical rides the right-edge strip, horizontal the
 /// bottom-edge strip.
@@ -3296,13 +3464,13 @@ fn scroll_thumb_section(
     ids: &Ids,
     armed: &ArmedScroll,
     frame: (f64, f64, f64, f64),
-    offset: (f64, f64),
     tone: bool,
     axis: ThumbAxis,
 ) -> Option<Value> {
     let (px, py, fw, fh) = frame;
     let s = render::RESIZE_RING_STROKE;
     let d = render::CHROME_SHADOW_OUTSET;
+    let offset = armed.offset;
     let (sec_x, sec_y, sec_w, sec_h, rect_x, rect_y, rect_w, rect_h) = match axis {
         ThumbAxis::Vertical => {
             let track_h = armed.viewport.1;
@@ -3348,6 +3516,27 @@ fn scroll_thumb_section(
     let mut props = PropBuilder::new();
     props.set(ids.sec_position, geometry(ids.point, sec_x, sec_y));
     props.set(ids.sec_size, geometry(ids.size, sec_w, sec_h));
+    let axis_name = match axis {
+        ThumbAxis::Vertical => "vertical",
+        ThumbAxis::Horizontal => "horizontal",
+    };
+    let region_text = armed.region.clone().unwrap_or_default();
+    props.set(
+        ids.sec_scroll_thumb,
+        Value::box_(
+            ids.ui_scroll_thumb,
+            vec![
+                Value::string(axis_name.to_string()),
+                Value::string(region_text),
+            ],
+        ),
+    );
+    let mut kinds = im::OrdMap::new();
+    kinds.insert(Value::box_(ids.event_pointer_down, Vec::new()), None);
+    props.set(
+        ids.sec_capture,
+        Value::box_(ids.ui_capture, vec![Value::map(kinds)]),
+    );
     let mut rect = PropBuilder::new();
     rect.set(ids.rect_position, geometry(ids.point, rect_x, rect_y));
     rect.set(ids.rect_size, geometry(ids.size, rect_w, rect_h));
@@ -3420,21 +3609,25 @@ fn assemble_morph_frame(
         Some(stamped) => stamped,
         None => tree,
     };
-    // The standard inner scroll (ADR-0279): arm every `ui.section.scrolling`
-    // section with the morph's stored offset; overflowing sections capture
-    // `scrolled` and get the thumb, fitted ones arm nothing.
-    let (sox, soy) = attr_pair(m, ids, morph, ids.morph_scroll).unwrap_or((0.0, 0.0));
+    // The standard inner scroll (ADR-0279/0320/0321): arm every
+    // `ui.section.scrolling` section with its region's stored offset;
+    // overflowing sections capture `scrolled` and get the thumb, fitted ones
+    // arm nothing (unless the view itself captured `scrolled`, ADR-0319).
+    let offsets = scroll_offsets(m, ids, morph)?;
     let mut armed: Vec<ArmedScroll> = Vec::new();
+    let mut armed_regions: std::collections::HashSet<Option<String>> =
+        std::collections::HashSet::new();
     let tree = {
         let mut arm_path = Vec::new();
         match arm_scroll_walk(
             m,
             ids,
             &tree,
-            (sox, soy),
             &mut arm_path,
             0.0,
             0.0,
+            &offsets,
+            &mut armed_regions,
             &mut armed,
         )? {
             Some(stamped) => stamped,
@@ -3520,7 +3713,7 @@ fn assemble_morph_frame(
     }
     // The frame carries the subtree's hoisted caret (ADR-0053's paint rule
     // meeting ADR-0054 decision 6): see `frame_caret`.
-    if let Some(caret) = frame_caret(m, ids, &tree, (sox, soy))? {
+    if let Some(caret) = frame_caret(m, ids, &tree, &offsets)? {
         props.set(ids.sec_caret, caret);
     }
     let mut frame_children: Vec<Value> = Vec::new();
@@ -3656,8 +3849,10 @@ fn assemble_morph_frame(
         ctx.scroll_wire.insert(
             abs.clone(),
             crate::render::scene::Scroll {
-                offset: render::Point::new(sox, soy),
+                offset: render::Point::new(a.offset.0, a.offset.1),
                 extent: render::Size::new(a.extent.0, a.extent.1),
+                region: a.region.clone(),
+                snap: a.snap,
             },
         );
         ctx.scroll_targets.push((
@@ -3666,6 +3861,9 @@ fn assemble_morph_frame(
                 morph,
                 extent: render::Size::new(a.extent.0, a.extent.1),
                 viewport: render::Size::new(a.viewport.0, a.viewport.1),
+                region: a.region.clone(),
+                intercepted: a.intercepted,
+                snap: a.snap,
             },
         ));
     }
@@ -3695,30 +3893,30 @@ fn assemble_morph_frame(
     // horizontal -- over the shadow L's bands whenever an armed section
     // overflows that axis.
     let tone = ctx.selected.contains(&morph);
-    if let Some(a) = armed.iter().find(|a| a.overflow_y) {
-        if let Some(thumb) = scroll_thumb_section(
-            ids,
-            a,
-            (px, py, w, h),
-            (sox, soy),
-            tone,
-            ThumbAxis::Vertical,
-        ) {
-            children.push(thumb);
-            table.push(None, false, None);
+    for a in &armed {
+        if a.overflow_y {
+            if let Some(thumb) =
+                scroll_thumb_section(ids, a, (px, py, w, h), tone, ThumbAxis::Vertical)
+            {
+                let thumb_index = table.entries.len();
+                children.push(thumb);
+                table.push(None, false, None);
+                let mut abs = ctx.path.clone();
+                abs.push(thumb_index);
+                ctx.thumb_targets.push((abs, 0, morph));
+            }
         }
-    }
-    if let Some(a) = armed.iter().find(|a| a.overflow_x) {
-        if let Some(thumb) = scroll_thumb_section(
-            ids,
-            a,
-            (px, py, w, h),
-            (sox, soy),
-            tone,
-            ThumbAxis::Horizontal,
-        ) {
-            children.push(thumb);
-            table.push(None, false, None);
+        if a.overflow_x {
+            if let Some(thumb) =
+                scroll_thumb_section(ids, a, (px, py, w, h), tone, ThumbAxis::Horizontal)
+            {
+                let thumb_index = table.entries.len();
+                children.push(thumb);
+                table.push(None, false, None);
+                let mut abs = ctx.path.clone();
+                abs.push(thumb_index);
+                ctx.thumb_targets.push((abs, 1, morph));
+            }
         }
     }
     Ok(())
@@ -3739,7 +3937,7 @@ fn frame_caret(
     m: &Machine,
     ids: &Ids,
     tree: &Value,
-    scroll: (f64, f64),
+    scroll: &std::collections::HashMap<Option<String>, (f64, f64)>,
 ) -> Result<Option<Value>, String> {
     let mut found: Option<(f64, f64, Value)> = None;
     let count = caret_walk(m, ids, tree, 0.0, 0.0, scroll, &mut found)?;
@@ -3772,7 +3970,7 @@ fn caret_walk(
     tree: &Value,
     ox: f64,
     oy: f64,
-    scroll: (f64, f64),
+    scroll: &std::collections::HashMap<Option<String>, (f64, f64)>,
     found: &mut Option<(f64, f64, Value)>,
 ) -> Result<usize, String> {
     let (head, items) = tree
@@ -3797,9 +3995,13 @@ fn caret_walk(
     // An armed scrolling section translates its content by the morph's
     // stored offset; the hoisted caret rides the content, so its frame-local
     // position subtracts the offset at the scrolling ancestor.
-    let scrolls = crate::emit::prop(m, &props, "ui.section.scrolling")?.is_some();
-    let (x, y) = if scrolls {
-        (base.0 - scroll.0, base.1 - scroll.1)
+    let region = match crate::emit::prop(m, &props, "ui.section.scrolling")? {
+        Some(v) => Some(crate::emit::scroll_key_of(m, &v, "ui.section.scrolling")?),
+        None => None,
+    };
+    let (x, y) = if let Some(region) = region {
+        let off = scroll.get(&region).copied().unwrap_or((0.0, 0.0));
+        (base.0 - off.0, base.1 - off.1)
     } else {
         base
     };
@@ -4048,8 +4250,8 @@ pub(crate) fn render_isolated(m: &mut Machine, morph: uuid::Uuid) -> Result<Valu
     props.set(ids.sec_size, size);
     // the isolated root is the morph's frame for this render: the same
     // caret hoist the assembly applies (see `frame_caret`)
-    let (sox, soy) = attr_pair(m, &ids, morph, ids.morph_scroll).unwrap_or((0.0, 0.0));
-    if let Some(caret) = frame_caret(m, &ids, &tree, (sox, soy))? {
+    let offsets = scroll_offsets(m, &ids, morph)?;
+    if let Some(caret) = frame_caret(m, &ids, &tree, &offsets)? {
         props.set(ids.sec_caret, caret);
     }
     let screen = active_screen(m, &ids)?;
@@ -5058,34 +5260,50 @@ pub fn repair_palette(m: &mut Machine) -> Result<(), String> {
     Ok(())
 }
 
-/// The morph scroll commit (ADR-0279 decision 3/4): wheel commits on an
-/// armed section arrive with the absolute new content-space offset; the
-/// driver clamps per axis to `[0, max(0, extent − viewport)]` (no slack
-/// inside morph frames) and writes `ui.morph.scroll` retract-carried in
-/// one transaction, with no-op suppression against the effective offset
-/// (absence reads (0, 0)).
-fn scroll_morph(
-    m: &mut Machine,
-    morph: uuid::Uuid,
-    x: f64,
-    y: f64,
-    extent_w: f64,
-    extent_h: f64,
-    viewport_w: f64,
-    viewport_h: f64,
-) -> Result<(), String> {
+/// The morph scroll commit (ADR-0279/0320/0321): wheel, thumb-scrub, and
+/// content-drag commits on an armed section arrive with the absolute new
+/// content-space offset; the driver clamps per axis to
+/// `[0, max(0, extent - viewport)]` (no slack inside morph frames), applies
+/// the optional line quantization on the y axis, and writes the region's
+/// scroll attr retract-carried in one transaction, with no-op suppression
+/// against the effective offset (absence reads (0, 0)).
+fn scroll_morph(m: &mut Machine, x: f64, y: f64, target: &ScrollTarget) -> Result<(), String> {
     use crate::db::Op;
     let ids = Ids::resolve(m)?;
-    let max_x = (extent_w - viewport_w).max(0.0);
-    let max_y = (extent_h - viewport_h).max(0.0);
+    let morph = target.morph;
+    let max_x = (target.extent.w - target.viewport.w).max(0.0);
+    let max_y = (target.extent.h - target.viewport.h).max(0.0);
     let nx = x.clamp(0.0, max_x);
-    let ny = y.clamp(0.0, max_y);
-    let new = geometry(ids.point, nx, ny);
-    let old = m
-        .checkout
-        .attr_values(morph, ids.morph_scroll)
-        .into_iter()
-        .next();
+    let mut ny = y.clamp(0.0, max_y);
+    if let Some(lh) = target.snap {
+        ny = quantize_scroll(ny, lh).clamp(0.0, max_y);
+    }
+    let point_val = geometry(ids.point, nx, ny);
+    let (attr, old, new) = match &target.region {
+        None => {
+            let old = m
+                .checkout
+                .attr_values(morph, ids.morph_scroll)
+                .into_iter()
+                .next();
+            (ids.morph_scroll, old, point_val)
+        }
+        Some(key) => {
+            let old = m
+                .checkout
+                .attr_values(morph, ids.morph_scroll_region)
+                .into_iter()
+                .find(|v| {
+                    v.resolve_box()
+                        .ok()
+                        .filter(|(h, items)| *h == crate::idents::LIST && items.len() == 2)
+                        .and_then(|(_, items)| items[0].resolve_string().ok().map(|s| s == key))
+                        .unwrap_or(false)
+                });
+            let new = Value::list(vec![Value::string(key.clone()), point_val]);
+            (ids.morph_scroll_region, old, new)
+        }
+    };
     if let Some(o) = &old {
         if *o == new {
             return Ok(());
@@ -5094,10 +5312,16 @@ fn scroll_morph(
         return Ok(()); // absence reads (0, 0): writing it changes nothing
     }
     let mut batch = Vec::new();
+    let named_zero = target.region.is_some() && nx == 0.0 && ny == 0.0;
     if let Some(o) = old {
-        batch.push((Op::Retract, morph, ids.morph_scroll, o));
+        batch.push((Op::Retract, morph, attr, o));
     }
-    batch.push((Op::Assert, morph, ids.morph_scroll, new));
+    if !named_zero {
+        batch.push((Op::Assert, morph, attr, new));
+    }
+    if batch.is_empty() {
+        return Ok(());
+    }
     m.transact(batch, Value::string("scroll".to_string()))
         .map_err(|e| throw_string(m, &builtins::write_tx_error(e)))?;
     Ok(())
@@ -5845,6 +6069,7 @@ mod driver_tests {
             .section(armed)
             .expect("armed section")
             .scroll
+            .clone()
             .expect("the armed section carries scroll state");
         assert_eq!(scroll.extent, render::Size::new(120.0, 100.0));
         assert_eq!(scroll.offset, render::Point::new(0.0, 0.0));
@@ -5868,7 +6093,11 @@ mod driver_tests {
         let thumb_sec = comp.section(thumb_id).expect("thumb sibling");
         assert_eq!(thumb_sec.position, render::Point::new(154.0, 40.0));
         assert_eq!(thumb_sec.size, render::Size::new(4.0, 40.0));
-        assert!(thumb_sec.capture.is_empty(), "the thumb captures nothing");
+        assert_eq!(
+            thumb_sec.capture,
+            vec!["ui.event.pointer.down".to_string()],
+            "the thumb captures its scrub press"
+        );
         let thumb_ops = comp.section_ops(thumb_id).expect("thumb draw");
         assert_eq!(thumb_ops.len(), 1, "one proportional thumb rect");
 
@@ -5906,6 +6135,7 @@ mod driver_tests {
             .section(armed)
             .expect("armed")
             .scroll
+            .clone()
             .expect("scroll state");
         assert_eq!(moved.offset, render::Point::new(0.0, 60.0));
         // the thumb top follows the offset's proportion: 60/100 * 40 = 24
@@ -5996,9 +6226,10 @@ mod driver_tests {
             } else {
                 continue;
             }
-            assert!(
-                s.capture.is_empty(),
-                "thumb captures nothing in select mode"
+            assert_eq!(
+                s.capture,
+                vec!["ui.event.pointer.down".to_string()],
+                "thumb captures its scrub press in select mode"
             );
         }
         assert_ne!(vertical_id, 0, "the vertical thumb sibling emits");
@@ -6047,6 +6278,7 @@ mod driver_tests {
             .section(armed)
             .expect("armed section")
             .scroll
+            .clone()
             .expect("the armed section carries scroll state");
         assert_eq!(scroll.extent, render::Size::new(200.0, 60.0));
         let plane = d.board_plane_id().expect("plane");
@@ -6064,7 +6296,11 @@ mod driver_tests {
             "bottom-edge outset strip below the frame and ring"
         );
         assert_eq!(thumb_sec.size, render::Size::new(120.0, 4.0));
-        assert!(thumb_sec.capture.is_empty(), "the thumb captures nothing");
+        assert_eq!(
+            thumb_sec.capture,
+            vec!["ui.event.pointer.down".to_string()],
+            "the thumb captures its scrub press"
+        );
         let tint = d
             .reconciler
             .resource_id(ids.bar_tint)
@@ -6151,6 +6387,7 @@ mod driver_tests {
             .section(armed)
             .expect("armed section")
             .scroll
+            .clone()
             .expect("the armed section carries scroll state");
         assert_eq!(scroll.extent, render::Size::new(200.0, 60.0));
         let plane = d.board_plane_id().expect("plane");
@@ -6167,8 +6404,16 @@ mod driver_tests {
         assert_eq!(vertical.size, render::Size::new(4.0, 40.0));
         assert_eq!(horizontal.position, render::Point::new(30.0, 84.0));
         assert_eq!(horizontal.size, render::Size::new(120.0, 4.0));
-        assert!(vertical.capture.is_empty(), "vertical captures nothing");
-        assert!(horizontal.capture.is_empty(), "horizontal captures nothing");
+        assert_eq!(
+            vertical.capture,
+            vec!["ui.event.pointer.down".to_string()],
+            "vertical captures its scrub press"
+        );
+        assert_eq!(
+            horizontal.capture,
+            vec!["ui.event.pointer.down".to_string()],
+            "horizontal captures its scrub press"
+        );
         match &comp.section_ops(vertical_id).expect("vertical draw")[0] {
             render::DrawOp::Rect { position, size, .. } => {
                 assert_eq!(position.y, 0.0);
@@ -6268,6 +6513,281 @@ mod driver_tests {
             Some(hit.id),
             d.board_plane_id(),
             "the wheel routes to the plane, not the fitted section"
+        );
+    }
+
+    #[test]
+    fn per_region_offsets_commit_independently_and_emit_stacked_thumbs() {
+        // ADR-0320: two armed sections in one morph carry independent named
+        // offsets, the unkeyed default attr stays untouched, and each emits
+        // its own thumb in its own track span.
+        let mut d = driver();
+        let _seed = fixture_entities(&d.machine).expect("fixture entities");
+        let morph = add_morph(
+            &mut d,
+            "fixture.board",
+            "fixture.scroll.regions",
+            "x",
+            30.0,
+            40.0,
+            120.0,
+            60.0,
+        );
+        d.render().expect("warm render");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let frame = d.frame_of[&morph];
+        let view_root = comp.section(frame).expect("frame").children[0];
+        let kids = comp.section(view_root).expect("view root").children.clone();
+        assert_eq!(kids.len(), 2, "two armed regions under the root");
+        let (top, bottom) = (kids[0], kids[1]);
+        let top_scroll = comp.section(top).expect("top").scroll.clone().unwrap();
+        assert_eq!(top_scroll.region.as_deref(), Some("top"));
+        assert_eq!(top_scroll.extent, render::Size::new(120.0, 60.0));
+        let bottom_scroll = comp
+            .section(bottom)
+            .expect("bottom")
+            .scroll
+            .clone()
+            .unwrap();
+        assert_eq!(bottom_scroll.region.as_deref(), Some("bottom"));
+        assert_eq!(bottom_scroll.extent, render::Size::new(120.0, 60.0));
+
+        // route to top by hit-test and commit a named offset
+        let hit = comp
+            .hit_test(render::Point::new(40.0, 50.0), "ui.event.scrolled")
+            .expect("top region catches the wheel");
+        assert_eq!(hit.id, top);
+        comp.scroll_commit(
+            render::Point::new(40.0, 50.0),
+            render::Point::new(0.0, 15.0),
+            None,
+        );
+        let evs = comp.take_events();
+        assert_eq!(evs.len(), 1);
+        d.deliver(&evs[0]).expect("deliver").delivered_or_panic();
+
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let regions: Vec<(String, Value)> = d
+            .machine
+            .checkout
+            .attr_values(morph, ids.morph_scroll_region)
+            .into_iter()
+            .map(|v| {
+                let (_, items) = v.resolve_box().unwrap();
+                (
+                    items[0].resolve_string().unwrap().to_string(),
+                    items[1].clone(),
+                )
+            })
+            .collect();
+        assert_eq!(regions.len(), 1);
+        assert_eq!(regions[0].0, "top");
+        assert_eq!(
+            stored_pair(&ids, &regions[0].1),
+            Some((0.0, 15.0)),
+            "top region stored its offset"
+        );
+        assert!(
+            d.machine
+                .checkout
+                .attr_values(morph, ids.morph_scroll)
+                .is_empty(),
+            "the unkeyed default attr is untouched"
+        );
+
+        // commit bottom independently through a direct event
+        d.deliver(&render::Event {
+            section: bottom,
+            kind: EventKind::Scrolled(render::Point::new(0.0, 20.0)),
+        })
+        .expect("deliver bottom")
+        .delivered_or_panic();
+        let msgs = d.render().expect("render");
+        comp.apply_log(&msgs);
+        let kids = comp.section(view_root).expect("view root").children.clone();
+        assert_eq!(
+            comp.section(kids[0])
+                .unwrap()
+                .scroll
+                .as_ref()
+                .unwrap()
+                .offset,
+            render::Point::new(0.0, 15.0)
+        );
+        assert_eq!(
+            comp.section(kids[1])
+                .unwrap()
+                .scroll
+                .as_ref()
+                .unwrap()
+                .offset,
+            render::Point::new(0.0, 20.0)
+        );
+        // two stacked vertical thumb sections, each targeting its region and
+        // capturing its scrub press
+        let plane = d.board_plane_id().expect("plane");
+        let plane_kids = comp.section(plane).expect("plane").children.clone();
+        let pos = plane_kids.iter().position(|id| *id == frame).unwrap();
+        let mut thumbs = Vec::new();
+        for id in &plane_kids[pos + 1..] {
+            if let Some(desc) = comp.section(*id).and_then(|s| s.scroll_thumb.clone()) {
+                let sec = comp.section(*id).unwrap();
+                assert_eq!(
+                    sec.capture,
+                    vec!["ui.event.pointer.down".to_string()],
+                    "thumb captures its scrub press"
+                );
+                thumbs.push((desc.region, sec.position, sec.size));
+            }
+        }
+        assert_eq!(thumbs.len(), 2, "one vertical thumb per overflowing region");
+        assert_eq!(thumbs[0].0.as_deref(), Some("top"));
+        assert_eq!(thumbs[0].1, render::Point::new(154.0, 40.0));
+        assert_eq!(thumbs[0].2, render::Size::new(4.0, 30.0));
+        assert_eq!(thumbs[1].0.as_deref(), Some("bottom"));
+        assert_eq!(thumbs[1].1, render::Point::new(154.0, 70.0));
+        assert_eq!(thumbs[1].2, render::Size::new(4.0, 30.0));
+    }
+
+    #[test]
+    fn view_captured_scroll_intercepts_and_receives_the_proposed_offset() {
+        // ADR-0319: the view's own capture of ui.event.scrolled makes the
+        // driver deliver the proposed offset verbatim instead of clamping
+        // and writing ui.morph.scroll itself.
+        let mut d = driver();
+        let _seed = fixture_entities(&d.machine).expect("fixture entities");
+        let morph = add_morph(
+            &mut d,
+            "fixture.board",
+            "fixture.scroll.intercept",
+            "x",
+            30.0,
+            40.0,
+            120.0,
+            40.0,
+        );
+        d.render().expect("warm render");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let frame = d.frame_of[&morph];
+        let view_root = comp.section(frame).expect("frame").children[0];
+        let armed = comp.section(view_root).expect("view root").children[0];
+        assert!(comp.section(armed).unwrap().scroll.is_some());
+        assert!(
+            comp.section(armed)
+                .unwrap()
+                .capture
+                .iter()
+                .any(|k| k == "ui.event.scrolled")
+        );
+        // proposed offset 999 is not clamped by the driver; the handler
+        // receives it verbatim and writes the value itself
+        comp.scroll_commit(
+            render::Point::new(40.0, 50.0),
+            render::Point::new(0.0, 999.0),
+            None,
+        );
+        let evs = comp.take_events();
+        assert_eq!(evs.len(), 1);
+        assert_eq!(evs[0].section, armed);
+        d.deliver(&evs[0]).expect("deliver").delivered_or_panic();
+        let ids = Ids::resolve(&d.machine).expect("ids");
+        let stored = d
+            .machine
+            .checkout
+            .attr_values(morph, ids.morph_scroll)
+            .into_iter()
+            .next()
+            .and_then(|v| stored_pair(&ids, &v));
+        assert_eq!(
+            stored,
+            Some((0.0, 999.0)),
+            "view handler received raw proposed offset"
+        );
+    }
+
+    #[test]
+    fn line_quantized_scroll_snaps_on_commit() {
+        // ADR-0321: a section opting into snap commits quantized y boundaries
+        // while x and non-snapping sections keep pixel feel.
+        let mut d = driver();
+        let _seed = fixture_entities(&d.machine).expect("fixture entities");
+        let morph = add_morph(
+            &mut d,
+            "fixture.board",
+            "fixture.scroll.snap",
+            "x",
+            30.0,
+            40.0,
+            120.0,
+            40.0,
+        );
+        d.render().expect("warm render");
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let frame = d.frame_of[&morph];
+        let view_root = comp.section(frame).expect("frame").children[0];
+        let armed = comp.section(view_root).expect("view root").children[0];
+        assert_eq!(
+            comp.section(armed).unwrap().scroll.as_ref().unwrap().snap,
+            Some(14.0)
+        );
+        comp.apply_log(&d.render().expect("render"));
+        let send = |d: &mut Driver, y: f64| {
+            d.deliver(&render::Event {
+                section: armed,
+                kind: EventKind::Scrolled(render::Point::new(0.0, y)),
+            })
+            .expect("deliver")
+            .delivered_or_panic();
+            let ids = Ids::resolve(&d.machine).unwrap();
+            d.machine
+                .checkout
+                .attr_values(morph, ids.morph_scroll)
+                .into_iter()
+                .next()
+                .and_then(|v| stored_pair(&ids, &v))
+                .unwrap()
+                .1
+        };
+        // `armed` id is stable across renders (same tree position)
+        assert_eq!(send(&mut d, 16.0), 17.0);
+        assert_eq!(send(&mut d, 33.0), 31.0);
+        // Non-snapping fixture keeps pixel offsets.
+        let pixel = add_morph(
+            &mut d,
+            "fixture.board",
+            "fixture.scroll.view",
+            "y",
+            30.0,
+            120.0,
+            120.0,
+            40.0,
+        );
+        d.render().expect("warm render");
+        comp.apply_log(d.log());
+        let pframe = d.frame_of[&pixel];
+        let pview = comp.section(pframe).expect("frame").children[0];
+        let parmed = comp.section(pview).expect("view root").children[0];
+        d.deliver(&render::Event {
+            section: parmed,
+            kind: EventKind::Scrolled(render::Point::new(0.0, 16.0)),
+        })
+        .expect("deliver pixel")
+        .delivered_or_panic();
+        let ids = Ids::resolve(&d.machine).unwrap();
+        let stored = d
+            .machine
+            .checkout
+            .attr_values(pixel, ids.morph_scroll)
+            .into_iter()
+            .next()
+            .and_then(|v| stored_pair(&ids, &v));
+        assert_eq!(
+            stored,
+            Some((0.0, 16.0)),
+            "non-text sections keep pixel feel"
         );
     }
 

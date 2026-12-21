@@ -349,6 +349,56 @@ pub(crate) fn tear_size_of(
     }
 }
 
+/// The scrolling prop's region key (ADR-0320): `ui.section.scrolling()` is
+/// the default region (None); `ui.section.scrolling("name")` names a region.
+pub(crate) fn scroll_key_of(m: &Machine, v: &Value, what: &str) -> Result<Option<String>, String> {
+    let (id, items) = box_parts(v)?;
+    if id != ident_of(m, "ui.section.scrolling")? {
+        return Err(format!("{what}: expected a ui.section.scrolling value"));
+    }
+    match items.as_slice() {
+        [] => Ok(None),
+        [one] => {
+            let key = string_of(one, what)?;
+            if key.is_empty() {
+                return Err(format!("{what}: a named scroll region cannot be empty"));
+            }
+            Ok(Some(key))
+        }
+        _ => Err(format!(
+            "{what}: expected ui.section.scrolling() or ui.section.scrolling(region)"
+        )),
+    }
+}
+
+/// The scroll thumb marker value (ADR-0317): `ui.scroll.thumb(axis, region)`
+/// — axis "vertical" or "horizontal", region "" for the default region.
+pub(crate) fn scroll_thumb_of(
+    m: &Machine,
+    v: &Value,
+    what: &str,
+) -> Result<crate::render::scene::ScrollThumb, String> {
+    let (id, items) = box_parts(v)?;
+    if id != ident_of(m, "ui.scroll.thumb")? || items.len() != 2 {
+        return Err(format!(
+            "{what}: expected a ui.scroll.thumb(axis, region) value"
+        ));
+    }
+    let axis = string_of(&items[0], what)?;
+    let vertical = match axis.as_str() {
+        "vertical" => true,
+        "horizontal" => false,
+        _ => return Err(format!("{what}: unknown scroll thumb axis {axis:?}")),
+    };
+    let region_text = string_of(&items[1], what)?;
+    let region = if region_text.is_empty() {
+        None
+    } else {
+        Some(region_text)
+    };
+    Ok(crate::render::scene::ScrollThumb { vertical, region })
+}
+
 /// The slider's domain value (ADR-0176): `ui.section.slider` carries the
 /// component's range — a `range()` value box, decoded to its two integer
 /// bounds. The domain is half-open (`[min, max)`), the track's arithmetic

@@ -47,7 +47,8 @@ pub mod scene;
 pub use raster::{Framebuffer, Painter};
 pub use scene::{
     Bitmap, BitmapEncoding, Color, Cycle, DrawOp, Event, EventKind, FaceGlyph, FaceRes, Id,
-    Message, Pattern, Playhead, Point, Rect, Section, Size, Slider, Step, Style, Theme,
+    Message, Pattern, Playhead, Point, Rect, ScrollThumb, Section, Size, Slider, Step, Style,
+    Theme,
 };
 
 /// The select-mode resize ring's stroke width, in logical pixels (ADR-0074).
@@ -89,6 +90,38 @@ pub const SLIDER_THUMB_W: f64 = 8.0;
 /// never paints the thumb itself; it only ghosts the rendered section).
 pub const SLIDER_THUMB_H: f64 = 16.0;
 pub const SLIDER_THUMB_Y: f64 = 2.0;
+
+/// The minimum grab length of a draggable scroll thumb along its track
+/// (ADR-0317): fractional thumbs shorter than this get an expanded hit band
+/// centered on the visual thumb, clamped to the track.
+pub const SCROLL_THUMB_MIN_GRAB: f64 = 8.0;
+
+/// The line-quantization mirror (ADR-0321): shared arithmetic with
+/// `ui.morph.scroll.line` and the runtime's `quantize_scroll`.
+fn quantize_scroll_offset(offset: f64, lh: f64) -> f64 {
+    if offset <= 0.0 || lh <= 0.0 {
+        return offset.max(0.0);
+    }
+    let k = ((offset - 3.0) / lh + 0.5).floor();
+    if k < 1.0 { 0.0 } else { 3.0 + k * lh }
+}
+
+/// The live thumb-scrub gesture (ADR-0317): the grabbed thumb section, its
+/// armed target, the track geometry, and the offset the drag names.
+#[derive(Clone, Copy, Debug)]
+struct ThumbGrab {
+    thumb: Id,
+    target: Id,
+    vertical: bool,
+    track: f64,
+    thumb_len: f64,
+    extent: f64,
+    initial: Point,
+    offset: Point,
+    grab_delta: f64,
+    track_origin: f64,
+    rendered_top: f64,
+}
 
 /// The number of theme slots a `theme2` bitmap's cells index (ADR-0226);
 /// the palette cycle clamps its run here (ADR-0234).
@@ -331,6 +364,12 @@ pub struct Compositor {
     /// gesture-time context, set by the client before press/release, never
     /// stored display state.
     shift: bool,
+    /// The thumb-scrub grab (ADR-0317): the compositor-owned pure-local
+    /// drag of a machinery thumb, one scrolled commit on release.
+    thumb_grab: Option<ThumbGrab>,
+    /// Provisional thumb ghost offsets (ADR-0317): delta applied to the
+    /// thumb section's own draw ops during a scrub before the commit lands.
+    gesture_thumbs: Vec<(Id, Point)>,
     /// The last `paint_delta`'s framebuffer — the client-visible backing
     /// store. Absent until the first incremental paint; a canvas dimension
     /// change rebuilds it (whole-canvas dirty).
@@ -453,6 +492,7 @@ impl Compositor {
                     self.band_grab = None;
                     self.set_gesture_band(None);
                     self.slider_grab = None;
+                    self.thumb_grab = None;
                     // The pressed form dies with the grab (ADR-0139): the
                     // painted band erases, the cache clears.
                     if self.pressed_subject.take().is_some() {
@@ -741,7 +781,79 @@ impl Compositor {
                 // resize press. The press's bands within the ring's bounds
                 // name the moving edges (a corner band names two).
                 self.grab_edges = None;
+                self.thumb_grab = None;
                 let flats = self.flatten();
+                // ADR-0317: a thumb section owns the pure-local scrub
+                // gesture — the press inside the expanded thumb band keeps
+                // the grab delta, a track press centers the thumb under the
+                // pointer. The provisional content translation and thumb
+                // ghost update per move; one scrolled commit on release.
+                if let Some(desc) = self
+                    .sections
+                    .get(&flat.id)
+                    .and_then(|s| s.scroll_thumb.clone())
+                {
+                    if let Some((target, vertical, _region)) = self.scroll_thumb_target_for(flat.id)
+                    {
+                        if let (Some(target_scroll), Some(thumb_size), Some(thumb_flat)) = (
+                            self.sections.get(&target).and_then(|s| s.scroll.clone()),
+                            self.sections.get(&flat.id).map(|s| s.size),
+                            flats.iter().find(|f| f.id == flat.id),
+                        ) {
+                            let track = if vertical { thumb_size.h } else { thumb_size.w };
+                            let extent = if vertical {
+                                target_scroll.extent.h
+                            } else {
+                                target_scroll.extent.w
+                            };
+                            if track > 0.0 && extent > track + 1e-9 {
+                                let thumb_len = (track * track / extent).clamp(0.0, track);
+                                let initial = target_scroll.offset;
+                                let axis_off = if vertical { initial.y } else { initial.x };
+                                let rendered_top = (axis_off.max(0.0) / extent * track)
+                                    .clamp(0.0, (track - thumb_len).max(0.0));
+                                let pointer_along = if vertical {
+                                    world.y - thumb_flat.origin.y
+                                } else {
+                                    world.x - thumb_flat.origin.x
+                                };
+                                let min_grab = thumb_len.max(SCROLL_THUMB_MIN_GRAB);
+                                let center = rendered_top + thumb_len / 2.0;
+                                let in_thumb = pointer_along >= center - min_grab / 2.0
+                                    && pointer_along <= center + min_grab / 2.0;
+                                let (top, grab_delta) = if in_thumb {
+                                    (rendered_top, pointer_along - rendered_top)
+                                } else {
+                                    (
+                                        (pointer_along - thumb_len / 2.0)
+                                            .clamp(0.0, (track - thumb_len).max(0.0)),
+                                        thumb_len / 2.0,
+                                    )
+                                };
+                                let mut grab = ThumbGrab {
+                                    thumb: flat.id,
+                                    target,
+                                    vertical,
+                                    track,
+                                    thumb_len,
+                                    extent,
+                                    initial,
+                                    offset: initial,
+                                    grab_delta,
+                                    track_origin: if vertical {
+                                        thumb_flat.origin.y
+                                    } else {
+                                        thumb_flat.origin.x
+                                    },
+                                    rendered_top,
+                                };
+                                self.apply_thumb_offset(&mut grab, top);
+                                self.thumb_grab = Some(grab);
+                                let _ = desc;
+                            }
+                        }
+                    }
+                }
                 if self
                     .sections
                     .get(&flat.id)
@@ -832,6 +944,7 @@ impl Compositor {
                 self.grab_edges = None;
                 self.tear_grab = None;
                 self.slider_grab = None;
+                self.thumb_grab = None;
                 self.pointer = world;
                 self.note_pressed();
                 None
@@ -954,6 +1067,21 @@ impl Compositor {
                 // thumb already shows the value, so the ghost was a no-op or
                 // a same-value jitter).
                 self.set_gesture_rect(sg.thumb, Rect::new(0.0, 0.0, 0.0, 0.0));
+            }
+            return;
+        }
+        // The scroll thumb scrub's release (ADR-0317): one scrolled commit
+        // addressed to the armed target when the offset changed; unchanged
+        // releases commit nothing and clear the provisional ghost here.
+        if let Some(tg) = self.thumb_grab.take() {
+            if tg.offset != tg.initial {
+                self.events.push(Event {
+                    section: tg.target,
+                    kind: EventKind::Scrolled(tg.offset),
+                });
+            } else {
+                self.set_gesture_scroll(tg.target, Point::default());
+                self.set_gesture_thumb_offset(tg.thumb, Point::default());
             }
             return;
         }
@@ -1866,6 +1994,20 @@ impl Compositor {
         // TrackControl posture). Capture-gated delivery is unchanged below.
         self.pointer = world;
         self.note_pressed();
+        // The scroll thumb scrub (ADR-0317): the visual thumb and the
+        // content paint provisionally; no per-move event reaches the log.
+        if let Some(mut tg) = self.thumb_grab {
+            let pointer_along = if tg.vertical {
+                world.y - tg.track_origin
+            } else {
+                world.x - tg.track_origin
+            };
+            let top =
+                (pointer_along - tg.grab_delta).clamp(0.0, (tg.track - tg.thumb_len).max(0.0));
+            self.apply_thumb_offset(&mut tg, top);
+            self.thumb_grab = Some(tg);
+            return;
+        }
         // The slide gesture's move (ADR-0176): the thumb follows the pointer
         // through the gesture-rect channel, all browser-side — no event is
         // delivered, so nothing per move can reach the log. The thumb's
@@ -2001,7 +2143,119 @@ impl Compositor {
     /// armed by `ui.section.scrolling`; the ABI exposes the pieces.
     #[cfg_attr(not(test), allow(dead_code))] // the JS compositor's wheel call
     pub fn scroll_section(&self, id: Id) -> Option<crate::render::scene::Scroll> {
-        self.sections.get(&id).and_then(|s| s.scroll)
+        self.sections.get(&id).and_then(|s| s.scroll.clone())
+    }
+
+    /// Whether the section is a draggable scroll thumb (ADR-0317).
+    #[cfg_attr(not(test), allow(dead_code))] // the JS compositor's press classification
+    pub fn scroll_thumb_frame(&self, id: Id) -> Option<Id> {
+        self.sections
+            .get(&id)
+            .is_some_and(|s| s.scroll_thumb.is_some())
+            .then_some(id)
+    }
+
+    fn armed_in_subtree(&self, id: Id, region: Option<&str>) -> Option<Id> {
+        let sec = self.sections.get(&id)?;
+        if sec
+            .scroll
+            .as_ref()
+            .is_some_and(|sc| sc.region.as_deref() == region)
+        {
+            return Some(id);
+        }
+        for child in &sec.children {
+            if let Some(found) = self.armed_in_subtree(*child, region) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    /// Resolve a thumb section's armed target by matching its region key
+    /// within the nearest earlier sibling subtree (the frame before it).
+    fn scroll_thumb_target_for(&self, thumb: Id) -> Option<(Id, bool, Option<String>)> {
+        let desc = self.sections.get(&thumb)?.scroll_thumb.clone()?;
+        let parent = self
+            .sections
+            .values()
+            .find(|p| p.children.contains(&thumb))?;
+        let idx = parent.children.iter().position(|c| *c == thumb)?;
+        for sib in parent.children[..idx].iter().rev() {
+            if self
+                .sections
+                .get(sib)
+                .is_some_and(|s| s.scroll_thumb.is_some())
+            {
+                continue;
+            }
+            if let Some(target) = self.armed_in_subtree(*sib, desc.region.as_deref()) {
+                return Some((target, desc.vertical, desc.region));
+            }
+        }
+        None
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))] // the JS client's clearGhost call
+    pub fn clear_scroll_thumb_gesture(&mut self, thumb: Id) {
+        self.set_gesture_thumb_offset(thumb, Point::default());
+        if let Some((target, _, _)) = self.scroll_thumb_target_for(thumb) {
+            self.set_gesture_scroll(target, Point::default());
+        }
+    }
+
+    /// Sets the provisional thumb ghost offset (ADR-0317): a delta applied to
+    /// the thumb section's own ops during a scrub.
+    fn set_gesture_thumb_offset(&mut self, id: Id, delta: Point) {
+        self.gesture_thumbs.retain(|(sid, _)| *sid != id);
+        if delta != Point::default() && delta.x.is_finite() && delta.y.is_finite() {
+            self.gesture_thumbs.push((id, delta));
+            self.note_dirty_all();
+        }
+    }
+
+    fn apply_thumb_offset(&mut self, grab: &mut ThumbGrab, top: f64) -> Point {
+        let max_off = (grab.extent - grab.track).max(0.0);
+        let mut axis_off = if grab.track > 0.0 {
+            (top / grab.track * grab.extent).clamp(0.0, max_off)
+        } else {
+            0.0
+        };
+        let snap = self
+            .sections
+            .get(&grab.target)
+            .and_then(|s| s.scroll.as_ref())
+            .and_then(|sc| sc.snap);
+        if grab.vertical {
+            if let Some(lh) = snap {
+                axis_off = quantize_scroll_offset(axis_off, lh).clamp(0.0, max_off);
+            }
+            grab.offset.y = axis_off;
+        } else {
+            grab.offset.x = axis_off;
+        }
+        let visual_top = if grab.extent > 0.0 {
+            (axis_off / grab.extent * grab.track).clamp(0.0, (grab.track - grab.thumb_len).max(0.0))
+        } else {
+            0.0
+        };
+        let delta = if grab.vertical {
+            Point::new(0.0, visual_top - grab.rendered_top)
+        } else {
+            Point::new(visual_top - grab.rendered_top, 0.0)
+        };
+        self.set_gesture_thumb_offset(grab.thumb, delta);
+        let base = grab.initial;
+        let target = grab.target;
+        // Provisional content translation: paint delta = authoritative - shown.
+        let content_delta = Point::new(0.0, 0.0);
+        let paint_delta = if grab.vertical {
+            Point::new(content_delta.x, base.y - grab.offset.y)
+        } else {
+            Point::new(base.x - grab.offset.x, content_delta.y)
+        };
+        self.set_gesture_scroll(target, paint_delta);
+        grab.offset
     }
 
     #[cfg(test)]
@@ -2224,7 +2478,7 @@ impl Compositor {
             ancestor_clip: clip,
         });
         let child_origin = match section.scroll {
-            Some(sc) => Point::new(pos.x - sc.offset.x, pos.y - sc.offset.y),
+            Some(ref sc) => Point::new(pos.x - sc.offset.x, pos.y - sc.offset.y),
             None => pos,
         };
         if section.step.is_some() {
@@ -2775,7 +3029,7 @@ impl Compositor {
         // offset plus any provisional wheel delta; its frame and clip stay
         // put. The section's own ops belong to its content.
         let content = match section.scroll {
-            Some(sc) => {
+            Some(ref sc) => {
                 let delta = self
                     .gesture_scrolls
                     .iter()
@@ -2801,6 +3055,13 @@ impl Compositor {
             None
         };
         let ops = self.ops.get(&id).cloned().unwrap_or_default();
+        let thumb_delta = self
+            .gesture_thumbs
+            .iter()
+            .find(|(tid, _)| *tid == id)
+            .map(|(_, d)| *d)
+            .unwrap_or_default();
+        let draw_origin = Point::new(content.x + thumb_delta.x, content.y + thumb_delta.y);
         // ADR-0310: a Draw list containing Child markers is the section's
         // complete ordered paint list; one without keeps the legacy implicit
         // order (all primitives, then Section.children in list order).
@@ -2829,13 +3090,13 @@ impl Compositor {
                         );
                     }
                     other => {
-                        self.paint_own_op(fb, &section, content, clip, scale, other, chrome);
+                        self.paint_own_op(fb, &section, draw_origin, clip, scale, other, chrome);
                     }
                 }
             }
         } else {
             for op in &ops {
-                self.paint_own_op(fb, &section, content, clip, scale, op, chrome);
+                self.paint_own_op(fb, &section, draw_origin, clip, scale, op, chrome);
             }
             if section.step.is_some() {
                 if let Some(child) = step_child {
@@ -3132,6 +3393,7 @@ fn fixture_log() -> Vec<Message> {
         drag_size: None,
         slider: None,
         scroll: None,
+        scroll_thumb: None,
     }));
     log.push(Message::UpsertSection(Section {
         id: card,
@@ -3149,6 +3411,7 @@ fn fixture_log() -> Vec<Message> {
         drag_size: None,
         slider: None,
         scroll: None,
+        scroll_thumb: None,
     }));
     log.push(Message::UpsertSection(Section {
         id: content,
@@ -3166,6 +3429,7 @@ fn fixture_log() -> Vec<Message> {
         drag_size: None,
         slider: None,
         scroll: None,
+        scroll_thumb: None,
     }));
     let body = "Mentaculus sends; the screen obeys.";
     let wrap_width = 112.0;
@@ -3321,6 +3585,7 @@ mod tests {
                 drag_size: None,
                 slider: None,
                 scroll: None,
+                scroll_thumb: None,
             }),
         ];
         let mut comp = Compositor::new();
@@ -3368,6 +3633,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -3413,6 +3679,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -3453,6 +3720,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0), Some(CARD));
         assert_eq!(comp.take_events().len(), 1, "through to the plane");
@@ -3475,6 +3743,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.scroll_commit(Point::new(12.0, 12.0), Point::new(10.0, 0.0), Some(CARD));
         let evs = comp.take_events();
@@ -3495,6 +3764,80 @@ mod tests {
     }
 
     #[test]
+    fn scroll_thumb_scrub_ghosts_and_commits_one_scrolled_event() {
+        // ADR-0317: the thumb captures pointer.down, scrubs provisionally
+        // (content translation + thumb ghost), and releases one Scrolled
+        // addressed to its armed target when the offset changed.
+        let mut comp = Compositor::new();
+        let base = |id: Id, pos: Point, size: Size| Section {
+            id,
+            position: pos,
+            size,
+            capture: vec![],
+            children: vec![],
+            caret: None,
+            playhead: None,
+            step: None,
+            cycle: None,
+            tag: None,
+            pressed: None,
+            drag: false,
+            drag_size: None,
+            slider: None,
+            scroll: None,
+            scroll_thumb: None,
+        };
+        let mut root = base(1, Point::new(0.0, 0.0), Size::new(100.0, 100.0));
+        root.children = vec![2, 3];
+        let mut frame = base(2, Point::new(10.0, 10.0), Size::new(60.0, 40.0));
+        frame.children = vec![4];
+        let mut armed = base(4, Point::new(0.0, 0.0), Size::new(60.0, 40.0));
+        armed.scroll = Some(Scroll {
+            offset: Point::new(0.0, 0.0),
+            extent: Size::new(60.0, 100.0),
+            region: None,
+            snap: None,
+        });
+        let mut thumb = base(3, Point::new(74.0, 10.0), Size::new(4.0, 40.0));
+        thumb.capture = vec!["ui.event.pointer.down".to_string()];
+        thumb.scroll_thumb = Some(ScrollThumb {
+            vertical: true,
+            region: None,
+        });
+        for sec in [root, frame, armed, thumb] {
+            comp.apply(&Message::UpsertSection(sec));
+        }
+        assert_eq!(comp.scroll_thumb_frame(3), Some(3));
+        assert_eq!(comp.pointer_down(Point::new(76.0, 15.0)), Some(3));
+        comp.pointer_move(Point::new(76.0, 30.0));
+        // provisional content translation and thumb ghost are live
+        assert!(
+            comp.gesture_scrolls()
+                .iter()
+                .any(|(id, delta)| *id == 4 && delta.y < 0.0)
+        );
+        comp.pointer_up(Point::new(76.0, 30.0));
+        let evs = comp.take_events();
+        let scrolled: Vec<_> = evs
+            .iter()
+            .filter(|e| matches!(e.kind, EventKind::Scrolled(_)))
+            .collect();
+        assert_eq!(scrolled.len(), 1, "one semantic commit on release");
+        assert_eq!(scrolled[0].section, 4, "addressed to the armed target");
+        match scrolled[0].kind {
+            EventKind::Scrolled(p) => {
+                assert!(
+                    (p.y - 37.5).abs() < 1e-9,
+                    "inverse proportional mapping, got {p:?}"
+                );
+            }
+            _ => unreachable!(),
+        }
+        comp.clear_scroll_thumb_gesture(3);
+        assert!(!comp.gesture_scrolls().iter().any(|(id, _)| *id == 4));
+    }
+
+    #[test]
     fn scroll_translation_moves_child_sections_with_the_content() {
         // ADR-0279/0281: a scrolling section translates its child sections by
         // the authoritative offset (and any provisional wheel delta) beneath
@@ -3504,6 +3847,8 @@ mod tests {
         let scrolling = Some(Scroll {
             offset: Point::new(0.0, 10.0),
             extent: Size::new(20.0, 20.0),
+            region: None,
+            snap: None,
         });
         comp.apply(&Message::UpsertSection(Section {
             id: CARD,
@@ -3521,6 +3866,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: scrolling,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: BADGE,
@@ -3538,6 +3884,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: BADGE,
@@ -3574,7 +3921,10 @@ mod tests {
             scroll: Some(Scroll {
                 offset: Point::new(0.0, 0.0),
                 extent: Size::new(20.0, 20.0),
+                region: None,
+                snap: None,
             }),
+            scroll_thumb: None,
         }));
         comp.set_gesture_scroll(CARD, Point::new(0.0, -10.0));
         let fb = comp.paint(Size::new(20.0, 20.0), 1);
@@ -3607,6 +3957,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -3704,6 +4055,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: 2,
@@ -3721,6 +4073,7 @@ mod tests {
             drag_size: None,
             slider: Some(Slider { min: 0, max: 256 }),
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: 3,
@@ -3738,6 +4091,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         assert_eq!(comp.slider_frame(2), Some(3));
         assert_eq!(comp.slider_frame(1), None);
@@ -3814,6 +4168,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         };
         comp.apply(&Message::UpsertSection(frame(
             1,
@@ -3836,6 +4191,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         // the tear classification beats the move gesture's
         assert_eq!(comp.tear_frame(2), Some(2));
@@ -3894,6 +4250,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: 2,
@@ -3915,6 +4272,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.pointer_down(Point::new(20.0, 20.0));
         comp.pointer_up(Point::new(20.0, 20.0));
@@ -3978,6 +4336,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: 2,
@@ -3995,6 +4354,7 @@ mod tests {
             drag_size: Some(Size::new(120.0, 80.0)),
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         // press at root (20, 15): local (10, 5) of (40, 20) -> scaled grip
         // (30, 20) in the (120, 80) spawn rect.
@@ -4056,6 +4416,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -4157,6 +4518,7 @@ mod tests {
                 drag_size: None,
                 slider: None,
                 scroll: None,
+                scroll_thumb: None,
             };
         comp.apply(&Message::UpsertSection(sec(
             1,
@@ -4355,6 +4717,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -4396,6 +4759,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         assert_eq!(
             comp.pointer_down(Point::new(18.0, 8.0)),
@@ -4496,6 +4860,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: CARD,
@@ -4513,6 +4878,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: BADGE,
@@ -4530,6 +4896,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -4570,6 +4937,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -4592,6 +4960,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: BADGE,
@@ -4627,6 +4996,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -4651,6 +5021,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -4681,6 +5052,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: BADGE,
@@ -4698,6 +5070,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -4745,6 +5118,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -4787,6 +5161,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         // unknown id dropped; omitted child appended
         comp.apply(&Message::ReorderChildren {
@@ -4837,6 +5212,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: 2,
@@ -4854,6 +5230,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: 2,
@@ -4980,6 +5357,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: 3,
@@ -5000,6 +5378,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: 3,
@@ -5099,6 +5478,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: CARD,
@@ -5158,6 +5538,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         };
         comp.apply(&Message::UpsertSection(Section {
             id: 1,
@@ -5175,6 +5556,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::UpsertSection(section(
             2,
@@ -5245,6 +5627,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.pointer_down(Point::new(35.0, 35.0));
         assert_eq!(
@@ -5268,6 +5651,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.pointer_down(Point::new(35.0, 35.0));
         assert_eq!(
@@ -5297,6 +5681,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::UpsertSection(Section {
             id: 2,
@@ -5314,6 +5699,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         // inside the child's bounds but outside the root's (the root covers
         // [10,30), half-open): clipped out — unpainted and unhit
@@ -5383,6 +5769,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         let button = |id: Id, x: f64, y: f64, capture: bool, tag: Option<&str>| Section {
             id,
@@ -5404,6 +5791,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         };
         comp.apply(&Message::UpsertSection(button(
             2,
@@ -5664,6 +6052,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.pointer_move(Point::new(16.0, 16.0));
         assert_eq!(
@@ -5725,6 +6114,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         // the plane: the root's first child, capturing the pan opt-in
         comp.apply(&Message::UpsertSection(Section {
@@ -5743,6 +6133,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         // the morph frame on the plane, carrying the subtree's capture union
         comp.apply(&Message::UpsertSection(Section {
@@ -5761,6 +6152,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         // a field inside the frame, with its own capture set
         comp.apply(&Message::UpsertSection(Section {
@@ -5779,6 +6171,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         // a chrome frame beside the plane: a root child, its own frame
         comp.apply(&Message::UpsertSection(Section {
@@ -5797,6 +6190,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         // the field wins: the payload names the FRAME's coordinates
         comp.pointer_down(Point::new(115.0, 65.0));
@@ -5851,6 +6245,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         };
         comp.apply(&Message::UpsertSection(section.clone()));
         comp.apply(&Message::Draw {
@@ -5938,6 +6333,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
             playhead: None,
             step: None,
             cycle: None,
@@ -5959,6 +6355,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         };
         comp.apply(&Message::UpsertSection(chrome));
         comp.apply(&Message::Draw {
@@ -6057,6 +6454,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: BADGE,
@@ -6094,6 +6492,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         check_delta(&mut comp, canvas, "morph move");
 
@@ -6126,6 +6525,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         check_delta(&mut comp, canvas, "screen move");
 
@@ -6153,6 +6553,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::Draw {
             section: BADGE,
@@ -6188,6 +6589,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
             playhead: None,
             step: None,
             cycle: None,
@@ -6227,6 +6629,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         check_delta(&mut comp, canvas, "section moved under live outline");
         comp.set_gesture_outline(CARD, Point::default());
@@ -6279,6 +6682,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         let delta = comp.paint_delta(canvas, 3);
         assert!(!delta.rects.is_empty());
@@ -6316,6 +6720,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         };
         comp.apply(&Message::UpsertSection(Section {
             id: CARD,
@@ -6338,6 +6743,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::UpsertSection(frame(BADGE, 10)));
         comp.apply(&Message::Draw {
@@ -6408,6 +6814,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.set_step_phase(Some(100.0), false);
         assert_eq!(comp.step_index(CARD), Some(0), "new nonce latches at 100");
@@ -6433,6 +6840,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.set_step_phase(Some(150.0), false);
         assert_eq!(comp.step_index(CARD), Some(0), "same nonce keeps its latch");
@@ -6467,6 +6875,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         };
         let wrap_step = |nonce: i64, rest: i64| Step {
             nonce,
@@ -6490,6 +6899,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         };
         comp.apply(&Message::UpsertSection(card_step(wrap_step(9, 1))));
         comp.apply(&solid_rect_style(
@@ -6596,6 +7006,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         };
         let draw = |comp: &mut Compositor| {
             comp.apply(&Message::Draw {
@@ -6742,6 +7153,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         };
         comp.apply(&Message::UpsertSection(Section {
             id: CARD,
@@ -6764,6 +7176,7 @@ mod tests {
             drag_size: None,
             slider: None,
             scroll: None,
+            scroll_thumb: None,
         }));
         comp.apply(&Message::UpsertSection(frame(BADGE, None)));
         comp.apply(&Message::Draw {

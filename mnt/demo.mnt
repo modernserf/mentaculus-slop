@@ -23284,3 +23284,419 @@ demo.view.as(
     db.doc([text.para(["Namespace node grouping the demo.view.as.* ident family (ADR-0047)."])])
     db.schema(db.namespace())
 )
+
+// -- The scroll-experience exhibits (ADRs 0317..0321). --------------------
+//
+// A small unlinked board carrying the two-region offset exhibit, the
+// view-intercepted infinite-load exhibit, and a drag-inside-armed-content
+// exhibit whose capture-bearing child still receives view-bound drags.
+
+demo.scroll(
+    db.id("8933ad4a-c800-484f-8249-34564917890a")
+    db.doc([text.para(["Namespace node grouping the demo.scroll.* exhibits (ADR-0047)."])])
+    db.schema(db.namespace())
+)
+
+demo.scroll.rows(
+    db.id("20be66ef-05a0-4e2b-87fc-e5c3b472e427")
+    db.doc([
+        text.para([
+            "The intercept exhibit's loaded row count (optional int, absent reads 8) -- "
+            text.link(demo.scroll.intercept())
+            " renders that many 14-pixel rows and its scrolled handler grows the count through "
+            text.link(demo.scroll.load())
+            " up to 16."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(int())
+    db.constraint(db.constraint.one())
+)
+
+demo.scroll.last_x(
+    db.id("371bb4e2-ec07-4670-b74d-7515c2724735")
+    db.doc([
+        text.para([
+            "The drag exhibit's last delivered pointer x (optional float, absent reads 0) -- "
+            text.link(demo.scroll.drag())
+            " updates it through "
+            text.link(demo.scroll.dragmove())
+            " when its capture-bearing child receives view-bound pointer moves."
+        ])
+    ])
+    db.schema(db.attr())
+    db.attr.type(float())
+    db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0320-per-region-offsets.md (ADR-0320)
+demo.scroll.regions(
+    db.id("a5e73027-7771-4f61-91ae-6f005d2f758d")
+    db.doc([
+        text.para([
+            "The two-region scroll exhibit: two stacked armed sections carrying stable region keys "
+            text.code("\"top\"")
+            " and "
+            text.code("\"bottom\"")
+            " over independent "
+            text.link(ui.morph.scroll.region())
+            " offsets; a wheel or scrub over either scrolls only that region's rows (ADR-0320)."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h))])
+        half = h / 2.0
+        top_rows = [
+            ui.section({
+                ui.section.position() => point(0.0, 20.0 * i)
+                ui.section.size() => size(w, 20.0)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, 20.0)
+                    ui.rect.style() => ui.style.card()
+                })
+            ])
+            for
+                range.to(i, 0, 4)
+        ]
+        bot_rows = [
+            ui.section({
+                ui.section.position() => point(0.0, 20.0 * j)
+                ui.section.size() => size(w, 20.0)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, 20.0)
+                    ui.rect.style() => ui.style.card()
+                })
+            ])
+            for
+                range.to(j, 0, 4)
+        ]
+        top = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, half)
+                ui.section.scrolling() => ui.section.scrolling("top")
+            }
+            top_rows
+        )
+        bottom = ui.section(
+            {
+                ui.section.position() => point(0.0, half)
+                ui.section.size() => size(w, half)
+                ui.section.scrolling() => ui.section.scrolling("bottom")
+            }
+            bot_rows
+        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [top, bottom])
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        test.screen(_s, _b, 280.0, 140.0)
+        test.morph(m, "regions", demo.scroll.regions(), size(220.0, 120.0))
+        db.datom(ui.view.render(demo.scroll.regions(), rclause))
+        apply([tree, m], rclause)
+        ui.section(_, [top, bottom]) = tree
+        ui.section(tp, _) = top
+        ui.section(bp, _) = bottom
+        map.get(ok(ui.section.scrolling("top")), tp, ui.section.scrolling())
+        map.get(ok(ui.section.scrolling("bottom")), bp, ui.section.scrolling())
+        map.get(ok(point(0.0, 60.0)), bp, ui.section.position())
+    end
+)
+
+// Refs: adr/0319-view-intercepted-scroll.md (ADR-0319)
+demo.scroll.intercept(
+    db.id("00fd22b7-e26a-45f1-abca-5175159b0b5f")
+    db.doc([
+        text.para([
+            "The view-intercepted scroll exhibit: the armed roster section itself captures "
+            text.link(ui.event.scrolled())
+            " so the driver delivers the proposed offset to the handler instead of writing "
+            text.link(ui.morph.scroll())
+            " itself. Wheeling to the bottom of the loaded rows commits "
+            text.link(demo.scroll.load())
+            " (appends four rows up to 16 and clamps/writes the offset in one stamped transaction); other offsets commit "
+            text.link(ui.morph.scroll.set())
+            " after "
+            text.link(ui.morph.scroll.clamp())
+            ". The infinite-load behavior is demo vocabulary; the interception seam and standard helpers are stdlib (ADR-0319)."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h))])
+        try db.datom(demo.scroll.rows(morph, n)) then ok() else n = 8 end
+        rows = [
+            ui.section({
+                ui.section.position() => point(0.0, 14.0 * i)
+                ui.section.size() => size(w, 14.0)
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, 14.0)
+                    ui.rect.style() => ui.style.card()
+                })
+            ])
+            for
+                range.to(i, 0, n)
+        ]
+        roster = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.scrolling() => ui.section.scrolling()
+                ui.section.capture() => ui.capture({ui.event.scrolled()})
+            }
+            rows
+        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [roster])
+    end
+
+    ui.view.handle(morph, event)::
+        try
+            event = ui.event.scrolled(point(x, y))
+        then
+            db.pull(morph, [ui.morph.size(size(w, h))])
+            try db.datom(demo.scroll.rows(morph, n)) then ok() else n = 8 end
+            extent = size(w, 14.0 * n)
+            viewport = size(w, h)
+            ui.morph.scroll.clamp(point(cx, cy), point(x, y), extent, viewport)
+            raw_max = 14.0 * n - h
+            try raw_max < 0.0 then maxy = 0.0 else maxy = raw_max end
+            try
+                y >= maxy
+                n < 16
+            then
+                db.command.execute(_, demo.scroll.load(morph, point(x, y)))
+            else
+                db.command.execute(_, ui.morph.scroll.set(morph, point(cx, cy)))
+            end
+        else
+            ok()
+        end
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [[m, ui.morph.size(), size(220.0, 60.0)], [m, demo.scroll.rows(), 8]])
+        db.command.execute(_, demo.scroll.load(m, point(0.0, 200.0)))
+        db.datom(demo.scroll.rows(m, n2))
+        test.eq(12, n2)
+        db.datom(ui.morph.scroll(m, point(_sx2, sy2)))
+        test.eq(108.0, sy2)
+    end
+)
+
+// Refs: adr/0319-view-intercepted-scroll.md (ADR-0319)
+demo.scroll.load(
+    db.id("dbfd3b3f-8103-423d-8feb-f7baf378ee86")
+    db.doc([
+        text.para([
+            "The intercept exhibit's demo vocabulary: "
+            text.code("demo.scroll.load(morph, point(x, y))")
+            " appends four rows to "
+            text.link(demo.scroll.rows())
+            " (capped at 16), clamps the requested offset against the new extent and the morph's viewport through "
+            text.link(ui.morph.scroll.clamp())
+            ", and writes both the row count and the standard "
+            text.link(ui.morph.scroll())
+            " offset in one stamped transaction. Pure batch, one transaction (ADR-0319)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), point()])
+
+    db.command.batch(batch, morph, point(x, y))::
+        db.pull(morph, [ui.morph.size(size(w, h))])
+        try db.datom(demo.scroll.rows(morph, old)) then ok() else old = 8 end
+        raw_next = old + 4
+        try raw_next > 16 then next = 16 else next = raw_next end
+        extent = size(w, 14.0 * next)
+        ui.morph.scroll.clamp(point(cx, cy), point(x, y), extent, size(w, h))
+        try
+            db.datom(demo.scroll.rows(morph, _))
+        then
+            rows_batch = [
+                [db.op.retract(), morph, demo.scroll.rows(), old]
+                [db.op.assert(), morph, demo.scroll.rows(), next]
+            ]
+        else
+            rows_batch = [[db.op.assert(), morph, demo.scroll.rows(), next]]
+        end
+        list.append(batch, rows_batch, @ui.morph.scroll.moves(morph, point(cx, cy)))
+    end
+
+    test()::
+        uuid.now(m)
+        db.transact(_, [[m, ui.morph.size(), size(220.0, 60.0)], [m, demo.scroll.rows(), 8]])
+        db.datom(db.command.batch(demo.scroll.load(), clause))
+        apply([batch, m, point(0.0, 999.0)], clause)
+        test.ok(list.member([db.op.retract(), m, demo.scroll.rows(), 8], batch))
+        test.ok(list.member([db.op.assert(), m, demo.scroll.rows(), 12], batch))
+        test.ok(list.member([db.op.assert(), m, ui.morph.scroll(), point(0.0, 108.0)], batch))
+    end
+)
+
+// Refs: adr/0318-drag-to-scroll.md (ADR-0318)
+demo.scroll.drag(
+    db.id("df2adece-38fc-49a8-99bf-b914941df2ea")
+    db.doc([
+        text.para([
+            "The drag-vs-scroll exhibit: an overflowing armed roster whose first row section captures "
+            text.code("{pointer.down, pointer.move}")
+            " and delivers view-bound drags to the handler, which records the pointer x through "
+            text.link(demo.scroll.dragmove())
+            ". Ordinary primary drags stay view events (proving view-bound drags still reach their handlers); modifier/middle-button drags are the separate content scroll (ADR-0318)."
+        ])
+    ])
+    db.schema(ui.view())
+
+    ui.view.render(tree, morph)::
+        db.pull(morph, [ui.morph.size(size(w, h))])
+        try db.datom(demo.scroll.last_x(morph, lx)) then ok() else lx = 0.0 end
+        string.render(label, lx)
+        rows = [
+            ui.section({
+                ui.section.position() => point(0.0, 20.0 * i)
+                ui.section.size() => size(w, 20.0)
+                ui.section.capture() => ui.capture(
+                    {ui.event.pointer.down(), ui.event.pointer.move()}
+                )
+                ui.section.tag() => "drag.cell"
+            }, [
+                ui.rect({
+                    ui.rect.position() => point(0.0, 0.0)
+                    ui.rect.size() => size(w, 20.0)
+                    ui.rect.style() => ui.style.card()
+                })
+                ui.text(
+                    {ui.text.position() => point(4.0, 3.0), ui.text.style() => ui.doc.style.body()}
+                    label
+                )
+            ])
+            for
+                range.to(i, 0, 4)
+        ]
+        roster = ui.section(
+            {
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(w, h)
+                ui.section.scrolling() => ui.section.scrolling()
+            }
+            rows
+        )
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(w, h)
+        }, [roster])
+    end
+
+    ui.view.handle(morph, event)::
+        try
+            event = ui.event.pointer.move(point(px, _py))
+        then
+            db.command.execute(_, demo.scroll.dragmove(morph, px))
+        else
+            ok()
+        end
+    end
+)
+
+// Refs: adr/0318-drag-to-scroll.md (ADR-0318)
+demo.scroll.dragmove(
+    db.id("1f607487-91e3-45fe-8d94-f3d6c25f2b95")
+    db.doc([
+        text.para([
+            "The drag exhibit's demo vocabulary: "
+            text.code("demo.scroll.dragmove(morph, x)")
+            " writes the delivered pointer x to "
+            text.link(demo.scroll.last_x())
+            " retract-carried, a no-op when unchanged; one command, one transaction (ADR-0318)."
+        ])
+    ])
+    db.schema(db.command())
+    db.shape([ui.morph(), float()])
+
+    db.command.batch(batch, morph, x)::
+        try
+            db.datom(demo.scroll.last_x(morph, old))
+        then
+            try
+                old = x
+            then
+                batch = []
+            else
+                batch = [
+                    [db.op.retract(), morph, demo.scroll.last_x(), old]
+                    [db.op.assert(), morph, demo.scroll.last_x(), x]
+                ]
+            end
+        else
+            batch = [[db.op.assert(), morph, demo.scroll.last_x(), x]]
+        end
+    end
+)
+
+demo.board.scroll(
+    db.id("df562e6b-aa60-47e3-b791-3e5d203a3e5c")
+    db.schema(ui.board())
+    db.label("scroll")
+    db.doc(
+        "The scroll-experience exhibits: two independent scroll regions, view-intercepted infinite-load scroll, and a view-bound drag inside armed content (ADRs 0317..0321)."
+    )
+)
+
+{
+    db.id("91bc1521-4368-4305-9df8-ac34c6f11fd2")
+    db.schema(ui.morph())
+    ui.morph.view(demo.scroll.regions())
+    ui.morph.position(point(24.0, 24.0))
+    ui.morph.size(size(200.0, 120.0))
+    ui.morph.parent(demo.board.scroll())
+    ui.morph.value("regions")
+}
+
+{
+    db.id("24d6fc78-2c77-46aa-afb6-ad822776f915")
+    db.schema(ui.morph())
+    ui.morph.view(demo.scroll.intercept())
+    ui.morph.position(point(252.0, 24.0))
+    ui.morph.size(size(200.0, 60.0))
+    ui.morph.parent(demo.board.scroll())
+    ui.morph.value("intercept")
+    demo.scroll.rows(8)
+}
+
+{
+    db.id("980a965f-1229-4bf9-83fa-4e448f3ad255")
+    db.schema(ui.morph())
+    ui.morph.view(demo.scroll.drag())
+    ui.morph.position(point(24.0, 164.0))
+    ui.morph.size(size(200.0, 60.0))
+    ui.morph.parent(demo.board.scroll())
+    ui.morph.value("drag")
+}
+
+demo.morph.home.link.scroll(
+    db.id("0333a88b-bcb0-40c6-8317-58f5a4c7060e")
+    db.schema(ui.morph())
+    ui.morph.view(db.command())
+    ui.morph.position(point(760.0, 244.0))
+    ui.morph.size(size(148.0, 30.0))
+    ui.morph.parent(demo.board())
+    ui.morph.value(ui.screen.navigate(demo.board.scroll(), {}))
+    db.label("scroll")
+)

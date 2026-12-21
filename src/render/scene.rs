@@ -397,10 +397,26 @@ pub struct Slider {
 /// section's draws, child sections, and caret by the offset and clips at
 /// the section frame; the client's wheel gesture reads the extent and
 /// clamps against `max(0, extent - viewport)` per axis with no slack.
-#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Scroll {
     pub offset: Point,
     pub extent: Size,
+    /// The armed section's stable region key (ADR-0320): absent = default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    /// The line-height quantization opt-in (ADR-0321): absent = pixel wheel
+    /// feel; present = y offsets snap to `ui.morph.scroll.line` boundaries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snap: Option<f64>,
+}
+
+/// A machinery scroll thumb's descriptor (ADR-0317): the axis and region key
+/// link the draggable thumb section to its armed target section.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct ScrollThumb {
+    pub vertical: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
 }
 
 /// A `ui.section` scene node (ADR-0010 decision 2): position, size, capture
@@ -491,6 +507,10 @@ pub struct Section {
     /// unscrolled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scroll: Option<Scroll>,
+    /// The draggable scroll thumb marker (ADR-0317): presence of the
+    /// `ui.section.scroll.thumb` prop with its axis and region key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scroll_thumb: Option<ScrollThumb>,
     /// The playhead's mapping (ADR-0183/0185): presence of the
     /// `ui.section.playhead` prop — the frame the static bar sits at and the
     /// timeline's length. The phase is a browser-local paint parameter (the

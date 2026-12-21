@@ -266,6 +266,9 @@
         scrollOffsetY: (id) => x.ment_compositor_scroll_oy(c, id),
         scrollExtentW: (id) => x.ment_compositor_scroll_ew(c, id),
         scrollExtentH: (id) => x.ment_compositor_scroll_eh(c, id),
+        scrollSnap: (id) => x.ment_compositor_scroll_snap(c, id),
+        scrollThumbFrame: (id) => x.ment_compositor_scroll_thumb_frame(c, id),
+        clearScrollThumb: (id) => x.ment_compositor_clear_scroll_thumb(c, id),
         paintScroll: (id, dx, dy) => x.ment_compositor_paint_scroll(c, id, dx, dy),
         paintOutline: (id, ox, oy) => x.ment_compositor_paint_outline(c, id, ox, oy),
         // The playhead phase (ADR-0183/0185): the browser's computed

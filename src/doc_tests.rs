@@ -1424,11 +1424,12 @@ fn glossary_entry_count() {
     // db.entity.editor.* vocabulary; ADR-0313/0314 added the selection set
     // command family (ui.screen.select.clear/moves/set/toggle), the portable
     // ui.selection schema/bounds/close/morph/move/spawn/view/view.set
-    // vocabulary, and ui.screen.mode.marquee. Update this pin deliberately
-    // with any vocabulary growth.
+    // vocabulary, and ui.screen.mode.marquee; ADR-0317..0321 added the scroll
+    // region, line-quantization, thumb, clamp/moves/set helpers and their
+    // props. Update this pin deliberately with any vocabulary growth.
     assert_eq!(
         entries.len(),
-        996,
+        1009,
         "glossary entry count changed; update this test deliberately"
     );
 }

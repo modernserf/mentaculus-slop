@@ -114,6 +114,14 @@ const morphScroll = {
   lastY: 0,
   timer: null,
   commitPending: false,
+  // Content drag-to-scroll (ADR-0318): a modifier/middle-button drag over
+  // an armed section; mirrors the wheel accumulation with a immediate
+  // release commit.
+  dragging: false,
+  startX: 0,
+  startY: 0,
+  maxX: 0,
+  maxY: 0,
 };
 
 // The pure-local move and resize gestures' browser-local state (ADR-0061,
@@ -136,6 +144,7 @@ const drag = {
   barRect: null, // the bar's scene rect at a move press
   tear: 0, // the outline ghost's stamped section — the tear-off drag (ADR-0141)
   slider: 0, // the thumb section a slide drag ghosts (ADR-0176)
+  thumb: 0, // the machinery scroll thumb a scrub drag ghosts (ADR-0317)
   resize: null, // the press's edge bands when this drag resizes
   startRect: null, // the ghosted ring's scene rect at the press
   startX: 0,
@@ -256,6 +265,9 @@ function paintGhost() {
     // through the gesture-rect channel at the press and every move — the
     // client owns no arithmetic, only the repaint (the mapping's second
     // direction lives compositor-side, the in-language walk its first).
+  } else if (drag.thumb) {
+    // The scroll-thumb scrub ghost (ADR-0317): the compositor updated the
+    // target content translation and the thumb ghost on every move.
   } else {
     comp.paintOutline(drag.frame, drag.dx, drag.dy);
   }
@@ -281,7 +293,7 @@ function clearGhost() {
   // with it, every later frame (the ghost seam's id crosses the wasm ABI
   // as u64/BigInt; the cleared 0 throws, uncaught in the rAF). A spurious
   // clear (both ids already zero) likewise has nothing to un-paint.
-  if (drag.active || (!drag.ring && !drag.frame && !drag.tear && !drag.slider)) return;
+  if (drag.active || (!drag.ring && !drag.frame && !drag.tear && !drag.slider && !drag.thumb)) return;
   if (drag.ring) comp.setGestureRect(drag.ring, 0, 0, 0, 0);
   else if (drag.frame) comp.paintOutline(drag.frame, 0, 0);
   // A tear-off outline accepts a zero offset (the grown ghost shows at the
@@ -289,6 +301,7 @@ function clearGhost() {
   // a clear for every outline.
   else if (drag.tear) comp.paintOutline(drag.tear, NaN, NaN);
   else if (drag.slider) comp.setGestureRect(drag.slider, 0, 0, 0, 0);
+  else if (drag.thumb) comp.clearScrollThumb(drag.thumb);
   if (drag.bar) comp.setGestureRect(drag.bar, 0, 0, 0, 0);
   drag.frame = 0;
   drag.ring = 0;
@@ -296,6 +309,7 @@ function clearGhost() {
   drag.barRect = null;
   drag.tear = 0;
   drag.slider = 0;
+  drag.thumb = 0;
   drag.resize = null;
   drag.startRect = null;
 }
@@ -332,6 +346,24 @@ function clampTarget(anchor, ox, oy) {
     Math.min(Math.max(ox, 0), Math.max(0, ew - vw)),
     Math.min(Math.max(oy, 0), Math.max(0, eh - vh)),
   ];
+}
+
+/// The line-quantization mirror (ADR-0321): shared arithmetic with
+/// `ui.morph.scroll.line` and the Rust driver/compositor.
+function quantizeScroll(offset, lh) {
+  if (!(offset > 0) || !(lh > 0)) return Math.max(0, offset);
+  const k = Math.floor((offset - 3) / lh + 0.5);
+  return k < 1 ? 0 : 3 + k * lh;
+}
+
+function clampScrollTarget(id, x, y) {
+  const maxX = Math.max(0, comp.scrollExtentW(id) - comp.sectionW(id));
+  const maxY = Math.max(0, comp.scrollExtentH(id) - comp.sectionH(id));
+  let nx = Math.min(Math.max(x, 0), maxX);
+  let ny = Math.min(Math.max(y, 0), maxY);
+  const lh = comp.scrollSnap(id);
+  if (lh > 0) ny = Math.min(Math.max(quantizeScroll(ny, lh), 0), maxY);
+  return { x: nx, y: ny, maxX, maxY };
 }
 
 /// Provisional feedback: paint the anchor's subtree translated by
@@ -385,6 +417,7 @@ function applyBatch(json) {
   }
   if (morphScroll.commitPending) {
     morphScroll.commitPending = false;
+    morphScroll.dragging = false;
     morphScroll.base = null;
     morphScroll.target = null;
     if (morphScroll.anchor) comp.paintScroll(morphScroll.anchor, 0, 0);
@@ -518,6 +551,7 @@ function dropClient() {
   morphScroll.base = null;
   morphScroll.target = null;
   morphScroll.commitPending = false;
+  morphScroll.dragging = false;
   clearTimeout(morphScroll.timer);
   marqueeActive = false;
   drag.active = false;
@@ -526,6 +560,7 @@ function dropClient() {
   drag.ring = 0;
   drag.tear = 0;
   drag.slider = 0;
+  drag.thumb = 0;
   drag.resize = null;
   drag.startRect = null;
   if (drag.repaint) {
@@ -1215,6 +1250,33 @@ canvas.addEventListener('pointerdown', (e) => {
   comp.setModifiers(
     (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0),
   );
+  // Drag-to-scroll (ADR-0318): middle-button or Alt+primary over an armed
+  // overflowing section begins a pure-local content drag before ordinary
+  // view routing, so plain primary drags stay view events.
+  if (e.button === 1 || (e.button === 0 && e.altKey)) {
+    const routed = comp.scrollTarget(x, y);
+    if (routed && comp.scrollSection(routed)) {
+      e.preventDefault();
+      const base = {
+        x: comp.scrollOffsetX(routed),
+        y: comp.scrollOffsetY(routed),
+      };
+      morphScroll.dragging = true;
+      morphScroll.anchor = routed;
+      morphScroll.base = base;
+      morphScroll.target = { x: base.x, y: base.y };
+      morphScroll.startX = x;
+      morphScroll.startY = y;
+      morphScroll.lastX = x;
+      morphScroll.lastY = y;
+      const bounds = clampScrollTarget(routed, base.x, base.y);
+      morphScroll.maxX = bounds.maxX;
+      morphScroll.maxY = bounds.maxY;
+      morphScroll.commitPending = false;
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
+  }
   // The routing result is the gesture engine's input: the board plane
   // winning a press begins a pure-local pan drag (ADR-0055 decision 6),
   // a nested embed plane winning one pans that embed (ADR-0104 — the
@@ -1248,9 +1310,16 @@ canvas.addEventListener('pointerdown', (e) => {
     // gesture — the press jumps the thumb, moves ghost it, the release
     // commits one ui.event.slid. The view never captures a move, so the
     // gesture stays out of the log.
-    const slider = comp.sliderFrame(hit);
-    const tear = slider ? 0 : comp.tearFrame(hit);
-    if (slider) {
+    const thumb = comp.scrollThumbFrame(hit);
+    const slider = thumb ? 0 : comp.sliderFrame(hit);
+    const tear = slider || thumb ? 0 : comp.tearFrame(hit);
+    if (thumb) {
+      drag.active = true;
+      drag.thumb = thumb;
+      drag.startX = x;
+      drag.startY = y;
+      scheduleGhost();
+    } else if (slider) {
       drag.active = true;
       drag.slider = slider;
       drag.startX = x;
@@ -1327,6 +1396,25 @@ canvas.addEventListener('pointermove', (e) => {
     paint();
     return;
   }
+  if (morphScroll.dragging && morphScroll.anchor && morphScroll.base) {
+    const target = {
+      x: morphScroll.base.x - (x - morphScroll.startX),
+      y: morphScroll.base.y - (y - morphScroll.startY),
+    };
+    const snapped = clampScrollTarget(morphScroll.anchor, target.x, target.y);
+    if (Number.isFinite(snapped.x) && Number.isFinite(snapped.y)) {
+      morphScroll.target = { x: snapped.x, y: snapped.y };
+      morphScroll.lastX = x;
+      morphScroll.lastY = y;
+      comp.paintScroll(
+        morphScroll.anchor,
+        morphScroll.base.x - snapped.x,
+        morphScroll.base.y - snapped.y,
+      );
+      paint();
+    }
+    return;
+  }
   if (pan.dragging && pan.anchor) {
     const origin = panOrigin(pan.anchor);
     const target = clampTarget(
@@ -1365,6 +1453,29 @@ canvas.addEventListener('pointerup', (e) => {
     flushEvents();
     return;
   }
+  if (morphScroll.dragging) {
+    morphScroll.dragging = false;
+    const anchor = morphScroll.anchor;
+    const base = morphScroll.base;
+    const target = morphScroll.target;
+    if (
+      anchor &&
+      base &&
+      target &&
+      (target.x !== base.x || target.y !== base.y)
+    ) {
+      comp.scrollCommit(x, y, target.x, target.y, anchor);
+      morphScroll.commitPending = true;
+      flushEvents();
+    } else {
+      if (anchor) comp.paintScroll(anchor, 0, 0);
+      morphScroll.anchor = 0n;
+      morphScroll.base = null;
+      morphScroll.target = null;
+      paint();
+    }
+    return;
+  }
   if (pan.dragging && pan.anchor) {
     // The drag settles: one semantic commit — the absolute new origin in
     // the anchor's coordinates, pre-clamped to match the provisional
@@ -1393,8 +1504,21 @@ canvas.addEventListener('pointerup', (e) => {
     drag.active = false;
     drag.commitPending = true;
   }
+  const thumbId = drag.thumb;
   comp.pointerUp(x, y);
   flushEvents();
+  if (thumbId) {
+    // A zero-delta scrub commits nothing, so no batch will clear the
+    // ghost; clear it if still pending after a short grace.
+    setTimeout(() => {
+      if (comp && drag.thumb === thumbId) {
+        comp.clearScrollThumb(thumbId);
+        drag.thumb = 0;
+        drag.commitPending = false;
+        paint();
+      }
+    }, 350);
+  }
 });
 
 // Wheel: provisional pan per tick, commit on settle — discrete ticks
@@ -1429,13 +1553,13 @@ canvas.addEventListener(
         };
         morphScroll.target = null;
       }
-      const maxX = Math.max(0, comp.scrollExtentW(routed) - comp.sectionW(routed));
-      const maxY = Math.max(0, comp.scrollExtentH(routed) - comp.sectionH(routed));
       const base = morphScroll.target ?? morphScroll.base;
-      const target = {
-        x: Math.min(Math.max(base.x + e.deltaX * line0, 0), maxX),
-        y: Math.min(Math.max(base.y + e.deltaY * line0, 0), maxY),
-      };
+      const rawTarget = clampScrollTarget(
+        routed,
+        base.x + e.deltaX * line0,
+        base.y + e.deltaY * line0,
+      );
+      const target = { x: rawTarget.x, y: rawTarget.y };
       if (!Number.isFinite(target.x) || !Number.isFinite(target.y)) {
         morphScroll.base = null;
         morphScroll.target = null;

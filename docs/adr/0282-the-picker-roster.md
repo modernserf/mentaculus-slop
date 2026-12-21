@@ -22,3 +22,5 @@ ADR-0279 decision 9 sequences the standard picker as the first consumer with chr
 **Easier:** the picker gains scrolling with zero new vocabulary — one arm prop, the standard attr read, and the shared reveal helper; mounted rosters never extend off-screen; marked rows (the history menu's current board, view-as's current view) stay visible at mount even in an overflowing roster.
 
 **Harder:** the mount height is now screen-dependent (the same rows can mount at different heights on different viewports), and the top pad scrolls away at the bottom of the list; marked-row reveal is tied to the first mark in roster order, with no animated scroll.
+
+> **Amendment (2026-12-21, scroll-experience):** the picker roster remains on the default `ui.morph.scroll` region; its unkeyed reads and writes are unchanged by ADR-0320, and its thumb uses the draggable thumb gesture of ADR-0317.

@@ -1437,6 +1437,41 @@ pub unsafe extern "C" fn ment_compositor_scroll_eh(c: *mut WebCompositor, id: Id
     })
 }
 
+/// The armed section's line-height snap opt-in (ADR-0321): 0.0 when
+/// absent (pixel wheel feel), else the positive line height.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_scroll_snap(c: *mut WebCompositor, id: Id) -> f64 {
+    with_comp(c, |wc| {
+        wc.comp
+            .scroll_section(id)
+            .and_then(|s| s.snap)
+            .unwrap_or(0.0)
+    })
+}
+
+/// Whether a section is a draggable scroll thumb (ADR-0317): returns the
+/// section id when it carries the thumb marker, else 0.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_scroll_thumb_frame(c: *mut WebCompositor, id: Id) -> Id {
+    with_comp(c, |wc| wc.comp.scroll_thumb_frame(id)).unwrap_or(0)
+}
+
+/// Clears a thumb's provisional scrub feedback (ADR-0317): the thumb ghost
+/// and its target section's provisional content translation.
+///
+/// # Safety
+/// `c` must be a compositor pointer this module returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ment_compositor_clear_scroll_thumb(c: *mut WebCompositor, id: Id) {
+    with_comp(c, |wc| wc.comp.clear_scroll_thumb_gesture(id))
+}
+
 /// The provisional scroll translation delta (ADR-0279): added to the named
 /// armed section's authoritative content translation during paint only —
 /// browser wheel feedback, never display state; hit-testing ignores it.

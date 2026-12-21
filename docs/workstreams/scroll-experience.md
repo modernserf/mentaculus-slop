@@ -67,4 +67,4 @@ These are the exact remainders named by [ADR-0279](../adr/0279-the-morph-scroll-
 - `docs/backlog/18125cab0e0a-inner-scrolling-experience.md` — remainder list narrowed or item closed; new deferrals minted as hash-addressed items with index rows.
 - `docs/workstreams/scroll-experience.md` is this charter (status recorded at merge). Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 
-Status: open.
+Status: merged into main on 2026-12-21.

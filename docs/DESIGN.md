@@ -355,6 +355,11 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0314 — The marquee tool, gesture-time shift, and the drawn mode glyphs](adr/0314-marquee-mode-and-shift.md)
 - [0315 — Selection fan-out commands and the inspector's selection tier](adr/0315-fan-out-and-inspector-tier.md)
 - [0316 — Selection demo exhibits, docs, and the declared golden drift](adr/0316-selection-demo-docs-and-goldens.md)
+- [0317 — Thumb dragging — the captured scrub thumb, track arithmetic, and release commit](adr/0317-thumb-dragging.md)
+- [0318 — Drag-to-scroll — the modifier/middle-button content drag](adr/0318-drag-to-scroll.md)
+- [0319 — View-intercepted scroll — the explicit capture, proposed-offset delivery, and standard write helpers](adr/0319-view-intercepted-scroll.md)
+- [0320 — Per-region offsets — keyed region membership, stable keys, and multi-region routing](adr/0320-per-region-offsets.md)
+- [0321 — Line-quantized field feel — the field-local snap opt-in and shared line boundary](adr/0321-line-quantized-wheel.md)
 
 ## Backlog
 
@@ -393,7 +398,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#ac4fdc251475 — DB-resident source formatting and editor format commands](backlog/ac4fdc251475-source-format-command.md)
 - [#7fd125ee7bd3 — Doc layout source map: selectable rich docs and value drop targets](backlog/7fd125ee7bd3-doc-layout-source-map.md)
 - [#3b636c2883bd — Structured-text editing for db.doc: edit model and operations](backlog/3b636c2883bd-structured-text-editing.md)
-- [#18125cab0e0a — Inner-scrolling regions and the scroll-offset vocabulary](backlog/18125cab0e0a-inner-scrolling-experience.md)
 - [#2f77a0446d1a — Text clipboard copy/cut and modifier-chord forwarding](backlog/2f77a0446d1a-text-clipboard-chords.md)
 - [#11420cbb9e00 — The inspector's fixed-pane shrink and the mid-slot question](backlog/11420cbb9e00-pane-shrink-mid-slot.md)
 - [#1919725c98bb — Derive screen navigation history from the command log](backlog/1919725c98bb-browse-history-from-command-log.md)
