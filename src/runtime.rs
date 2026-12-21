@@ -5728,47 +5728,58 @@ mod driver_tests {
 
         // The containment posture (ADR-0078 decision 4): a dangling instance
         // ref is a render failure, not a silent fallback — the table errs,
-        // and string.render.pretty throws the standard type mismatch.
+        // and string.render.pretty throws the standard type mismatch. The
+        // dangle arises through time: the face is written as a real member
+        // (the declared type checks the write), then every datom retracts —
+        // retracts are never checked, so the reference dangles legally.
         let ghost = crate::ids::now_v7();
         assert!(crate::faces::face_table(&d.machine, ghost).is_err());
-        let ghost_ident = "test.ghost.instance";
         let style_ident = "test.ghost.style";
         let style = crate::ids::now_v7();
-        let ident = |entity: uuid::Uuid, name: &str| {
+        let body = id(&d.machine, "font.body.regular").expect("the body instance");
+        let mut rig = vec![
             (
                 crate::db::Op::Assert,
-                entity,
+                style,
                 crate::idents::DB_IDENT,
-                Value::string(name.to_string()),
-            )
-        };
+                Value::string(style_ident.to_string()),
+            ),
+            (
+                crate::db::Op::Assert,
+                style,
+                id(&d.machine, "db.schema").unwrap(),
+                Value::box_(id(&d.machine, "ui.text.style").unwrap(), im::Vector::new()),
+            ),
+            (
+                crate::db::Op::Assert,
+                style,
+                id(&d.machine, "ui.style.font_face").unwrap(),
+                Value::box_(body, im::Vector::new()),
+            ),
+            (
+                crate::db::Op::Assert,
+                style,
+                id(&d.machine, "ui.style.font_size").unwrap(),
+                Value::float(14.0),
+            ),
+        ];
         d.machine
-            .transact(
-                vec![
-                    ident(ghost, ghost_ident),
-                    ident(style, style_ident),
-                    (
-                        crate::db::Op::Assert,
-                        style,
-                        id(&d.machine, "db.schema").unwrap(),
-                        Value::box_(id(&d.machine, "ui.text.style").unwrap(), im::Vector::new()),
-                    ),
-                    (
-                        crate::db::Op::Assert,
-                        style,
-                        id(&d.machine, "ui.style.font_face").unwrap(),
-                        Value::box_(ghost, im::Vector::new()),
-                    ),
-                    (
-                        crate::db::Op::Assert,
-                        style,
-                        id(&d.machine, "ui.style.font_size").unwrap(),
-                        Value::float(14.0),
-                    ),
-                ],
-                Value::string("the dangling-face rig".into()),
-            )
+            .transact(rig.split_off(0), Value::string("the face rig".into()))
             .expect("the rig commits");
+        assert!(crate::faces::face_table(&d.machine, body).is_ok());
+        // the face goes away wholesale: retracts are never checked, so the
+        // reference dangles legally
+        let retracts: Vec<(crate::db::Op, uuid::Uuid, uuid::Uuid, Value)> = d
+            .machine
+            .checkout
+            .datoms(Some(body), None, None)
+            .map(|dt| (crate::db::Op::Retract, dt.entity, dt.attribute, dt.value))
+            .collect();
+        assert!(!retracts.is_empty());
+        d.machine
+            .transact(retracts, Value::string("the face retracts".into()))
+            .expect("the retraction commits");
+        assert!(crate::faces::face_table(&d.machine, body).is_err());
         d.machine.sync_ident_datoms();
         let results = run(
             &mut d.machine,
@@ -7891,6 +7902,36 @@ mod driver_tests {
         set(&mut d, value_attr, Some(Value::string("v".into())));
         let view_attr = id(&d.machine, "ui.morph.view").expect("ui.morph.view");
         let fresh = uuid::Uuid::now_v7();
+        // the fresh view is a ui.view()-typed value: a member with a render
+        // clause (borrowed from the box view) but no label and no ident, so
+        // the label walk falls through to the view uuid
+        let box_view = id(&d.machine, "fixture.box").expect("box view");
+        let render = d
+            .machine
+            .checkout
+            .attr_values(box_view, id(&d.machine, "ui.view.render").unwrap())
+            .into_iter()
+            .next()
+            .expect("the box view's render clause");
+        d.machine
+            .transact(
+                vec![
+                    (
+                        crate::db::Op::Assert,
+                        fresh,
+                        id(&d.machine, "db.schema").unwrap(),
+                        Value::box_(id(&d.machine, "ui.view").unwrap(), Vec::new()),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        fresh,
+                        id(&d.machine, "ui.view.render").unwrap(),
+                        render,
+                    ),
+                ],
+                Value::string("test: mint the fresh view".into()),
+            )
+            .expect("the fresh view commits");
         set_attr(
             &mut d,
             morph,
@@ -8296,6 +8337,33 @@ mod driver_tests {
         d.machine
             .transact(
                 vec![
+                    // family stamps: the rig's entities are schema-typed
+                    // values (parents, faces), so membership rides with them
+                    // (ADR-0295's enforcement reads it)
+                    (
+                        crate::db::Op::Assert,
+                        host,
+                        id(&d.machine, "db.schema").unwrap(),
+                        b(id(&d.machine, "ui.board").expect("ident")),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        sub,
+                        id(&d.machine, "db.schema").unwrap(),
+                        b(id(&d.machine, "ui.board").expect("ident")),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        inner,
+                        id(&d.machine, "db.schema").unwrap(),
+                        b(id(&d.machine, "ui.morph").expect("ident")),
+                    ),
+                    (
+                        crate::db::Op::Assert,
+                        embed,
+                        id(&d.machine, "db.schema").unwrap(),
+                        b(id(&d.machine, "ui.morph").expect("ident")),
+                    ),
                     (
                         crate::db::Op::Assert,
                         host,
@@ -9654,9 +9722,24 @@ mod driver_tests {
         let b_board = crate::ids::now_v7();
         let embed_ab = crate::ids::now_v7();
         let embed_ba = crate::ids::now_v7();
+        let schema = id(&d.machine, "db.schema").expect("ident");
+        let stamp = |entity: uuid::Uuid, family: &str| {
+            (
+                crate::db::Op::Assert,
+                entity,
+                schema,
+                b(id(&d.machine, family).expect("ident")),
+            )
+        };
         d.machine
             .transact(
                 vec![
+                    // family stamps: parents and presented boards are
+                    // schema-typed values (ADR-0295)
+                    stamp(a, "ui.board"),
+                    stamp(b_board, "ui.board"),
+                    stamp(embed_ab, "ui.morph"),
+                    stamp(embed_ba, "ui.morph"),
                     (
                         crate::db::Op::Assert,
                         a,

@@ -3,7 +3,7 @@
 - **Kind**: decided, unbuilt
 - **Status**: open
 - **Origin**: ADR-0082 (the standard editors), ADR-0141 (the tear-off drag prop), ADR-0142 (the drop clause), ADR-0283–ADR-0288 (phase 1 landing); the editable-table triage pass; `docs/browser.md`
-- **Depends on**: #9a46bfeacfcd (declared attr-type enforcement; the table's commit-time `type.check` is the interim guard)
+- **Depends on**: — (declared attr-type enforcement landed as [ADR-0295](../adr/0295-declared-attr-type-enforcement.md); the table's commit-time `type.check` is a render-time guard above it)
 - **Blocks**: typed attr writes backed by real rejection
 
 ## Task
@@ -24,7 +24,7 @@
 - **ADRs 0283–0288** decide the whole-table draft row/params/focus/chrome model (0283), draft vocabulary and Commit expansion (0284), attr roster/picker/inspector card (0285), draft-writing drop command (0286), parse/type and constraint rejection attribution plus undo (0287), and verification/goldens/deferred boundaries (0288).
 - **`mnt/demo.mnt`**: `demo.db.entity.table` replaced with the editable view (rows/focus/error params, select markers, focused field chrome, live edit/error marks, click/press/drag/key handlers, picker config/command, drop-to-draft clause, Commit/Reset/Add/Remove commands), plus tests for render, real hit-test editing, picker pick, drops with pending edits, parse/type/constraint failures, all-or-nothing, reset, undo, and inspector controls. No stdlib vocabulary changed.
 - **Docs/goldens**: `docs/browser.md` entity-table paragraph rewritten; `docs/screenshots/demo.board.drops.png` re-blessed; `docs/DESIGN.md` ADR index synced.
-- **Deferrals minted**: column-gap drag [#4b847d8f8318](4b847d8f8318-entity-table-column-drag.md); datalist/combobox unification [#2088e9f8ca9d](2088e9f8ca9d-datalist-combobox-unification.md). Existing deferrals remain: picker scrolling [#18125cab0e0a](18125cab0e0a-inner-scrolling-experience.md), engine attr-type enforcement [#9a46bfeacfcd](9a46bfeacfcd-db-attr-type-enforcement.md), inspector cell gestures [#d384d594a0c4](d384d594a0c4-inspector-cell-gestures.md), keyboard shortcuts [#b49094bc4d8e](b49094bc4d8e-undo-shortcut-targeting.md).
+- **Deferrals minted**: column-gap drag [#4b847d8f8318](4b847d8f8318-entity-table-column-drag.md); datalist/combobox unification [#2088e9f8ca9d](2088e9f8ca9d-datalist-combobox-unification.md). Existing deferrals remain: picker scrolling [#18125cab0e0a](18125cab0e0a-inner-scrolling-experience.md), inspector cell gestures [#d384d594a0c4](d384d594a0c4-inspector-cell-gestures.md), keyboard shortcuts [#b49094bc4d8e](b49094bc4d8e-undo-shortcut-targeting.md). (Engine attr-type enforcement landed as [ADR-0295](../adr/0295-declared-attr-type-enforcement.md).)
 
 ### Phase 2 remainders (scope after review)
 

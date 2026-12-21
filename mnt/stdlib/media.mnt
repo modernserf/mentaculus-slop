@@ -4281,6 +4281,14 @@ song(
         db.transact(
             _
             [
+                // snd is a sound()-typed value (song.event's first slot): a
+                // full member, the five required sound attrs riding
+                [snd, db.schema(), sound()]
+                [snd, sound.frames(), 100]
+                [snd, sound.channels(), 1]
+                [snd, sound.sample_rate(), 8000]
+                [snd, sound.encoding(), sound.encoding.pcm8u()]
+                [snd, sound.data(), $00]
                 [sng, db.schema(), song()]
                 [sng, song.rate(), 1000]
                 [sng, song.frames(), 100]
@@ -4299,6 +4307,13 @@ song(
         db.transact(
             _
             [
+                // snd is a sound()-typed value (song.event's first slot)
+                [snd, db.schema(), sound()]
+                [snd, sound.frames(), 100]
+                [snd, sound.channels(), 1]
+                [snd, sound.sample_rate(), 8000]
+                [snd, sound.encoding(), sound.encoding.pcm8u()]
+                [snd, sound.data(), $00]
                 [sng, db.schema(), song()]
                 [sng, song.rate(), 1000]
                 [sng, song.frames(), 100]
@@ -4959,6 +4974,13 @@ song.play(
         db.transact(
             _
             [
+                // snd is a sound()-typed value (song.event's first slot)
+                [snd, db.schema(), sound()]
+                [snd, sound.frames(), 100]
+                [snd, sound.channels(), 1]
+                [snd, sound.sample_rate(), 8000]
+                [snd, sound.encoding(), sound.encoding.pcm8u()]
+                [snd, sound.data(), $00]
                 [sng, db.schema(), song()]
                 [sng, song.rate(), 1000]
                 [sng, song.frames(), 100]
@@ -5176,6 +5198,12 @@ song.seek(
         db.transact(
             _
             [
+                [snd, db.schema(), sound()]
+                [snd, sound.frames(), 100]
+                [snd, sound.channels(), 1]
+                [snd, sound.sample_rate(), 8000]
+                [snd, sound.encoding(), sound.encoding.pcm8u()]
+                [snd, sound.data(), $00]
                 [sng, db.schema(), song()]
                 [sng, song.rate(), 1000]
                 [sng, song.frames(), 100]
@@ -5302,6 +5330,16 @@ song.stop(
     test()::
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(sng)
+        // sng is ui.screen.song()'s declared type: a full song member
+        db.transact(
+            _
+            [
+                [sng, db.schema(), song()]
+                [sng, song.rate(), 1000]
+                [sng, song.frames(), 100]
+                [sng, song.events(), []]
+            ]
+        )
         db.command.execute(_, song.play(s, sng))
         db.command.execute(_, song.stop(s))
         test.fail(db.datom(ui.screen.song_playing(s, _)))

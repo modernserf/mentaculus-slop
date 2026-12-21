@@ -476,6 +476,14 @@ mod tests {
         let sound = |m: &Machine, snd, frames: i64| {
             let pcm8u = crate::emit::ident_of(m, "sound.encoding.pcm8u").expect("pcm8u");
             vec![
+                // the sound is a sound()-typed value (song.events' items):
+                // stamp its family membership (ADR-0295)
+                (
+                    Op::Assert,
+                    snd,
+                    crate::emit::ident_of(m, "db.schema").unwrap(),
+                    Value::box_(crate::emit::ident_of(m, "sound").unwrap(), Vec::new()),
+                ),
                 (
                     Op::Assert,
                     snd,
@@ -511,6 +519,12 @@ mod tests {
         let mut triples = sound(&m, snd_a, 8);
         triples.extend(sound(&m, snd_b, 4));
         triples.extend(vec![
+            (
+                Op::Assert,
+                song,
+                crate::emit::ident_of(&m, "db.schema").unwrap(),
+                Value::box_(crate::emit::ident_of(&m, "song").unwrap(), Vec::new()),
+            ),
             (
                 Op::Assert,
                 song,

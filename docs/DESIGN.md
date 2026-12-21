@@ -334,6 +334,7 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0292 — Cell drag/drop — re-draggable references and per-region pane drops](adr/0292-the-cell-drag-drop.md)
 - [0293 — The screen picker — the roster row, the mark, and the activation pick](adr/0293-the-screen-picker.md)
 - [0294 — Schema edge discipline — cases join once, the metaschema bridges `db.type`, `predicate()` joins the grammar](adr/0294-schema-edge-discipline.md)
+- [0295 — Declared `db.attr.type` enforced on writes](adr/0295-declared-attr-type-enforcement.md)
 
 ## Backlog
 
@@ -401,7 +402,6 @@ The backlog is the single home for work not yet done — both undecided question
 - [#f5db5951f7b7 — Sound composition vocabulary](backlog/f5db5951f7b7-sound-composition-ops.md)
 - [#611137e47346 — Runtime fixtures: the table view and the route corpus](backlog/611137e47346-runtime-fixture-remainders.md)
 - [#57f61046668f — Go-to-definition tier 2: session-backed resolution, references, rename](backlog/57f61046668f-goto-definition-tier2.md)
-- [#9a46bfeacfcd — Enforce declared `db.attr.type` on writes](backlog/9a46bfeacfcd-db-attr-type-enforcement.md)
 - [#15d60e2faf4a — Board export delivery: file write, export command, clipboard, download](backlog/15d60e2faf4a-board-export-delivery.md)
 - [#0fa024f55ef2 — Doc link resolver and affordance cues: external targets, hover, cursor, and accept feedback](backlog/0fa024f55ef2-doc-link-affordances.md)
 - [#bd45163454d5 — In-view undo conflict resolution and dangling-reference hints](backlog/bd45163454d5-undo-resolution-surface.md)

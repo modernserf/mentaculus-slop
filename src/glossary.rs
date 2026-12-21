@@ -3665,7 +3665,9 @@ splat.param(
         // ADR-0194's deterministic work budget: the runner's solver work
         // stays in the measured envelope, forks share view handles, read-only
         // solving never replays the log, and deep checkout clones come only
-        // from the deliberate snapshot/own-write paths (never per fork).
+        // from the deliberate snapshot/own-write paths and the ask that runs
+        // each test attr (one checkout materialization per ask), with small
+        // headroom.
         assert_eq!(
             counts.db_checkouts, 1,
             "the test runner's boot materializes the basis once: {counts:?}"
@@ -3683,8 +3685,8 @@ splat.param(
             "every fork must share a view handle: {counts:?}"
         );
         assert!(
-            counts.checkout_clones <= counts.snapshots + counts.writes + 64,
-            "fork/checkpoint paths deep-cloned the checkout (expected only snapshots, own writes, and load setup, with small headroom): {counts:?}"
+            counts.checkout_clones <= counts.snapshots + counts.writes + counts.asks + 64,
+            "fork/checkpoint paths deep-cloned the checkout (expected only snapshots, own writes, the per-ask materialization, and small headroom): {counts:?}"
         );
         // ADR-0226/0227/0228/0229: the theme2 encoding, bitmap-editor
         // controls, and palette test attrs move the measured envelope to

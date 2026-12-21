@@ -1264,7 +1264,14 @@ example.query(
         uuid.now(parent)
         uuid.now(kid1)
         uuid.now(kid2)
-        db.transact(_, [[kid1, ui.morph.parent(), parent], [kid2, ui.morph.parent(), parent]])
+        db.transact(
+            _
+            [
+                [parent, db.schema(), ui.board()]
+                [kid1, ui.morph.parent(), parent]
+                [kid2, ui.morph.parent(), parent]
+            ]
+        )
         test.eq([kid1, kid2], @db.query.run(example.query(parent)))
     end
 )
@@ -1293,16 +1300,16 @@ example.select(
     db.shape([ui.screen(), value()])
 
     db.command.batch(batch, scr, row)::
-        batch = [[db.op.assert(), scr, db.doc(), row]]
+        batch = [[db.op.assert(), scr, ui.screen.selected(), row]]
     end
 
     test()::
         uuid.now(scr)
-        uuid.now(row)
-        db.command.execute(tx, example.select(scr, row))
-        test.ok(db.datom(db.doc(scr, row)))
+        // the row value rides ui.screen.selected()'s value() type
+        db.command.execute(tx, example.select(scr, "the row"))
+        test.ok(db.datom(ui.screen.selected(scr, "the row")))
         db.datom(db.tx.command(tx, stamp))
-        test.eq(example.select(scr, row), stamp)
+        test.eq(example.select(scr, "the row"), stamp)
     end
 )
 
@@ -2807,11 +2814,11 @@ ok(
 
     test()::
         uuid.now(scr)
-        uuid.now(row)
-        db.command.execute(tx, example.select(scr, row))
-        test.ok(db.datom(db.doc(scr, row)))
+        // the row value rides ui.screen.selected()'s value() type
+        db.command.execute(tx, example.select(scr, "the row"))
+        test.ok(db.datom(ui.screen.selected(scr, "the row")))
         db.datom(db.tx.command(tx, stamp))
-        test.eq(example.select(scr, row), stamp)
+        test.eq(example.select(scr, "the row"), stamp)
     end
 )
 
@@ -5875,6 +5882,10 @@ test.deliver(
         db.transact(
             _
             [
+                // family stamps: the morph is a ui.morph() member (the five
+                // structural attrs) and the nav target a board (ADR-0295)
+                [morph, db.schema(), ui.morph()]
+                [target, db.schema(), ui.board()]
                 [morph, ui.morph.view(), db.command()]
                 [morph, ui.morph.position(), point(10.0, 10.0)]
                 [morph, ui.morph.size(), size(96.0, 40.0)]
@@ -6122,6 +6133,7 @@ test.screen(
                 [screen, ui.screen.size(), size(width, height)]
                 [screen, ui.screen.board(), board]
                 [screen, ui.screen.origin(), point(0.0, 0.0)]
+                [board, db.schema(), ui.board()]
             ]
         )
     end
@@ -7011,6 +7023,13 @@ type.check.expr(
         predicate(v)
     end
 
+    // the type of a type expression: membership is the whole check — the
+    // instances are the expression values themselves (entity refs and
+    // constructor boxes), so no shape step (ADR-0294)
+    [db.type(), _, v]::
+        try box(v, vid, _) then type.check.reaches(vid, db.type()) else fail() end
+    end
+
     [list(), parts, v]::
         type.check.list(parts, v)
     end
@@ -7216,6 +7235,16 @@ type.check.schema(
             type.check.reaches(vid, head)
             try
                 vitems = []
+            then
+                ok()
+            // Command-family box values conform by membership alone: a
+            // command value is an invocation specification whose slot
+            // elision is the applier's convention (ui.picker.command
+            // elides the leading subject and the trailing payload) --
+            // the shape contract is enforced where the command is
+            // applied, not where it is stored.
+            or
+                type.check.reaches(head, db.command())
             then
                 ok()
             else

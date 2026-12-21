@@ -58,4 +58,4 @@ Commit and Reset live only in the inspector extension section; the frame stays c
 
 **Harder**: rows are a seven-item positional list rather than named fields; the whole-table draft is authoritative, so manually replacing the rows param with a subset retracts the omitted subject attrs at Commit; Clean Commit is a veto rather than an empty stamped transaction; the command vocabulary is demo-level until phase 2 decides what promotes.
 
-**Follow-up work**: phase 2 in [#789314146e4e](../backlog/789314146e4e-editable-entity-table.md) promotes/retires vocabulary and moves the draft model under the standard `db.entity` view; commit-time `type.check` remains the interim guard until [#9a46bfeacfcd](../backlog/9a46bfeacfcd-db-attr-type-enforcement.md).
+**Follow-up work**: phase 2 in [#789314146e4e](../backlog/789314146e4e-editable-entity-table.md) promotes/retires vocabulary and moves the draft model under the standard `db.entity` view; commit-time `type.check` remains a render-time guard; write-path enforcement landed as [ADR-0295](0295-declared-attr-type-enforcement.md).

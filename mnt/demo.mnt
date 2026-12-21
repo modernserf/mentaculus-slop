@@ -835,7 +835,18 @@ demo.morph.visible(
         uuid.now(pv)
         db.transact(_, [[m, ui.morph.view(), value()]])
         test.ok(demo.morph.visible(m))
-        db.transact(_, [[pv, ui.view.palette(), ui.view.palette()], [m2, ui.morph.view(), pv]])
+        // pv is a real view (membership + render); the palette attr is
+        // what visible() rejects on
+        db.datom(ui.view.render(value(), rc))
+        db.transact(
+            _
+            [
+                [pv, db.schema(), ui.view()]
+                [pv, ui.view.render(), rc]
+                [pv, ui.view.palette(), ui.view.palette()]
+                [m2, ui.morph.view(), pv]
+            ]
+        )
         test.fail(demo.morph.visible(m2))
     end
 )
@@ -972,6 +983,7 @@ demo.morph.roster(
         uuid.now(m)
         uuid.now(insp)
         uuid.now(pal)
+        db.datom(ui.view.render(value(), rc))
         db.transact(
             _
             [
@@ -979,6 +991,8 @@ demo.morph.roster(
                 [m, ui.morph.view(), value()]
                 [insp, ui.morph.parent(), s]
                 [insp, ui.morph.view(), pal]
+                [pal, db.schema(), ui.view()]
+                [pal, ui.view.render(), rc]
                 [pal, ui.view.palette(), ui.view.palette()]
             ]
         )
@@ -2808,18 +2822,21 @@ demo.morph.copy(
         // the fixture's default origin rides out under ADR-0009's explicit
         // retraction (the pickup test's override), so the board-source
         // copy's conversion has a non-zero origin to read
-        db.retract(_, [[s, db.schema(), ui.screen()]])
-        db.retract(_, [[s, ui.screen.origin(), point(0.0, 0.0)]])
+        // the origin swap: the membership retracts first (requiredness is
+        // post-tx, so a member can't sit without the required origin), then
+        // the membership and the new origin land together
+        db.retract(_, [[s, ui.screen.origin(), point(0.0, 0.0)], [s, db.schema(), ui.screen()]])
         db.transact(
             _
             [
+                [s, db.schema(), ui.screen()]
+                [s, ui.screen.origin(), point(12.0, 34.0)]
                 [src, ui.morph.view(), demo.shape()]
                 [src, ui.morph.position(), point(112.0, 134.0)]
                 [src, ui.morph.size(), size(96.0, 40.0)]
                 [src, ui.morph.parent(), b]
                 [src, ui.morph.value(), "alpha"]
                 [src, demo.inspector.home(), demo.board()]
-                [s, ui.screen.origin(), point(12.0, 34.0)]
             ]
         )
         // the board-source copy mounts on the screen: converted across the
@@ -2850,8 +2867,11 @@ demo.morph.copy(
         // screen through the embed chain, the offset riding the converted
         // root -- the mount-on-screen contract unchanged, the conversion
         // now the chain's
-        db.retract(_, [[s, ui.screen.origin(), point(12.0, 34.0)]])
-        db.transact(_, [[s, ui.screen.origin(), point(0.0, 0.0)]])
+        // the origin swap: membership retracts with the old origin (the
+        // required attr can't be absent on a member), then lands back with
+        // the new origin
+        db.retract(_, [[s, ui.screen.origin(), point(12.0, 34.0)], [s, db.schema(), ui.screen()]])
+        db.transact(_, [[s, db.schema(), ui.screen()], [s, ui.screen.origin(), point(0.0, 0.0)]])
         uuid.now(subc)
         uuid.now(innerc)
         uuid.now(embedc)
@@ -2859,6 +2879,9 @@ demo.morph.copy(
         db.transact(
             _
             [
+                [subc, db.schema(), ui.board()]
+                [innerc, db.schema(), ui.morph()]
+                [embedc, db.schema(), ui.morph()]
                 [innerc, ui.morph.view(), demo.shape()]
                 [innerc, ui.morph.position(), point(150.0, 100.0)]
                 [innerc, ui.morph.size(), size(40.0, 30.0)]
@@ -6075,6 +6098,7 @@ demo.morph.close(
                 [innerc, ui.morph.view(), demo.shape()]
                 [innerc, ui.morph.position(), point(150.0, 100.0)]
                 [innerc, ui.morph.size(), size(40.0, 30.0)]
+                [subc, db.schema(), ui.board()]
                 [innerc, ui.morph.parent(), subc]
                 [innerc, ui.morph.value(), "nested"]
                 [embedc, ui.morph.view(), ui.board()]
@@ -6140,6 +6164,7 @@ demo.morph.embeds(
                 [embed, ui.morph.view(), ui.board()]
                 [embed, ui.morph.position(), point(40.0, 50.0)]
                 [embed, ui.morph.size(), size(200.0, 160.0)]
+                [sub, db.schema(), ui.board()]
                 [embed, ui.morph.parent(), b]
                 [embed, ui.morph.value(), sub]
                 [nested, ui.morph.view(), ui.board()]
@@ -6265,6 +6290,7 @@ demo.morph.embeds_rest(
         db.transact(
             _
             [
+                [x, db.schema(), ui.board()]
                 [win, ui.morph.view(), ui.board()]
                 [win, ui.morph.position(), point(1.0, 1.0)]
                 [win, ui.morph.size(), size(10.0, 10.0)]
@@ -6470,6 +6496,10 @@ demo.morph.pickup(
         db.transact(
             _
             [
+                // the screen's membership restores with the origin (both in
+                // one tx, so requiredness reads post-tx) -- pickup's lift
+                // writes parent s below
+                [s, db.schema(), ui.screen()]
                 [m, ui.morph.view(), demo.shape()]
                 [m, ui.morph.position(), point(112.0, 134.0)]
                 [m, ui.morph.size(), size(96.0, 40.0)]
@@ -6487,8 +6517,11 @@ demo.morph.pickup(
         // a zero origin makes the converted position equal the stored one --
         // the suppression must carry the parent flip WITHOUT the position
         // write (the same-EAV pair would net the position to absence)
-        db.retract(_, [[s, ui.screen.origin(), point(12.0, 34.0)]])
-        db.transact(_, [[s, ui.screen.origin(), point(0.0, 0.0)]])
+        // the origin swap: membership retracts with the old origin (the
+        // required attr can't be absent on a member), then lands back with
+        // the new origin
+        db.retract(_, [[s, ui.screen.origin(), point(12.0, 34.0)], [s, db.schema(), ui.screen()]])
+        db.transact(_, [[s, db.schema(), ui.screen()], [s, ui.screen.origin(), point(0.0, 0.0)]])
         uuid.now(m2)
         db.transact(
             _
@@ -6520,6 +6553,7 @@ demo.morph.pickup(
                 [innerp, ui.morph.view(), demo.shape()]
                 [innerp, ui.morph.position(), point(150.0, 100.0)]
                 [innerp, ui.morph.size(), size(40.0, 30.0)]
+                [subp, db.schema(), ui.board()]
                 [innerp, ui.morph.parent(), subp]
                 [innerp, ui.morph.value(), "nested"]
                 [embedp, ui.morph.view(), ui.board()]
@@ -6564,6 +6598,8 @@ demo.morph.pickup(
         db.transact(
             _
             [
+                // the screen stays a member: pickup's lift writes parent s
+                [s, db.schema(), ui.screen()]
                 [s, ui.screen.origin(), point(7.0, 9.0)]
                 [innerp, ui.morph.position(), point(20.0, 30.0)]
             ]
@@ -6583,6 +6619,8 @@ demo.morph.pickup(
         db.transact(
             _
             [
+                [cyc_a, db.schema(), ui.board()]
+                [cyc_b, db.schema(), ui.board()]
                 [cyc_ea, ui.morph.view(), ui.board()]
                 [cyc_ea, ui.morph.position(), point(0.0, 0.0)]
                 [cyc_ea, ui.morph.size(), size(40.0, 40.0)]
@@ -6622,6 +6660,9 @@ demo.morph.pickup(
         db.transact(
             _
             [
+                // s's membership restores with the board and origin together
+                // (requiredness is post-tx; the parent write below needs it)
+                [s, db.schema(), ui.screen()]
                 [s, ui.screen.board(), cyc_a]
                 [s, ui.screen.origin(), point(0.0, 0.0)]
                 [cyc_ea, ui.morph.size(), size(100.0, 100.0)]
@@ -6935,7 +6976,14 @@ demo.nav.back(
         test.screen(s, _home, 200.0, 100.0)
         uuid.now(a)
         uuid.now(b)
-        db.transact(_, [[s, ui.screen.history(), [[demo.board()], 0]]])
+        db.transact(
+            _
+            [
+                [a, db.schema(), ui.board()]
+                [b, db.schema(), ui.board()]
+                [s, ui.screen.history(), [[demo.board()], 0]]
+            ]
+        )
         test.fail(demo.nav.back(_any_bt, s))
         test.fail(demo.nav.forward(_any_ft, s))
         db.command.execute(_, ui.screen.navigate(s, a, {}))
@@ -6986,7 +7034,14 @@ demo.nav.forward(
         test.screen(s, home, 200.0, 100.0)
         uuid.now(a)
         uuid.now(b)
-        db.transact(_, [[s, ui.screen.history(), [[demo.board()], 0]]])
+        db.transact(
+            _
+            [
+                [a, db.schema(), ui.board()]
+                [b, db.schema(), ui.board()]
+                [s, ui.screen.history(), [[demo.board()], 0]]
+            ]
+        )
         db.command.execute(_, ui.screen.navigate(s, a, {}))
         db.command.execute(_, ui.screen.navigate(s, b, {}))
         db.command.execute(_, ui.screen.back(s, a, {}))
@@ -7029,7 +7084,14 @@ demo.history.query(
         uuid.now(screen)
         uuid.now(a)
         uuid.now(b2)
-        db.transact(_, [[screen, ui.screen.history(), [[a, b2], 1]]])
+        db.transact(
+            _
+            [
+                [a, db.schema(), ui.board()]
+                [b2, db.schema(), ui.board()]
+                [screen, ui.screen.history(), [[a, b2], 1]]
+            ]
+        )
         test.eq([a, b2], @db.query.run(demo.history.query(screen)))
     end
 )
@@ -7061,7 +7123,14 @@ demo.history.mark(
         uuid.now(screen)
         uuid.now(a)
         uuid.now(b2)
-        db.transact(_, [[screen, ui.screen.history(), [[a, b2], 1]]])
+        db.transact(
+            _
+            [
+                [a, db.schema(), ui.board()]
+                [b2, db.schema(), ui.board()]
+                [screen, ui.screen.history(), [[a, b2], 1]]
+            ]
+        )
         test.eq([b2], @db.query.run(demo.history.mark(screen)))
     end
 )
@@ -7145,6 +7214,9 @@ demo.history.open(
         db.transact(
             _
             [
+                // s's membership restores with the board (the menu mounts on s)
+                [s, db.schema(), ui.screen()]
+                [a, db.schema(), ui.board()]
                 [s, ui.screen.board(), a]
                 [s, ui.screen.history(), [[b, a], 1]]
                 [a, db.label(), "away"]
@@ -7180,7 +7252,16 @@ demo.history.open(
         uuid.now(m)
         db.retract(_, [[s, db.schema(), ui.screen()]])
         db.retract(_, [[s, ui.screen.board(), b]])
-        db.transact(_, [[s, ui.screen.board(), a], [s, ui.screen.history(), [[b, a], 1]]])
+        db.transact(
+            _
+            [
+                // s's membership restores with the board (the menu mounts on s)
+                [s, db.schema(), ui.screen()]
+                [a, db.schema(), ui.board()]
+                [s, ui.screen.board(), a]
+                [s, ui.screen.history(), [[b, a], 1]]
+            ]
+        )
         db.command.execute(_, demo.history.open(s, m))
         // the current row (the second band): the pick vetoes -- the menu
         // stands and nothing stamps
@@ -7308,6 +7389,8 @@ demo.history.pick(
         db.transact(
             _
             [
+                // a rides the history's list.of(ui.board()) slot
+                [a, db.schema(), ui.board()]
                 [m, ui.morph.value(), s]
                 [m, ui.morph.view(), ui.picker()]
                 [m, ui.morph.position(), point(10.0, 10.0)]
@@ -8242,6 +8325,7 @@ demo.inspector(
         db.datom(ui.screen.board(screen, nofwd))
         test.eq(nofwd, elsewhere)
         uuid.now(away2)
+        db.transact(_, [[away2, db.schema(), ui.board()]])
         db.command.execute(_, ui.screen.navigate(screen, away2, {}))
         test.deliver(insp, ui.event.click(point(0.0, 0.0), "back"))
         db.datom(ui.screen.board(screen, went_back))
@@ -8541,6 +8625,7 @@ demo.test.inspector.world(
         db.transact(
             _
             [
+                [screen, db.schema(), ui.screen()]
                 [screen, ui.screen.board(), elsewhere]
                 [screen, ui.screen.origin(), point(12.0, 34.0)]
                 [screen, ui.screen.history(), [[home], 0]]
@@ -9131,7 +9216,16 @@ demo.view.mark(
     test()::
         uuid.now(target)
         uuid.now(v)
-        db.transact(_, [[target, ui.morph.value(), "hello"], [target, ui.morph.view(), v]])
+        db.datom(ui.view.render(value(), rc))
+        db.transact(
+            _
+            [
+                [v, db.schema(), ui.view()]
+                [v, ui.view.render(), rc]
+                [target, ui.morph.value(), "hello"]
+                [target, ui.morph.view(), v]
+            ]
+        )
         test.eq([v], @db.query.run(demo.view.mark(target)))
     end
 )
@@ -11978,6 +12072,7 @@ demo.editor.bitmap(
         db.transact(
             _
             [
+                [m3, db.schema(), ui.morph()]
                 [b3, bitmap.size(), bitmap.size(2, 1)]
                 [b3, bitmap.encoding(), bitmap.encoding.rgba8()]
                 [b3, bitmap.data(), $00_00_00_00_00_00_00_00]
@@ -12131,7 +12226,9 @@ demo.palette(
             [
                 [pal, db.schema(), demo.palette()]
                 [pal, demo.palette.colors(), [color.rgba(1, 2, 3, 1.0), color.rgba(4, 5, 6, 1.0)]]
+                [ed, db.schema(), ui.morph()]
                 [ed, ui.morph.view(), demo.editor.bitmap()]
+                [ed, ui.morph.value(), ""]
                 [ed, ui.morph.position(), point(10.0, 20.0)]
                 [ed, ui.morph.size(), size(264.0, 284.0)]
                 [ed, ui.morph.parent(), b]
@@ -12473,7 +12570,9 @@ demo.palette.open(
         db.transact(
             _
             [
+                [ed, db.schema(), ui.morph()]
                 [ed, ui.morph.view(), demo.editor.bitmap()]
+                [ed, ui.morph.value(), ""]
                 [ed, ui.morph.position(), point(10.0, 20.0)]
                 [ed, ui.morph.size(), size(264.0, 284.0)]
                 [ed, ui.morph.parent(), b]
@@ -17436,6 +17535,8 @@ demo.slideshow.status(
         db.transact(
             _
             [
+                // the slides ride list.of(ui.board())
+                [one, db.schema(), ui.board()]
                 [show, db.schema(), demo.slideshow()]
                 [show, demo.slideshow.slides(), [one, one]]
                 [show, demo.slideshow.cursor(), 1]
@@ -17472,6 +17573,11 @@ demo.slideshow.on_deck(
         db.transact(
             _
             [
+                [b, db.schema(), ui.board()]
+                [b, db.schema(), ui.board()]
+                [b, db.schema(), ui.board()]
+                // the slides ride list.of(ui.board())
+                [other, db.schema(), ui.board()]
                 [show, db.schema(), demo.slideshow()]
                 [show, demo.slideshow.slides(), [b, other]]
                 [show, demo.slideshow.cursor(), 0]
@@ -17597,9 +17703,9 @@ demo.slideshow.available(
         db.transact(
             _
             [
+                [decked, db.schema(), ui.board()]
                 [show, db.schema(), demo.slideshow()]
                 [show, demo.slideshow.slides(), [decked]]
-                [decked, db.schema(), ui.board()]
                 [decked, db.label(), "decked"]
                 [free, db.schema(), ui.board()]
                 [free, db.label(), "free"]
@@ -17653,7 +17759,8 @@ demo.slideshow.set_slides(
             @demo.slideshow.set_slides(show, [])
         )
         uuid.now(b)
-        db.transact(_, [[show, demo.slideshow.slides(), [b]]])
+        // the slide rides list.of(ui.board())
+        db.transact(_, [[b, db.schema(), ui.board()], [show, demo.slideshow.slides(), [b]]])
         test.eq([], @demo.slideshow.set_slides(show, [b]))
         test.eq(
             [
@@ -17823,12 +17930,16 @@ demo.slideshow.put_slide(
         db.transact(
             _
             [
+                // the slides ride list.of(ui.board())
+                [a, db.schema(), ui.board()]
+                [b, db.schema(), ui.board()]
                 [show, db.schema(), demo.slideshow()]
                 [show, demo.slideshow.slides(), [a, b]]
                 [show, demo.slideshow.cursor(), 1]
             ]
         )
         uuid.now(x)
+        db.transact(_, [[x, db.schema(), ui.board()]])
         test.eq(
             [
                 [db.op.retract(), show, demo.slideshow.slides(), [a, b]]
@@ -17895,6 +18006,10 @@ demo.slideshow.take_slide(
         db.transact(
             _
             [
+                // the slides ride list.of(ui.board())
+                [a, db.schema(), ui.board()]
+                [b, db.schema(), ui.board()]
+                [c, db.schema(), ui.board()]
                 [show, db.schema(), demo.slideshow()]
                 [show, demo.slideshow.slides(), [a, b, c]]
                 [show, demo.slideshow.cursor(), 2]
@@ -17956,6 +18071,10 @@ demo.slideshow.shift_slide(
         db.transact(
             _
             [
+                [a, db.schema(), ui.board()]
+                [b, db.schema(), ui.board()]
+                [c, db.schema(), ui.board()]
+                [d, db.schema(), ui.board()]
                 [show, db.schema(), demo.slideshow()]
                 [show, demo.slideshow.slides(), [a, b, c, d]]
                 [show, demo.slideshow.cursor(), 1]
@@ -18012,7 +18131,12 @@ demo.slideshow.go(
         uuid.now(q)
         db.transact(
             _
-            [[show, db.schema(), demo.slideshow()], [show, demo.slideshow.slides(), [p, q]]]
+            [
+                [p, db.schema(), ui.board()]
+                [q, db.schema(), ui.board()]
+                [show, db.schema(), demo.slideshow()]
+                [show, demo.slideshow.slides(), [p, q]]
+            ]
         )
         // a panned origin and a seeded history make the move's three
         // writes visible: the origin resets, the history steps
@@ -18071,7 +18195,12 @@ demo.slideshow.goto(
         uuid.now(q)
         db.transact(
             _
-            [[show, db.schema(), demo.slideshow()], [show, demo.slideshow.slides(), [p, q]]]
+            [
+                [p, db.schema(), ui.board()]
+                [q, db.schema(), ui.board()]
+                [show, db.schema(), demo.slideshow()]
+                [show, demo.slideshow.slides(), [p, q]]
+            ]
         )
         db.command.execute(tx, demo.slideshow.goto(s, show, 1))
         test.ok(db.datom(ui.screen.board(s, q)))
@@ -18110,7 +18239,13 @@ demo.slideshow.next(
         uuid.now(r)
         db.transact(
             _
-            [[show, db.schema(), demo.slideshow()], [show, demo.slideshow.slides(), [p, q, r]]]
+            [
+                [p, db.schema(), ui.board()]
+                [q, db.schema(), ui.board()]
+                [r, db.schema(), ui.board()]
+                [show, db.schema(), demo.slideshow()]
+                [show, demo.slideshow.slides(), [p, q, r]]
+            ]
         )
         db.command.execute(tx1, demo.slideshow.next(s, show))
         test.ok(db.datom(ui.screen.board(s, q)))
@@ -18156,11 +18291,16 @@ demo.slideshow.prev(
         test.screen(s, _b, 280.0, 140.0)
         uuid.now(show)
         uuid.now(p)
+        uuid.now(q)
         db.transact(
             _
             [
+                // both slides ride list.of(ui.board()); the second is an
+                // unnamed board (minted, stamped, never labeled)
+                [p, db.schema(), ui.board()]
+                [q, db.schema(), ui.board()]
                 [show, db.schema(), demo.slideshow()]
-                [show, demo.slideshow.slides(), [p, @uuid.now()]]
+                [show, demo.slideshow.slides(), [p, q]]
             ]
         )
         db.command.execute(_, demo.slideshow.goto(s, show, 1))
@@ -18197,7 +18337,12 @@ demo.slideshow.resume(
         uuid.now(p)
         db.transact(
             _
-            [[show, db.schema(), demo.slideshow()], [show, demo.slideshow.slides(), [p]]]
+            [
+                // the slide rides list.of(ui.board())
+                [p, db.schema(), ui.board()]
+                [show, db.schema(), demo.slideshow()]
+                [show, demo.slideshow.slides(), [p]]
+            ]
         )
         db.command.execute(_, ui.screen.navigate(s, b, {}))
         db.command.execute(_, demo.slideshow.resume(s, show))
@@ -18236,11 +18381,16 @@ demo.slideshow.select(
         test.screen(_s, _b, 280.0, 140.0)
         uuid.now(show)
         uuid.now(p)
+        uuid.now(q)
         db.transact(
             _
             [
                 [show, db.schema(), demo.slideshow()]
-                [show, demo.slideshow.slides(), [p, @uuid.now()]]
+                // the slides ride list.of(ui.board()); the second is an
+                // unnamed board (minted, stamped)
+                [p, db.schema(), ui.board()]
+                [q, db.schema(), ui.board()]
+                [show, demo.slideshow.slides(), [p, q]]
             ]
         )
         // absent cursor: the assert stands alone
@@ -18287,18 +18437,23 @@ demo.slideshow.insert(
         db.transact(
             _
             [
+                [a, db.schema(), ui.board()]
+                [b, db.schema(), ui.board()]
+                [c, db.schema(), ui.board()]
                 [show, db.schema(), demo.slideshow()]
                 [show, demo.slideshow.slides(), [a, b, c]]
                 [show, demo.slideshow.cursor(), 1]
             ]
         )
         uuid.now(x)
+        db.transact(_, [[x, db.schema(), ui.board()]])
         db.command.execute(tx, demo.slideshow.insert(show, x, 0))
         test.ok(db.datom(demo.slideshow.slides(show, [x, a, b, c])))
         test.ok(db.datom(demo.slideshow.cursor(show, 2)))
         db.datom(db.tx.command(tx, demo.slideshow.insert(show, x, 0)))
         // after the cursor: unchanged
         uuid.now(y)
+        db.transact(_, [[y, db.schema(), ui.board()]])
         db.command.execute(_, demo.slideshow.insert(show, y, 3))
         test.ok(db.datom(demo.slideshow.cursor(show, 2)))
         test.fail(db.command.execute(_, demo.slideshow.insert(show, y, 99)))
@@ -18342,6 +18497,8 @@ demo.slideshow.add(
         db.transact(
             _
             [
+                [a, db.schema(), ui.board()]
+                [b2, db.schema(), ui.board()]
                 [show, db.schema(), demo.slideshow()]
                 [show, demo.slideshow.slides(), [a, b2]]
                 [show, demo.slideshow.cursor(), 0]
@@ -18350,6 +18507,7 @@ demo.slideshow.add(
             ]
         )
         uuid.now(c)
+        db.transact(_, [[c, db.schema(), ui.board()]])
         db.command.execute(_, demo.slideshow.add(picker, c))
         test.ok(db.datom(demo.slideshow.slides(show, [a, c, b2])))
         test.ok(db.datom(demo.slideshow.cursor(show, 0)))
@@ -18385,6 +18543,13 @@ demo.slideshow.remove(
         db.transact(
             _
             [
+                [a, db.schema(), ui.board()]
+                [b2, db.schema(), ui.board()]
+                [c, db.schema(), ui.board()]
+                [a, db.schema(), ui.board()]
+                [b2, db.schema(), ui.board()]
+                [c, db.schema(), ui.board()]
+                [d, db.schema(), ui.board()]
                 [show, db.schema(), demo.slideshow()]
                 [show, demo.slideshow.slides(), [a, b2, c, d]]
                 [show, demo.slideshow.cursor(), 1]
@@ -18450,6 +18615,10 @@ demo.slideshow.move(
         db.transact(
             _
             [
+                [a, db.schema(), ui.board()]
+                [b2, db.schema(), ui.board()]
+                [c, db.schema(), ui.board()]
+                [d, db.schema(), ui.board()]
                 [show, db.schema(), demo.slideshow()]
                 [show, demo.slideshow.slides(), [a, b2, c, d]]
                 [show, demo.slideshow.cursor(), 2]
@@ -18503,6 +18672,8 @@ demo.slideshow.new.board(
         db.transact(
             _
             [
+                [a, db.schema(), ui.board()]
+                [b2, db.schema(), ui.board()]
                 [show, db.schema(), demo.slideshow()]
                 [show, demo.slideshow.slides(), [a, b2]]
                 [show, demo.slideshow.cursor(), 0]
@@ -18781,6 +18952,8 @@ demo.slideshow.editor(
         db.transact(
             _
             [
+                [one, db.schema(), ui.board()]
+                [two, db.schema(), ui.board()]
                 [show, db.schema(), demo.slideshow()]
                 [show, demo.slideshow.slides(), [one, two]]
                 [show, demo.slideshow.cursor(), 1]
@@ -18915,9 +19088,9 @@ demo.slideshow.picker.open(
         db.transact(
             _
             [
+                [decked, db.schema(), ui.board()]
                 [show, db.schema(), demo.slideshow()]
                 [show, demo.slideshow.slides(), [decked]]
-                [decked, db.schema(), ui.board()]
                 [decked, db.label(), "decked"]
                 [b, db.label(), "home slot"]
                 [anchor, ui.morph.view(), demo.slideshow.editor()]
@@ -19086,7 +19259,13 @@ demo.slideshow.remote(
         uuid.now(two)
         db.transact(
             _
-            [[show, db.schema(), demo.slideshow()], [show, demo.slideshow.slides(), [one, two]]]
+            [
+                // the slides ride list.of(ui.board())
+                [one, db.schema(), ui.board()]
+                [two, db.schema(), ui.board()]
+                [show, db.schema(), demo.slideshow()]
+                [show, demo.slideshow.slides(), [one, two]]
+            ]
         )
         uuid.now(m)
         db.transact(

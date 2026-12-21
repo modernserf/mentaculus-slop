@@ -343,6 +343,8 @@ db.command(
         db.transact(
             _
             [
+                [morph, db.schema(), ui.morph()]
+                [target, db.schema(), ui.board()]
                 [morph, ui.morph.view(), db.command()]
                 [morph, ui.morph.position(), point(10.0, 10.0)]
                 [morph, ui.morph.size(), size(96.0, 40.0)]
@@ -691,9 +693,16 @@ db.command.execute(
         uuid.now(screen)
         uuid.now(board)
         uuid.now(target)
+        // the boards are ui.board()-typed values: the membership stamps ride
+        // with the fixture (ADR-0295's enforcement reads them)
         db.transact(
             _
-            [[screen, ui.screen.board(), board], [screen, ui.screen.origin(), point(12.0, 34.0)]]
+            [
+                [board, db.schema(), ui.board()]
+                [target, db.schema(), ui.board()]
+                [screen, ui.screen.board(), board]
+                [screen, ui.screen.origin(), point(12.0, 34.0)]
+            ]
         )
         db.command.execute(tx, ui.screen.navigate(screen, target, {}))
         test.ok(db.datom(ui.screen.board(screen, target)))
@@ -1803,6 +1812,7 @@ db.doc.view(
                 [orphan_m, ui.morph.view(), db.doc.view()]
                 [orphan_m, ui.morph.position(), point(10.0, 10.0)]
                 [orphan_m, ui.morph.size(), size(120.0, 40.0)]
+                [lonely, db.schema(), ui.board()]
                 [orphan_m, ui.morph.parent(), lonely]
                 [orphan_m, ui.morph.value(), a]
             ]
@@ -2996,15 +3006,22 @@ db.entity.editor.fixture(
     [subject, editor]::
         uuid.now(subject)
         uuid.now(editor)
+        uuid.now(home)
         db.transact(
             _
             [
+                // the parent rides ui.morph.parent()'s declared union: a
+                // stamped board, not a bare schema ref (ADR-0295). The
+                // board carries an ident so the editor's value round-trip
+                // (render + string.parse.value) resolves the ref.
+                [home, db.ident(), "fixture.home"]
+                [home, db.schema(), ui.board()]
                 [subject, db.ident(), "subject"]
                 [subject, ui.morph.value(), "alpha"]
                 [subject, ui.morph.view(), db.entity()]
                 [subject, ui.morph.position(), point(12.0, 34.0)]
                 [subject, ui.morph.size(), size(96.0, 40.0)]
-                [subject, ui.morph.parent(), value()]
+                [subject, ui.morph.parent(), home]
             ]
         )
         db.transact(
@@ -3885,6 +3902,7 @@ db.entity.editor.submit(
                 [real, ui.morph.view(), value()]
                 [real, ui.morph.position(), point(0.0, 0.0)]
                 [real, ui.morph.size(), size(96.0, 16.0)]
+                [board, db.schema(), ui.board()]
                 [real, ui.morph.parent(), board]
             ]
         )
@@ -4034,7 +4052,10 @@ db.entity.entry(
         db.datom(example.double(), predicate(), clause)
         uuid.parse(cr, "01a29000-0000-7000-8000-000000000104")
         ok(holder) = cr
-        db.transact(_, [[holder, db.ident(), "export.clause.holder"], [holder, db.label(), clause]])
+        db.transact(
+            _
+            [[holder, db.ident(), "export.clause.holder"], [holder, ui.morph.value(), clause]]
+        )
         catch(err2:: string(err2) end, [db.entity.entry(_, holder)])
     end
 )
@@ -5472,6 +5493,7 @@ db.query(
                 [morph, ui.morph.position(), point(10.0, 10.0)]
                 [morph, ui.morph.size(), size(96.0, 48.0)]
                 [morph, ui.morph.parent(), board]
+                [m2, db.schema(), ui.board()]
                 [morph, ui.morph.value(), example.query(m2)]
                 [m2, ui.morph.parent(), board]
                 [a, ui.morph.parent(), m2]
@@ -5536,14 +5558,15 @@ db.query(
         qt2 = ui.text(_, "bee")
         // a click with no select attr falls to the default, ui.screen.select --
         // the limited rows are [a, b], y 0.0 is the first band; with one, the
-        // clicked row's band executes it -- example.select writes the row as
-        // the screen's doc.
+        // clicked row's band executes it -- example.select re-selects the row
+        // (the same selected write the default makes; the configured command
+        // is the point, and its stamp rides the transaction).
         test.deliver(morph, ui.event.click(point(10.0, 0.0)))
         test.ok(db.datom(ui.screen.selected(screen, a)))
-        test.fail(db.datom(db.doc(screen, a)))
         db.transact(_, [[morph, db.query.select(), example.select()]])
         test.deliver(morph, ui.event.click(point(10.0, 0.0)))
-        test.ok(db.datom(db.doc(screen, a)))
+        db.datom(db.tx.command(_tx, example.select(screen, a)))
+        test.ok(db.datom(ui.screen.selected(screen, a)))
     end
 
     // lint:allow splat-idiom
@@ -5942,7 +5965,11 @@ db.query.run(
     test()::
         uuid.now(p)
         uuid.now(kid)
-        db.transact(_, [[kid, ui.morph.parent(), p], [kid, db.doc(), "the kid"]])
+        // the parent is a ui.morph.parent()-typed value: a board stamp (ADR-0295)
+        db.transact(
+            _
+            [[p, db.schema(), ui.board()], [kid, ui.morph.parent(), p], [kid, db.doc(), "the kid"]]
+        )
         test.eq([kid], @db.query.run(example.query(p)))
         uuid.now(empty)
         test.eq([], @db.query.run(example.query(empty)))
@@ -6331,6 +6358,10 @@ db.tx.conflicts(
             [
                 [a, db.constraint(), db.constraint.one()]
                 [u, db.constraint(), db.constraint.unique()]
+                // r rides db.schema.attr_required()'s db.attr() type: a real
+                // attr member, the required db.attr.type riding with it
+                [r, db.schema(), db.attr()]
+                [r, db.attr.type(), int()]
                 [schema, db.schema.attr_required(), r]
             ]
         )

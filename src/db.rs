@@ -21,7 +21,7 @@
 //! (lookup-before-commit) are verified at transaction boundaries, against
 //! the checkout state the transaction commits to.
 
-use crate::value::Value;
+use crate::value::{Value, ValueData};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -218,6 +218,10 @@ pub enum ConstraintKind {
     /// `db.schema.attr_required` — at least one value per entity/attr for
     /// every required attr of each schema the entity is a member of.
     Required,
+    /// `db.attr.type` — the written value does not conform to the attr's
+    /// declared type expression (ADR-0295). Like `Required`, the kind's
+    /// ident is the declaring attr: `db.attr.type` itself.
+    Type,
 }
 
 #[derive(Debug, Clone)]
@@ -522,6 +526,7 @@ impl Checkout {
         self.check_constraint_one(batch, meta)?;
         self.check_constraint_unique(batch, meta)?;
         self.check_constraint_required(batch)?;
+        self.check_attr_type(batch)?;
         Ok(())
     }
 
@@ -718,6 +723,298 @@ impl Checkout {
             }
         }
         required
+    }
+
+    /// `db.attr.type` enforcement (ADR-0295): every asserted datom on an
+    /// attr whose post-tx declaration exists must conform to the declared
+    /// type expression — the native mirror of the glossary's `type.check`
+    /// walk, so the write path and the checker read one grammar and one
+    /// schema graph. Like requiredness, the declaration gets a completeness
+    /// backstop: a transaction that asserts or retracts a `db.attr.type`
+    /// datom re-checks every current value of the affected attrs, so a
+    /// declaration that strands nonconforming values fails at declaration
+    /// time. Undeclared attrs stay unconstrained; retracts are never
+    /// checked (a retraction loosens state, never violates it).
+    fn check_attr_type(&self, batch: &[Datom]) -> Result<(), TxError> {
+        for d in batch {
+            if d.op != Op::Assert {
+                continue;
+            }
+            let decls: Vec<Value> = self
+                .post_tx_values(d.attribute, crate::idents::DB_ATTR_TYPE, batch)
+                .into_iter()
+                .collect();
+            if decls.is_empty() {
+                continue;
+            }
+            if !decls
+                .iter()
+                .any(|e| self.value_conforms(&d.value, e, batch))
+            {
+                return Err(TxError::ConstraintViolation {
+                    entity: d.entity,
+                    attribute: d.attribute,
+                    constraint: ConstraintKind::Type,
+                });
+            }
+        }
+        if batch
+            .iter()
+            .any(|d| d.attribute == crate::idents::DB_ATTR_TYPE)
+        {
+            let touched: BTreeSet<uuid::Uuid> = batch
+                .iter()
+                .filter(|d| d.attribute == crate::idents::DB_ATTR_TYPE)
+                .map(|d| d.entity)
+                .collect();
+            for attr in touched {
+                let decls: Vec<Value> = self
+                    .post_tx_values(attr, crate::idents::DB_ATTR_TYPE, batch)
+                    .into_iter()
+                    .collect();
+                if decls.is_empty() {
+                    continue; // the declaration is gone post-tx: unconstrained
+                }
+                let retracted: Vec<(uuid::Uuid, Value)> = batch
+                    .iter()
+                    .filter(|d| d.attribute == attr && d.op == Op::Retract)
+                    .map(|d| (d.entity, d.value.clone()))
+                    .collect();
+                let mut current: Vec<(uuid::Uuid, Value)> = self
+                    .datoms(None, Some(attr), None)
+                    .map(|d| (d.entity, d.value.clone()))
+                    .collect();
+                for d in batch
+                    .iter()
+                    .filter(|d| d.attribute == attr && d.op == Op::Assert)
+                {
+                    current.push((d.entity, d.value.clone()));
+                }
+                current.retain(|(e, v)| !retracted.iter().any(|(re, rv)| re == e && rv == v));
+                for (ent, v) in current {
+                    if !decls.iter().any(|e| self.value_conforms(&v, e, batch)) {
+                        return Err(TxError::ConstraintViolation {
+                            entity: ent,
+                            attribute: attr,
+                            constraint: ConstraintKind::Type,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Does `value` conform to the type expression `expr`? The native
+    /// mirror of the closed grammar's `type.check` walk — the write path
+    /// cannot call clauses, so the grammar reads here over the same data:
+    /// a 0-item expression is the grammar head or a schema ref (membership
+    /// for entity values; membership plus the head's `db.shape` for box
+    /// values, arity-overloaded — any declared shape may match, mirroring
+    /// the checker's every-solution-is-success); a compound expression is
+    /// the fixed-length list, `list.of`, `map.of`, or `union` constructor;
+    /// anything else falls through to the schema-ref reading with the
+    /// expression's slots ignored (the walker never binds them — the
+    /// parameterized-schema reading). A ground non-box expression is no
+    /// type expression at all and conforms nothing, matching `type.check`.
+    fn value_conforms(&self, value: &Value, expr: &Value, batch: &[Datom]) -> bool {
+        let ValueData::Box {
+            id: head,
+            items: eitems,
+        } = &*expr.0
+        else {
+            return false;
+        };
+        if eitems.is_empty() {
+            return match self.ident_name(*head, batch).as_deref() {
+                Some("value") => true, // the top type: every value conforms
+                // the type of a type expression: membership is the whole
+                // check — the instances are the expression values themselves
+                // (entity refs and constructor boxes), so no shape step
+                Some("db.type") => match &*value.0 {
+                    ValueData::Box { id, .. } => self.schema_reaches(*id, *head, batch),
+                    _ => false,
+                },
+                Some("int") => value.type_name() == "int",
+                Some("float") => value.type_name() == "float",
+                Some("string") => value.type_name() == "string",
+                Some("bytes") => value.type_name() == "bytes",
+                Some("box") => value.type_name() == "box",
+                // the bare structural list ref: any list value conforms
+                // (the fixed-length form is the compound expression)
+                Some("list") => {
+                    matches!(&*value.0, ValueData::Box { id, .. } if *id == crate::idents::LIST)
+                }
+                Some("map") => matches!(&*value.0, ValueData::Map(_)),
+                Some("predicate") => match &*value.0 {
+                    // an inline predicate (a clause box) or a named one —
+                    // an entity ref to a predicate-family member (the
+                    // stored-query pattern: db.query.filter holds refs)
+                    ValueData::Box { id, .. } if *id == crate::idents::CLAUSE => true,
+                    ValueData::Box { id, items } if items.is_empty() => {
+                        self.schema_reaches(*id, crate::idents::PREDICATE, batch)
+                    }
+                    _ => false,
+                },
+                _ => self.schema_ref_conforms(value, *head, batch),
+            };
+        }
+        match self.ident_name(*head, batch).as_deref() {
+            Some("list") => {
+                let ValueData::Box { id, items } = &*value.0 else {
+                    return false;
+                };
+                if *id != crate::idents::LIST || items.len() != eitems.len() {
+                    return false;
+                }
+                items
+                    .iter()
+                    .zip(eitems.iter())
+                    .all(|(v, e)| self.value_conforms(v, e, batch))
+            }
+            Some("list.of") if eitems.len() == 1 => {
+                let ValueData::Box { id, items } = &*value.0 else {
+                    return false;
+                };
+                if *id != crate::idents::LIST {
+                    return false;
+                }
+                items
+                    .iter()
+                    .all(|v| self.value_conforms(v, &eitems[0], batch))
+            }
+            Some("map.of") if eitems.len() == 2 => {
+                let ValueData::Map(m) = &*value.0 else {
+                    return false;
+                };
+                m.iter().all(|(k, v)| {
+                    self.value_conforms(k, &eitems[0], batch)
+                        && v.as_ref()
+                            .map_or(true, |vv| self.value_conforms(vv, &eitems[1], batch))
+                })
+            }
+            Some("union") => eitems.iter().any(|e| self.value_conforms(value, e, batch)),
+            _ => self.schema_ref_conforms(value, *head, batch),
+        }
+    }
+
+    /// The schema-ref case: an entity value conforms by the composed
+    /// membership walk (identity, `db.schema`, `db.schema.extends`);
+    /// a box value additionally by its head's declared `db.shape` —
+    /// arity-exact against any one of the head's declared shapes (the
+    /// arity-overload reading), the shape's expressions walked positionally.
+    fn schema_ref_conforms(&self, value: &Value, schema: uuid::Uuid, batch: &[Datom]) -> bool {
+        let ValueData::Box { id, items } = &*value.0 else {
+            return false; // only boxes can be family members
+        };
+        if !self.schema_reaches(*id, schema, batch) {
+            return false;
+        }
+        if items.is_empty() {
+            return true; // an entity value: membership is the whole check
+        }
+        // Command-family box values conform by membership alone: a command
+        // value is an invocation specification whose slot elision is the
+        // applier's convention (ui.picker.command elides the leading subject
+        // and the trailing payload; ui.picker.run checks the full arity and
+        // throws the standard mismatch) — the shape contract is enforced
+        // where the command is applied, not where it is stored.
+        let command = self
+            .entity_named("db.command", batch)
+            .map(|c| self.schema_reaches(schema, c, batch))
+            .unwrap_or(false);
+        if command {
+            return true;
+        }
+        let Some(shape_attr) = self.entity_named("db.shape", batch) else {
+            return false; // no glossary, no shapes: nothing to conform to
+        };
+        let shapes = self.post_tx_values(*id, shape_attr, batch);
+        if shapes.is_empty() {
+            return false; // items but no declared shape: no positional contract
+        }
+        shapes.into_iter().any(|shape| {
+            let ValueData::Box {
+                id: shape_head,
+                items: sexprs,
+            } = &*shape.0
+            else {
+                return false;
+            };
+            if *shape_head != crate::idents::LIST {
+                return false;
+            }
+            if items.len() != sexprs.len() {
+                return false;
+            }
+            items
+                .iter()
+                .zip(sexprs.iter())
+                .all(|(v, e)| self.value_conforms(v, e, batch))
+        })
+    }
+
+    /// Does `entity` reach `schema` through the schema graph? The composed
+    /// walk — `db.schema` and `db.schema.extends` edges at every step,
+    /// cycle-safe — the same walk the glossary's `type.check.reaches` takes,
+    /// so the write path and the checker read one graph (ADR-0294).
+    fn schema_reaches(&self, start: uuid::Uuid, target: uuid::Uuid, batch: &[Datom]) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = vec![start];
+        while let Some(s) = stack.pop() {
+            if s == target {
+                return true;
+            }
+            if !seen.insert(s) {
+                continue;
+            }
+            for attr in [crate::idents::DB_SCHEMA, crate::idents::DB_SCHEMA_EXTENDS] {
+                for v in self.post_tx_values(s, attr, batch) {
+                    if let Some(id) = v.ref_id() {
+                        stack.push(id);
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// The `db.ident` name of `id`, if any — the grammar heads are glossary
+    /// entities, so the checker reads their names instead of hardcoding
+    /// uuids (the bare session resolves none, and undeclared data is
+    /// unconstrained anyway).
+    fn ident_name(&self, id: uuid::Uuid, batch: &[Datom]) -> Option<String> {
+        // post-tx: the whole glossary load is one transaction, so a
+        // declaration and the `db.ident` datoms naming its grammar heads
+        // land in the same batch (ADR-0047(5))
+        self.post_tx_values(id, crate::idents::DB_IDENT, batch)
+            .into_iter()
+            .next()
+            .and_then(|v| match &*v.0 {
+                ValueData::String(s) => Some(s.clone()),
+                _ => None,
+            })
+    }
+
+    /// The entity whose `db.ident` is `name`, if recorded — post-tx, for the
+    /// same one-transaction reason as `ident_name`.
+    fn entity_named(&self, name: &str, batch: &[Datom]) -> Option<uuid::Uuid> {
+        let target = Value::string(name.to_string());
+        let mut found = None;
+        for d in self.datoms(None, Some(crate::idents::DB_IDENT), None) {
+            if d.value == target {
+                found = Some(d.entity);
+            }
+        }
+        for d in batch
+            .iter()
+            .filter(|d| d.attribute == crate::idents::DB_IDENT)
+        {
+            if d.value == target && d.op == Op::Assert {
+                found = Some(d.entity);
+            }
+        }
+        found
     }
 
     /// Post-tx values of `attr` on `entity`: the pre-tx basis values folded

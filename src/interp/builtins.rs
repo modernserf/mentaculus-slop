@@ -6697,7 +6697,16 @@ pub fn predicate1(m: &mut Machine, args: &[Term]) -> Flow {
         return Flow::Fail; // non-ground map key: predicate failure (ADR-0004)
     };
     match &*deref_value(&m.subst, &v).0 {
+        // an inline predicate (a clause box) or a named one — an entity ref
+        // to a predicate-family member (the stored-query pattern)
         ValueData::Box { id, .. } if *id == crate::idents::CLAUSE => Flow::Proceed,
+        ValueData::Box { id, items } if items.is_empty() => {
+            if m.schema_family_member(*id, crate::idents::PREDICATE) {
+                Flow::Proceed
+            } else {
+                Flow::Fail
+            }
+        }
         _ => Flow::Fail,
     }
 }
@@ -7848,6 +7857,7 @@ pub(crate) fn constraint_ident(kind: ConstraintKind) -> uuid::Uuid {
         ConstraintKind::One => crate::idents::DB_CONSTRAINT_ONE,
         ConstraintKind::Unique => crate::idents::DB_CONSTRAINT_UNIQUE,
         ConstraintKind::Required => crate::idents::DB_SCHEMA_ATTR_REQUIRED,
+        ConstraintKind::Type => crate::idents::DB_ATTR_TYPE,
     }
 }
 
@@ -7893,6 +7903,12 @@ pub(crate) fn decode_write_triples(
         let e_val = deref_value(subst, &triple_items[0]);
         let a_val = deref_value(subst, &triple_items[1]);
         let (Some(e), Some(a)) = (e_val.ref_id(), a_val.ref_id()) else {
+            #[cfg(test)]
+            eprintln!(
+                "DECODE VAR: items={} head0={:?}",
+                items.len(),
+                items.get(0).map(|x| x.type_name())
+            );
             let offending = if e_val.ref_id().is_none() {
                 &e_val
             } else {
@@ -7970,6 +7986,12 @@ pub(crate) fn decode_op_batch(
         let e_val = deref_value(subst, &quad_items[1]);
         let a_val = deref_value(subst, &quad_items[2]);
         let (Some(e), Some(a)) = (e_val.ref_id(), a_val.ref_id()) else {
+            #[cfg(test)]
+            eprintln!(
+                "DECODE VAR: items={} head0={:?}",
+                items.len(),
+                items.get(0).map(|x| x.type_name())
+            );
             let offending = if e_val.ref_id().is_none() {
                 &e_val
             } else {

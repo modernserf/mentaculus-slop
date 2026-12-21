@@ -63,10 +63,16 @@ ui.board(
         db.transact(
             _
             [
+                // family stamps: the parents are typed values, and morph
+                // membership carries the five structural attrs (ADR-0295)
+                [sub, db.schema(), ui.board()]
+                [inner, db.schema(), ui.morph()]
+                [m, db.schema(), ui.morph()]
                 [inner, ui.morph.view(), value()]
                 [inner, ui.morph.position(), point(10.0, 10.0)]
                 [inner, ui.morph.size(), size(60.0, 30.0)]
                 [inner, ui.morph.parent(), sub]
+                [inner, ui.morph.value(), ""]
                 [m, ui.morph.view(), ui.board()]
                 [m, ui.morph.position(), point(0.0, 0.0)]
                 [m, ui.morph.size(), size(120.0, 90.0)]
@@ -4506,6 +4512,7 @@ ui.font(
         db.transact(
             _
             [
+                [board, db.schema(), ui.board()]
                 [board, ui.screen.size(), size(280.0, 140.0)]
                 [morph, ui.morph.view(), ui.font()]
                 [morph, ui.morph.position(), point(10.0, 10.0)]
@@ -4872,6 +4879,7 @@ ui.font.instance(
         db.transact(
             _
             [
+                [board, db.schema(), ui.board()]
                 [board, ui.screen.size(), size(280.0, 140.0)]
                 [morph, ui.morph.view(), ui.font.instance()]
                 [morph, ui.morph.position(), point(10.0, 10.0)]
@@ -7376,6 +7384,7 @@ ui.morph.mount(
         uuid.now(a)
         uuid.now(b)
         uuid.now(m)
+        db.transact(_, [[a, db.schema(), ui.board()], [b, db.schema(), ui.board()]])
         db.transact(_, [[m, ui.morph.parent(), a], [m, ui.morph.position(), point(10.0, 10.0)]])
         db.command.execute(_, ui.morph.mount(m, b, point(30.0, 20.0)))
         test.ok(db.datom(ui.morph.parent(m, b)))
@@ -7554,6 +7563,9 @@ ui.morph.presenting(
         db.transact(
             _
             [
+                // the screen's membership restores with the origin (one tx,
+                // so requiredness reads post-tx); the morph's parent is s
+                [s, db.schema(), ui.screen()]
                 [s, ui.screen.origin(), point(10.0, 20.0)]
                 [m, ui.morph.view(), value()]
                 [m, ui.morph.position(), point(12.0, 34.0)]
@@ -7563,6 +7575,7 @@ ui.morph.presenting(
                 [inner, ui.morph.view(), value()]
                 [inner, ui.morph.position(), point(150.0, 100.0)]
                 [inner, ui.morph.size(), size(40.0, 30.0)]
+                [sub, db.schema(), ui.board()]
                 [inner, ui.morph.parent(), sub]
                 [inner, ui.morph.value(), "nested"]
                 [embed, ui.morph.view(), ui.board()]
@@ -7606,11 +7619,13 @@ ui.morph.presenting(
                 [ea, ui.morph.view(), ui.board()]
                 [ea, ui.morph.position(), point(0.0, 0.0)]
                 [ea, ui.morph.size(), size(40.0, 40.0)]
+                [ca, db.schema(), ui.board()]
                 [ea, ui.morph.parent(), ca]
                 [ea, ui.morph.value(), cb]
                 [eb, ui.morph.view(), ui.board()]
                 [eb, ui.morph.position(), point(0.0, 0.0)]
                 [eb, ui.morph.size(), size(40.0, 40.0)]
+                [cb, db.schema(), ui.board()]
                 [eb, ui.morph.parent(), cb]
                 [eb, ui.morph.value(), ca]
             ]
@@ -8103,6 +8118,7 @@ ui.picker(
         db.transact(
             _
             [
+                [parent, db.schema(), ui.board()]
                 [a, ui.morph.parent(), parent]
                 [a, db.label(), "alpha"]
                 [b2, ui.morph.parent(), parent]
@@ -8146,6 +8162,7 @@ ui.picker(
         db.transact(
             _
             [
+                [parent, db.schema(), ui.board()]
                 [a, ui.morph.parent(), parent]
                 [a, db.label(), "alpha"]
                 [@uuid.now(), ui.morph.parent(), parent]
@@ -8201,6 +8218,7 @@ ui.picker(
         db.transact(
             _
             [
+                [parent, db.schema(), ui.board()]
                 [a, ui.morph.parent(), parent]
                 [a, db.label(), "alpha"]
                 [@uuid.now(), ui.morph.parent(), parent]
@@ -8264,6 +8282,7 @@ ui.picker(
         db.transact(
             _
             [
+                [parent, db.schema(), ui.board()]
                 [a, ui.morph.parent(), parent]
                 [a, db.label(), "alpha"]
                 [b2, ui.morph.parent(), parent]
@@ -8783,6 +8802,7 @@ ui.picker.mount(
         db.transact(
             _
             [
+                [parent, db.schema(), ui.board()]
                 [a, ui.morph.parent(), parent]
                 [b2, ui.morph.parent(), parent]
                 [s, ui.screen.mode(), ui.screen.mode.select()]
@@ -8831,6 +8851,7 @@ ui.picker.mount(
         db.transact(
             _
             [
+                [parent, db.schema(), ui.board()]
                 [c1, ui.morph.parent(), parent]
                 [c2, ui.morph.parent(), parent]
                 [c3, ui.morph.parent(), parent]
@@ -8909,7 +8930,7 @@ ui.picker.query(
         uuid.now(parent)
         uuid.now(kid)
         subject = parent
-        db.transact(_, [[kid, ui.morph.parent(), parent]])
+        db.transact(_, [[parent, db.schema(), ui.board()], [kid, ui.morph.parent(), parent]])
         // subject-open: example.query() completes to example.query(parent)
         db.query.run(rows, @ui.picker.query(example.query(), subject))
         test.eq([kid], rows)
@@ -9137,6 +9158,7 @@ ui.picker.row_sections(
         db.transact(
             _
             [
+                [parent, db.schema(), ui.board()]
                 [a, ui.morph.parent(), parent]
                 [a, db.label(), "alpha"]
                 [b2, ui.morph.parent(), parent]
@@ -11268,6 +11290,7 @@ ui.screen.back(
     test()::
         test.screen(screen, board, 100.0, 100.0)
         uuid.now(target)
+        db.transact(_, [[target, db.schema(), ui.board()]])
         db.datom(db.command.batch(ui.screen.back(), clause))
         apply([batch, screen, target, {}], clause)
         test.eq(
@@ -11339,6 +11362,7 @@ ui.screen.forward(
     test()::
         test.screen(screen, board, 100.0, 100.0)
         uuid.now(target)
+        db.transact(_, [[target, db.schema(), ui.board()]])
         db.datom(db.command.batch(ui.screen.forward(), clause))
         apply([batch, screen, target, {}], clause)
         test.eq(
@@ -11856,6 +11880,10 @@ ui.screen.move(
         db.transact(
             _
             [
+                // family stamps: boards are ui.screen.board()-typed values
+                // (ADR-0295)
+                [board, db.schema(), ui.board()]
+                [target, db.schema(), ui.board()]
                 [screen, ui.screen.size(), size(100.0, 100.0)]
                 [screen, ui.screen.board(), board]
                 [screen, ui.screen.origin(), point(12.0, 34.0)]
@@ -11999,6 +12027,10 @@ ui.screen.navigate(
         db.transact(
             _
             [
+                // family stamps: boards are ui.screen.board()-typed values
+                // (ADR-0295)
+                [board, db.schema(), ui.board()]
+                [target, db.schema(), ui.board()]
                 [screen, ui.screen.size(), size(100.0, 100.0)]
                 [screen, ui.screen.board(), board]
                 [screen, ui.screen.origin(), point(12.0, 34.0)]
@@ -12062,6 +12094,10 @@ ui.screen.of(
         db.transact(
             _
             [
+                // family stamps: boards are ui.screen.board()-typed values
+                // (ADR-0295)
+                [board, db.schema(), ui.board()]
+                [m, db.schema(), ui.board()]
                 [screen, ui.screen.board(), board]
                 [also, ui.screen.board(), board]
                 [m, ui.morph.parent(), board]
@@ -12147,6 +12183,9 @@ ui.screen.presenting(
         db.transact(
             _
             [
+                // family stamps: boards are ui.screen.board()-typed values
+                // (ADR-0295)
+                [board, db.schema(), ui.board()]
                 [screen, ui.screen.board(), board]
                 [also, ui.screen.board(), board]
                 [m, ui.morph.parent(), board]
@@ -12289,6 +12328,9 @@ ui.screen.set_theme(
         db.transact(
             _
             [
+                // the theme is ui.screen.theme()'s declared type: a full
+                // color.theme member (the four required slots ride below)
+                [t, db.schema(), color.theme()]
                 [t, color.background(), color.rgba(255, 255, 255, 1.0)]
                 [t, color.tint(), color.rgba(255, 255, 0, 1.0)]
                 [t, color.tone(), color.rgba(75, 75, 130, 1.0)]
@@ -14464,7 +14506,18 @@ ui.view.complete(
         uuid.now(screen)
         uuid.now(board)
         uuid.now(m)
-        db.transact(_, [[screen, ui.screen.board(), board], [m, ui.morph.parent(), board]])
+        db.transact(
+            _
+            [
+                // family stamps: the board is a ui.screen.board()-typed
+                // value and the morph parent target (ADR-0295). The morph m
+                // itself stays unstamped -- it is the parent datom's
+                // subject, not a typed value, so requiredness never bites.
+                [board, db.schema(), ui.board()]
+                [screen, ui.screen.board(), board]
+                [m, ui.morph.parent(), board]
+            ]
+        )
         test.eq(
             ui.screen.navigate(screen, board, {})
             @ui.view.complete(ui.screen.navigate(board, {}), db.command.batch(), m)
@@ -14843,9 +14896,14 @@ ui.view.param.of(
         uuid.now(v)
         uuid.now(m)
         uuid.now(bare)
+        // v is a real view: membership plus a render clause (ui.view's
+        // requirement), the param declarations riding the member
+        db.datom(ui.view.render(value(), rc))
         db.transact(
             _
             [
+                [v, db.schema(), ui.view()]
+                [v, ui.view.render(), rc]
                 [v, ui.view.param(), ui.view.param(bitmap.scale(), 1)]
                 [v, ui.view.param(), ui.view.param(db.query.limit(), 10)]
                 [v, ui.view.param(), ui.view.param(db.query.filter())]
@@ -14913,9 +14971,13 @@ ui.view.param.set(
         uuid.now(v)
         uuid.now(m)
         uuid.now(undeclared)
+        // v is a real view: membership plus the required render clause
+        db.datom(ui.view.render(value(), rc))
         db.transact(
             _
             [
+                [v, db.schema(), ui.view()]
+                [v, ui.view.render(), rc]
                 [v, ui.view.param(), ui.view.param(bitmap.scale(), 1)]
                 [v, ui.view.param(), ui.view.param(db.query.filter())]
                 [m, ui.morph.view(), v]
@@ -14977,9 +15039,13 @@ ui.view.param.unset(
         uuid.now(v)
         uuid.now(m)
         uuid.now(undeclared)
+        // v is a real view: membership plus the required render clause
+        db.datom(ui.view.render(value(), rc))
         db.transact(
             _
             [
+                [v, db.schema(), ui.view()]
+                [v, ui.view.render(), rc]
                 [v, ui.view.param(), ui.view.param(bitmap.scale(), 1)]
                 [v, ui.view.param(), ui.view.param(db.query.limit())]
                 [m, ui.morph.view(), v]

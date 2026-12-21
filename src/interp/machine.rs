@@ -3280,7 +3280,7 @@ impl Machine {
     /// through extends" (database.md § Types), so a sub-enum's cases reach
     /// the root enum. Cycle-safe (visited set); an edge value is an entity
     /// ref (a 0-item box), and any box value contributes its head id.
-    fn schema_family_member(&self, entity: uuid::Uuid, schema: uuid::Uuid) -> bool {
+    pub(crate) fn schema_family_member(&self, entity: uuid::Uuid, schema: uuid::Uuid) -> bool {
         let mut frontier = vec![entity];
         let mut visited = HashSet::from([entity]);
         // (edges read from the running task's view — snapshot-pure)
