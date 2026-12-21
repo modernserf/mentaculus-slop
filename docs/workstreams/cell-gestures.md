@@ -1,6 +1,6 @@
 # Workstream: cell-gestures
 
-Charter (seeded from triage in the primary workspace): the inspector morph tier's cells become drop targets and drag sources, the value cell's click re-points to a value picker, and the editor path moves onto the `+` menu — backlog #d384d594a0c4, whose machinery findings are ground truth for this charter.
+Historical charter for the abandoned first pass. Its inspector model was rejected and superseded by `inspector-nav`, which landed the navigator at ADRs 0289–0293 and closed backlog #d384d594a0c4. The machinery findings below — the zero-delta tear click and view-side drops — remain ground truth for the landed work; the value-picker and editor-path plan did not land. The hash is retired and must not be reused.
 
 ## Problem
 
@@ -42,4 +42,4 @@ The pane's who-line cells (ADR-0147/0148/0149) are click-only glass in a system 
 - `mnt/demo.mnt` — the pane's drop clause, the new commands, the roster query and picker config, the add-product amendment, `demo.value.edit`'s retirement; `mnt/stdlib/ui.mnt` only if the marker attr is standard; `docs/screenshots/` re-blessed only per actual drift.
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter. `docs/workstreams/cell-gestures.md` is this charter (status recorded at merge).
 
-Status: open.
+Status: abandoned — superseded by `inspector-nav` (ADRs 0289–0293); backlog #d384d594a0c4 closed at its merge on 2026-12-20.

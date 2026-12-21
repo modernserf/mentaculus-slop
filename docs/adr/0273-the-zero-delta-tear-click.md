@@ -24,7 +24,7 @@ The next consumer — an editable cell that stays a tear-off source ([#789314146
 
 **Harder**: a drag-stamped section that captures click now gets a click on a zero-delta release — the intended cell semantics, but a contract to remember (the move/tear split reads one bit of the capture set at release time). A zero-delta release outside the grabber's bounds still emits nothing.
 
-**Follow-up work**: the editable entity table (#789314146e4e) stamps drag on its editable cells; the inspector's cell gestures ([#d384d594a0c4](../backlog/d384d594a0c4-inspector-cell-gestures.md)) are re-triaged separately.
+**Follow-up work**: the editable entity table (#789314146e4e) stamps drag on its editable cells; the inspector's cell gestures were re-triaged into `inspector-nav` and landed in [ADR-0290](0290-the-inspector-hierarchy.md)/[ADR-0292](0292-the-cell-drag-drop.md) (the old #d384d594a0c4 item is closed).
 
 ## Origin
 

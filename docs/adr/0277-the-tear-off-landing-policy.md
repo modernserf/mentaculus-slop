@@ -26,7 +26,7 @@ Two deferred refinements remained from the doc-browser charter (#e7bcceeafbdd, c
 
 **Harder**: `ui.morph.spawn`'s shape now accepts morph parents though no current tear-off spawns onto a morph (the union is `ui.morph.parent`'s closed vocabulary); the screen default adds viewport-chrome shadows and window posture to spawned copies, so a torn value is no longer a board document until the user puts it there deliberately.
 
-**Follow-up work**: the downstream consumers named at triage remain theirs — the inspector-cell gestures ([#d384d594a0c4](../backlog/d384d594a0c4-inspector-cell-gestures.md)) and the editable entity table ([#789314146e4e](../backlog/789314146e4e-editable-entity-table.md)). Accept/decline cues during the drag stay with the gesture-feedback line ([#0fa024f55ef2](../backlog/0fa024f55ef2-doc-link-affordances.md)). Move semantics and zero-delta suppression are unchanged.
+**Follow-up work**: of the downstream consumers named at triage, the inspector-cell gestures landed in [ADR-0292](0292-the-cell-drag-drop.md) (closing #d384d594a0c4) and the editable entity table stays [#789314146e4e](../backlog/789314146e4e-editable-entity-table.md). Accept/decline cues during the drag stay with the gesture-feedback line ([#0fa024f55ef2](../backlog/0fa024f55ef2-doc-link-affordances.md)). Move semantics and zero-delta suppression are unchanged.
 
 ## Tests and vocabulary landed with this record
 

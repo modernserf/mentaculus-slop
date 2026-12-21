@@ -47,7 +47,7 @@ The inspector's create row mounts the constructor registry picker per click: `de
 
 ### 5. Deliberately out of scope
 
-No column-gap drag ([#4b847d8f8318](../backlog/4b847d8f8318-entity-table-column-drag.md)), no datalist/combobox unification ([#2088e9f8ca9d](../backlog/2088e9f8ca9d-datalist-combobox-unification.md)), no picker scrolling ([#18125cab0e0a](../backlog/18125cab0e0a-inner-scrolling-experience.md)), no inspector cell gestures ([#d384d594a0c4](../backlog/d384d594a0c4-inspector-cell-gestures.md)), and no keyboard shortcut systematization ([#b49094bc4d8e](../backlog/b49094bc4d8e-undo-shortcut-targeting.md)).
+No column-gap drag ([#4b847d8f8318](../backlog/4b847d8f8318-entity-table-column-drag.md)), no datalist/combobox unification ([#2088e9f8ca9d](../backlog/2088e9f8ca9d-datalist-combobox-unification.md)), no picker scrolling ([#18125cab0e0a](../backlog/18125cab0e0a-inner-scrolling-experience.md)), no new inspector cell gestures (those landed with `inspector-nav` in [ADR-0292](0292-the-cell-drag-drop.md)), and no keyboard shortcut systematization ([#b49094bc4d8e](../backlog/b49094bc4d8e-undo-shortcut-targeting.md)).
 
 ## History
 

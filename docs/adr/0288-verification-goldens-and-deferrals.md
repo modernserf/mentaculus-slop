@@ -30,7 +30,7 @@ The table's tests in `mnt/demo.mnt` cover, in executable `test()` attrs and glos
 - **Datalist/combobox unification** of the attr select with a filtered input is deferred; minted as [#2088e9f8ca9d](../backlog/2088e9f8ca9d-datalist-combobox-unification.md).
 - **Picker scrolling** stays [#18125cab0e0a](../backlog/18125cab0e0a-inner-scrolling-experience.md).
 - **Engine attr-type write enforcement** landed as [ADR-0295](0295-declared-attr-type-enforcement.md); commit-time `type.check` is a render-time guard.
-- **Inspector cell gestures** stay [#d384d594a0c4](../backlog/d384d594a0c4-inspector-cell-gestures.md).
+- **Inspector cell gestures** landed later with `inspector-nav` ([ADR-0292](0292-the-cell-drag-drop.md)); the old #d384d594a0c4 item is closed.
 - **No keyboard shortcuts** are added; Commit reachability with hidden inspector chrome is an accepted gap until keyboard shortcuts are systematized (notably [#b49094bc4d8e](../backlog/b49094bc4d8e-undo-shortcut-targeting.md)).
 
 ### 4. Documentation and backlog sync

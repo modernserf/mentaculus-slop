@@ -2,7 +2,7 @@
 
 - **Kind**: undecided
 - **Status**: open
-- **Origin**: the `inspector-nav` triage discussion; the board row keeps ADR-0150's history menu for now (#d384d594a0c4)
+- **Origin**: the `inspector-nav` triage discussion and ADR-0290; the board row keeps ADR-0150's history menu for now
 - **Depends on**: #18125cab0e0a (picker roster scrolling) and/or #0bc4de95e55b (search) for the density answer; no hard dependency for the design
 - **Blocks**: —
 

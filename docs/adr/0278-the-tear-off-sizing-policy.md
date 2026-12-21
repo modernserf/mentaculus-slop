@@ -24,7 +24,7 @@ A tear-off stamp carried only its value and view, so the outline ghost and the s
 
 **Harder**: the compositor now needs the press point when painting a tear outline and stores it alongside `grab_press`; the protocol section grew one optional geometry field; the anchor arithmetic is fractional scaling (one more rule a reader holds when changing drag feedback); a view-declared size applies to every stamp pointing at that view, so a view used at wildly different natural scales must override per stamp.
 
-**Follow-up work**: the consumer adoption sweep is complete for the current stamps; a future stamp whose view wants several natural sizes can use the stamp override without a vocabulary change. The inspector-cell gestures ([#d384d594a0c4](../backlog/d384d594a0c4-inspector-cell-gestures.md)) inherit the policy when built. Accept cues and move semantics remain out of scope as recorded in ADR-0277.
+**Follow-up work**: the consumer adoption sweep is complete for the current stamps; a future stamp whose view wants several natural sizes can use the stamp override without a vocabulary change. The inspector-cell gestures inherit the policy through [ADR-0292](0292-the-cell-drag-drop.md) (the old #d384d594a0c4 item is closed). Accept cues and move semantics remain out of scope as recorded in ADR-0277.
 
 ## Tests and vocabulary landed with this record
 
