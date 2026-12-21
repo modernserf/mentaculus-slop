@@ -32,3 +32,5 @@ The forces: the frame must keep every frame invariant of ADR-0054; the existing 
 **Follow-up work**: close box, z-order controls, and hover cursor affordances stay in [#1ae114b06ae4](../backlog/1ae114b06ae4-window-chrome-remainder.md); label editing stays in [#0121594caf87](../backlog/0121594caf87-label-disambiguation-and-editing.md).
 
 **Amended 2026-12-21 (ADR-0257)**: decision 1's label source is replaced by the layered name walk — morph `db.label` → value-entity `db.label`/registered `db.ident` via `db.entity`'s subject rule → view `db.ident` → view uuid. `db.doc` leaves the walk entirely; the fit rule (measure plus 4px lead pad, omit outright when it does not fit) and the read-only posture stand unchanged.
+
+**Amended 2026-12-21 (ADR-0314)**: see [ADR-0314](0314-marquee-mode-and-shift.md) — the marquee board tool shares select's windowed posture (bars, rings, move/resize), so the bar/ring arms also serve it; chrome bars/rings gain the gesture-time shift toggle on their press (toggle vs replace selection), and every selected morph ref carries the tone ring rather than one.

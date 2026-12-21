@@ -26,3 +26,5 @@ ADR-0070 decision 2 made select mode's delivery a mask: only three machinery kin
 **Harder**: selection is split across two timings (press for chrome, release for body) and the runtime must distinguish bar/ring/tear sections from frame/view sections; a body press now emits view-bound pointer events in select mode and then writes selection on pointerup (two transactions if the view also commits on click); touch-to-drag on a field's inside now selects its morph as an accepted wrinkle.
 
 **Follow-up work**: visual selection timing is not redesigned; `ui.event.selected` rubber-band multi-select remains in [#1014f622dab4](../backlog/1014f622dab4-morph-view-editing.md).
+
+**Amended 2026-12-21 (ADR-0314)**: see [ADR-0314](0314-marquee-mode-and-shift.md) — both select arms (chrome press and body release-inside) gain the gesture-time shift toggle (`ui.screen.select.toggle` vs replace), carried as internal modifier context on the routed event envelope while delivered view event shapes stay unchanged. `ui.event.selected` now has its customer: the marquee band release, expanded by the driver through the assembled frame walk into one replace/shift-extend selection commit.

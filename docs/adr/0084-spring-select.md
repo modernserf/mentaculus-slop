@@ -43,3 +43,5 @@ Everything the mode arms — the rings, the capture opt-ins, the press-select, t
 ## Amendment (2026-12-19, board-layer scope)
 
 The spring's hold/release vocabulary and ownership marker stand unchanged, but under [ADR-0251](0251-layered-posture.md) the chord arms **only the board layer** (board morphs enter the windowed posture for the hold's duration): screen chrome is always windowed and always interactive, so the chord no longer changes it. The hold marker still means the board-tool mode instance the spring opened, and the create handoff no longer retracts the mode, so the spring is no longer clobbered by creates.
+
+**Amended 2026-12-21 (ADR-0314)**: see [ADR-0314](0314-marquee-mode-and-shift.md) — the board tool now has a third value (`ui.screen.mode.marquee()`), but the spring still rents modelessly only **select**. `ui.screen.spring.hold` is a no-op when either select or a hand-set marquee already stands (it never clobbers a mode instance it did not open); `release` retracts only its marker and the select datom.

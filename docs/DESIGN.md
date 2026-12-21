@@ -79,7 +79,8 @@ Quick reference only; canonical names and full definitions live in the authorita
 - **event** — A routed input value: capture sets name event kinds, delivery adds payload.
 - **picker** — The standard row-menu view (`ui.picker()`), configured per morph by its rows query, optional pick command, label clause, mark query, and optional column count; mounts through `ui.picker.mount` and picks through `ui.picker.run` in one stamped transaction. Menus are palette-marked (never self-select and never appear in the morph roster).
 - **inspector** — The pane showing the presented screen, board, selection, view, and the selected view's own editor section; its fixed tier is the mode toggle, screen picker, board/history picker, back/home/forward, new/find/undo, a rule, the value picker + `edit`, put/copy/close, the view picker + `+`, and the extension below. Pickers navigate (screen activate, history navigate, morph select, view re-point); `edit` opens the selected morph's entity editor and `+` adds a presentation. A screen window with the machinery bar replacing its retired hand-rolled grip band.
-- **mode** — The screen's board-layer interaction tool: browse (board morphs are plain view-interactive) or select (board morphs join the windowed posture — bar, gapped ring, machinery select/move/resize — while views stay interactive); screen chrome is windowed in every mode and views never read the mode.
+- **mode** — The screen's board-layer interaction tool: browse (board morphs are plain view-interactive), select (board morphs join the windowed posture — bar, gapped ring, machinery select/move/resize — while views stay interactive), or marquee (the same windowed posture, with an empty-plane band selecting members); screen chrome is windowed in every mode and views never read the mode.
+- **selection** — The screen's card-many `ui.screen.selected` set (one datom per picked value, absent = empty), written by the `ui.screen.select` command family (replace/set/toggle/clear); the marquee tool's band commits through it, the machinery rings every selected morph ref, and the inspector fans selection-level commands out under one stamp. A portable `ui.selection` snapshot (card-many `ui.selection.morph` membership, no geometry) is minted only by the tear-off gesture and rendered by its punned view.
 - **Commit** — The editor gesture that promotes a draft buffer into its subject (the draft→subject write: `string.editor.submit`, `db.entity.commit`); distinct from a transaction **commit**, the stamped database write every gesture rides.
 
 ## ADR Index
@@ -400,11 +401,12 @@ The backlog is the single home for work not yet done — both undecided question
 - [#4b847d8f8318 — Entity table attr-column drag gesture](backlog/4b847d8f8318-entity-table-column-drag.md)
 - [#2088e9f8ca9d — Datalist/combobox unification for the attr picker](backlog/2088e9f8ca9d-datalist-combobox-unification.md)
 - [#894f017b51f9 — Screen creation and management: authoring new screens and chrome](backlog/894f017b51f9-screen-creation.md)
+- [#b0296afe9c8d — Selection ordering and z-order operations](backlog/b0296afe9c8d-selection-ordering-z-order.md)
 
 ### Decided, not built
 
 - [#ef65b52d7bf8 — Deeper glossary validation](backlog/ef65b52d7bf8-validator-depth.md)
-- [#1014f622dab4 — Morph view editing: in-palette fields and multi-select](backlog/1014f622dab4-morph-view-editing.md)
+- [#1014f622dab4 — Morph view editing: in-palette re-pointing fields](backlog/1014f622dab4-morph-view-editing.md)
 - [#9fa660eba64e — Display-state galleries: focus, hover, and the caret](backlog/9fa660eba64e-display-state-galleries.md)
 - [#c67190eecdcd — Navigation history view and general undo](backlog/c67190eecdcd-history-view-and-undo.md) — history view and per-row undo landed (ADR-0205/0206/0207); navigation remainders only
 - [#17407c76748d — Sequenced sound playback: mixing, multitrack, tuned samples, arrangement](backlog/17407c76748d-sequenced-sound.md)
@@ -429,6 +431,8 @@ The backlog is the single home for work not yet done — both undecided question
 - [#0bc4de95e55b — The find seat's omnibox: enumerate and create from existing values](backlog/0bc4de95e55b-find-omnibox.md)
 - [#94f57b4d9dd7 — Board templates — instantiate a marked board as a closure copy with an identity map](backlog/94f57b4d9dd7-board-templates.md)
 - [#573a7441c849 — Test fixture remainder: remaining inline setups and niche worlds](backlog/573a7441c849-test-fixture-remainder.md)
+- [#cea9df328b7b — Selection group drag handle and union outline](backlog/cea9df328b7b-selection-group-drag-handle.md)
+- [#af7054013e4d — Query view multi-row selection affordance](backlog/af7054013e4d-query-multi-row-affordance.md)
 
 ### Dormant — reopen on trigger
 
