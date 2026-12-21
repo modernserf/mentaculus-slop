@@ -4589,7 +4589,7 @@ demo.morph.new.bitmap.commit(
             " -- the form's create button executes this with the product id minted at the gesture (the batch clause stays pure); the gathered params never travel as items -- the form passes itself as the subject and the batch reads the declared params off it (ADR-0138's mapping answer). "
             "Valid buffers ("
             text.link(demo.form.bitmap.valid())
-            " on width, then height -- the error names the first offender): one stamped transaction asserts the bitmap's three attrs -- "
+            " on width, then height -- the error names the first offender): one stamped transaction asserts the bitmap entity's schema membership and three attrs -- "
             text.code("bitmap.size")
             ", the chosen encoding, "
             text.code("bitmap.fill")
@@ -4634,6 +4634,7 @@ demo.morph.new.bitmap.commit(
             wf = w * 8.0 + 8.0
             hf = h * 8.0 + 28.0
             moves = [
+                [db.op.assert(), bmp, db.schema(), bitmap()]
                 [db.op.assert(), bmp, bitmap.size(), bitmap.size(w, h)]
                 [db.op.assert(), bmp, bitmap.encoding(), enc]
                 [db.op.assert(), bmp, bitmap.data(), data]
@@ -4717,6 +4718,7 @@ demo.morph.new.bitmap.commit(
         demo.test.form.bitmap.world(f, s)
         // the defaults submit untouched: 32 x 32 mono1, blank data
         db.command.execute(_, demo.morph.new.bitmap.commit(f, bmp))
+        test.ok(db.datom(db.schema(bmp, bitmap())))
         test.ok(db.datom(bitmap.size(bmp, bitmap.size(32, 32))))
         test.ok(db.datom(bitmap.encoding(bmp, bitmap.encoding.mono1())))
         bitmap.fill(expect, bitmap.size(32, 32), bitmap.encoding.mono1(), 0)

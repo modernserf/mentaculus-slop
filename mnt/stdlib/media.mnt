@@ -41,7 +41,9 @@ bitmap(
             text.code("bitmap.scale")
             " param -- declared default 1, the render reading it through "
             text.link(ui.view.param.of())
-            " -- the compositor decodes the bitmap and resolves theme slots and palettes at paint time."
+            " -- the compositor decodes the bitmap and resolves theme slots and palettes at paint time. The view is listed through "
+            text.code("ui.view.of(bitmap())")
+            " so the view-as picker offers it for bitmap values only, not colors or other values."
         ])
         text.para([
             "Captures nothing -- no capture set, no "
@@ -70,7 +72,7 @@ bitmap(
     db.schema.attr_required(bitmap.data())
 
     db.schema(ui.view())
-    ui.view.of(value())
+    ui.view.of(bitmap())
     ui.view.param(ui.view.param(bitmap.scale(), 1))
 
     ui.view.render(tree, morph)::
@@ -162,6 +164,13 @@ bitmap(
     // lint:allow splat-idiom
     test()::
         bitmap.fixture(bmp, 3, 2, bitmap.encoding.mono1(), $A0_80)
+        // the registry declaration fits bitmaps, not colors (the picker's
+        // type filter), and the color view's declaration is the mirror
+        test.ok(db.datom(ui.view.of(bitmap(), bitmap())))
+        test.ok(ui.view.fits(bitmap(), bmp))
+        test.fail(ui.view.fits(bitmap(), color.rgba(0, 0, 0, 1.0)))
+        test.ok(ui.view.fits(color(), color.rgba(0, 0, 0, 1.0)))
+        test.fail(ui.view.fits(color(), bmp))
         uuid.now(morph)
         db.transact(
             _
@@ -925,7 +934,9 @@ bitmap.fixture(
         text.para([
             "The bitmap fixture: "
             text.code("bitmap.fixture(bmp, w, h, encoding, data)")
-            " mints a fresh bitmap entity carrying "
+            " mints a fresh bitmap entity carrying schema membership in "
+            text.link(bitmap())
+            " and "
             text.link(bitmap.size())
             ", "
             text.link(bitmap.encoding())
@@ -941,6 +952,7 @@ bitmap.fixture(
         db.transact(
             _
             [
+                [bmp, db.schema(), bitmap()]
                 [bmp, bitmap.size(), bitmap.size(w, h)]
                 [bmp, bitmap.encoding(), encoding]
                 [bmp, bitmap.data(), data]
@@ -1534,9 +1546,12 @@ color(
         card = ui.rect(bp)
         map.get(ok(card_style), bp, ui.rect.style())
         test.eq(ui.style.card(), card_style)
-        // and the registry stamps it
+        // and the registry stamps it -- fitting color values, not others
         test.ok(db.datom(ui.view.of(color(), color())))
         test.ok(db.datom(color(), ui.view.tear.size(), size(32.0, 32.0)))
+        test.ok(ui.view.fits(color(), color.rgba(20, 40, 60, 1.0)))
+        test.ok(ui.view.fits(color(), color.tint()))
+        test.fail(ui.view.fits(color(), 7))
     end
 )
 
