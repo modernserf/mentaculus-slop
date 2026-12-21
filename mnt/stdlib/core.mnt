@@ -4337,15 +4337,7 @@ string.editor(
 
     // lint:allow splat-idiom
     test()::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.value(), "hi"]
-                [m, ui.morph.view(), string.editor()]
-                [m, ui.morph.size(), size(240.0, 48.0)]
-            ]
-        )
+        test.morph(m, "hi", string.editor(), size(240.0, 48.0))
         db.datom(ui.view.render(string.editor(), rclause))
         apply([tree, m], rclause)
         ui.section(props, kids) = tree
@@ -4399,14 +4391,11 @@ string.editor(
         test.fail(db.datom(string.editor.buffer(m, _)))
         test.fail(db.datom(string.editor.caret(m, _)))
         // soft wrap + scroll: a long value scrolls the caret into view
-        uuid.now(m2)
-        db.transact(
-            _
-            [
-                [m2, ui.morph.value(), "one two three four five six seven eight nine ten"]
-                [m2, ui.morph.view(), string.editor()]
-                [m2, ui.morph.size(), size(80.0, 34.0)]
-            ]
+        test.morph(
+            m2
+            "one two three four five six seven eight nine ten"
+            string.editor()
+            size(80.0, 34.0)
         )
         string.length(nval, "one two three four five six seven eight nine ten")
         db.command.execute(
@@ -5980,6 +5969,122 @@ test.fail(
     end
 )
 
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0250-window-bar-and-ring.md (ADR-0250)
+test.morph(
+    db.id("daaa38fa-686b-4435-a662-ab879402672d")
+    db.doc([
+        text.para([
+            "The generic morph fixture: "
+            text.code("test.morph(morph, value, view, size)")
+            " mints a standalone view morph carrying only the three render attrs ("
+            text.link(ui.morph.value())
+            ", "
+            text.link(ui.morph.view())
+            ", "
+            text.link(ui.morph.size())
+            ") and no schema stamp. "
+            text.code("test.morph(morph, value, view, position, size, parent)")
+            " mints the mounted shape, stamping "
+            text.link(ui.morph())
+            " membership and all five required attrs. Both forms take an optional trailing "
+            text.code("extras")
+            " list of "
+            text.code("[attr, value]")
+            " pairs written in the same transaction ("
+            text.code("bitmap.scale")
+            ", "
+            text.link(db.label())
+            ", custom params). Direct literal triples, never constructor batches; the caller supplies a valid parent ref (a stamped board, screen, or morph)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [morph, value, view, size]::
+        uuid.now(morph)
+        db.transact(
+            _
+            [
+                [morph, ui.morph.value(), value]
+                [morph, ui.morph.view(), view]
+                [morph, ui.morph.size(), size]
+            ]
+        )
+    end
+
+    // lint:allow splat-idiom
+    [morph, value, view, size, extras]::
+        uuid.now(morph)
+        extra_datoms = [[morph, a, v] for list.member([a, v], extras)]
+        list.append(
+            datoms
+            [
+                [morph, ui.morph.value(), value]
+                [morph, ui.morph.view(), view]
+                [morph, ui.morph.size(), size]
+            ]
+            extra_datoms
+        )
+        db.transact(_, datoms)
+    end
+
+    [morph, value, view, position, size, parent]::
+        uuid.now(morph)
+        db.transact(
+            _
+            [
+                [morph, db.schema(), ui.morph()]
+                [morph, ui.morph.value(), value]
+                [morph, ui.morph.view(), view]
+                [morph, ui.morph.position(), position]
+                [morph, ui.morph.size(), size]
+                [morph, ui.morph.parent(), parent]
+            ]
+        )
+    end
+
+    // lint:allow splat-idiom
+    [morph, value, view, position, size, parent, extras]::
+        uuid.now(morph)
+        extra_datoms = [[morph, a, v] for list.member([a, v], extras)]
+        list.append(
+            datoms
+            [
+                [morph, db.schema(), ui.morph()]
+                [morph, ui.morph.value(), value]
+                [morph, ui.morph.view(), view]
+                [morph, ui.morph.position(), position]
+                [morph, ui.morph.size(), size]
+                [morph, ui.morph.parent(), parent]
+            ]
+            extra_datoms
+        )
+        db.transact(_, datoms)
+    end
+
+    test()::
+        uuid.now(board)
+        db.transact(_, [[board, db.schema(), ui.board()]])
+        test.morph(m, "alpha", value(), size(80.0, 20.0))
+        test.ok(db.datom(ui.morph.value(m, "alpha")))
+        test.fail(db.datom(db.schema(m, ui.morph())))
+        test.morph(m2, "beta", value(), size(80.0, 20.0), [[db.label(), "b"]])
+        test.ok(db.datom(db.label(m2, "b")))
+        test.morph(m3, "gamma", value(), point(4.0, 5.0), size(80.0, 20.0), board)
+        test.ok(db.datom(db.schema(m3, ui.morph())))
+        test.ok(db.datom(ui.morph.parent(m3, board)))
+        test.morph(
+            m4
+            "delta"
+            value()
+            point(6.0, 7.0)
+            size(80.0, 20.0)
+            board
+            [[db.label(), "d"]]
+        )
+        test.ok(db.datom(db.label(m4, "d")))
+    end
+)
+
 // Refs: adr/0025-db-resident-clauses.md (ADR-0025's Tier-M migration)
 //   adr/0022-prototype-interpreter-scope.md (ADR-0022(b)); adr/0030-notation-remainder.md (ADR-0030(6))
 test.ok(
@@ -6146,6 +6251,83 @@ test.screen(
     end
 )
 
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0068-screen-history-navigation.md (ADR-0068)
+test.screen.at(
+    db.id("29bd5ccb-95a5-49c6-8555-85eed9ce7b22")
+    db.doc([
+        text.para([
+            "The panned screen fixture: "
+            text.code("test.screen.at(screen, board, width, height, origin)")
+            " mints a fresh screen and its presented board exactly as "
+            text.link(test.screen())
+            " does, with the screen's "
+            text.link(ui.screen.origin())
+            " set to the supplied pan origin instead of "
+            text.code("point(0.0, 0.0)")
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [screen, board, width, height, origin]::
+        uuid.now(screen)
+        uuid.now(board)
+        db.transact(
+            _
+            [
+                [screen, db.schema(), ui.screen()]
+                [screen, ui.screen.size(), size(width, height)]
+                [screen, ui.screen.board(), board]
+                [screen, ui.screen.origin(), origin]
+                [board, db.schema(), ui.board()]
+            ]
+        )
+    end
+
+    test()::
+        test.screen.at(s, b, 280.0, 140.0, point(12.0, 34.0))
+        test.ok(db.datom(ui.screen.size(s, size(280.0, 140.0))))
+        test.ok(db.datom(ui.screen.board(s, b)))
+        test.ok(db.datom(ui.screen.origin(s, point(12.0, 34.0))))
+    end
+)
+
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0289-the-active-screen.md (ADR-0289)
+test.screen.on(
+    db.id("633bb75a-eb49-4df9-9bb9-067029fab2b9")
+    db.doc([
+        text.para([
+            "The second-screen fixture: "
+            text.code("test.screen.on(screen, board, width, height)")
+            " mints only a fresh screen at the origin, presenting an existing (already stamped) board -- the reused-board and second-screen companion to "
+            text.link(test.screen())
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [screen, board, width, height]::
+        uuid.now(screen)
+        db.transact(
+            _
+            [
+                [screen, db.schema(), ui.screen()]
+                [screen, ui.screen.size(), size(width, height)]
+                [screen, ui.screen.board(), board]
+                [screen, ui.screen.origin(), point(0.0, 0.0)]
+            ]
+        )
+    end
+
+    test()::
+        uuid.now(board)
+        db.transact(_, [[board, db.schema(), ui.board()]])
+        test.screen.on(s, board, 200.0, 100.0)
+        test.ok(db.datom(ui.screen.board(s, board)))
+        test.ok(db.datom(ui.screen.origin(s, point(0.0, 0.0))))
+    end
+)
+
 // Refs: adr/0065-gallery-boards.md (ADR-0065); adr/0010-ui-protocol.md (ADR-0010)
 //   adr/0101-screenshot-setup.md (ADR-0101)
 test.screenshot(
@@ -6257,19 +6439,10 @@ test.view(
         )
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(_screen, board, 280.0, 140.0)
-        uuid.now(morph)
-        db.transact(
-            _
-            [
-                [morph, ui.morph.view(), test.view()]
-                [morph, ui.morph.position(), point(10.0, 10.0)]
-                [morph, ui.morph.size(), size(240.0, 96.0)]
-                [morph, ui.morph.parent(), board]
-                [morph, ui.morph.value(), test.eq()]
-            ]
-        )
+        test.morph(morph, test.eq(), test.view(), point(10.0, 10.0), size(240.0, 96.0), board)
         db.datom(ui.view.render(test.view(), rclause))
         apply([tree, morph], rclause)
         ui.section(props, kids) = tree
@@ -6358,33 +6531,13 @@ test.view(
         k5 = [_, dlabel]
         dlabel = ui.text(_, "the described subject")
         // an entity with no test attrs renders the empty card
-        uuid.now(m3)
-        db.transact(
-            _
-            [
-                [m3, ui.morph.view(), test.view()]
-                [m3, ui.morph.position(), point(10.0, 200.0)]
-                [m3, ui.morph.size(), size(240.0, 64.0)]
-                [m3, ui.morph.parent(), board]
-                [m3, ui.morph.value(), @uuid.now()]
-            ]
-        )
+        test.morph(m3, @uuid.now(), test.view(), point(10.0, 200.0), size(240.0, 64.0), board)
         apply([tree3, m3], rclause)
         ui.section(_, kids3) = tree3
         kids3 = [bg3, _]
         bg3 = ui.rect(_)
         // a value with no head entity is out of contract -- the empty card
-        uuid.now(m4)
-        db.transact(
-            _
-            [
-                [m4, ui.morph.view(), test.view()]
-                [m4, ui.morph.position(), point(10.0, 280.0)]
-                [m4, ui.morph.size(), size(240.0, 64.0)]
-                [m4, ui.morph.parent(), board]
-                [m4, ui.morph.value(), "just a string"]
-            ]
-        )
+        test.morph(m4, "just a string", test.view(), point(10.0, 280.0), size(240.0, 64.0), board)
         apply([tree4, m4], rclause)
         ui.section(_, kids4) = tree4
         kids4 = [bg4, _]
@@ -7573,19 +7726,10 @@ value(
         )
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(_screen, board, 280.0, 140.0)
-        uuid.now(morph)
-        db.transact(
-            _
-            [
-                [morph, ui.morph.view(), value()]
-                [morph, ui.morph.position(), point(10.0, 10.0)]
-                [morph, ui.morph.size(), size(240.0, 40.0)]
-                [morph, ui.morph.parent(), board]
-                [morph, ui.morph.value(), "just a string"]
-            ]
-        )
+        test.morph(morph, "just a string", value(), point(10.0, 10.0), size(240.0, 40.0), board)
         db.datom(ui.view.render(value(), rclause))
         apply([tree, morph], rclause)
         ui.section(props, kids) = tree
@@ -7610,17 +7754,7 @@ value(
         test.eq(ui.doc.style.body(), tp_style)
         // a map renders its canonical brace form, keys in sorted order --
         // not the source order the literal wrote
-        uuid.now(m2)
-        db.transact(
-            _
-            [
-                [m2, ui.morph.view(), value()]
-                [m2, ui.morph.position(), point(10.0, 60.0)]
-                [m2, ui.morph.size(), size(240.0, 40.0)]
-                [m2, ui.morph.parent(), board]
-                [m2, ui.morph.value(), {2 => 20, 1 => 10}]
-            ]
-        )
+        test.morph(m2, {2 => 20, 1 => 10}, value(), point(10.0, 60.0), size(240.0, 40.0), board)
         apply([tree2, m2], rclause)
         ui.section(_, kids2) = tree2
         kids2 = [_, stacked2]
@@ -7629,16 +7763,13 @@ value(
         l2 = ui.text(_, "{1 => 10, 2 => 20}")
         // a completed box renders its call form -- the flip's shared
         // subject: the same box a schema-specific view presents
-        uuid.now(m3)
-        db.transact(
-            _
-            [
-                [m3, ui.morph.view(), value()]
-                [m3, ui.morph.position(), point(10.0, 110.0)]
-                [m3, ui.morph.size(), size(240.0, 40.0)]
-                [m3, ui.morph.parent(), board]
-                [m3, ui.morph.value(), string.concat("a", "b")]
-            ]
+        test.morph(
+            m3
+            string.concat("a", "b")
+            value()
+            point(10.0, 110.0)
+            size(240.0, 40.0)
+            board
         )
         apply([tree3, m3], rclause)
         ui.section(_, kids3) = tree3
@@ -7650,16 +7781,13 @@ value(
         // text width of a 96-wide morph, so the pretty form stacks one
         // band per line at the 14-px pitch -- flat-first pins above, the
         // multi-line machinery here
-        uuid.now(m4)
-        db.transact(
-            _
-            [
-                [m4, ui.morph.view(), value()]
-                [m4, ui.morph.position(), point(10.0, 160.0)]
-                [m4, ui.morph.size(), size(96.0, 80.0)]
-                [m4, ui.morph.parent(), board]
-                [m4, ui.morph.value(), string.concat("a", "b")]
-            ]
+        test.morph(
+            m4
+            string.concat("a", "b")
+            value()
+            point(10.0, 160.0)
+            size(96.0, 80.0)
+            board
         )
         apply([tree4, m4], rclause)
         ui.section(_, kids4) = tree4
@@ -7813,15 +7941,7 @@ value.editor(
     end
 
     test()::
-        uuid.now(e)
-        db.transact(
-            _
-            [
-                [e, ui.morph.value(), 42]
-                [e, ui.morph.view(), value.editor()]
-                [e, ui.morph.size(), size(260.0, 22.0)]
-            ]
-        )
+        test.morph(e, 42, value.editor(), size(260.0, 22.0))
         // render: the input IS the tree -- the preset's chrome + field; the
         // derived buffer shows the value
         db.datom(ui.view.render(value.editor(), rclause))
@@ -7877,15 +7997,7 @@ value.editor(
 
     // lint:allow splat-idiom
     test("text edits group as deterministic word bursts with caret joins")::
-        uuid.now(e)
-        db.transact(
-            _
-            [
-                [e, ui.morph.value(), 42]
-                [e, ui.morph.view(), value.editor()]
-                [e, ui.morph.size(), size(260.0, 22.0)]
-            ]
-        )
+        test.morph(e, 42, value.editor(), size(260.0, 22.0))
         list.length(n0, @db.tx.log())
         test.deliver(e, ui.event.pointer.down(point(20.0, 10.0)))
         test.deliver(e, ui.event.key("1", {}))
@@ -8200,15 +8312,7 @@ value.editor.submit(
     end
 
     test()::
-        uuid.now(e)
-        db.transact(
-            _
-            [
-                [e, ui.morph.value(), []]
-                [e, ui.morph.view(), value.editor()]
-                [e, ui.morph.size(), size(260.0, 22.0)]
-            ]
-        )
+        test.morph(e, [], value.editor(), size(260.0, 22.0))
         // the save: the buffer parses, the value writes, the buffer
         // canonicalizes
         db.command.execute(_, value.editor.edit(e, "[1, [2], \"x\"]", 0, 0))

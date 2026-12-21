@@ -36,6 +36,39 @@ repl.entry.error(
     db.schema(repl.entry.kind())
 )
 
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0184-the-song-value.md (ADR-0184)
+repl.entry.fixture(
+    db.id("64cc6729-8e30-4585-8a8d-401918c8283d")
+    db.doc([
+        text.para([
+            "The repl entry fixture: "
+            text.code("repl.entry.fixture(entry, session, seq, kind, value)")
+            " mints a fresh entry record for the session with its sequence number, kind, and value."
+        ])
+    ])
+    db.schema(predicate())
+
+    [entry, session, seq, kind, value]::
+        uuid.now(entry)
+        db.transact(
+            _
+            [
+                [entry, repl.entry.session(), session]
+                [entry, repl.entry.seq(), seq]
+                [entry, repl.entry.kind(), kind]
+                [entry, repl.entry.value(), value]
+            ]
+        )
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        uuid.now(session)
+        repl.entry.fixture(e, session, 1, repl.entry.input(), "1 + 2")
+        test.ok(db.datom(repl.entry.value(e, "1 + 2")))
+    end
+)
+
 // Refs: adr/0060-stored-queries.md (ADR-0060)
 repl.entry.input(
     db.id("01a2373d-3687-71bd-a5be-97d8d3d85282")
@@ -292,38 +325,10 @@ repl.session(
     end
 
     test()::
-        uuid.now(session)
         uuid.now(morph)
-        db.transact(
-            _
-            [
-                [session, repl.session.input(), ""]
-                [session, repl.session.caret(), 0]
-                [session, repl.session.anchor(), 0]
-                [session, repl.session.env(), {}]
-                [session, repl.session.seq(), 2]
-            ]
-        )
-        uuid.now(e1)
-        uuid.now(e2)
-        db.transact(
-            _
-            [
-                [e1, repl.entry.session(), session]
-                [e1, repl.entry.seq(), 1]
-                [e1, repl.entry.kind(), repl.entry.input()]
-                [e1, repl.entry.value(), "1 + 2"]
-            ]
-        )
-        db.transact(
-            _
-            [
-                [e2, repl.entry.session(), session]
-                [e2, repl.entry.seq(), 2]
-                [e2, repl.entry.kind(), repl.entry.output()]
-                [e2, repl.entry.value(), {"x" => 3}]
-            ]
-        )
+        repl.session.fixture(session, "", 0, 0, {}, 2)
+        repl.entry.fixture(_e1, session, 1, repl.entry.input(), "1 + 2")
+        repl.entry.fixture(_e2, session, 2, repl.entry.output(), {"x" => 3})
         db.transact(
             _
             [
@@ -826,17 +831,7 @@ repl.session.edit(
     end
 
     test()::
-        uuid.now(s)
-        db.transact(
-            _
-            [
-                [s, repl.session.input(), "hello"]
-                [s, repl.session.caret(), 5]
-                [s, repl.session.anchor(), 5]
-                [s, repl.session.env(), {}]
-                [s, repl.session.seq(), 0]
-            ]
-        )
+        repl.session.fixture(s, "hello", 5, 5, {}, 0)
         db.datom(db.command.batch(repl.session.edit(), clause))
         apply([batch, s, "he!", 3, 3], clause)
         test.eq(
@@ -984,51 +979,16 @@ repl.session.entry.lines(
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(session)
-        uuid.now(ein)
-        db.transact(
-            _
-            [
-                [ein, repl.entry.session(), session]
-                [ein, repl.entry.seq(), 1]
-                [ein, repl.entry.kind(), repl.entry.input()]
-                [ein, repl.entry.value(), "1 + 2"]
-            ]
-        )
+        repl.entry.fixture(ein, session, 1, repl.entry.input(), "1 + 2")
         test.eq(["> 1 + 2"], @repl.session.entry.lines(ein))
-        uuid.now(emap)
-        db.transact(
-            _
-            [
-                [emap, repl.entry.session(), session]
-                [emap, repl.entry.seq(), 2]
-                [emap, repl.entry.kind(), repl.entry.output()]
-                [emap, repl.entry.value(), {"x" => 3}]
-            ]
-        )
+        repl.entry.fixture(emap, session, 2, repl.entry.output(), {"x" => 3})
         test.eq(["x = 3"], @repl.session.entry.lines(emap))
-        uuid.now(eok)
-        db.transact(
-            _
-            [
-                [eok, repl.entry.session(), session]
-                [eok, repl.entry.seq(), 3]
-                [eok, repl.entry.kind(), repl.entry.output()]
-                [eok, repl.entry.value(), ok()]
-            ]
-        )
+        repl.entry.fixture(eok, session, 3, repl.entry.output(), ok())
         test.eq(["ok()"], @repl.session.entry.lines(eok))
-        uuid.now(eerr)
-        db.transact(
-            _
-            [
-                [eerr, repl.entry.session(), session]
-                [eerr, repl.entry.seq(), 4]
-                [eerr, repl.entry.kind(), repl.entry.error()]
-                [eerr, repl.entry.value(), db.error.unhandled("boom")]
-            ]
-        )
+        repl.entry.fixture(eerr, session, 4, repl.entry.error(), db.error.unhandled("boom"))
         repl.session.entry.lines(lerr, eerr)
         test.eq(1, @list.length(lerr))
     end
@@ -1148,6 +1108,39 @@ repl.session.field.inset(
 
     test()::
         test.eq(@repl.session.field.inset(), 4.0 + @font.measure("> ", ui.doc.style.body()) + 4.0)
+    end
+)
+
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296)
+repl.session.fixture(
+    db.id("d3049672-db6c-48c7-b8b9-0f14e2a01671")
+    db.doc([
+        text.para([
+            "The repl session fixture: "
+            text.code("repl.session.fixture(session, input, caret, anchor, env, seq)")
+            " mints a fresh session carrying all five session attrs."
+        ])
+    ])
+    db.schema(predicate())
+
+    [session, input, caret, anchor, env, seq]::
+        uuid.now(session)
+        db.transact(
+            _
+            [
+                [session, repl.session.input(), input]
+                [session, repl.session.caret(), caret]
+                [session, repl.session.anchor(), anchor]
+                [session, repl.session.env(), env]
+                [session, repl.session.seq(), seq]
+            ]
+        )
+    end
+
+    test()::
+        repl.session.fixture(s, "", 0, 0, {}, 0)
+        test.ok(db.datom(repl.session.input(s, "")))
+        test.ok(db.datom(repl.session.seq(s, 0)))
     end
 )
 
@@ -1307,23 +1300,11 @@ repl.session.lines(
         end
     end
 
+    // lint:allow splat-idiom
     test()::
         uuid.now(session)
-        uuid.now(ea)
-        uuid.now(eb)
-        db.transact(
-            _
-            [
-                [ea, repl.entry.session(), session]
-                [ea, repl.entry.seq(), 1]
-                [ea, repl.entry.kind(), repl.entry.input()]
-                [ea, repl.entry.value(), "x"]
-                [eb, repl.entry.session(), session]
-                [eb, repl.entry.seq(), 2]
-                [eb, repl.entry.kind(), repl.entry.output()]
-                [eb, repl.entry.value(), ok()]
-            ]
-        )
+        repl.entry.fixture(ea, session, 1, repl.entry.input(), "x")
+        repl.entry.fixture(eb, session, 2, repl.entry.output(), ok())
         pairs = [[1, ea], [2, eb]]
         test.eq(["> x", "ok()"], @repl.session.lines(pairs, 0, 2))
     end
@@ -1411,17 +1392,7 @@ repl.session.next(
     end
 
     test()::
-        uuid.now(s)
-        db.transact(
-            _
-            [
-                [s, repl.session.input(), ""]
-                [s, repl.session.caret(), 0]
-                [s, repl.session.anchor(), 0]
-                [s, repl.session.env(), {}]
-                [s, repl.session.seq(), 0]
-            ]
-        )
+        repl.session.fixture(s, "", 0, 0, {}, 0)
         db.datom(db.command.batch(repl.session.next(), clause))
         apply([batch, s], clause)
         test.eq([], batch)
@@ -1618,17 +1589,7 @@ repl.session.submit(
     end
 
     test()::
-        uuid.now(s)
-        db.transact(
-            _
-            [
-                [s, repl.session.input(), "1 + 2"]
-                [s, repl.session.caret(), 5]
-                [s, repl.session.anchor(), 5]
-                [s, repl.session.env(), {}]
-                [s, repl.session.seq(), 2]
-            ]
-        )
+        repl.session.fixture(s, "1 + 2", 5, 5, {}, 2)
         uuid.now(e)
         uuid.now(er)
         db.datom(db.command.batch(repl.session.submit(), clause))

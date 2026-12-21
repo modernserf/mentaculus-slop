@@ -622,15 +622,7 @@ demo.screen.query(
 
     test()::
         uuid.now(screen)
-        uuid.now(member)
-        db.transact(
-            _
-            [
-                [member, db.schema(), ui.screen()]
-                [member, ui.screen.size(), size(280.0, 140.0)]
-                [member, ui.screen.origin(), point(0.0, 0.0)]
-            ]
-        )
+        test.screen(member, _b, 280.0, 140.0)
         db.query.run(rows, demo.screen.query(screen))
         test.ok(list.member(member, rows))
         test.ok(list.member(ui.screen.root(), rows))
@@ -732,14 +724,11 @@ demo.screen.pick(
 
     test()::
         test.screen(s, _b, 280.0, 140.0)
-        uuid.now(s2)
+        test.screen(s2, _b2, 280.0, 140.0)
         uuid.now(menu)
         db.transact(
             _
             [
-                [s2, db.schema(), ui.screen()]
-                [s2, ui.screen.size(), size(280.0, 140.0)]
-                [s2, ui.screen.origin(), point(0.0, 0.0)]
                 [menu, ui.morph.value(), s]
                 [menu, ui.morph.view(), ui.picker()]
                 [menu, ui.morph.position(), point(10.0, 10.0)]
@@ -1558,16 +1547,13 @@ demo.inspector.extension(
     // lint:allow splat-idiom
     test("the walk routes a tagged click through the view's handle")::
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
-        uuid.now(btn)
-        db.transact(
-            _
-            [
-                [btn, ui.morph.view(), db.command()]
-                [btn, ui.morph.parent(), elsewhere]
-                [btn, ui.morph.position(), point(20.0, 40.0)]
-                [btn, ui.morph.size(), size(96.0, 40.0)]
-                [btn, ui.morph.value(), ui.screen.navigate(home, {})]
-            ]
+        test.morph(
+            btn
+            ui.screen.navigate(home, {})
+            db.command()
+            point(20.0, 40.0)
+            size(96.0, 40.0)
+            elsewhere
         )
         db.command.execute(_, ui.screen.select(screen, btn))
         // a tag no roster member names declines (the handle's roster read;
@@ -1796,16 +1782,13 @@ demo.inspector.fit(
         db.command.execute(_, ui.screen.select(screen, shape))
         test.eq(190.0, @demo.inspector.fit.height(insp))
         // the db.command editor's clause measures 128 -> 318 (under the 336 cap)
-        uuid.now(btn)
-        db.transact(
-            _
-            [
-                [btn, ui.morph.view(), db.command()]
-                [btn, ui.morph.parent(), elsewhere]
-                [btn, ui.morph.position(), point(20.0, 40.0)]
-                [btn, ui.morph.size(), size(96.0, 40.0)]
-                [btn, ui.morph.value(), ui.screen.navigate(home, {})]
-            ]
+        test.morph(
+            btn
+            ui.screen.navigate(home, {})
+            db.command()
+            point(20.0, 40.0)
+            size(96.0, 40.0)
+            elsewhere
         )
         db.command.execute(_, ui.screen.select(screen, btn))
         test.eq(318.0, @demo.inspector.fit.height(insp))
@@ -1822,31 +1805,11 @@ demo.inspector.fit(
         test.ok(db.datom(ui.morph.size(insp, size(136.0, 190.0))))
         // the new param sections fit under the cap: the doc style pickers
         // measure 144 -> 334 (190 + 144), two pixels under the 336 ceiling
-        uuid.now(docm)
-        db.transact(
-            _
-            [
-                [docm, ui.morph.view(), db.doc.view()]
-                [docm, ui.morph.parent(), elsewhere]
-                [docm, ui.morph.position(), point(20.0, 40.0)]
-                [docm, ui.morph.size(), size(200.0, 100.0)]
-                [docm, ui.morph.value(), "plain"]
-            ]
-        )
+        test.morph(docm, "plain", db.doc.view(), point(20.0, 40.0), size(200.0, 100.0), elsewhere)
         db.command.execute(_, ui.screen.select(screen, docm))
         test.eq(334.0, @demo.inspector.fit.height(insp))
         // the query limit section measures 42 -> 232
-        uuid.now(qm)
-        db.transact(
-            _
-            [
-                [qm, ui.morph.view(), db.query()]
-                [qm, ui.morph.parent(), elsewhere]
-                [qm, ui.morph.position(), point(20.0, 140.0)]
-                [qm, ui.morph.size(), size(96.0, 48.0)]
-                [qm, ui.morph.value(), example.query()]
-            ]
-        )
+        test.morph(qm, example.query(), db.query(), point(20.0, 140.0), size(96.0, 48.0), elsewhere)
         db.command.execute(_, ui.screen.select(screen, qm))
         test.eq(232.0, @demo.inspector.fit.height(insp))
         // the cap: a smaller viewport budgets the height above the pane
@@ -3932,16 +3895,9 @@ demo.form.bitmap(
         end
     end
 
+    // lint:allow splat-idiom
     test("the form renders its fields over the declared defaults")::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), demo.form.bitmap()]
-                [m, ui.morph.size(), size(260.0, 104.0)]
-                [m, ui.morph.value(), []]
-            ]
-        )
+        test.morph(m, [], demo.form.bitmap(), size(260.0, 104.0))
         db.datom(ui.view.render(demo.form.bitmap(), rclause))
         apply([tree, m], rclause)
         ui.section(props, kids) = tree
@@ -3970,17 +3926,7 @@ demo.form.bitmap(
 
     test("typing edits the focused field and the create button submits")::
         test.screen(s, _b, 280.0, 140.0)
-        uuid.now(f)
-        db.transact(
-            _
-            [
-                [f, ui.morph.view(), demo.form.bitmap()]
-                [f, ui.morph.size(), size(260.0, 104.0)]
-                [f, ui.morph.parent(), s]
-                [f, ui.morph.value(), []]
-                [s, ui.screen.selected(), f]
-            ]
-        )
+        demo.test.form.bitmap.world(f, s)
         // "4" replaces the suggested 32 (the defaults' select-all reading);
         // the expected triple is the shared walk's own answer
         ui.field.edit([nb, nc, na], "32", 2, 0, ui.event.key("4", {}), ui.input.body.text())
@@ -4021,18 +3967,8 @@ demo.form.bitmap(
 
     test("the encoding picker selects theme2 and the commit fills theme2 blank")::
         test.screen(s, _b, 280.0, 140.0)
-        uuid.now(f)
         uuid.now(bmp)
-        db.transact(
-            _
-            [
-                [f, ui.morph.view(), demo.form.bitmap()]
-                [f, ui.morph.size(), size(260.0, 104.0)]
-                [f, ui.morph.parent(), s]
-                [f, ui.morph.value(), []]
-                [s, ui.screen.selected(), f]
-            ]
-        )
+        demo.test.form.bitmap.world(f, s)
         test.deliver(f, ui.event.click(point(100.0, 60.0), "encoding"))
         db.datom(ui.screen.selected(s, menu))
         test.ok(db.datom(ui.morph.view(menu, ui.picker())))
@@ -4047,19 +3983,10 @@ demo.form.bitmap(
         test.ok(db.datom(bitmap.data(bmp, expect)))
     end
 
+    // lint:allow splat-idiom
     test("an invalid buffer records the error and the form stands")::
         test.screen(s, _b, 280.0, 140.0)
-        uuid.now(f)
-        db.transact(
-            _
-            [
-                [f, ui.morph.view(), demo.form.bitmap()]
-                [f, ui.morph.size(), size(260.0, 104.0)]
-                [f, ui.morph.parent(), s]
-                [f, ui.morph.value(), []]
-                [s, ui.screen.selected(), f]
-            ]
-        )
+        demo.test.form.bitmap.world(f, s)
         test.deliver(f, ui.event.key("x", {}))
         test.deliver(f, ui.event.click(point(60.0, 88.0), "create"))
         // the no-veto record: the error names the offending field, the
@@ -4089,17 +4016,7 @@ demo.form.bitmap(
 
     test("cancel closes the form like any morph")::
         test.screen(s, _b, 280.0, 140.0)
-        uuid.now(f)
-        db.transact(
-            _
-            [
-                [f, ui.morph.view(), demo.form.bitmap()]
-                [f, ui.morph.size(), size(260.0, 104.0)]
-                [f, ui.morph.parent(), s]
-                [f, ui.morph.value(), []]
-                [s, ui.screen.selected(), f]
-            ]
-        )
+        demo.test.form.bitmap.world(f, s)
         test.deliver(f, ui.event.key("7", {}))
         test.deliver(f, ui.event.click(point(30.0, 88.0), "cancel"))
         test.fail(db.datom(ui.morph.view(f, _)))
@@ -4313,15 +4230,7 @@ demo.form.bitmap.press(
     end
 
     test()::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), demo.form.bitmap()]
-                [m, ui.morph.size(), size(260.0, 104.0)]
-                [m, ui.morph.value(), []]
-            ]
-        )
+        test.morph(m, [], demo.form.bitmap(), size(260.0, 104.0))
         @demo.form.bitmap.press(m, point(100.0, 14.0)) = [["32", ci1, ci1], ["32", 2, 0], 0]
         test.ok(ci1 > 0)
         @demo.form.bitmap.press(m, point(80.0, 36.0)) = [["32", 2, 0], ["32", ci2, ci2], 1]
@@ -4370,15 +4279,7 @@ demo.form.bitmap.drag(
     end
 
     test()::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), demo.form.bitmap()]
-                [m, ui.morph.size(), size(260.0, 104.0)]
-                [m, ui.morph.value(), []]
-            ]
-        )
+        test.morph(m, [], demo.form.bitmap(), size(260.0, 104.0))
         @demo.form.bitmap.drag(m, point(80.0, 14.0)) = [["32", ci, 0], ["32", 2, 0], 0]
         test.ok(ci > 0)
         test.fail(demo.form.bitmap.drag(_, m, point(80.0, 60.0)))
@@ -4422,16 +4323,9 @@ demo.form.bitmap.key(
         end
     end
 
+    // lint:allow splat-idiom
     test()::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), demo.form.bitmap()]
-                [m, ui.morph.size(), size(260.0, 104.0)]
-                [m, ui.morph.value(), []]
-            ]
-        )
+        test.morph(m, [], demo.form.bitmap(), size(260.0, 104.0))
         // focus 0 (the default): "7" replaces the selected suggestion, the
         // height field carried
         demo.form.bitmap.key([w1, h1, f1], m, "7", {})
@@ -4819,18 +4713,8 @@ demo.morph.new.bitmap.commit(
 
     test()::
         test.screen(s, _b, 280.0, 140.0)
-        uuid.now(f)
         uuid.now(bmp)
-        db.transact(
-            _
-            [
-                [f, ui.morph.view(), demo.form.bitmap()]
-                [f, ui.morph.size(), size(260.0, 104.0)]
-                [f, ui.morph.parent(), s]
-                [f, ui.morph.value(), []]
-                [s, ui.screen.selected(), f]
-            ]
-        )
+        demo.test.form.bitmap.world(f, s)
         // the defaults submit untouched: 32 x 32 mono1, blank data
         db.command.execute(_, demo.morph.new.bitmap.commit(f, bmp))
         test.ok(db.datom(bitmap.size(bmp, bitmap.size(32, 32))))
@@ -5180,16 +5064,9 @@ demo.form.pattern(
         end
     end
 
+    // lint:allow splat-idiom
     test("the form renders its fields over the declared defaults")::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), demo.form.pattern()]
-                [m, ui.morph.size(), size(240.0, 80.0)]
-                [m, ui.morph.value(), []]
-            ]
-        )
+        test.morph(m, [], demo.form.pattern(), size(240.0, 80.0))
         db.datom(ui.view.render(demo.form.pattern(), rclause))
         apply([tree, m], rclause)
         ui.section(props, kids) = tree
@@ -5214,17 +5091,7 @@ demo.form.pattern(
     // lint:allow splat-idiom
     test("typing edits the fields and the create button submits to the editor")::
         test.screen(s, _b, 280.0, 140.0)
-        uuid.now(f)
-        db.transact(
-            _
-            [
-                [f, ui.morph.view(), demo.form.pattern()]
-                [f, ui.morph.size(), size(240.0, 80.0)]
-                [f, ui.morph.parent(), s]
-                [f, ui.morph.value(), []]
-                [s, ui.screen.selected(), f]
-            ]
-        )
+        demo.test.form.pattern.world(f, s)
         ui.field.edit([nb, nc, na], "8", 1, 0, ui.event.key("4", {}), ui.input.body.text())
         test.deliver(f, ui.event.key("4", {}))
         test.ok(db.datom(demo.form.pattern.width(f, [nb, nc, na])))
@@ -5261,19 +5128,10 @@ demo.form.pattern(
         test.fail(db.datom(pat, pattern.size(), _))
     end
 
+    // lint:allow splat-idiom
     test("an invalid or non-square size records the error and the form stands")::
         test.screen(s, _b, 280.0, 140.0)
-        uuid.now(f)
-        db.transact(
-            _
-            [
-                [f, ui.morph.view(), demo.form.pattern()]
-                [f, ui.morph.size(), size(240.0, 80.0)]
-                [f, ui.morph.parent(), s]
-                [f, ui.morph.value(), []]
-                [s, ui.screen.selected(), f]
-            ]
-        )
+        demo.test.form.pattern.world(f, s)
         test.deliver(f, ui.event.key("x", {}))
         test.deliver(f, ui.event.click(point(60.0, 64.0), "create"))
         test.ok(db.datom(demo.form.pattern.error(
@@ -5296,17 +5154,7 @@ demo.form.pattern(
 
     test("cancel closes the form like any morph")::
         test.screen(s, _b, 280.0, 140.0)
-        uuid.now(f)
-        db.transact(
-            _
-            [
-                [f, ui.morph.view(), demo.form.pattern()]
-                [f, ui.morph.size(), size(240.0, 80.0)]
-                [f, ui.morph.parent(), s]
-                [f, ui.morph.value(), []]
-                [s, ui.screen.selected(), f]
-            ]
-        )
+        demo.test.form.pattern.world(f, s)
         test.deliver(f, ui.event.key("7", {}))
         test.deliver(f, ui.event.click(point(30.0, 64.0), "cancel"))
         test.fail(db.datom(ui.morph.view(f, _)))
@@ -5477,15 +5325,7 @@ demo.form.pattern.press(
     end
 
     test()::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), demo.form.pattern()]
-                [m, ui.morph.size(), size(240.0, 80.0)]
-                [m, ui.morph.value(), []]
-            ]
-        )
+        test.morph(m, [], demo.form.pattern(), size(240.0, 80.0))
         @demo.form.pattern.press(m, point(100.0, 14.0)) = [["8", ci1, ci1], ["8", 1, 0], 0]
         test.ok(ci1 > 0)
         @demo.form.pattern.press(m, point(80.0, 36.0)) = [["8", 1, 0], ["8", ci2, ci2], 1]
@@ -5532,15 +5372,7 @@ demo.form.pattern.drag(
     end
 
     test()::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), demo.form.pattern()]
-                [m, ui.morph.size(), size(240.0, 80.0)]
-                [m, ui.morph.value(), []]
-            ]
-        )
+        test.morph(m, [], demo.form.pattern(), size(240.0, 80.0))
         @demo.form.pattern.drag(m, point(80.0, 14.0)) = [["8", ci, 0], ["8", 1, 0], 0]
         test.ok(ci > 0)
         test.fail(demo.form.pattern.drag(_, m, point(80.0, 64.0)))
@@ -5582,16 +5414,9 @@ demo.form.pattern.key(
         end
     end
 
+    // lint:allow splat-idiom
     test()::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), demo.form.pattern()]
-                [m, ui.morph.size(), size(240.0, 80.0)]
-                [m, ui.morph.value(), []]
-            ]
-        )
+        test.morph(m, [], demo.form.pattern(), size(240.0, 80.0))
         demo.form.pattern.key([w1, h1, f1], m, "4", {})
         w1 = ["4", 1, 1]
         h1 = ["8", 1, 0]
@@ -5823,18 +5648,8 @@ demo.morph.new.pattern.commit(
 
     test()::
         test.screen(s, _b, 280.0, 140.0)
-        uuid.now(f)
         uuid.now(pat)
-        db.transact(
-            _
-            [
-                [f, ui.morph.view(), demo.form.pattern()]
-                [f, ui.morph.size(), size(240.0, 80.0)]
-                [f, ui.morph.parent(), s]
-                [f, ui.morph.value(), []]
-                [s, ui.screen.selected(), f]
-            ]
-        )
+        demo.test.form.pattern.world(f, s)
         // defaults submit untouched: 8 × 8 blank pattern
         db.command.execute(_, demo.morph.new.pattern.commit(f, pat))
         test.ok(db.datom(db.schema(pat, pattern())))
@@ -6209,17 +6024,7 @@ demo.morph.embeds(
         // the degraded embed: a self-embedding window is no row (seen
         // initialized with the presented board, the assembly's ancestor
         // walk), and a cycle past it contributes nothing further
-        uuid.now(cyc)
-        db.transact(
-            _
-            [
-                [cyc, ui.morph.view(), ui.board()]
-                [cyc, ui.morph.position(), point(12.0, 12.0)]
-                [cyc, ui.morph.size(), size(50.0, 50.0)]
-                [cyc, ui.morph.parent(), b]
-                [cyc, ui.morph.value(), b]
-            ]
-        )
+        test.morph(_cyc, b, ui.board(), point(12.0, 12.0), size(50.0, 50.0), b)
         test.eq(
             @demo.morph.embeds(b, point(-10.0, -20.0), 0, [b])
             [
@@ -6522,17 +6327,7 @@ demo.morph.pickup(
         // the new origin
         db.retract(_, [[s, ui.screen.origin(), point(12.0, 34.0)], [s, db.schema(), ui.screen()]])
         db.transact(_, [[s, db.schema(), ui.screen()], [s, ui.screen.origin(), point(0.0, 0.0)]])
-        uuid.now(m2)
-        db.transact(
-            _
-            [
-                [m2, ui.morph.view(), demo.shape()]
-                [m2, ui.morph.position(), point(48.0, 40.0)]
-                [m2, ui.morph.size(), size(96.0, 40.0)]
-                [m2, ui.morph.parent(), b]
-                [m2, ui.morph.value(), "beta"]
-            ]
-        )
+        test.morph(m2, "beta", demo.shape(), point(48.0, 40.0), size(96.0, 40.0), b)
         db.command.execute(_, demo.morph.pickup(m2))
         test.ok(db.datom(ui.morph.parent(m2, s)))
         test.ok(db.datom(ui.morph.position(m2, point(48.0, 40.0))))
@@ -6927,17 +6722,7 @@ demo.shape(
 
     test()::
         test.screen(screen, board, 280.0, 140.0)
-        uuid.now(shape)
-        db.transact(
-            _
-            [
-                [shape, ui.morph.view(), demo.shape()]
-                [shape, ui.morph.position(), point(10.0, 10.0)]
-                [shape, ui.morph.size(), size(96.0, 40.0)]
-                [shape, ui.morph.parent(), board]
-                [shape, ui.morph.value(), "alpha"]
-            ]
-        )
+        test.morph(shape, "alpha", demo.shape(), point(10.0, 10.0), size(96.0, 40.0), board)
         db.datom(ui.view.render(demo.shape(), rclause))
         apply([tree, shape], rclause)
         ui.section(props, _) = tree
@@ -8344,16 +8129,13 @@ demo.inspector(
     test("the extension mounts below the actions for a db.command selection")::
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
-        uuid.now(btn)
-        db.transact(
-            _
-            [
-                [btn, ui.morph.view(), db.command()]
-                [btn, ui.morph.parent(), elsewhere]
-                [btn, ui.morph.position(), point(20.0, 40.0)]
-                [btn, ui.morph.size(), size(96.0, 40.0)]
-                [btn, ui.morph.value(), ui.screen.navigate(home, {})]
-            ]
+        test.morph(
+            btn
+            ui.screen.navigate(home, {})
+            db.command()
+            point(20.0, 40.0)
+            size(96.0, 40.0)
+            elsewhere
         )
         db.command.execute(_, ui.screen.select(screen, btn))
         db.command.execute(_, demo.inspector.fit(insp))
@@ -8447,16 +8229,13 @@ demo.inspector(
     test("the style row's click re-points button_style through the dispatch")::
         demo.test.inspector.world(screen, home, elsewhere, _shape, insp)
         db.datom(ui.view.render(demo.inspector(), rclause))
-        uuid.now(btn)
-        db.transact(
-            _
-            [
-                [btn, ui.morph.view(), db.command()]
-                [btn, ui.morph.parent(), elsewhere]
-                [btn, ui.morph.position(), point(20.0, 40.0)]
-                [btn, ui.morph.size(), size(96.0, 40.0)]
-                [btn, ui.morph.value(), ui.screen.navigate(home, {})]
-            ]
+        test.morph(
+            btn
+            ui.screen.navigate(home, {})
+            db.command()
+            point(20.0, 40.0)
+            size(96.0, 40.0)
+            elsewhere
         )
         db.command.execute(_, ui.screen.select(screen, btn))
         test.fail(db.datom(db.command.button_style(btn, _)))
@@ -8487,16 +8266,13 @@ demo.inspector(
 
     test("the untagged field click focuses the pane")::
         demo.test.inspector.world(screen, home, elsewhere, _shape, insp)
-        uuid.now(btn)
-        db.transact(
-            _
-            [
-                [btn, ui.morph.view(), db.command()]
-                [btn, ui.morph.parent(), elsewhere]
-                [btn, ui.morph.position(), point(20.0, 40.0)]
-                [btn, ui.morph.size(), size(96.0, 40.0)]
-                [btn, ui.morph.value(), ui.screen.navigate(home, {})]
-            ]
+        test.morph(
+            btn
+            ui.screen.navigate(home, {})
+            db.command()
+            point(20.0, 40.0)
+            size(96.0, 40.0)
+            elsewhere
         )
         db.command.execute(_, ui.screen.select(screen, btn))
         // the field's click is untagged (the field captures no click -- the
@@ -8514,16 +8290,13 @@ demo.inspector(
 
     test("the label field stages, keys edit, enter commits, the stamp records")::
         demo.test.inspector.world(screen, home, elsewhere, shape, insp)
-        uuid.now(btn)
-        db.transact(
-            _
-            [
-                [btn, ui.morph.view(), db.command()]
-                [btn, ui.morph.parent(), elsewhere]
-                [btn, ui.morph.position(), point(20.0, 40.0)]
-                [btn, ui.morph.size(), size(96.0, 40.0)]
-                [btn, ui.morph.value(), ui.screen.navigate(home, {})]
-            ]
+        test.morph(
+            btn
+            ui.screen.navigate(home, {})
+            db.command()
+            point(20.0, 40.0)
+            size(96.0, 40.0)
+            elsewhere
         )
         db.command.execute(_, ui.screen.select(screen, btn))
         // the field press: the handle's catch-all routes it, the walk
@@ -8559,15 +8332,7 @@ demo.inspector(
     test("the pane drop clause accepts per region and stamps the semantic command")::
         demo.test.inspector.world(screen, home, _elsewhere, shape, insp)
         db.datom(demo.inspector(), ui.view.drop(), dclause)
-        uuid.now(s2)
-        db.transact(
-            _
-            [
-                [s2, db.schema(), ui.screen()]
-                [s2, ui.screen.size(), size(280.0, 140.0)]
-                [s2, ui.screen.origin(), point(0.0, 0.0)]
-            ]
-        )
+        test.screen(s2, _b2, 280.0, 140.0)
         // screen region: a screen member activates
         apply([cmd0, insp, point(20.0, 30.0), s2], dclause)
         test.eq(ui.screen.activate(s2), cmd0)
@@ -8587,6 +8352,352 @@ demo.inspector(
         test.fail(apply([_, insp, point(20.0, 164.0), home], dclause))
         // dead space declines
         test.fail(apply([_, insp, point(20.0, 100.0), shape], dclause))
+    end
+)
+
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0155-the-slideshow-record.md (ADR-0155)
+demo.test.slideshow.world(
+    db.id("7e23584b-697b-4079-a689-391ffc3602b3")
+    db.doc([
+        text.para([
+            "The slideshow suite fixture: "
+            text.code("demo.test.slideshow.world(show, p)")
+            " (and the three/four-board arities with "
+            text.code("p, q[, r]")
+            ") stamps the supplied board vars as "
+            text.link(ui.board())
+            " members and a "
+            text.link(demo.slideshow())
+            " deck over them with no stored cursor (absent reads 0)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [show, p]::
+        uuid.now(show)
+        uuid.now(p)
+        db.transact(
+            _
+            [
+                [p, db.schema(), ui.board()]
+                [show, db.schema(), demo.slideshow()]
+                [show, demo.slideshow.slides(), [p]]
+            ]
+        )
+    end
+
+    [show, p, q]::
+        uuid.now(show)
+        uuid.now(p)
+        uuid.now(q)
+        db.transact(
+            _
+            [
+                [p, db.schema(), ui.board()]
+                [q, db.schema(), ui.board()]
+                [show, db.schema(), demo.slideshow()]
+                [show, demo.slideshow.slides(), [p, q]]
+            ]
+        )
+    end
+
+    [show, p, q, r]::
+        uuid.now(show)
+        uuid.now(p)
+        uuid.now(q)
+        uuid.now(r)
+        db.transact(
+            _
+            [
+                [p, db.schema(), ui.board()]
+                [q, db.schema(), ui.board()]
+                [r, db.schema(), ui.board()]
+                [show, db.schema(), demo.slideshow()]
+                [show, demo.slideshow.slides(), [p, q, r]]
+            ]
+        )
+    end
+
+    test()::
+        demo.test.slideshow.world(show, p, q)
+        test.ok(db.datom(demo.slideshow.slides(show, [p, q])))
+        test.fail(db.datom(demo.slideshow.cursor(show, _)))
+        demo.test.slideshow.world(show2, one)
+        test.ok(db.datom(demo.slideshow.slides(show2, [one])))
+    end
+)
+
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0223-the-match3-model.md (ADR-0223)
+demo.test.match3.world(
+    db.id("57be19f2-1d76-46f9-9987-e9b80efb1a8a")
+    db.doc([
+        text.para([
+            "The match-3 suite fixture: "
+            text.code("demo.test.match3.world(g, data)")
+            " mints a stamped 3×3 "
+            text.link(demo.match3())
+            " game with kind count 6 and the supplied flat board data; "
+            text.code("demo.test.match3.world(g, w, h, data)")
+            " chooses the dimensions and the five-slot arity adds extra "
+            text.code("[attr, value]")
+            " pairs (an animation record, a tileset)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [g, data]::
+        demo.test.match3.world(g, 3, 3, data)
+    end
+
+    [g, w, h, data]::
+        uuid.now(g)
+        db.transact(
+            _
+            [
+                [g, db.schema(), demo.match3()]
+                [g, demo.match3.size(), demo.match3.size(w, h)]
+                [g, demo.match3.kind_count(), 6]
+                [g, demo.match3.data(), data]
+            ]
+        )
+    end
+
+    // lint:allow splat-idiom
+    [g, w, h, data, extras]::
+        uuid.now(g)
+        extra_datoms = [[g, a, v] for list.member([a, v], extras)]
+        list.append(
+            datoms
+            [
+                [g, db.schema(), demo.match3()]
+                [g, demo.match3.size(), demo.match3.size(w, h)]
+                [g, demo.match3.kind_count(), 6]
+                [g, demo.match3.data(), data]
+            ]
+            extra_datoms
+        )
+        db.transact(_, datoms)
+    end
+
+    test()::
+        demo.test.match3.world(g, [0, 1, 2, 3, 4, 5, 0, 1, 2])
+        test.ok(db.datom(demo.match3.size(g, demo.match3.size(3, 3))))
+        test.ok(db.datom(demo.match3.data(g, [0, 1, 2, 3, 4, 5, 0, 1, 2])))
+    end
+)
+
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0283-the-editable-entity-table.md (ADR-0283)
+demo.test.db.entity.table.world(
+    db.id("dd6b7d8a-9aaa-4df3-960f-7aa711cb4d18")
+    db.doc([
+        text.para([
+            "The editable-table suite fixture: "
+            text.code("demo.test.db.entity.table.world(subject, table)")
+            " mints a subject carrying "
+            text.code("demo.drop.attr.name")
+            " = "
+            text.code("\"alpha\"")
+            " and a "
+            text.link(demo.db.entity.table())
+            " view morph over it (no size or parent). The three-slot form takes the subject's "
+            text.code("[attr, value]")
+            " pairs and the four-slot form adds extra morph datoms."
+        ])
+    ])
+    db.schema(predicate())
+
+    [subject, table]::
+        demo.test.db.entity.table.world(subject, table, [[demo.drop.attr.name(), "alpha"]])
+    end
+
+    // lint:allow splat-idiom
+    [subject, table, attrs]::
+        uuid.now(subject)
+        uuid.now(table)
+        subject_datoms = [[subject, a, v] for list.member([a, v], attrs)]
+        list.append(
+            datoms
+            subject_datoms
+            [[table, ui.morph.value(), subject], [table, ui.morph.view(), demo.db.entity.table()]]
+        )
+        db.transact(_, datoms)
+    end
+
+    // lint:allow splat-idiom
+    [subject, table, attrs, extras]::
+        uuid.now(subject)
+        uuid.now(table)
+        subject_datoms = [[subject, a, v] for list.member([a, v], attrs)]
+        table_datoms = [[table, a, v] for list.member([a, v], extras)]
+        list.append(
+            datoms
+            subject_datoms
+            [[table, ui.morph.value(), subject], [table, ui.morph.view(), demo.db.entity.table()]]
+        )
+        list.append(all_datoms, datoms, table_datoms)
+        db.transact(_, all_datoms)
+    end
+
+    test()::
+        demo.test.db.entity.table.world(subject, table)
+        test.ok(db.datom(subject, demo.drop.attr.name(), "alpha"))
+        test.ok(db.datom(ui.morph.view(table, demo.db.entity.table())))
+        demo.db.entity.table.rows.of(rows, table)
+        test.eq(1, @list.length(rows))
+    end
+)
+
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0138-the-creation-form.md (ADR-0138)
+demo.test.form.bitmap.world(
+    db.id("40da1a34-d0fe-4e95-afec-f82412f41c00")
+    db.doc([
+        text.para([
+            "The bitmap-form suite fixture: "
+            text.code("demo.test.form.bitmap.world(f, screen)")
+            " mints the form morph (view "
+            text.link(demo.form.bitmap())
+            ", size 260×104, empty value, parent the supplied screen) and selects it on the screen."
+        ])
+    ])
+    db.schema(predicate())
+
+    [f, screen]::
+        uuid.now(f)
+        db.transact(
+            _
+            [
+                [f, ui.morph.view(), demo.form.bitmap()]
+                [f, ui.morph.size(), size(260.0, 104.0)]
+                [f, ui.morph.parent(), screen]
+                [f, ui.morph.value(), []]
+                [screen, ui.screen.selected(), f]
+            ]
+        )
+    end
+
+    test()::
+        test.screen(s, _b, 280.0, 140.0)
+        demo.test.form.bitmap.world(f, s)
+        test.ok(db.datom(ui.morph.view(f, demo.form.bitmap())))
+        test.ok(db.datom(ui.screen.selected(s, f)))
+    end
+)
+
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0218-the-pattern-constructor.md (ADR-0218)
+demo.test.form.pattern.world(
+    db.id("c0629a33-c3a9-4846-9815-449330cd745e")
+    db.doc([
+        text.para([
+            "The pattern-form suite fixture: "
+            text.code("demo.test.form.pattern.world(f, screen)")
+            " mints the form morph (view "
+            text.link(demo.form.pattern())
+            ", size 240×80, empty value, parent the supplied screen) and selects it on the screen."
+        ])
+    ])
+    db.schema(predicate())
+
+    [f, screen]::
+        uuid.now(f)
+        db.transact(
+            _
+            [
+                [f, ui.morph.view(), demo.form.pattern()]
+                [f, ui.morph.size(), size(240.0, 80.0)]
+                [f, ui.morph.parent(), screen]
+                [f, ui.morph.value(), []]
+                [screen, ui.screen.selected(), f]
+            ]
+        )
+    end
+
+    test()::
+        test.screen(s, _b, 280.0, 140.0)
+        demo.test.form.pattern.world(f, s)
+        test.ok(db.datom(ui.morph.view(f, demo.form.pattern())))
+        test.ok(db.datom(ui.screen.selected(s, f)))
+    end
+)
+
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0227-bitmap-editor-params-and-controls.md (ADR-0227)
+demo.test.bitmap.editor.world(
+    db.id("2b46e37e-fed8-4b66-8695-bd3eefc23208")
+    db.doc([
+        text.para([
+            "The bitmap-editor suite fixture: "
+            text.code("demo.test.bitmap.editor.world(m)")
+            " mints the editor morph over "
+            text.link(demo.icon())
+            " at 264×284 with scale 8 and the ink tool; "
+            text.code("demo.test.bitmap.editor.world(m, bmp)")
+            " selects the supplied bitmap as its value."
+        ])
+    ])
+    db.schema(predicate())
+
+    [m]::
+        demo.test.bitmap.editor.world(m, demo.icon())
+    end
+
+    [m, bmp]::
+        uuid.now(m)
+        db.transact(
+            _
+            [
+                [m, ui.morph.value(), bmp]
+                [m, ui.morph.view(), demo.editor.bitmap()]
+                [m, ui.morph.size(), size(264.0, 284.0)]
+                [m, demo.bitmap.editor.scale(), 8]
+                [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
+            ]
+        )
+    end
+
+    test()::
+        demo.test.bitmap.editor.world(m)
+        test.ok(db.datom(ui.morph.view(m, demo.editor.bitmap())))
+        test.ok(db.datom(demo.bitmap.editor.scale(m, 8)))
+    end
+)
+
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0217-the-pattern-editor.md (ADR-0217)
+demo.test.pattern.editor.world(
+    db.id("b0de64c5-7ba9-4b4f-b6bf-19b941a07678")
+    db.doc([
+        text.para([
+            "The pattern-editor suite fixture: "
+            text.code("demo.test.pattern.editor.world(m, p, n, data)")
+            " mints a stamped square "
+            text.link(pattern())
+            " "
+            text.code("p")
+            " through "
+            text.link(pattern.fixture())
+            " and the editor morph "
+            text.code("m")
+            " over it at 32×52 with working zoom 8."
+        ])
+    ])
+    db.schema(predicate())
+
+    [m, p, n, data]::
+        pattern.fixture(p, n, data)
+        uuid.now(m)
+        db.transact(
+            _
+            [
+                [m, ui.morph.view(), demo.editor.pattern()]
+                [m, ui.morph.size(), size(32.0, 52.0)]
+                [m, ui.morph.value(), p]
+                [m, pattern.scale(), 8]
+            ]
+        )
+    end
+
+    test()::
+        demo.test.pattern.editor.world(m, p, 3, $00_00_00)
+        test.ok(db.datom(ui.morph.view(m, demo.editor.pattern())))
+        test.ok(db.datom(pattern.data(p, $00_00_00)))
     end
 )
 
@@ -9060,15 +9171,7 @@ demo.clock(
 
     // lint:allow splat-idiom
     test("the clock renders the seeded second as card digits and declares the tick")::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), demo.clock()]
-                [m, ui.morph.value(), demo.clock()]
-                [m, ui.morph.size(), size(96.0, 22.0)]
-            ]
-        )
+        test.morph(m, demo.clock(), demo.clock(), size(96.0, 22.0))
         db.datom(ui.view.render(demo.clock(), clause))
         apply([tree, m], clause)
         ui.section(props, kids) = tree
@@ -11226,15 +11329,7 @@ demo.bitmap.paint(
     end
 
     test()::
-        uuid.now(b)
-        db.transact(
-            _
-            [
-                [b, bitmap.size(), bitmap.size(3, 2)]
-                [b, bitmap.encoding(), bitmap.encoding.mono1()]
-                [b, bitmap.data(), $80_80]
-            ]
-        )
+        bitmap.fixture(b, 3, 2, bitmap.encoding.mono1(), $80_80)
         db.command.execute(_, demo.bitmap.paint(b, [bitmap.position(2, 1)], 1))
         test.ok(db.datom(bitmap.data(b, $80_A0)))
         db.command.execute(
@@ -11280,17 +11375,7 @@ demo.bitmap.editor.stroke(
     end
 
     test()::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.value(), demo.icon()]
-                [m, ui.morph.view(), demo.editor.bitmap()]
-                [m, ui.morph.size(), size(264.0, 284.0)]
-                [m, demo.bitmap.editor.scale(), 8]
-                [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
-            ]
-        )
+        demo.test.bitmap.editor.world(m)
         db.command.execute(_, demo.bitmap.editor.stroke(m, bitmap.position(2, 3)))
         test.ok(db.datom(demo.bitmap.editor.last(m, bitmap.position(2, 3))))
         db.command.execute(_, demo.bitmap.editor.stroke(m, bitmap.position(5, 3)))
@@ -11321,17 +11406,7 @@ demo.bitmap.editor.stroke.end(
     end
 
     test()::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.value(), demo.icon()]
-                [m, ui.morph.view(), demo.editor.bitmap()]
-                [m, ui.morph.size(), size(264.0, 284.0)]
-                [m, demo.bitmap.editor.scale(), 8]
-                [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
-            ]
-        )
+        demo.test.bitmap.editor.world(m)
         db.command.execute(_, demo.bitmap.editor.stroke(m, bitmap.position(2, 3)))
         db.command.execute(_, demo.bitmap.editor.stroke.end(m))
         test.fail(db.datom(demo.bitmap.editor.last(m, _)))
@@ -11367,17 +11442,7 @@ demo.bitmap.editor.toggle(
     end
 
     test()::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.value(), demo.icon()]
-                [m, ui.morph.view(), demo.editor.bitmap()]
-                [m, ui.morph.size(), size(264.0, 284.0)]
-                [m, demo.bitmap.editor.scale(), 8]
-                [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
-            ]
-        )
+        demo.test.bitmap.editor.world(m)
         db.command.execute(_, demo.bitmap.editor.toggle(m))
         test.ok(db.datom(demo.bitmap.editor.tool(m, demo.bitmap.editor.tool.eraser())))
         db.command.execute(_, demo.bitmap.editor.toggle(m))
@@ -11522,17 +11587,7 @@ demo.editor.bitmap.deliver(
     end
 
     test()::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.value(), demo.icon()]
-                [m, ui.morph.view(), demo.editor.bitmap()]
-                [m, ui.morph.size(), size(264.0, 284.0)]
-                [m, demo.bitmap.editor.scale(), 8]
-                [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
-            ]
-        )
+        demo.test.bitmap.editor.world(m)
         demo.editor.bitmap.canvas.at(point(cx, cy))
         demo.editor.bitmap.deliver(m, ui.event.pointer.down(point(20.5 + cx, 12.5 + cy)))
         db.datom(demo.bitmap.editor.last(m, L))
@@ -11937,18 +11992,9 @@ demo.editor.bitmap(
         end
     end
 
+    // lint:allow splat-idiom
     test()::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.value(), demo.icon()]
-                [m, ui.morph.view(), demo.editor.bitmap()]
-                [m, ui.morph.size(), size(264.0, 284.0)]
-                [m, demo.bitmap.editor.scale(), 8]
-                [m, demo.bitmap.editor.tool(), demo.bitmap.editor.tool.ink()]
-            ]
-        )
+        demo.test.bitmap.editor.world(m)
         db.datom(ui.view.render(demo.editor.bitmap(), clause))
         apply([tree, m], clause)
         ui.section(props, _kids) = tree
@@ -11957,15 +12003,7 @@ demo.editor.bitmap(
     end
 
     test("the render hides the grid at 1x and 2x and omits the tool label")::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), demo.editor.bitmap()]
-                [m, ui.morph.size(), size(264.0, 284.0)]
-                [m, ui.morph.value(), demo.icon()]
-            ]
-        )
+        test.morph(m, demo.icon(), demo.editor.bitmap(), size(264.0, 284.0))
         db.datom(ui.view.render(demo.editor.bitmap(), clause))
         apply([tree, m], clause)
         ui.section(_, rkids) = tree
@@ -11994,21 +12032,19 @@ demo.editor.bitmap(
         list.length(67, ckids4)
     end
 
+    // lint:allow splat-idiom
     test("the inspector section derives from the encoding and handles every control")::
         demo.test.inspector.world(screen, _home, elsewhere, _shape, insp)
         db.datom(demo.bitmap.editor.tool.ink(), db.ident(), ink_tag)
         db.datom(demo.bitmap.editor.tool.eraser(), db.ident(), eraser_tag)
         // mono1: no color control, zoom + tool rows only
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.value(), demo.icon()]
-                [m, ui.morph.view(), demo.editor.bitmap()]
-                [m, ui.morph.position(), point(10.0, 10.0)]
-                [m, ui.morph.size(), size(264.0, 284.0)]
-                [m, ui.morph.parent(), elsewhere]
-            ]
+        test.morph(
+            m
+            demo.icon()
+            demo.editor.bitmap()
+            point(10.0, 10.0)
+            size(264.0, 284.0)
+            elsewhere
         )
         db.command.execute(_, ui.screen.select(screen, m))
         db.datom(ui.view.inspector(demo.editor.bitmap(), iclause))
@@ -12043,21 +12079,8 @@ demo.editor.bitmap(
             ui.event.click(point(60.0, 190.0 + 30.0), "palette")
         ))
         // theme2: the symbolic four-swatch strip, untagged, hit-tested
-        uuid.now(b2)
-        uuid.now(m2)
-        db.transact(
-            _
-            [
-                [b2, bitmap.size(), bitmap.size(4, 1)]
-                [b2, bitmap.encoding(), bitmap.encoding.theme2()]
-                [b2, bitmap.data(), $00]
-                [m2, ui.morph.value(), b2]
-                [m2, ui.morph.view(), demo.editor.bitmap()]
-                [m2, ui.morph.position(), point(10.0, 10.0)]
-                [m2, ui.morph.size(), size(264.0, 284.0)]
-                [m2, ui.morph.parent(), elsewhere]
-            ]
-        )
+        bitmap.fixture(b2, 4, 1, bitmap.encoding.theme2(), $00)
+        test.morph(m2, b2, demo.editor.bitmap(), point(10.0, 10.0), size(264.0, 284.0), elsewhere)
         db.command.execute(_, ui.screen.select(screen, m2))
         apply([sec1, m2], iclause)
         test.eq({"zoom out", "zoom in", ink_tag, eraser_tag}, @ui.tree.tags(sec1))
@@ -13080,20 +13103,7 @@ demo.editor.pattern.deliver(
 
     // lint:allow splat-idiom
     test("a click toggles one bit and a drag paints a run")::
-        uuid.now(p)
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [p, db.schema(), pattern()]
-                [p, pattern.size(), bitmap.size(3, 3)]
-                [p, pattern.data(), $00_00_00]
-                [m, ui.morph.view(), demo.editor.pattern()]
-                [m, ui.morph.size(), size(32.0, 52.0)]
-                [m, ui.morph.value(), p]
-                [m, pattern.scale(), 8]
-            ]
-        )
+        demo.test.pattern.editor.world(m, p, 3, $00_00_00)
         // click cell (1, 1): down then up at its center
         test.deliver(m, ui.event.pointer.down(point(16.0, 16.0)))
         test.ok(db.datom(demo.pattern.editor.last(m, bitmap.position(1, 1))))
@@ -13114,20 +13124,7 @@ demo.editor.pattern.deliver(
 
     // lint:allow splat-idiom
     test("a pattern stroke groups press stroke-begin with release data")::
-        uuid.now(p)
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [p, db.schema(), pattern()]
-                [p, pattern.size(), bitmap.size(3, 3)]
-                [p, pattern.data(), $00_00_00]
-                [m, ui.morph.view(), demo.editor.pattern()]
-                [m, ui.morph.size(), size(32.0, 52.0)]
-                [m, ui.morph.value(), p]
-                [m, pattern.scale(), 8]
-            ]
-        )
+        demo.test.pattern.editor.world(m, p, 3, $00_00_00)
         list.length(n0, @db.tx.log())
         test.deliver(m, ui.event.pointer.down(point(16.0, 16.0)))
         test.deliver(m, ui.event.pointer.up(point(16.0, 16.0)))
@@ -13330,20 +13327,10 @@ demo.editor.pattern(
         end
     end
 
+    // lint:allow splat-idiom
     test("the editor renders the card, the grid, and the capture set")::
-        uuid.now(p)
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [p, db.schema(), pattern()]
-                [p, pattern.size(), bitmap.size(2, 2)]
-                [p, pattern.data(), $80_00]
-                [m, ui.morph.view(), demo.editor.pattern()]
-                [m, ui.morph.size(), size(16.0, 36.0)]
-                [m, ui.morph.value(), p]
-            ]
-        )
+        pattern.fixture(p, 2, $80_00)
+        test.morph(m, p, demo.editor.pattern(), size(16.0, 36.0))
         db.datom(ui.view.render(demo.editor.pattern(), rclause))
         apply([tree, m], rclause)
         ui.section(props, kids) = tree
@@ -13364,19 +13351,8 @@ demo.editor.pattern(
 
     // lint:allow splat-idiom
     test("the pattern editor's inspector steps its declared working zoom")::
-        uuid.now(p2)
-        uuid.now(m2)
-        db.transact(
-            _
-            [
-                [p2, db.schema(), pattern()]
-                [p2, pattern.size(), bitmap.size(2, 2)]
-                [p2, pattern.data(), $80_00]
-                [m2, ui.morph.view(), demo.editor.pattern()]
-                [m2, ui.morph.size(), size(32.0, 52.0)]
-                [m2, ui.morph.value(), p2]
-            ]
-        )
+        pattern.fixture(p2, 2, $80_00)
+        test.morph(m2, p2, demo.editor.pattern(), size(32.0, 52.0))
         db.datom(ui.view.inspector(demo.editor.pattern(), iclause))
         apply([sec0, m2], iclause)
         ui.section(sp0, _) = sec0
@@ -15027,13 +15003,7 @@ demo.db.entity.table.rows.of(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(m)
-        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
-        db.transact(
-            _
-            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
-        )
+        demo.test.db.entity.table.world(_subject, m, [[demo.drop.attr.name(), "alpha"]])
         test.eq(
             [[demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"alpha\"", 0, 0, fail()]]
             @demo.db.entity.table.rows.of(m)
@@ -15259,13 +15229,7 @@ demo.db.entity.table.state.moves(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(m)
-        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
-        db.transact(
-            _
-            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
-        )
+        demo.test.db.entity.table.world(_subject, m, [[demo.drop.attr.name(), "alpha"]])
         rows = @demo.db.entity.table.rows.of(m)
         demo.db.entity.table.state.moves(none, m, rows, [0, "value"])
         test.eq([], none)
@@ -15289,13 +15253,7 @@ demo.db.entity.table.edit(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(m)
-        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
-        db.transact(
-            _
-            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
-        )
+        demo.test.db.entity.table.world(_subject, m, [[demo.drop.attr.name(), "alpha"]])
         rows2 = [[demo.drop.attr.name(), "alpha", demo.drop.attr.name(), "\"beta\"", 5, 5, fail()]]
         db.command.execute(_, demo.db.entity.table.edit(m, rows2, [0, "value"]))
         test.eq(rows2, @demo.db.entity.table.rows.of(m))
@@ -15322,13 +15280,7 @@ demo.db.entity.table.add(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(m)
-        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
-        db.transact(
-            _
-            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
-        )
+        demo.test.db.entity.table.world(subject, m, [[demo.drop.attr.name(), "alpha"]])
         db.command.execute(_, demo.db.entity.table.add(m))
         rows = @demo.db.entity.table.rows.of(m)
         test.eq(2, @list.length(rows))
@@ -15404,19 +15356,14 @@ demo.db.entity.table.remove(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(m)
-        db.transact(
-            _
+        demo.test.db.entity.table.world(
+            subject
+            m
             [
-                [subject, demo.drop.attr.tag(), "gift"]
-                [subject, demo.drop.attr.tag(), "rare"]
-                [subject, demo.drop.attr.name(), "alpha"]
+                [demo.drop.attr.tag(), "gift"]
+                [demo.drop.attr.tag(), "rare"]
+                [demo.drop.attr.name(), "alpha"]
             ]
-        )
-        db.transact(
-            _
-            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
         )
         rows0 = @demo.db.entity.table.rows.of(m)
         list.index(ti, demo.drop.attr.tag(), [a for list.member(r, rows0), list.at(a, r, 0)])
@@ -15454,13 +15401,7 @@ demo.db.entity.table.attr.list(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(m)
-        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
-        db.transact(
-            _
-            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
-        )
+        demo.test.db.entity.table.world(_subject, m, [[demo.drop.attr.name(), "alpha"]])
         attrs = @demo.db.entity.table.attr.list(m)
         test.ok(list.member(demo.drop.attr.name(), attrs))
     end
@@ -15482,13 +15423,7 @@ demo.db.entity.table.attrs(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(m)
-        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
-        db.transact(
-            _
-            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
-        )
+        demo.test.db.entity.table.world(_subject, m, [[demo.drop.attr.name(), "alpha"]])
         db.query.run(rows, demo.db.entity.table.attrs(m))
         test.ok(list.member(demo.drop.attr.name(), rows))
     end
@@ -15531,13 +15466,7 @@ demo.db.entity.table.attr.mark(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(m)
-        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
-        db.transact(
-            _
-            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
-        )
+        demo.test.db.entity.table.world(_subject, m, [[demo.drop.attr.name(), "alpha"]])
         test.eq([demo.drop.attr.name()], @db.query.run(demo.db.entity.table.attr.mark(m)))
     end
 )
@@ -15968,13 +15897,7 @@ demo.db.entity.table.rows.sections(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(m)
-        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
-        db.transact(
-            _
-            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
-        )
+        demo.test.db.entity.table.world(_subject, m, [[demo.drop.attr.name(), "alpha"]])
         rows = @demo.db.entity.table.rows.of(m)
         demo.db.entity.table.rows.sections(secs, m, rows, 0, [0, "value"], fail(), 300.0, 100.0)
         test.eq(2, @list.length(secs))
@@ -16138,19 +16061,14 @@ demo.db.entity.table.commit(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(m)
-        db.transact(
-            _
+        demo.test.db.entity.table.world(
+            subject
+            m
             [
-                [subject, demo.drop.attr.name(), "alpha"]
-                [subject, demo.drop.attr.tag(), "gift"]
-                [subject, demo.drop.attr.tag(), "rare"]
+                [demo.drop.attr.name(), "alpha"]
+                [demo.drop.attr.tag(), "gift"]
+                [demo.drop.attr.tag(), "rare"]
             ]
-        )
-        db.transact(
-            _
-            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
         )
         rows0 = @demo.db.entity.table.rows.of(m)
         list.index(ni, demo.drop.attr.name(), [a for list.member(r, rows0), list.at(a, r, 0)])
@@ -16207,13 +16125,7 @@ demo.db.entity.table.reset(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(m)
-        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
-        db.transact(
-            _
-            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
-        )
+        demo.test.db.entity.table.world(subject, m, [[demo.drop.attr.name(), "alpha"]])
         rows = @demo.db.entity.table.rows.of(m)
         db.command.execute(_, demo.db.entity.table.edit(m, rows, [0, "value"]))
         db.command.execute(_, demo.db.entity.table.reset(m))
@@ -16276,13 +16188,7 @@ demo.db.entity.table.drop(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(m)
-        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
-        db.transact(
-            _
-            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
-        )
+        demo.test.db.entity.table.world(subject, m, [[demo.drop.attr.name(), "alpha"]])
         db.command.execute(_, demo.db.entity.table.drop(m, 0, "beta"))
         test.ok(db.datom(subject, demo.drop.attr.name(), "alpha"))
         rows = @demo.db.entity.table.rows.of(m)
@@ -16307,13 +16213,7 @@ demo.db.entity.table.changed(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(m)
-        db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
-        db.transact(
-            _
-            [[m, ui.morph.value(), subject], [m, ui.morph.view(), demo.db.entity.table()]]
-        )
+        demo.test.db.entity.table.world(_subject, m, [[demo.drop.attr.name(), "alpha"]])
         rows = @demo.db.entity.table.rows.of(m)
         test.fail(demo.db.entity.table.changed(m, rows, [0, "value"]))
         test.ok(demo.db.entity.table.changed(m, rows, [0, "attr"]))
@@ -16400,16 +16300,8 @@ demo.db.entity.table.drag(
 
     test()::
         uuid.now(subject)
-        uuid.now(m)
         db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
-        db.transact(
-            _
-            [
-                [m, ui.morph.value(), subject]
-                [m, ui.morph.view(), demo.db.entity.table()]
-                [m, ui.morph.size(), size(300.0, 130.0)]
-            ]
-        )
+        test.morph(m, subject, demo.db.entity.table(), size(300.0, 130.0))
         demo.db.entity.table.drag([rows, focus], m, point(150.0, 30.0))
         test.eq([0, "value"], focus)
         test.eq("\"alpha\"", @list.at(@list.at(rows, 0), 3))
@@ -16444,16 +16336,8 @@ demo.db.entity.table.key(
 
     test()::
         uuid.now(subject)
-        uuid.now(m)
         db.transact(_, [[subject, demo.drop.attr.name(), "alpha"]])
-        db.transact(
-            _
-            [
-                [m, ui.morph.value(), subject]
-                [m, ui.morph.view(), demo.db.entity.table()]
-                [m, ui.morph.size(), size(300.0, 130.0)]
-            ]
-        )
+        test.morph(m, subject, demo.db.entity.table(), size(300.0, 130.0))
         db.command.execute(
             _
             demo.db.entity.table.edit(
@@ -16964,16 +16848,13 @@ demo.db.entity.table(
     // lint:allow splat-idiom
     test("renders the editable table with select markers, field chrome, and the derived buffer")::
         test.screen(_s, b, 400.0, 300.0)
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), demo.db.entity.table()]
-                [m, ui.morph.position(), point(10.0, 10.0)]
-                [m, ui.morph.size(), size(300.0, 130.0)]
-                [m, ui.morph.parent(), b]
-                [m, ui.morph.value(), demo.drop.specimen()]
-            ]
+        test.morph(
+            m
+            demo.drop.specimen()
+            demo.db.entity.table()
+            point(10.0, 10.0)
+            size(300.0, 130.0)
+            b
         )
         db.datom(demo.db.entity.table(), ui.view.render(), rclause)
         apply([tree, m], rclause)
@@ -17022,16 +16903,13 @@ demo.db.entity.table(
         test.eq("hoverboard", vv)
         test.eq(value(), vview)
         // a non-box value degrades to the empty card
-        uuid.now(m3)
-        db.transact(
-            _
-            [
-                [m3, ui.morph.view(), demo.db.entity.table()]
-                [m3, ui.morph.position(), point(10.0, 10.0)]
-                [m3, ui.morph.size(), size(300.0, 40.0)]
-                [m3, ui.morph.parent(), b]
-                [m3, ui.morph.value(), "just a string"]
-            ]
+        test.morph(
+            m3
+            "just a string"
+            demo.db.entity.table()
+            point(10.0, 10.0)
+            size(300.0, 40.0)
+            b
         )
         apply([tree3, m3], rclause)
         ui.section(_, kids3) = tree3
@@ -17356,16 +17234,7 @@ demo.db.entity.table(
 
     // lint:allow splat-idiom
     test("the inspector section exposes column and draft action controls")::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), demo.db.entity.table()]
-                [m, ui.morph.position(), point(10.0, 10.0)]
-                [m, ui.morph.size(), size(300.0, 130.0)]
-                [m, ui.morph.value(), demo.drop.specimen()]
-            ]
-        )
+        test.morph(m, demo.drop.specimen(), demo.db.entity.table(), size(300.0, 130.0))
         db.datom(ui.view.inspector(demo.db.entity.table(), iclause))
         apply([sec0, m], iclause)
         ui.section(sp0, _) = sec0
@@ -18126,18 +17995,7 @@ demo.slideshow.go(
     // lint:allow splat-idiom
     test()::
         test.screen(s, b, 280.0, 140.0)
-        uuid.now(show)
-        uuid.now(p)
-        uuid.now(q)
-        db.transact(
-            _
-            [
-                [p, db.schema(), ui.board()]
-                [q, db.schema(), ui.board()]
-                [show, db.schema(), demo.slideshow()]
-                [show, demo.slideshow.slides(), [p, q]]
-            ]
-        )
+        demo.test.slideshow.world(show, _p, q)
         // a panned origin and a seeded history make the move's three
         // writes visible: the origin resets, the history steps
         db.retract(_, [[s, db.schema(), ui.screen()]])
@@ -18190,18 +18048,7 @@ demo.slideshow.goto(
     // lint:allow splat-idiom
     test()::
         test.screen(s, _b, 280.0, 140.0)
-        uuid.now(show)
-        uuid.now(p)
-        uuid.now(q)
-        db.transact(
-            _
-            [
-                [p, db.schema(), ui.board()]
-                [q, db.schema(), ui.board()]
-                [show, db.schema(), demo.slideshow()]
-                [show, demo.slideshow.slides(), [p, q]]
-            ]
-        )
+        demo.test.slideshow.world(show, _p, q)
         db.command.execute(tx, demo.slideshow.goto(s, show, 1))
         test.ok(db.datom(ui.screen.board(s, q)))
         test.ok(db.datom(demo.slideshow.cursor(show, 1)))
@@ -18233,20 +18080,7 @@ demo.slideshow.next(
     // lint:allow splat-idiom
     test()::
         test.screen(s, _b, 280.0, 140.0)
-        uuid.now(show)
-        uuid.now(p)
-        uuid.now(q)
-        uuid.now(r)
-        db.transact(
-            _
-            [
-                [p, db.schema(), ui.board()]
-                [q, db.schema(), ui.board()]
-                [r, db.schema(), ui.board()]
-                [show, db.schema(), demo.slideshow()]
-                [show, demo.slideshow.slides(), [p, q, r]]
-            ]
-        )
+        demo.test.slideshow.world(show, _p, q, r)
         db.command.execute(tx1, demo.slideshow.next(s, show))
         test.ok(db.datom(ui.screen.board(s, q)))
         test.ok(db.datom(demo.slideshow.cursor(show, 1)))
@@ -18289,20 +18123,7 @@ demo.slideshow.prev(
 
     test()::
         test.screen(s, _b, 280.0, 140.0)
-        uuid.now(show)
-        uuid.now(p)
-        uuid.now(q)
-        db.transact(
-            _
-            [
-                // both slides ride list.of(ui.board()); the second is an
-                // unnamed board (minted, stamped, never labeled)
-                [p, db.schema(), ui.board()]
-                [q, db.schema(), ui.board()]
-                [show, db.schema(), demo.slideshow()]
-                [show, demo.slideshow.slides(), [p, q]]
-            ]
-        )
+        demo.test.slideshow.world(show, p, _q)
         db.command.execute(_, demo.slideshow.goto(s, show, 1))
         db.command.execute(_, demo.slideshow.prev(s, show))
         test.ok(db.datom(ui.screen.board(s, p)))
@@ -18333,17 +18154,7 @@ demo.slideshow.resume(
 
     test()::
         test.screen(s, b, 280.0, 140.0)
-        uuid.now(show)
-        uuid.now(p)
-        db.transact(
-            _
-            [
-                // the slide rides list.of(ui.board())
-                [p, db.schema(), ui.board()]
-                [show, db.schema(), demo.slideshow()]
-                [show, demo.slideshow.slides(), [p]]
-            ]
-        )
+        demo.test.slideshow.world(show, p)
         db.command.execute(_, ui.screen.navigate(s, b, {}))
         db.command.execute(_, demo.slideshow.resume(s, show))
         test.ok(db.datom(ui.screen.board(s, p)))
@@ -18379,20 +18190,7 @@ demo.slideshow.select(
     // lint:allow splat-idiom
     test()::
         test.screen(_s, _b, 280.0, 140.0)
-        uuid.now(show)
-        uuid.now(p)
-        uuid.now(q)
-        db.transact(
-            _
-            [
-                [show, db.schema(), demo.slideshow()]
-                // the slides ride list.of(ui.board()); the second is an
-                // unnamed board (minted, stamped)
-                [p, db.schema(), ui.board()]
-                [q, db.schema(), ui.board()]
-                [show, demo.slideshow.slides(), [p, q]]
-            ]
-        )
+        demo.test.slideshow.world(show, _p, _q)
         // absent cursor: the assert stands alone
         db.command.execute(_, demo.slideshow.select(show, 1))
         test.ok(db.datom(demo.slideshow.cursor(show, 1)))
@@ -18963,17 +18761,7 @@ demo.slideshow.editor(
                 [two, db.label(), "two"]
             ]
         )
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), demo.slideshow.editor()]
-                [m, ui.morph.value(), show]
-                [m, ui.morph.parent(), b]
-                [m, ui.morph.position(), point(10.0, 10.0)]
-                [m, ui.morph.size(), size(300.0, 220.0)]
-            ]
-        )
+        test.morph(m, show, demo.slideshow.editor(), point(10.0, 10.0), size(300.0, 220.0), b)
         db.datom(ui.view.render(demo.slideshow.editor(), rclause))
         apply([tree, m], rclause)
         ui.section(props, kids) = tree
@@ -19254,30 +19042,8 @@ demo.slideshow.remote(
     // lint:allow splat-idiom
     test()::
         test.screen(s, b, 480.0, 408.0)
-        uuid.now(show)
-        uuid.now(one)
-        uuid.now(two)
-        db.transact(
-            _
-            [
-                // the slides ride list.of(ui.board())
-                [one, db.schema(), ui.board()]
-                [two, db.schema(), ui.board()]
-                [show, db.schema(), demo.slideshow()]
-                [show, demo.slideshow.slides(), [one, two]]
-            ]
-        )
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), demo.slideshow.remote()]
-                [m, ui.morph.value(), show]
-                [m, ui.morph.parent(), s]
-                [m, ui.morph.position(), point(8.0, 320.0)]
-                [m, ui.morph.size(), size(146.0, 26.0)]
-            ]
-        )
+        demo.test.slideshow.world(show, _one, two)
+        test.morph(m, show, demo.slideshow.remote(), point(8.0, 320.0), size(146.0, 26.0), s)
         // off-deck: the middle band is live, the readout reads 1 / 2, and
         // the band is a cell (the square chrome, content apart from tag)
         db.datom(ui.view.render(demo.slideshow.remote(), rclause))
@@ -19529,18 +19295,16 @@ demo.gallery.style.twin(
         )
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(_screen, board, 280.0, 140.0)
-        uuid.now(morph)
-        db.transact(
-            _
-            [
-                [morph, ui.morph.view(), demo.gallery.style.twin()]
-                [morph, ui.morph.position(), point(10.0, 10.0)]
-                [morph, ui.morph.size(), size(232.0, 104.0)]
-                [morph, ui.morph.parent(), board]
-                [morph, ui.morph.value(), demo.style.card()]
-            ]
+        test.morph(
+            morph
+            demo.style.card()
+            demo.gallery.style.twin()
+            point(10.0, 10.0)
+            size(232.0, 104.0)
+            board
         )
         db.datom(ui.view.render(demo.gallery.style.twin(), rclause))
         apply([tree, morph], rclause)
@@ -19600,18 +19364,16 @@ demo.gallery.style.radii(
         )
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(_screen, board, 280.0, 140.0)
-        uuid.now(morph)
-        db.transact(
-            _
-            [
-                [morph, ui.morph.view(), demo.gallery.style.radii()]
-                [morph, ui.morph.position(), point(10.0, 10.0)]
-                [morph, ui.morph.size(), size(300.0, 40.0)]
-                [morph, ui.morph.parent(), board]
-                [morph, ui.morph.value(), [0.0, 2.0, 4.0]]
-            ]
+        test.morph(
+            morph
+            [0.0, 2.0, 4.0]
+            demo.gallery.style.radii()
+            point(10.0, 10.0)
+            size(300.0, 40.0)
+            board
         )
         db.datom(ui.view.render(demo.gallery.style.radii(), rclause))
         apply([tree, morph], rclause)
@@ -21474,17 +21236,8 @@ demo.match3.swap(
     end
 
     test("a legal swap writes the settled board and anim; undo restores both")::
-        uuid.now(g)
         board = [4, 2, 5, 2, 5, 5, 5, 4, 0]
-        db.transact(
-            _
-            [
-                [g, db.schema(), demo.match3()]
-                [g, demo.match3.size(), demo.match3.size(3, 3)]
-                [g, demo.match3.kind_count(), 6]
-                [g, demo.match3.data(), board]
-            ]
-        )
+        demo.test.match3.world(g, board)
         db.command.execute(tx, demo.match3.swap(g, 0, 0, 1, 0, 2))
         db.datom(db.tx.command(tx, stamp))
         test.eq(demo.match3.swap(g, 0, 0, 1, 0, 2), stamp)
@@ -21509,19 +21262,9 @@ demo.match3.swap(
     end
 
     test("a click replaces the standing anim record")::
-        uuid.now(g)
         board = [4, 2, 5, 2, 5, 5, 5, 4, 0]
         old_anim = demo.match3.anim(99, [])
-        db.transact(
-            _
-            [
-                [g, db.schema(), demo.match3()]
-                [g, demo.match3.size(), demo.match3.size(3, 3)]
-                [g, demo.match3.kind_count(), 6]
-                [g, demo.match3.data(), board]
-                [g, demo.match3.anim(), old_anim]
-            ]
-        )
+        demo.test.match3.world(g, 3, 3, board, [[demo.match3.anim(), old_anim]])
         db.command.execute(_, demo.match3.swap(g, 0, 0, 1, 0, 2))
         test.fail(db.datom(demo.match3.anim(g, old_anim)))
         db.datom(demo.match3.anim(g, new_anim))
@@ -21529,17 +21272,8 @@ demo.match3.swap(
     end
 
     test("illegal swaps veto silently")::
-        uuid.now(g)
         board = [4, 2, 5, 2, 5, 5, 5, 4, 0]
-        db.transact(
-            _
-            [
-                [g, db.schema(), demo.match3()]
-                [g, demo.match3.size(), demo.match3.size(3, 3)]
-                [g, demo.match3.kind_count(), 6]
-                [g, demo.match3.data(), board]
-            ]
-        )
+        demo.test.match3.world(g, board)
         // non-adjacent
         test.fail(db.command.execute(_, demo.match3.swap(g, 0, 0, 0, 2, 2)))
         // adjacent but no match produced
@@ -21592,17 +21326,13 @@ demo.match3.deal(
     end
 
     test("deal replaces the board, clears anim, and undoes in one step")::
-        uuid.now(g)
         old_anim = demo.match3.anim(5, [])
-        db.transact(
-            _
-            [
-                [g, db.schema(), demo.match3()]
-                [g, demo.match3.size(), demo.match3.size(3, 3)]
-                [g, demo.match3.kind_count(), 6]
-                [g, demo.match3.data(), [0, 1, 2, 3, 4, 5, 0, 1, 2]]
-                [g, demo.match3.anim(), old_anim]
-            ]
+        demo.test.match3.world(
+            g
+            3
+            3
+            [0, 1, 2, 3, 4, 5, 0, 1, 2]
+            [[demo.match3.anim(), old_anim]]
         )
         demo.match3.deal_board(expected, demo.match3.size(3, 3), 6, 7)
         db.command.execute(tx, demo.match3.deal(g, 7))
@@ -21615,17 +21345,8 @@ demo.match3.deal(
     end
 
     test("re-dealing the same board is a no-op, not a retract/assert strand")::
-        uuid.now(g)
         demo.match3.deal_board(board, demo.match3.size(3, 3), 6, 7)
-        db.transact(
-            _
-            [
-                [g, db.schema(), demo.match3()]
-                [g, demo.match3.size(), demo.match3.size(3, 3)]
-                [g, demo.match3.kind_count(), 6]
-                [g, demo.match3.data(), board]
-            ]
-        )
+        demo.test.match3.world(g, board)
         // the same-value write suppresses the retract/assert pair: a pair
         // would net to absence and trip db.schema.attr_required
         db.command.execute(_, demo.match3.deal(g, 7))

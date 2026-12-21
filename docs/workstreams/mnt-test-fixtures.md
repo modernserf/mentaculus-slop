@@ -66,3 +66,5 @@ Triage also found that the existing fixture seams are underused in specific spot
 - ADR amendments/pointers as decided (ADR-0064/0118) — append-only, not rewrites of historical records.
 - Any deferred work minted as backlog items with index rows; `docs/workstreams/mnt-test-fixtures.md` is this charter (status recorded at merge).
 - Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
+
+Status: merged into main on 2026-12-21.

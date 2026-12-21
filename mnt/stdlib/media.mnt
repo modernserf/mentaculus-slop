@@ -159,16 +159,9 @@ bitmap(
         end
     end
 
+    // lint:allow splat-idiom
     test()::
-        uuid.now(bmp)
-        db.transact(
-            _
-            [
-                [bmp, bitmap.size(), bitmap.size(3, 2)]
-                [bmp, bitmap.encoding(), bitmap.encoding.mono1()]
-                [bmp, bitmap.data(), $A0_80]
-            ]
-        )
+        bitmap.fixture(bmp, 3, 2, bitmap.encoding.mono1(), $A0_80)
         uuid.now(morph)
         db.transact(
             _
@@ -190,15 +183,7 @@ bitmap(
         map.get(ok(zoom), img_props, ui.image.scale())
         test.eq(zoom, 4)
         // absent param: the declared default 1 (ui.view.param.of's walk)
-        uuid.now(bare)
-        db.transact(
-            _
-            [
-                [bare, ui.morph.view(), bitmap()]
-                [bare, ui.morph.value(), bmp]
-                [bare, ui.morph.size(), size(300.0, 200.0)]
-            ]
-        )
+        test.morph(bare, bmp, bitmap(), size(300.0, 200.0))
         apply([tree_default, bare], clause)
         ui.section(_, kids_default) = tree_default
         ui.image(default_props) = @list.first(kids_default)
@@ -208,19 +193,8 @@ bitmap(
 
     // lint:allow splat-idiom
     test("the bitmap inspector steps the declared zoom through param.set")::
-        uuid.now(bmp2)
-        uuid.now(m2)
-        db.transact(
-            _
-            [
-                [bmp2, bitmap.size(), bitmap.size(2, 2)]
-                [bmp2, bitmap.encoding(), bitmap.encoding.mono1()]
-                [bmp2, bitmap.data(), $A0_80]
-                [m2, ui.morph.view(), bitmap()]
-                [m2, ui.morph.value(), bmp2]
-                [m2, ui.morph.size(), size(200.0, 100.0)]
-            ]
-        )
+        bitmap.fixture(bmp2, 2, 2, bitmap.encoding.mono1(), $A0_80)
+        test.morph(m2, bmp2, bitmap(), size(200.0, 100.0))
         db.datom(ui.view.inspector(bitmap(), iclause))
         apply([sec0, m2], iclause)
         ui.section(sp0, _) = sec0
@@ -797,15 +771,7 @@ bitmap.encoding.theme2(
             end
             [bitmap.of(_probe1, bitmap.size(5, 1), bitmap.encoding.theme2(), $AA)]
         )
-        uuid.now(canvas)
-        db.transact(
-            _
-            [
-                [canvas, bitmap.size(), bitmap.size(5, 1)]
-                [canvas, bitmap.encoding(), bitmap.encoding.theme2()]
-                [canvas, bitmap.data(), $1B_00]
-            ]
-        )
+        bitmap.fixture(canvas, 5, 1, bitmap.encoding.theme2(), $1B_00)
         test.eq(@bitmap.get(canvas, 0, 0), 0)
         test.eq(@bitmap.get(canvas, 1, 0), 1)
         test.eq(@bitmap.get(canvas, 2, 0), 2)
@@ -935,15 +901,7 @@ bitmap.fill(
             )
             $40_00
         )
-        uuid.now(canvas)
-        db.transact(
-            _
-            [
-                [canvas, bitmap.size(), bitmap.size(3, 2)]
-                [canvas, bitmap.encoding(), bitmap.encoding.mono1()]
-                [canvas, bitmap.data(), ink]
-            ]
-        )
+        bitmap.fixture(canvas, 3, 2, bitmap.encoding.mono1(), ink)
         test.eq(@bitmap.get(canvas, 2, 1), 1)
         test.eq(
             @bitmap.fill(bitmap.size(2, 1), bitmap.encoding.rgba8(), [10, 20, 30, 40])
@@ -957,6 +915,43 @@ bitmap.fill(
             db.error.type_mismatch(exp2, got2):: test.eq(exp2, "0-255"), test.eq(got2, "int") end
             [bitmap.fill(_probe2, bitmap.size(2, 1), bitmap.encoding.rgba8(), [0, 0, 300, 255])]
         )
+    end
+)
+
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0075-bitmap-values.md (ADR-0075)
+bitmap.fixture(
+    db.id("eac2a156-cfa6-4879-acdc-24d97fc28293")
+    db.doc([
+        text.para([
+            "The bitmap fixture: "
+            text.code("bitmap.fixture(bmp, w, h, encoding, data)")
+            " mints a fresh bitmap entity carrying "
+            text.link(bitmap.size())
+            ", "
+            text.link(bitmap.encoding())
+            ", and "
+            text.link(bitmap.data())
+            "."
+        ])
+    ])
+    db.schema(predicate())
+
+    [bmp, w, h, encoding, data]::
+        uuid.now(bmp)
+        db.transact(
+            _
+            [
+                [bmp, bitmap.size(), bitmap.size(w, h)]
+                [bmp, bitmap.encoding(), encoding]
+                [bmp, bitmap.data(), data]
+            ]
+        )
+    end
+
+    test()::
+        bitmap.fixture(b, 3, 2, bitmap.encoding.mono1(), $A0_80)
+        test.eq(@bitmap.get(b, 0, 0), 1)
+        test.eq(@bitmap.get(b, 1, 0), 0)
     end
 )
 
@@ -985,15 +980,7 @@ bitmap.get(
     db.schema(predicate.builtin())
 
     test()::
-        uuid.now(b)
-        db.transact(
-            _
-            [
-                [b, bitmap.size(), bitmap.size(3, 2)]
-                [b, bitmap.encoding(), bitmap.encoding.mono1()]
-                [b, bitmap.data(), $A0_80]
-            ]
-        )
+        bitmap.fixture(b, 3, 2, bitmap.encoding.mono1(), $A0_80)
         test.eq(@bitmap.get(b, 0, 0), 1)
         test.eq(@bitmap.get(b, 1, 0), 0)
         test.eq(@bitmap.get(b, 2, 0), 1)
@@ -1001,15 +988,7 @@ bitmap.get(
         test.fail(bitmap.get(x, b, 3, 0))
         test.fail(bitmap.get(x, b, 0, 2))
         test.fail(bitmap.get(x, b, -1, 0))
-        uuid.now(bad)
-        db.transact(
-            _
-            [
-                [bad, bitmap.size(), bitmap.size(3, 2)]
-                [bad, bitmap.encoding(), bitmap.encoding.mono1()]
-                [bad, bitmap.data(), $A0]
-            ]
-        )
+        bitmap.fixture(bad, 3, 2, bitmap.encoding.mono1(), $A0)
         catch(
             db.error.type_mismatch(exp1, got1)::
                 test.eq(exp1, "bitmap.data of length 2")
@@ -1333,15 +1312,7 @@ bitmap.set(
     db.schema(predicate.builtin())
 
     test()::
-        uuid.now(b)
-        db.transact(
-            _
-            [
-                [b, bitmap.size(), bitmap.size(3, 2)]
-                [b, bitmap.encoding(), bitmap.encoding.mono1()]
-                [b, bitmap.data(), $A0_80]
-            ]
-        )
+        bitmap.fixture(b, 3, 2, bitmap.encoding.mono1(), $A0_80)
         test.eq(@bitmap.set(b, 1, 0, 1), $E0_80)
         test.eq(@bitmap.set(b, 0, 0, 0), $20_80)
         test.eq(@bitmap.set(b, 0, 0, 1), $A0_80)
@@ -1351,15 +1322,7 @@ bitmap.set(
             db.error.type_mismatch(exp1, got1):: test.eq(exp1, "0 or 1"), test.eq(got1, "int") end
             [bitmap.set(_probe1, b, 0, 0, 7)]
         )
-        uuid.now(px)
-        db.transact(
-            _
-            [
-                [px, bitmap.size(), bitmap.size(2, 1)]
-                [px, bitmap.encoding(), bitmap.encoding.rgba8()]
-                [px, bitmap.data(), $FF_00_00_FF_00_FF_00_FF]
-            ]
-        )
+        bitmap.fixture(px, 2, 1, bitmap.encoding.rgba8(), $FF_00_00_FF_00_FF_00_FF)
         test.eq(@bitmap.set(px, 0, 0, [0, 0, 255, 255]), $00_00_FF_FF_00_FF_00_FF)
         test.eq(@bitmap.get(px, 1, 0), [0, 255, 0, 255])
         catch(
@@ -1518,37 +1481,20 @@ color(
         }, [swatch])
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(_screen, board, 280.0, 140.0)
-        uuid.now(slot)
-        uuid.now(lit)
-        uuid.now(clear)
-        uuid.now(bad)
-        db.transact(
-            _
-            [
-                [slot, ui.morph.view(), color()]
-                [slot, ui.morph.position(), point(10.0, 10.0)]
-                [slot, ui.morph.size(), size(40.0, 24.0)]
-                [slot, ui.morph.parent(), board]
-                [slot, ui.morph.value(), color.tint()]
-                [lit, ui.morph.view(), color()]
-                [lit, ui.morph.position(), point(60.0, 10.0)]
-                [lit, ui.morph.size(), size(40.0, 24.0)]
-                [lit, ui.morph.parent(), board]
-                [lit, ui.morph.value(), color.rgba(20, 40, 60, 1.0)]
-                [clear, ui.morph.view(), color()]
-                [clear, ui.morph.position(), point(110.0, 10.0)]
-                [clear, ui.morph.size(), size(40.0, 24.0)]
-                [clear, ui.morph.parent(), board]
-                [clear, ui.morph.value(), color.transparent()]
-                [bad, ui.morph.view(), color()]
-                [bad, ui.morph.position(), point(160.0, 10.0)]
-                [bad, ui.morph.size(), size(40.0, 24.0)]
-                [bad, ui.morph.parent(), board]
-                [bad, ui.morph.value(), 7]
-            ]
+        test.morph(bad, 7, color(), point(160.0, 10.0), size(40.0, 24.0), board)
+        test.morph(clear, color.transparent(), color(), point(110.0, 10.0), size(40.0, 24.0), board)
+        test.morph(
+            lit
+            color.rgba(20, 40, 60, 1.0)
+            color()
+            point(60.0, 10.0)
+            size(40.0, 24.0)
+            board
         )
+        test.morph(slot, color.tint(), color(), point(10.0, 10.0), size(40.0, 24.0), board)
         db.datom(ui.view.render(color(), rclause))
         // the theme slot: the value is the fill, the border the foreground --
         // the swatch is one inline-styled rect over the whole frame
@@ -1903,20 +1849,10 @@ color.editor(
         cmd = color.editor.set(morph, value)
     end
 
+    // lint:allow splat-idiom
     test()::
-        uuid.now(m)
-        uuid.now(bad)
-        db.transact(
-            _
-            [
-                [m, ui.morph.value(), color.rgba(10, 20, 30, 0.5)]
-                [m, ui.morph.view(), color.editor()]
-                [m, ui.morph.size(), size(200.0, 154.0)]
-                [bad, ui.morph.value(), 7]
-                [bad, ui.morph.view(), color.editor()]
-                [bad, ui.morph.size(), size(200.0, 154.0)]
-            ]
-        )
+        test.morph(bad, 7, color.editor(), size(200.0, 154.0))
+        test.morph(m, color.rgba(10, 20, 30, 0.5), color.editor(), size(200.0, 154.0))
         db.datom(ui.view.render(color.editor(), rclause))
         apply([tree, m], rclause)
         ui.section(props, kids) = tree
@@ -2925,32 +2861,19 @@ color.theme(
         cmd = color.theme.set(theme, attr, value)
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(screen, board, 280.0, 140.0)
-        uuid.now(theme)
-        uuid.now(m)
-        uuid.now(bad)
-        db.transact(
-            _
-            [
-                [theme, db.schema(), color.theme()]
-                [theme, db.ident(), "solarized light"]
-                [theme, color.background(), color.rgba(253, 246, 227, 1.0)]
-                [theme, color.tint(), color.rgba(181, 137, 0, 1.0)]
-                [theme, color.tone(), color.rgba(88, 110, 117, 1.0)]
-                [theme, color.foreground(), color.rgba(7, 54, 66, 1.0)]
-                [m, ui.morph.view(), color.theme()]
-                [m, ui.morph.position(), point(10.0, 10.0)]
-                [m, ui.morph.size(), size(148.0, 58.0)]
-                [m, ui.morph.parent(), board]
-                [m, ui.morph.value(), theme]
-                [bad, ui.morph.view(), color.theme()]
-                [bad, ui.morph.position(), point(10.0, 80.0)]
-                [bad, ui.morph.size(), size(148.0, 58.0)]
-                [bad, ui.morph.parent(), board]
-                [bad, ui.morph.value(), 7]
-            ]
+        color.theme.fixture(
+            theme
+            "solarized light"
+            color.rgba(253, 246, 227, 1.0)
+            color.rgba(181, 137, 0, 1.0)
+            color.rgba(88, 110, 117, 1.0)
+            color.rgba(7, 54, 66, 1.0)
         )
+        test.morph(bad, 7, color.theme(), point(10.0, 80.0), size(148.0, 58.0), board)
+        test.morph(m, theme, color.theme(), point(10.0, 10.0), size(148.0, 58.0), board)
         db.datom(ui.view.render(color.theme(), rclause))
         apply([tree, m], rclause)
         ui.section(props, kids) = tree
@@ -3088,6 +3011,76 @@ color.theme.default(
     end
 )
 
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0167-the-theme-view-render.md (ADR-0167)
+color.theme.fixture(
+    db.id("b0253d98-3b18-46ea-8d75-8f122b6f534d")
+    db.doc([
+        text.para([
+            "The color theme fixture: "
+            text.code("color.theme.fixture(theme, label, background, tint, tone, foreground)")
+            " mints a fresh stamped "
+            text.link(color.theme())
+            " member with its label ("
+            text.link(db.ident())
+            " name) and four slot colors; "
+            text.code("color.theme.fixture(theme, background, tint, tone, foreground)")
+            " mints an unnamed slots-only theme."
+        ])
+    ])
+    db.schema(predicate())
+
+    [theme, label, background, tint, tone, foreground]::
+        uuid.now(theme)
+        db.transact(
+            _
+            [
+                [theme, db.schema(), color.theme()]
+                [theme, db.ident(), label]
+                [theme, color.background(), background]
+                [theme, color.tint(), tint]
+                [theme, color.tone(), tone]
+                [theme, color.foreground(), foreground]
+            ]
+        )
+    end
+
+    [theme, background, tint, tone, foreground]::
+        uuid.now(theme)
+        db.transact(
+            _
+            [
+                [theme, db.schema(), color.theme()]
+                [theme, color.background(), background]
+                [theme, color.tint(), tint]
+                [theme, color.tone(), tone]
+                [theme, color.foreground(), foreground]
+            ]
+        )
+    end
+
+    test()::
+        color.theme.fixture(
+            theme
+            "solarized light"
+            color.rgba(1, 2, 3, 1.0)
+            color.rgba(4, 5, 6, 1.0)
+            color.rgba(7, 8, 9, 1.0)
+            color.rgba(10, 11, 12, 1.0)
+        )
+        test.ok(db.datom(color.background(theme, color.rgba(1, 2, 3, 1.0))))
+        test.ok(db.datom(color.foreground(theme, color.rgba(10, 11, 12, 1.0))))
+        test.ok(db.datom(db.ident(theme, "solarized light")))
+        color.theme.fixture(
+            unnamed
+            color.rgba(1, 2, 3, 1.0)
+            color.rgba(4, 5, 6, 1.0)
+            color.rgba(7, 8, 9, 1.0)
+            color.rgba(10, 11, 12, 1.0)
+        )
+        test.fail(db.datom(db.ident(unnamed, _)))
+    end
+)
+
 // Refs: adr/0168-the-theme-view-interaction.md (ADR-0168)
 color.theme.set(
     db.id("2dbff2de-87c0-46b1-b2f5-e8c10b4b2361")
@@ -3137,22 +3130,19 @@ color.theme.set(
     end
 
     test()::
-        uuid.now(t)
-        uuid.now(t2)
-        db.transact(
-            _
-            [
-                [t, db.schema(), color.theme()]
-                [t, color.background(), color.rgba(255, 255, 255, 1.0)]
-                [t, color.tint(), color.rgba(255, 204, 102, 1.0)]
-                [t, color.tone(), color.rgba(102, 102, 153, 1.0)]
-                [t, color.foreground(), color.rgba(0, 0, 0, 1.0)]
-                [t2, db.schema(), color.theme()]
-                [t2, color.background(), color.rgba(255, 255, 255, 1.0)]
-                [t2, color.tint(), color.rgba(255, 204, 102, 1.0)]
-                [t2, color.tone(), color.rgba(102, 102, 153, 1.0)]
-                [t2, color.foreground(), color.rgba(0, 0, 0, 1.0)]
-            ]
+        color.theme.fixture(
+            t
+            color.rgba(255, 255, 255, 1.0)
+            color.rgba(255, 204, 102, 1.0)
+            color.rgba(102, 102, 153, 1.0)
+            color.rgba(0, 0, 0, 1.0)
+        )
+        color.theme.fixture(
+            t2
+            color.rgba(255, 255, 255, 1.0)
+            color.rgba(255, 204, 102, 1.0)
+            color.rgba(102, 102, 153, 1.0)
+            color.rgba(0, 0, 0, 1.0)
         )
         db.command.execute(_, color.theme.set(t, color.tint(), color.rgba(9, 9, 9, 1.0)))
         test.ok(db.datom(color.tint(t, color.rgba(9, 9, 9, 1.0))))
@@ -3198,15 +3188,12 @@ color.theme.slots(
     end
 
     test()::
-        uuid.now(t)
-        db.transact(
-            _
-            [
-                [t, color.background(), color.rgba(1, 2, 3, 1.0)]
-                [t, color.tint(), color.rgba(4, 5, 6, 1.0)]
-                [t, color.tone(), color.rgba(7, 8, 9, 1.0)]
-                [t, color.foreground(), color.rgba(10, 11, 12, 1.0)]
-            ]
+        color.theme.fixture(
+            t
+            color.rgba(1, 2, 3, 1.0)
+            color.rgba(4, 5, 6, 1.0)
+            color.rgba(7, 8, 9, 1.0)
+            color.rgba(10, 11, 12, 1.0)
         )
         @color.theme.slots(t) = [
             [color.background(), color.rgba(1, 2, 3, 1.0), "bg", 4.0, 22.0, color.foreground()]
@@ -3740,19 +3727,8 @@ pattern(
 
     // lint:allow splat-idiom
     test("the pattern inspector steps the declared zoom through param.set")::
-        uuid.now(p2)
-        uuid.now(m4)
-        db.transact(
-            _
-            [
-                [p2, db.schema(), pattern()]
-                [p2, pattern.size(), bitmap.size(2, 2)]
-                [p2, pattern.data(), $80_00]
-                [m4, ui.morph.view(), pattern()]
-                [m4, ui.morph.size(), size(16.0, 28.0)]
-                [m4, ui.morph.value(), p2]
-            ]
-        )
+        pattern.fixture(p2, 2, $80_00)
+        test.morph(m4, p2, pattern(), size(16.0, 28.0))
         db.datom(ui.view.inspector(pattern(), iclause))
         apply([sec0, m4], iclause)
         ui.section(sp0, _) = sec0
@@ -3822,6 +3798,41 @@ pattern.fill(
     end
 )
 
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0216-the-pattern-view.md (ADR-0216)
+pattern.fixture(
+    db.id("3e98b8f9-5b86-4d9d-96b0-802caf05b382")
+    db.doc([
+        text.para([
+            "The pattern fixture: "
+            text.code("pattern.fixture(p, n, data)")
+            " mints a fresh stamped "
+            text.link(pattern())
+            " member with a square "
+            text.code("n×n")
+            " size and the supplied packed data."
+        ])
+    ])
+    db.schema(predicate())
+
+    [p, n, data]::
+        uuid.now(p)
+        db.transact(
+            _
+            [
+                [p, db.schema(), pattern()]
+                [p, pattern.size(), bitmap.size(n, n)]
+                [p, pattern.data(), data]
+            ]
+        )
+    end
+
+    test()::
+        pattern.fixture(p, 2, $80_00)
+        test.ok(db.datom(db.schema(p, pattern())))
+        test.eq(@pattern.get(p, 0, 0), 1)
+    end
+)
+
 // Refs: adr/0216-the-pattern-view.md (ADR-0216); adr/0075-bitmap-values.md (ADR-0075)
 pattern.get(
     db.doc([
@@ -3840,15 +3851,7 @@ pattern.get(
     db.schema(predicate.builtin())
 
     test()::
-        uuid.now(p)
-        db.transact(
-            _
-            [
-                [p, db.schema(), pattern()]
-                [p, pattern.size(), bitmap.size(3, 3)]
-                [p, pattern.data(), $A0_40_20]
-            ]
-        )
+        pattern.fixture(p, 3, $A0_40_20)
         test.eq(1, @pattern.get(p, 0, 0))
         test.eq(0, @pattern.get(p, 1, 0))
         test.eq(1, @pattern.get(p, 2, 0))
@@ -3857,15 +3860,7 @@ pattern.get(
         test.fail(pattern.get(x, p, 3, 0))
         test.fail(pattern.get(x, p, 0, 3))
         test.fail(pattern.get(x, p, -1, 0))
-        uuid.now(bad)
-        db.transact(
-            _
-            [
-                [bad, db.schema(), pattern()]
-                [bad, pattern.size(), bitmap.size(3, 3)]
-                [bad, pattern.data(), $A0_40]
-            ]
-        )
+        pattern.fixture(bad, 3, $A0_40)
         catch(
             db.error.type_mismatch(exp1, got1)::
                 test.eq(exp1, "pattern.data of length 3")
@@ -3959,15 +3954,7 @@ pattern.set(
     db.schema(predicate.builtin())
 
     test()::
-        uuid.now(p)
-        db.transact(
-            _
-            [
-                [p, db.schema(), pattern()]
-                [p, pattern.size(), bitmap.size(3, 3)]
-                [p, pattern.data(), $A0_40_20]
-            ]
-        )
+        pattern.fixture(p, 3, $A0_40_20)
         test.eq(@pattern.set(p, 1, 0, 1), $E0_40_20)
         test.eq(@pattern.set(p, 0, 0, 0), $20_40_20)
         test.eq(@pattern.set(p, 0, 0, 1), $A0_40_20)
@@ -4276,25 +4263,8 @@ song(
     end
 
     test()::
-        uuid.now(sng)
-        uuid.now(snd)
-        db.transact(
-            _
-            [
-                // snd is a sound()-typed value (song.event's first slot): a
-                // full member, the five required sound attrs riding
-                [snd, db.schema(), sound()]
-                [snd, sound.frames(), 100]
-                [snd, sound.channels(), 1]
-                [snd, sound.sample_rate(), 8000]
-                [snd, sound.encoding(), sound.encoding.pcm8u()]
-                [snd, sound.data(), $00]
-                [sng, db.schema(), song()]
-                [sng, song.rate(), 1000]
-                [sng, song.frames(), 100]
-                [sng, song.events(), [song.event(snd, 10, 1.0)]]
-            ]
-        )
+        sound.fixture(snd, 100, 1, 8000, sound.encoding.pcm8u(), $00)
+        song.fixture(sng, 1000, 100, [song.event(snd, 10, 1.0)])
         test.ok(db.datom(sng, db.schema(), song()))
         test.ok(db.datom(sng, song.events(), [song.event(snd, 10, 1.0)]))
     end
@@ -4455,18 +4425,7 @@ song.event(
     db.shape([sound(), int(), float()])
 
     test()::
-        uuid.now(snd)
-        db.transact(
-            _
-            [
-                [snd, db.schema(), sound()]
-                [snd, sound.frames(), 4]
-                [snd, sound.channels(), 1]
-                [snd, sound.sample_rate(), 8000]
-                [snd, sound.encoding(), sound.encoding.pcm8u()]
-                [snd, sound.data(), $80_80_80_80]
-            ]
-        )
+        sound.fixture(snd, 4, 1, 8000, sound.encoding.pcm8u(), $80_80_80_80)
         // the box conforms to the ident's own type expression by the shape
         test.ok(type.check(song.event(), song.event(snd, 10, 1.0)))
         test.fail(type.check(song.event(), song.event(snd, 10.5, 1.0)))
@@ -4487,6 +4446,41 @@ song.events(
     db.schema(db.attr())
     db.attr.type(list.of(song.event()))
     db.constraint(db.constraint.one())
+)
+
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0184-the-song-value.md (ADR-0184)
+song.fixture(
+    db.id("a9d31ecb-ed93-4473-a8db-9e9f47297da2")
+    db.doc([
+        text.para([
+            "The song fixture: "
+            text.code("song.fixture(sng, rate, frames, events)")
+            " mints a fresh stamped "
+            text.link(song())
+            " member with its rate, length, and cue list."
+        ])
+    ])
+    db.schema(predicate())
+
+    [sng, rate, frames, events]::
+        uuid.now(sng)
+        db.transact(
+            _
+            [
+                [sng, db.schema(), song()]
+                [sng, song.rate(), rate]
+                [sng, song.frames(), frames]
+                [sng, song.events(), events]
+            ]
+        )
+    end
+
+    test()::
+        sound.fixture(snd, 100, 1, 8000, sound.encoding.pcm8u(), $00)
+        song.fixture(sng, 1000, 100, [song.event(snd, 10, 1.0)])
+        test.ok(db.datom(db.schema(sng, song())))
+        test.ok(db.datom(song.events(sng, [song.event(snd, 10, 1.0)])))
+    end
 )
 
 // Refs: adr/0184-the-song-value.md (ADR-0184); stdlib.md § Songs
@@ -4752,30 +4746,9 @@ song.plan(
     end
 
     test()::
-        uuid.now(sng)
-        uuid.now(snd)
-        uuid.now(snd2)
-        db.transact(
-            _
-            [
-                [snd, db.schema(), sound()]
-                [snd, sound.frames(), 8]
-                [snd, sound.channels(), 1]
-                [snd, sound.sample_rate(), 8000]
-                [snd, sound.encoding(), sound.encoding.pcm8u()]
-                [snd, sound.data(), $80_80_80_80_80_80_80_80]
-                [snd2, db.schema(), sound()]
-                [snd2, sound.frames(), 4]
-                [snd2, sound.channels(), 1]
-                [snd2, sound.sample_rate(), 8000]
-                [snd2, sound.encoding(), sound.encoding.pcm8u()]
-                [snd2, sound.data(), $80_80_80_80]
-                [sng, db.schema(), song()]
-                [sng, song.rate(), 1000]
-                [sng, song.frames(), 100]
-                [sng, song.events(), [song.event(snd, 10, 1.0), song.event(snd2, 50, 0.5)]]
-            ]
-        )
+        sound.fixture(snd, 8, 1, 8000, sound.encoding.pcm8u(), $80_80_80_80_80_80_80_80)
+        sound.fixture(snd2, 4, 1, 8000, sound.encoding.pcm8u(), $80_80_80_80)
+        song.fixture(sng, 1000, 100, [song.event(snd, 10, 1.0), song.event(snd2, 50, 0.5)])
         // a window inside the song: both cues, absolute times from epoch 0
         test.eq(
             [song.plan.play(snd, 10, 1.0), song.plan.play(snd2, 50, 0.5)]
@@ -4968,29 +4941,9 @@ song.play(
 
     test()::
         test.screen(s, _b, 280.0, 140.0)
-        uuid.now(sng)
-        uuid.now(sng2)
-        uuid.now(snd)
-        db.transact(
-            _
-            [
-                // snd is a sound()-typed value (song.event's first slot)
-                [snd, db.schema(), sound()]
-                [snd, sound.frames(), 100]
-                [snd, sound.channels(), 1]
-                [snd, sound.sample_rate(), 8000]
-                [snd, sound.encoding(), sound.encoding.pcm8u()]
-                [snd, sound.data(), $00]
-                [sng, db.schema(), song()]
-                [sng, song.rate(), 1000]
-                [sng, song.frames(), 100]
-                [sng, song.events(), [song.event(snd, 10, 1.0)]]
-                [sng2, db.schema(), song()]
-                [sng2, song.rate(), 1000]
-                [sng2, song.frames(), 100]
-                [sng2, song.events(), [song.event(snd, 20, 1.0)]]
-            ]
-        )
+        sound.fixture(snd, 100, 1, 8000, sound.encoding.pcm8u(), $00)
+        song.fixture(sng, 1000, 100, [song.event(snd, 10, 1.0)])
+        song.fixture(sng2, 1000, 100, [song.event(snd, 20, 1.0)])
         // a fresh transport: set the song, assert playing, bump the run
         db.datom(db.command.batch(song.play(), clause))
         apply([pb, s, sng], clause)
@@ -5577,27 +5530,10 @@ sound(
         end
     end
 
+    // lint:allow splat-idiom
     test()::
-        uuid.now(snd)
-        db.transact(
-            _
-            [
-                [snd, sound.frames(), 8]
-                [snd, sound.channels(), 1]
-                [snd, sound.sample_rate(), 8000]
-                [snd, sound.encoding(), sound.encoding.pcm8u()]
-                [snd, sound.data(), $80_A0_C0_E0_40_20_00_80]
-            ]
-        )
-        uuid.now(morph)
-        db.transact(
-            _
-            [
-                [morph, ui.morph.view(), sound()]
-                [morph, ui.morph.value(), snd]
-                [morph, ui.morph.size(), size(240.0, 120.0)]
-            ]
-        )
+        sound.fixture(snd, 8, 1, 8000, sound.encoding.pcm8u(), $80_A0_C0_E0_40_20_00_80)
+        test.morph(morph, snd, sound(), size(240.0, 120.0))
         db.datom(ui.view.render(sound(), clause))
         apply([tree, morph], clause)
         ui.section(_, kids) = tree
@@ -5624,39 +5560,13 @@ sound(
         test.eq(label, ui.button.label.style.pressed())
         // a too-small frame degrades: the render clause fails (the
         // containment draws the empty card)
-        uuid.now(tiny)
-        db.transact(
-            _
-            [
-                [tiny, ui.morph.view(), sound()]
-                [tiny, ui.morph.value(), snd]
-                [tiny, ui.morph.size(), size(10.0, 10.0)]
-            ]
-        )
+        test.morph(tiny, snd, sound(), size(10.0, 10.0))
         test.fail(apply([_tiny_tree, tiny], clause))
     end
 
     test("the transport strip's press plays the morph's value")::
-        uuid.now(snd)
-        db.transact(
-            _
-            [
-                [snd, sound.frames(), 4]
-                [snd, sound.channels(), 1]
-                [snd, sound.sample_rate(), 8000]
-                [snd, sound.encoding(), sound.encoding.pcm8u()]
-                [snd, sound.data(), $80_80_80_80]
-            ]
-        )
-        uuid.now(morph)
-        db.transact(
-            _
-            [
-                [morph, ui.morph.view(), sound()]
-                [morph, ui.morph.value(), snd]
-                [morph, ui.morph.size(), size(240.0, 120.0)]
-            ]
-        )
+        sound.fixture(snd, 4, 1, 8000, sound.encoding.pcm8u(), $80_80_80_80)
+        test.morph(morph, snd, sound(), size(240.0, 120.0))
         uuid.now(trail)
         provide(
             evt:: db.transact(_, [[trail, ui.morph.value(), evt]]) end
@@ -5665,27 +5575,10 @@ sound(
         test.ok(db.datom(trail, ui.morph.value(), sound.play(snd)))
     end
 
+    // lint:allow splat-idiom
     test("a non-press on the transport strip plays nothing")::
-        uuid.now(snd)
-        db.transact(
-            _
-            [
-                [snd, sound.frames(), 4]
-                [snd, sound.channels(), 1]
-                [snd, sound.sample_rate(), 8000]
-                [snd, sound.encoding(), sound.encoding.pcm8u()]
-                [snd, sound.data(), $80_80_80_80]
-            ]
-        )
-        uuid.now(morph)
-        db.transact(
-            _
-            [
-                [morph, ui.morph.view(), sound()]
-                [morph, ui.morph.value(), snd]
-                [morph, ui.morph.size(), size(240.0, 120.0)]
-            ]
-        )
+        sound.fixture(snd, 4, 1, 8000, sound.encoding.pcm8u(), $80_80_80_80)
+        test.morph(morph, snd, sound(), size(240.0, 120.0))
         uuid.now(trail)
         provide(
             evt:: db.transact(_, [[trail, ui.morph.value(), evt]]) end
@@ -5840,30 +5733,10 @@ sound.envelope(
     db.schema(predicate.builtin())
 
     test()::
-        uuid.now(snd)
-        db.transact(
-            _
-            [
-                [snd, sound.frames(), 4]
-                [snd, sound.channels(), 1]
-                [snd, sound.sample_rate(), 8000]
-                [snd, sound.encoding(), sound.encoding.pcm8u()]
-                [snd, sound.data(), $80_00_FF_40]
-            ]
-        )
+        sound.fixture(snd, 4, 1, 8000, sound.encoding.pcm8u(), $80_00_FF_40)
         test.eq(@sound.envelope(2, snd), [[-1.0, 0.0], [-0.5, 0.9921875]])
         // little-endian pairs read as signed: -32768, 32767
-        uuid.now(stereo)
-        db.transact(
-            _
-            [
-                [stereo, sound.frames(), 1]
-                [stereo, sound.channels(), 2]
-                [stereo, sound.sample_rate(), 8000]
-                [stereo, sound.encoding(), sound.encoding.pcm16le()]
-                [stereo, sound.data(), $00_80_FF_7F]
-            ]
-        )
+        sound.fixture(stereo, 1, 2, 8000, sound.encoding.pcm16le(), $00_80_FF_7F)
         test.eq(@sound.envelope(1, stereo), [[-1.0, 0.999969482421875]])
         // more columns than frames: an empty range reads the baseline, and
         // a one-frame range reads that frame alone
@@ -5880,6 +5753,42 @@ sound.envelope(
         )
         // absent attrs fail: an encoding case is not a sound
         test.fail(sound.envelope(_probe2, 1, sound.encoding.pcm8u()))
+    end
+)
+
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0173-sound-values.md (ADR-0173)
+sound.fixture(
+    db.id("4fc70054-25fd-43fb-b293-9f10c0462355")
+    db.doc([
+        text.para([
+            "The sound fixture: "
+            text.code("sound.fixture(snd, frames, channels, rate, encoding, data)")
+            " mints a fresh stamped "
+            text.link(sound())
+            " member carrying all five required attrs."
+        ])
+    ])
+    db.schema(predicate())
+
+    [snd, frames, channels, rate, encoding, data]::
+        uuid.now(snd)
+        db.transact(
+            _
+            [
+                [snd, db.schema(), sound()]
+                [snd, sound.frames(), frames]
+                [snd, sound.channels(), channels]
+                [snd, sound.sample_rate(), rate]
+                [snd, sound.encoding(), encoding]
+                [snd, sound.data(), data]
+            ]
+        )
+    end
+
+    test()::
+        sound.fixture(snd, 8, 1, 8000, sound.encoding.pcm8u(), $80_80_80_80_80_80_80_80)
+        test.ok(db.datom(db.schema(snd, sound())))
+        test.ok(db.datom(sound.frames(snd, 8)))
     end
 )
 

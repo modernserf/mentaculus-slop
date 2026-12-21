@@ -690,20 +690,9 @@ db.command.execute(
 
     // lint:allow splat-idiom
     test()::
-        uuid.now(screen)
-        uuid.now(board)
+        test.screen.at(screen, _board, 280.0, 140.0, point(12.0, 34.0))
         uuid.now(target)
-        // the boards are ui.board()-typed values: the membership stamps ride
-        // with the fixture (ADR-0295's enforcement reads them)
-        db.transact(
-            _
-            [
-                [board, db.schema(), ui.board()]
-                [target, db.schema(), ui.board()]
-                [screen, ui.screen.board(), board]
-                [screen, ui.screen.origin(), point(12.0, 34.0)]
-            ]
-        )
+        db.transact(_, [[target, db.schema(), ui.board()]])
         db.command.execute(tx, ui.screen.navigate(screen, target, {}))
         test.ok(db.datom(ui.screen.board(screen, target)))
         test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
@@ -1885,16 +1874,7 @@ db.doc.view(
 
     // lint:allow splat-idiom
     test("the doc browser's inspector picks per-slot styles through param.set")::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), db.doc.view()]
-                [m, ui.morph.position(), point(10.0, 10.0)]
-                [m, ui.morph.size(), size(200.0, 100.0)]
-                [m, ui.morph.value(), "not an entity"]
-            ]
-        )
+        test.morph(m, "not an entity", db.doc.view(), size(200.0, 100.0))
         db.datom(ui.view.inspector(db.doc.view(), iclause))
         apply([sec0, m], iclause)
         ui.section(sp0, _) = sec0
@@ -2243,6 +2223,7 @@ db.entity(
         )
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(_screen, board, 280.0, 140.0)
         uuid.now(morph)
@@ -2343,16 +2324,13 @@ db.entity(
         // invokes (the toggle-demo reading: a query box tables the query's
         // definition) -- string.concat's datoms in attr-uuid order: db.doc,
         // its test attr, the builtin marker, the ident registration
-        uuid.now(m3)
-        db.transact(
-            _
-            [
-                [m3, ui.morph.view(), db.entity()]
-                [m3, ui.morph.position(), point(10.0, 150.0)]
-                [m3, ui.morph.size(), size(240.0, 64.0)]
-                [m3, ui.morph.parent(), board]
-                [m3, ui.morph.value(), string.concat("a", "b")]
-            ]
+        test.morph(
+            m3
+            string.concat("a", "b")
+            db.entity()
+            point(10.0, 150.0)
+            size(240.0, 64.0)
+            board
         )
         apply([tree3, m3], rclause)
         ui.section(_, kids3) = tree3
@@ -2372,17 +2350,7 @@ db.entity(
         r3 = ui.section(_, [da3, _])
         da3 = ui.text(_, "db.ident()")
         // a value with no head entity is out of contract -- the empty card
-        uuid.now(m4)
-        db.transact(
-            _
-            [
-                [m4, ui.morph.view(), db.entity()]
-                [m4, ui.morph.position(), point(10.0, 220.0)]
-                [m4, ui.morph.size(), size(240.0, 64.0)]
-                [m4, ui.morph.parent(), board]
-                [m4, ui.morph.value(), "just a string"]
-            ]
-        )
+        test.morph(m4, "just a string", db.entity(), point(10.0, 220.0), size(240.0, 64.0), board)
         apply([tree4, m4], rclause)
         ui.section(_, kids4) = tree4
         kids4 = [bg4]
@@ -2817,19 +2785,11 @@ db.entity.editor.add(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(e)
-        db.transact(
-            _
-            [[subject, ui.morph.value(), "alpha"], [subject, ui.morph.view(), db.entity()]]
-        )
-        db.transact(
-            _
-            [
-                [e, ui.morph.value(), subject]
-                [e, ui.morph.view(), db.entity.editor()]
-                [e, ui.morph.size(), size(320.0, 84.0)]
-            ]
+        db.entity.editor.fixture(
+            _subject
+            e
+            [[ui.morph.value(), "alpha"], [ui.morph.view(), db.entity()]]
+            84.0
         )
         db.command.execute(_, db.entity.editor.add(e))
         db.entity.editor.rows.of(rows, e)
@@ -2998,7 +2958,15 @@ db.entity.editor.fixture(
             text.code("value()")
             ") and the editor morph over it at "
             text.code("size(320.0, 164.0)")
-            " -- the state the submit behaviors re-stage per described test (ADR-0118: the runner's rollback makes the shared fixture free)."
+            " -- the state the submit behaviors re-stage per described test (ADR-0118: the runner's rollback makes the shared fixture free). The parameterized arities "
+            text.code("db.entity.editor.fixture(subject, editor, subject_attrs, editor_h)")
+            " and "
+            text.code(
+                "db.entity.editor.fixture(subject, editor, subject_attrs, editor_h, editor_extras)"
+            )
+            " mint a caller-shaped subject from "
+            text.code("[attr, value]")
+            " pairs and set the editor height (and optional extra attrs) beside it."
         ])
     ])
     db.schema(predicate())
@@ -3032,6 +3000,42 @@ db.entity.editor.fixture(
                 [editor, ui.morph.size(), size(320.0, 164.0)]
             ]
         )
+    end
+
+    // lint:allow splat-idiom
+    [subject, editor, subject_attrs, editor_h]::
+        uuid.now(subject)
+        uuid.now(editor)
+        subject_datoms = [[subject, a, v] for list.member([a, v], subject_attrs)]
+        list.append(
+            datoms
+            subject_datoms
+            [
+                [editor, ui.morph.value(), subject]
+                [editor, ui.morph.view(), db.entity.editor()]
+                [editor, ui.morph.size(), size(320.0, editor_h)]
+            ]
+        )
+        db.transact(_, datoms)
+    end
+
+    // lint:allow splat-idiom
+    [subject, editor, subject_attrs, editor_h, editor_extras]::
+        uuid.now(subject)
+        uuid.now(editor)
+        subject_datoms = [[subject, a, v] for list.member([a, v], subject_attrs)]
+        editor_datoms = [[editor, a, v] for list.member([a, v], editor_extras)]
+        list.append(
+            datoms
+            subject_datoms
+            [
+                [editor, ui.morph.value(), subject]
+                [editor, ui.morph.view(), db.entity.editor()]
+                [editor, ui.morph.size(), size(320.0, editor_h)]
+            ]
+        )
+        list.append(all_datoms, datoms, editor_datoms)
+        db.transact(_, all_datoms)
     end
 )
 
@@ -3344,20 +3348,14 @@ db.entity.editor.reset(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(e)
-        db.transact(
-            _
-            [[subject, ui.morph.value(), "alpha"], [subject, ui.morph.view(), db.entity()]]
-        )
-        db.transact(
-            _
+        db.entity.editor.fixture(
+            subject
+            e
+            [[ui.morph.value(), "alpha"], [ui.morph.view(), db.entity()]]
+            124.0
             [
-                [e, ui.morph.value(), subject]
-                [e, ui.morph.view(), db.entity.editor()]
-                [e, ui.morph.size(), size(320.0, 124.0)]
-                [e, db.entity.editor.rows(), [["", 0, 0], ["", 0, 0], ["", 0, 0]]]
-                [e, db.entity.editor.focus(), 2]
+                [db.entity.editor.rows(), [["", 0, 0], ["", 0, 0], ["", 0, 0]]]
+                [db.entity.editor.focus(), 2]
             ]
         )
         db.command.execute(_, db.entity.editor.reset(e))
@@ -3434,17 +3432,12 @@ db.entity.editor.rows.of(
     end
 
     test()::
-        uuid.now(subject)
-        uuid.now(e)
-        db.transact(
-            _
-            [
-                [subject, db.ident(), "subject"]
-                [subject, ui.morph.value(), "alpha"]
-                [subject, ui.morph.view(), db.entity()]
-            ]
+        db.entity.editor.fixture(
+            _subject
+            e
+            [[db.ident(), "subject"], [ui.morph.value(), "alpha"], [ui.morph.view(), db.entity()]]
+            164.0
         )
-        db.transact(_, [[e, ui.morph.value(), subject], [e, ui.morph.view(), db.entity.editor()]])
         // absent rows: the derivation -- one triple per datom, EAVT order,
         // each buffer the attr(value) source form; count the value row's
         // occurrences through the spelled read on the parsed spec
@@ -5571,16 +5564,7 @@ db.query(
 
     // lint:allow splat-idiom
     test("the query inspector steps the limit and clears it to unbounded")::
-        uuid.now(m)
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), db.query()]
-                [m, ui.morph.position(), point(10.0, 10.0)]
-                [m, ui.morph.size(), size(96.0, 48.0)]
-                [m, ui.morph.value(), example.query()]
-            ]
-        )
+        test.morph(m, example.query(), db.query(), size(96.0, 48.0))
         db.datom(ui.view.inspector(db.query(), iclause))
         apply([sec0, m], iclause)
         ui.section(sp0, _) = sec0
@@ -6863,22 +6847,12 @@ db.tx.history.view(
     // lint:allow splat-idiom
     test("the history view renders newest-first and undoes on row click")::
         test.screen(_screen, board, 240.0, 160.0)
-        uuid.now(m)
         uuid.now(e)
         uuid.now(a)
         uuid.now(b)
         db.transact(tx1, [[e, a, 1]])
         db.transact(_tx2, [[e, b, 2]])
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), db.tx.history.view()]
-                [m, ui.morph.value(), db.tx.history()]
-                [m, ui.morph.position(), point(10.0, 10.0)]
-                [m, ui.morph.size(), size(200.0, 60.0)]
-                [m, ui.morph.parent(), board]
-            ]
-        )
+        db.tx.history.view.fixture(m, board, point(10.0, 10.0), size(200.0, 60.0))
         db.datom(ui.view.render(db.tx.history.view(), rclause))
         apply([tree, m], rclause)
         ui.section(props, kids) = tree
@@ -6912,20 +6886,10 @@ db.tx.history.view(
     // lint:allow splat-idiom
     test("history rows carry anchor tags and pressed chrome")::
         test.screen(_screen, board, 240.0, 160.0)
-        uuid.now(m)
         uuid.now(e)
         uuid.now(a)
         db.transact(_tx, [[e, a, 1]])
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), db.tx.history.view()]
-                [m, ui.morph.value(), db.tx.history()]
-                [m, ui.morph.position(), point(0.0, 0.0)]
-                [m, ui.morph.size(), size(200.0, 28.0)]
-                [m, ui.morph.parent(), board]
-            ]
-        )
+        db.tx.history.view.fixture(m, board, point(0.0, 0.0), size(200.0, 28.0))
         db.datom(ui.view.render(db.tx.history.view(), rclause))
         apply([tree, m], rclause)
         ui.section(_props, kids) = tree
@@ -6953,21 +6917,11 @@ db.tx.history.view(
     // lint:allow splat-idiom
     test("a tagged row click undoes its rendered anchor despite newer rows")::
         test.screen(screen, board, 240.0, 160.0)
-        uuid.now(m)
         uuid.now(e)
         uuid.now(a)
         uuid.now(other)
         db.transact(anchor, [[e, a, 1]])
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), db.tx.history.view()]
-                [m, ui.morph.value(), db.tx.history()]
-                [m, ui.morph.position(), point(0.0, 0.0)]
-                [m, ui.morph.size(), size(200.0, 60.0)]
-                [m, ui.morph.parent(), board]
-            ]
-        )
+        db.tx.history.view.fixture(m, board, point(0.0, 0.0), size(200.0, 60.0))
         // A newer row lands after the tree rendered (the windowed body's
         // selection write on pointer.up is the real case): the rendered
         // tag still names the anchor the user actually clicked.
@@ -6979,23 +6933,13 @@ db.tx.history.view(
 
     test("the history view limits rows to the morph height")::
         test.screen(_screen, board, 240.0, 160.0)
-        uuid.now(m)
         uuid.now(e)
         uuid.now(a)
         db.transact(_tx1, [[e, a, 1]])
         db.transact(_tx2, [[e, a, 2]])
         db.transact(_tx3, [[e, a, 3]])
         db.transact(_tx4, [[e, a, 4]])
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), db.tx.history.view()]
-                [m, ui.morph.value(), db.tx.history()]
-                [m, ui.morph.position(), point(10.0, 10.0)]
-                [m, ui.morph.size(), size(200.0, 28.0)]
-                [m, ui.morph.parent(), board]
-            ]
-        )
+        db.tx.history.view.fixture(m, board, point(10.0, 10.0), size(200.0, 28.0))
         list.length(total, @db.query.run(db.tx.history()))
         test.ok(total > 2)
         db.datom(ui.view.render(db.tx.history.view(), rclause))
@@ -7016,7 +6960,6 @@ db.tx.history.view(
     // lint:allow splat-idiom
     test("scrolling the history view reaches older rows and maps clicks through the offset")::
         test.screen(_screen, board, 240.0, 160.0)
-        uuid.now(m)
         uuid.now(e)
         uuid.now(a)
         db.transact(tx1, [[e, a, 1]])
@@ -7035,16 +6978,12 @@ db.tx.history.view(
         offset = 14.0 * idx
         max_off = 14.0 * nrows - 28.0
         try offset > max_off then sc = max_off else sc = offset end
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), db.tx.history.view()]
-                [m, ui.morph.value(), db.tx.history()]
-                [m, ui.morph.position(), point(10.0, 10.0)]
-                [m, ui.morph.size(), size(200.0, 28.0)]
-                [m, ui.morph.parent(), board]
-                [m, ui.morph.scroll(), point(0.0, sc)]
-            ]
+        db.tx.history.view.fixture(
+            m
+            board
+            point(10.0, 10.0)
+            size(200.0, 28.0)
+            [[ui.morph.scroll(), point(0.0, sc)]]
         )
         db.datom(ui.view.render(db.tx.history.view(), rclause))
         apply([tree, m], rclause)
@@ -7094,23 +7033,13 @@ db.tx.history.view(
 
     test("a conflicted undo row click throws and writes nothing")::
         test.screen(_screen, board, 240.0, 160.0)
-        uuid.now(m)
         uuid.now(e)
         uuid.now(a)
         db.transact(_, [[a, db.constraint(), db.constraint.one()]])
         db.transact(_, [[e, a, 0]])
         db.retract(tx1, [[e, a, 0]])
         db.transact(_, [[e, a, 1]])
-        db.transact(
-            _
-            [
-                [m, ui.morph.view(), db.tx.history.view()]
-                [m, ui.morph.value(), db.tx.history()]
-                [m, ui.morph.position(), point(10.0, 10.0)]
-                [m, ui.morph.size(), size(200.0, 60.0)]
-                [m, ui.morph.parent(), board]
-            ]
-        )
+        db.tx.history.view.fixture(m, board, point(10.0, 10.0), size(200.0, 60.0))
         list.length(nb, @db.tx.log())
         list.reverse(rows_new, @db.query.run(db.tx.history()))
         y = 14.0 * @list.index(tx1, rows_new) + 7.0
@@ -7126,6 +7055,40 @@ db.tx.history.view(
         test.ok(db.datom(e, a, 1))
         list.length(na, @db.tx.log())
         test.eq(nb, na)
+    end
+)
+
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0206-db-tx-read-surfaces.md (ADR-0206)
+db.tx.history.view.fixture(
+    db.id("eb5ee76f-d3e3-4777-ae1c-cc7fbe3df05f")
+    db.doc([
+        text.para([
+            "The history-view suite fixture: "
+            text.code("db.tx.history.view.fixture(morph, board, position, size)")
+            " mints a "
+            text.link(db.tx.history.view())
+            " morph over "
+            text.link(db.tx.history())
+            " parented to the board at the supplied geometry; the five-slot form appends extra "
+            text.code("[attr, value]")
+            " pairs (such as the stored scroll offset)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [morph, board, pos, sz]::
+        test.morph(morph, db.tx.history(), db.tx.history.view(), pos, sz, board)
+    end
+
+    [morph, board, pos, sz, extras]::
+        test.morph(morph, db.tx.history(), db.tx.history.view(), pos, sz, board, extras)
+    end
+
+    test()::
+        test.screen(_s, board, 240.0, 160.0)
+        db.tx.history.view.fixture(m, board, point(10.0, 10.0), size(200.0, 60.0))
+        test.ok(db.datom(ui.morph.view(m, db.tx.history.view())))
+        test.ok(db.datom(ui.morph.parent(m, board)))
     end
 )
 

@@ -8196,17 +8196,7 @@ ui.picker(
         k2 = [t2]
         ui.text(_, "?") = t2
         // an unconfigured picker (no rows config) fails its render clause
-        uuid.now(bad)
-        db.transact(
-            _
-            [
-                [bad, ui.morph.view(), ui.picker()]
-                [bad, ui.morph.position(), point(10.0, 10.0)]
-                [bad, ui.morph.size(), size(200.0, 36.0)]
-                [bad, ui.morph.parent(), s]
-                [bad, ui.morph.value(), parent]
-            ]
-        )
+        test.morph(bad, parent, ui.picker(), point(10.0, 10.0), size(200.0, 36.0), s)
         test.fail(apply([_, bad], rclause))
     end
 
@@ -8423,6 +8413,67 @@ ui.picker.command(
             end
             [ui.picker.command(_, point(1.0, 2.0), picker, chosen)]
         )
+    end
+)
+
+// Refs: adr/0296-mnt-test-fixture-taxonomy.md (ADR-0296); adr-0210-the-standard-picker-view.md (ADR-0210)
+ui.picker.fixture(
+    db.id("c276c6e5-845b-4ec0-86f5-88aa357a4f07")
+    db.doc([
+        text.para([
+            "The picker suite fixture: "
+            text.code("ui.picker.fixture(picker, parent, screen, rows)")
+            " mints the parent board and the "
+            text.link(ui.picker())
+            " morph over it at "
+            text.code("point(10.0, 10.0)")
+            " and "
+            text.code("size(200.0, 36.0)")
+            " parented to the caller's screen with its rows query; the five-slot form adds extra "
+            text.code("[attr, value]")
+            " pairs (select, columns, label, mark, scroll, rows)."
+        ])
+    ])
+    db.schema(predicate())
+
+    [picker, parent, screen, rows]::
+        uuid.now(parent)
+        db.transact(_, [[parent, db.schema(), ui.board()]])
+        test.morph(
+            picker
+            parent
+            ui.picker()
+            point(10.0, 10.0)
+            size(200.0, 36.0)
+            screen
+            [[ui.picker.rows(), rows]]
+        )
+    end
+
+    // lint:allow splat-idiom
+    [picker, parent, screen, rows, extras]::
+        uuid.now(parent)
+        db.transact(_, [[parent, db.schema(), ui.board()]])
+        ext = [[ui.picker.rows(), rows]]
+        list.append(all_extras, ext, extras)
+        test.morph(
+            picker
+            parent
+            ui.picker()
+            point(10.0, 10.0)
+            size(200.0, 36.0)
+            screen
+            all_extras
+        )
+    end
+
+    // lint:allow splat-idiom
+    test()::
+        test.screen(s, _b, 280.0, 140.0)
+        ui.picker.fixture(m, parent, s, example.query())
+        test.ok(db.datom(ui.morph.view(m, ui.picker())))
+        test.ok(db.datom(ui.picker.rows(m, example.query())))
+        test.ok(db.datom(ui.morph.value(m, parent)))
     end
 )
 
@@ -9011,17 +9062,7 @@ ui.picker.row_command(
 
     test()::
         test.screen(s, _b, 280.0, 140.0)
-        uuid.now(picker)
-        db.transact(
-            _
-            [
-                [picker, ui.morph.view(), ui.picker()]
-                [picker, ui.morph.value(), []]
-                [picker, ui.morph.position(), point(10.0, 10.0)]
-                [picker, ui.morph.size(), size(200.0, 22.0)]
-                [picker, ui.morph.parent(), s]
-            ]
-        )
+        test.morph(picker, [], ui.picker(), point(10.0, 10.0), size(200.0, 22.0), s)
         // shape [screen, value]: one mint, screen completed
         box(@ui.picker.row_command(ui.screen.select(), picker), ui.screen.select(), [scr, fresh])
         test.eq(s, scr)
@@ -9624,6 +9665,7 @@ ui.rect.style(
         }, [painted])
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(_screen, board, 280.0, 140.0)
         uuid.now(morph)
@@ -9663,16 +9705,13 @@ ui.rect.style(
         map.get(ok(card_style), cp, ui.rect.style())
         test.eq(ui.style.card(), card_style)
         // and the bundled fill-only backdrop is a subject too
-        uuid.now(third)
-        db.transact(
-            _
-            [
-                [third, ui.morph.view(), ui.rect.style()]
-                [third, ui.morph.position(), point(150.0, 10.0)]
-                [third, ui.morph.size(), size(60.0, 40.0)]
-                [third, ui.morph.parent(), board]
-                [third, ui.morph.value(), ui.style.background()]
-            ]
+        test.morph(
+            third
+            ui.style.background()
+            ui.rect.style()
+            point(150.0, 10.0)
+            size(60.0, 40.0)
+            board
         )
         apply([tree_third, third], rclause)
         ui.section(_, [backdrop]) = tree_third
@@ -11874,21 +11913,9 @@ ui.screen.move(
     end
 
     test()::
-        uuid.now(screen)
-        uuid.now(board)
+        test.screen.at(screen, board, 100.0, 100.0, point(12.0, 34.0))
         uuid.now(target)
-        db.transact(
-            _
-            [
-                // family stamps: boards are ui.screen.board()-typed values
-                // (ADR-0295)
-                [board, db.schema(), ui.board()]
-                [target, db.schema(), ui.board()]
-                [screen, ui.screen.size(), size(100.0, 100.0)]
-                [screen, ui.screen.board(), board]
-                [screen, ui.screen.origin(), point(12.0, 34.0)]
-            ]
-        )
+        db.transact(_, [[target, db.schema(), ui.board()]])
         test.eq(
             [
                 [db.op.retract(), screen, ui.screen.board(), board]
@@ -12021,21 +12048,9 @@ ui.screen.navigate(
 
     // lint:allow splat-idiom
     test()::
-        uuid.now(screen)
-        uuid.now(board)
+        test.screen.at(screen, _board, 100.0, 100.0, point(12.0, 34.0))
         uuid.now(target)
-        db.transact(
-            _
-            [
-                // family stamps: boards are ui.screen.board()-typed values
-                // (ADR-0295)
-                [board, db.schema(), ui.board()]
-                [target, db.schema(), ui.board()]
-                [screen, ui.screen.size(), size(100.0, 100.0)]
-                [screen, ui.screen.board(), board]
-                [screen, ui.screen.origin(), point(12.0, 34.0)]
-            ]
-        )
+        db.transact(_, [[target, db.schema(), ui.board()]])
         db.command.execute(_, ui.screen.navigate(screen, target, {}))
         test.ok(db.datom(ui.screen.board(screen, target)))
         test.ok(db.datom(ui.screen.origin(screen, point(0.0, 0.0))))
@@ -12085,8 +12100,6 @@ ui.screen.of(
     end
 
     test()::
-        uuid.now(screen)
-        uuid.now(also)
         uuid.now(board)
         uuid.now(m)
         uuid.now(inner)
@@ -12094,16 +12107,14 @@ ui.screen.of(
         db.transact(
             _
             [
-                // family stamps: boards are ui.screen.board()-typed values
-                // (ADR-0295)
                 [board, db.schema(), ui.board()]
                 [m, db.schema(), ui.board()]
-                [screen, ui.screen.board(), board]
-                [also, ui.screen.board(), board]
                 [m, ui.morph.parent(), board]
                 [inner, ui.morph.parent(), m]
             ]
         )
+        test.screen.on(screen, board, 280.0, 140.0)
+        test.screen.on(also, board, 280.0, 140.0)
         test.eq(screen, @ui.screen.of(screen))
         test.eq(screen, @ui.screen.of(board))
         test.eq(screen, @ui.screen.of(m))
@@ -12176,21 +12187,11 @@ ui.screen.presenting(
 
     // lint:allow splat-idiom
     test()::
-        uuid.now(screen)
-        uuid.now(also)
         uuid.now(board)
         uuid.now(m)
-        db.transact(
-            _
-            [
-                // family stamps: boards are ui.screen.board()-typed values
-                // (ADR-0295)
-                [board, db.schema(), ui.board()]
-                [screen, ui.screen.board(), board]
-                [also, ui.screen.board(), board]
-                [m, ui.morph.parent(), board]
-            ]
-        )
+        db.transact(_, [[board, db.schema(), ui.board()], [m, ui.morph.parent(), board]])
+        test.screen.on(screen, board, 280.0, 140.0)
+        test.screen.on(_also, board, 280.0, 140.0)
         test.eq(@list.length([s for ui.screen.presenting(s, m)]), 2)
         // the singleton's walk: the datom-first presenting screen wins --
         // uuid.now mints v7s, so the first-minted screen sorts first
@@ -14155,6 +14156,7 @@ ui.text.style(
         )
     end
 
+    // lint:allow splat-idiom
     test()::
         test.screen(_screen, board, 280.0, 140.0)
         uuid.now(morph)
@@ -14217,17 +14219,7 @@ ui.text.style(
         map.get(ok(bl_style), blp, ui.text.style())
         test.eq(baretext, bl_style)
         // a value outside the contract degrades to the empty card
-        uuid.now(notastyle)
-        db.transact(
-            _
-            [
-                [notastyle, ui.morph.view(), ui.text.style()]
-                [notastyle, ui.morph.position(), point(150.0, 110.0)]
-                [notastyle, ui.morph.size(), size(120.0, 32.0)]
-                [notastyle, ui.morph.parent(), board]
-                [notastyle, ui.morph.value(), 7]
-            ]
-        )
+        test.morph(notastyle, 7, ui.text.style(), point(150.0, 110.0), size(120.0, 32.0), board)
         apply([tree_bad, notastyle], rclause)
         ui.section(_, [card]) = tree_bad
         card = ui.rect(cp)
@@ -14503,21 +14495,20 @@ ui.view.complete(
     end
 
     test()::
-        uuid.now(screen)
         uuid.now(board)
         uuid.now(m)
         db.transact(
             _
             [
-                // family stamps: the board is a ui.screen.board()-typed
-                // value and the morph parent target (ADR-0295). The morph m
-                // itself stays unstamped -- it is the parent datom's
-                // subject, not a typed value, so requiredness never bites.
+                // the board is a ui.screen.board()-typed value and the morph
+                // parent target (ADR-0295). The morph m itself stays
+                // unstamped -- it is the parent datom's subject, not a typed
+                // value, so requiredness never bites.
                 [board, db.schema(), ui.board()]
-                [screen, ui.screen.board(), board]
                 [m, ui.morph.parent(), board]
             ]
         )
+        test.screen.on(screen, board, 280.0, 140.0)
         test.eq(
             ui.screen.navigate(screen, board, {})
             @ui.view.complete(ui.screen.navigate(board, {}), db.command.batch(), m)
