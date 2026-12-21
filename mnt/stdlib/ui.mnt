@@ -1315,6 +1315,7 @@ ui.capture(
             "."
         ])
     ])
+    db.schema(db.type())
     db.shape([map()])
 
     test()::
@@ -1340,6 +1341,7 @@ ui.caret(
             " display state) -- an unfocused section's caret paints nothing. The blink phase is browser-local time, never in the log; the harness pins the visible phase. The caret is compositor-drawn annotation: it is not a section, captures nothing, and hit-testing never sees it."
         ])
     ])
+    db.schema(db.type())
     db.shape([point(), float()])
 
     test()::
@@ -1373,6 +1375,7 @@ ui.cycle(
             ") whose longer palette run rides the same value unchanged."
         ])
     ])
+    db.schema(db.type())
     db.shape([int(), int(), int()])
 
     test()::
@@ -9427,6 +9430,7 @@ ui.playhead(
             " prop carries it. The value is the scene's half of the declared ephemeral phase: it declares the scale across the section's width and never the position, because the position is the browser's own clock and the phase can never be read back."
         ])
     ])
+    db.schema(db.type())
     db.shape([int(), int()])
 
     test()::
@@ -9456,6 +9460,7 @@ ui.press(
             "."
         ])
     ])
+    db.schema(db.type())
     db.shape([ui.rect.style(), ui.text.style()])
 
     test()::
@@ -13462,6 +13467,7 @@ ui.step(
             " names the static resting frame). The clamp mode's static posture is the last frame, the wrap mode's its resting frame."
         ])
     ])
+    db.schema(db.type())
     db.shape([int(), int(), int()])
     db.shape([int(), int(), int(), ui.step.mode()])
 
@@ -14692,7 +14698,7 @@ ui.view.of(
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(value())
+    db.attr.type(db.type())
 
     test()::
         uuid.now(v)

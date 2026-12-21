@@ -1181,6 +1181,7 @@ bitmap.position(
             "'s pixels list all carry it."
         ])
     ])
+    db.schema(db.type())
     db.shape([int(), int()])
 )
 
@@ -4435,6 +4436,7 @@ song.event(
             " takes a built event."
         ])
     ])
+    db.schema(db.type())
     db.shape([sound(), int(), float()])
 
     test()::

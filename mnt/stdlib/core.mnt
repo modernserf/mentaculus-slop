@@ -894,6 +894,7 @@ clause(
             ": a free name that resolves in the enclosing scope at lowering is captured as a (slot, caller term) pair -- call time aliases slot and caller, so reads see the enclosing binding; named definitions and clause values are environment-free."
         ])
     ])
+    db.schema(db.type())
 )
 
 // Refs: adr/0011-effects-and-cancellation.md (ADR-0011 decision 7)
@@ -1799,6 +1800,8 @@ list(
             " succeeds iff value is a list, fails otherwise."
         ])
     ])
+
+    db.schema(db.type())
 
     [value]::
         box(value, [], _)
@@ -3539,6 +3542,7 @@ point(
             "; the engine cannot distinguish point from size (same shape), so the point/size separation is by convention. Coordinates are plain floats -- subpixel rendering within the logical grid; non-negativity is a convention of use, not an invariant."
         ])
     ])
+    db.schema(db.type())
     db.shape([float(), float()])
 )
 
@@ -3937,6 +3941,7 @@ size(
             ", identical to point's shape: the separation is by convention, not engine-checked. Non-negative is a convention of use, not an invariant."
         ])
     ])
+    db.schema(db.type())
     db.shape([float(), float()])
 )
 
@@ -3997,6 +4002,7 @@ span(
             "The engine's own front end tracks positions internally and converts at the edge; the stdlib span is the interchange value."
         ])
     ])
+    db.schema(db.type())
     db.shape([int(), int(), int()])
 )
 

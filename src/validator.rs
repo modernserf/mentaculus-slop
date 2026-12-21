@@ -735,6 +735,38 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Vec<Diagnostic
     // No reverse check: since db.schema extends db.type, every schema ref is
     // a type expression, so a literal reverse assertion would be vacuous.
 
+    // 4b. Usage gate: every entity head used in type position — inside a
+    // db.attr.type / db.shape / ui.view.of / db.create.type value — must be
+    // a db.type member (directly or through the schema graph). A ref in
+    // type position is a declaration that its instances appear there, so
+    // usage and the marker may not drift apart (ADR-0294): point() in a
+    // db.attr.type must be as checkable as the marker says.
+    for entry in entries {
+        let name = entry_name(entry);
+        for item in &entry.items {
+            let Ast::Box { head, items } = &item.node else {
+                continue;
+            };
+            let attr = match head.as_str() {
+                "db.attr.type" | "db.shape" | "ui.view.of" | "db.create.type" => head.as_str(),
+                _ => continue,
+            };
+            let refs: HashSet<String> = box_head_names_in(items).into_iter().collect();
+            for r in refs {
+                if !heads.contains(&r.as_str()) || reaches(r.as_str(), "db.type") {
+                    continue; // undefined idents are the ident check's finding
+                }
+                errors.push(Diagnostic::error(
+                    item.span,
+                    "type-membership",
+                    format!(
+                        "type-position ref {r}() (in {name}'s {attr}) is not a member of db.type() (directly or through the schema graph)"
+                    ),
+                ));
+            }
+        }
+    }
+
     // 5. shape presence (minimal this pass)
     for name in MUST_HAVE_SHAPE {
         let entry = match entries.iter().find(|e| e.head.as_deref() == Some(*name)) {

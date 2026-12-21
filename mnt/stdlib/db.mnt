@@ -23,7 +23,7 @@ db.attr.type(
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(db.schema())
+    db.attr.type(db.type())
     db.constraint(db.constraint.one())
 )
 
@@ -1144,7 +1144,7 @@ db.create.type(
         ])
     ])
     db.schema(db.attr())
-    db.attr.type(value())
+    db.attr.type(db.type())
     db.constraint(db.constraint.one())
 )
 
@@ -7527,12 +7527,35 @@ db.type(
     db.id("01a1f02b-1fe5-7088-a294-e27c85d9dd6d")
     db.doc([
         text.para([
-            "Schema marker for type expressions: an entity whose instances may appear in type-expression position -- as a db.attr.type value, in predicate signatures (future), or as an argument to type.check."
+            "Schema marker for type expressions -- the type of a type expression: an entity whose instances may appear in type-expression position. The three type-holding attrs declare it as their value type -- "
+            text.code("db.attr.type(db.type())")
+            " on "
+            text.link(db.attr.type())
+            ", "
+            text.link(ui.view.of())
+            ", and "
+            text.link(db.create.type())
+            " -- and it is the type an expression must conform to for "
+            text.code("type.check(db.type(), expr)")
+            " to accept it. Predicate signatures (future) draw from the same set."
         ])
         text.para(["Type expressions are data, not programs;", "."])
         text.para([
-            "Membership need not be declared directly: the membership walk composes db.schema and db.schema.extends edges, so every schema is a member through the metaschema -- db.schema() extends db.type()."
+            "Membership need not be declared directly: the membership walk composes db.schema and db.schema.extends edges, so every schema is a member through the metaschema -- db.schema() extends db.type(). Entities outside the schema families that appear in type position declare the marker directly (the grammar heads -- union(), list.of(), map.of(), predicate(), list() -- and the structural value shapes: point(), size(), span(), and their kin). The gate is usage: an entity used in type position must be a member, and the validator polices every db.attr.type / db.shape / ui.view.of / db.create.type ref (ADR-0294)."
         ])
     ])
     db.schema(db.schema())
+    db.schema.extends(db.type())
+
+    test()::
+        // the type of a type expression: the grammar heads and every
+        // type-position entity conform; a non-type value does not
+        test.ok(type.check(db.type(), int()))
+        test.ok(type.check(db.type(), point()))
+        test.ok(type.check(db.type(), db.error()))
+        test.ok(type.check(db.type(), ui.morph()))
+        test.ok(type.check(db.type(), predicate()))
+        test.fail(type.check(db.type(), 5))
+        test.fail(type.check(db.type(), "not a type"))
+    end
 )
