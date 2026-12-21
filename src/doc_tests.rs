@@ -1401,11 +1401,14 @@ fn glossary_entry_count() {
     // ui.morph.scroll.reveal, and ui.section.scrolling and retired
     // string.editor.scroll and ui.field.multiline.clamp_scroll;
     // ADR-0289/0291 added ui.screen.active, ui.screen.activate,
-    // ui.picker.columns, and the grid-walk helpers. Update this pin
-    // deliberately with any vocabulary growth.
+    // ui.picker.columns, and the grid-walk helpers; ADR-0296 added the
+    // generic test.morph/test.screen.at/test.screen.on fixtures and the
+    // domain fixture entries (bitmap/pattern/sound/song/color.theme/repl/
+    // history-view/picker). Update this pin deliberately with any
+    // vocabulary growth.
     assert_eq!(
         entries.len(),
-        849,
+        861,
         "glossary entry count changed; update this test deliberately"
     );
 }

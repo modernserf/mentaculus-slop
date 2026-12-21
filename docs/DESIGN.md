@@ -414,6 +414,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#0bc4de95e55b — The find seat's omnibox: enumerate and create from existing values](backlog/0bc4de95e55b-find-omnibox.md)
 - [#789314146e4e — Consolidate db.entity and db.entity.editor into one editable table](backlog/789314146e4e-editable-entity-table.md)
 - [#94f57b4d9dd7 — Board templates — instantiate a marked board as a closure copy with an identity map](backlog/94f57b4d9dd7-board-templates.md)
+- [#573a7441c849 — Test fixture remainder: remaining inline setups and niche worlds](backlog/573a7441c849-test-fixture-remainder.md)
 
 ### Dormant — reopen on trigger
 

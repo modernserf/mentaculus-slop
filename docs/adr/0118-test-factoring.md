@@ -25,3 +25,7 @@ The corpus's test attrs grew into walkthroughs: the board/inspector interaction 
 - The cost is deliberate re-staging: a behavior that depended on a walkthrough's earlier stages now re-establishes them (arm select, press-select, drag to the reference position). That code is the test's own arrangement, named and local — cheaper to trust than an implicit prefix consumed from 200 lines up.
 - The runner, `test.view`, and `glossary_test_attrs_pass` need nothing: multiple described attrs per entity are the supported shape (ADR-0071's one row per test attr in datom order; the deliberate-fail specimen exemption is by entity and unaffected).
 - The convention governs new tests: write the behavior, describe it, keep it self-sufficient; split when a second behavior shows up; factor the fixture when the split makes the third repetition.
+
+## Amendments
+
+- **ADR-0296**: the fixture rule's concrete vocabulary — generic `test.*` helpers, `<family>.fixture` beside subjects, and `demo.test.*.world` demo worlds — with optional `extras` pairs and the constructor-versus-fixture boundary. The ≥3-sibling repetition bar stands.

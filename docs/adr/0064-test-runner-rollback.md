@@ -39,3 +39,4 @@ The runner snapshots the machine before each test clause and restores it after:
 ## Amendments
 
 - **ADR-0192**: the view's clone is now cheap through a shared immutable `Arc<Checkout>` with copy-on-write on the task's own write, not through persistent collections; the snapshot/restore field contract and rollback isolation are unchanged.
+- **ADR-0296**: the interaction-fixture follow-up landed as the `test.*` vocabulary (`test.screen`/`.at`/`.on`, `test.morph`, `test.deliver`) plus domain and demo fixtures beside their subjects; rollback isolation and the per-test snapshot contract are unchanged.
