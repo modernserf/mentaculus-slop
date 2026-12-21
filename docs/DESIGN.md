@@ -408,7 +408,7 @@ The backlog is the single home for work not yet done — both undecided question
 - [#9ea9e3f075cb — Slideshow deck polish](backlog/9ea9e3f075cb-slideshow-polish.md)
 - [#4a923d80217f — Component feedback and tag hygiene](backlog/4a923d80217f-component-feedback-tags.md)
 - [#f5db5951f7b7 — Sound composition vocabulary](backlog/f5db5951f7b7-sound-composition-ops.md)
-- [#611137e47346 — Runtime fixtures: the table view and the route corpus](backlog/611137e47346-runtime-fixture-remainders.md)
+- [#611137e47346 — Fixture-only route corpus](backlog/611137e47346-runtime-fixture-remainders.md) — table half superseded by ADR-0277/0278/0292/0296; fixture-tree roster pending ADR-0309
 - [#57f61046668f — Go-to-definition tier 2: session-backed resolution, references, rename](backlog/57f61046668f-goto-definition-tier2.md)
 - [#15d60e2faf4a — Board export delivery: file write, export command, clipboard, download](backlog/15d60e2faf4a-board-export-delivery.md)
 - [#0fa024f55ef2 — Doc link resolver and affordance cues: external targets, hover, cursor, and accept feedback](backlog/0fa024f55ef2-doc-link-affordances.md)

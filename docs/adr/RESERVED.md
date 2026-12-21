@@ -84,3 +84,4 @@ reserve numbers.
 | 0300-0302 | scroll-consumers | 2026-12-21 |
 | 0303-0305 | entity-table-blessing | 2026-12-21 |
 | 0306-0308 | namespace-migration | 2026-12-21 |
+| 0309-0309 | route-corpus-fixtures | 2026-12-21 |
