@@ -82,3 +82,4 @@ reserve numbers.
 | 0296-0297 | mnt-test-fixtures | 2026-12-21 |
 | 0298-0299 | type-aliases | 2026-12-21 |
 | 0300-0302 | scroll-consumers | 2026-12-21 |
+| 0303-0305 | entity-table-blessing | 2026-12-21 |
