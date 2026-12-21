@@ -350,6 +350,10 @@ Quick reference only; canonical names and full definitions live in the authorita
 - [0310 — Ordered paint — a child-slot draw op, legacy-compatible `Draw`, and the single compositor walk](adr/0310-ordered-paint-list.md)
 - [0311 — Section-only paths and mixed-child deltas](adr/0311-section-paths-and-mixed-deltas.md)
 - [0312 — Interleaving acceptance, docs, verification level, and closeout](adr/0312-interleaving-tests-docs-closeout.md)
+- [0313 — Selection sets, the select command family, and the portable `ui.selection`](adr/0313-selection-sets-and-commands.md)
+- [0314 — The marquee tool, gesture-time shift, and the drawn mode glyphs](adr/0314-marquee-mode-and-shift.md)
+- [0315 — Selection fan-out commands and the inspector's selection tier](adr/0315-fan-out-and-inspector-tier.md)
+- [0316 — Selection demo exhibits, docs, and the declared golden drift](adr/0316-selection-demo-docs-and-goldens.md)
 
 ## Backlog
 
