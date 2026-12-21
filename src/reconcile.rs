@@ -18,30 +18,38 @@
 //! monotonic counter (never reused — a deleted subtree's id is retired);
 //! on first emission the counter reproduces the static emitter's discipline
 //! exactly (root 1, sections pre-assigned pre-order at parent entry,
-//! resources at reference time). The position rule's honest consequence:
-//! inserting a section before existing ones shifts every later sibling's
-//! position — each inherits its predecessor's id and re-upserts; removing a
-//! prefix lets the survivor inherit the dropped id. Matching by element
-//! keys would avoid the churn; elements are anonymous values, so keys would
-//! be a vocabulary extension, not a reconciler fix.
+//! resources at reference time). Section paths are section-only indices at
+//! every level (the primitives-precede constraint is lifted; ADR-0311), so
+//! a primitive insertion never shifts a section's path. The position rule's
+//! honest consequence: inserting a section before existing ones shifts every
+//! later sibling's position — each inherits its predecessor's id and
+//! re-upserts; removing a prefix lets the survivor inherit the dropped id.
+//! Matching by element keys would avoid the churn; elements are anonymous
+//! values, so keys would be a vocabulary extension, not a reconciler fix.
 //!
 //! **A pure permutation of section children is a reorder.** When every
-//! section child's own props (position, size, capture) match a previous
-//! sibling's — a multiset match with a different sequence — children match
-//! by props instead of by index and the parent emits
+//! section child's own props (position, size, capture, caret) match a
+//! previous sibling's — a multiset match with a different sequence —
+//! children match by props instead of by index and the parent emits
 //! [`Message::ReorderChildren`]. Any add/remove/edit breaks the permutation
 //! and the lists align pairwise by index again, so the common
 //! gesture-commit delta (one section moved) re-upserts only that section.
+//! The same holds inside an interleaved section: `DrawOp::Child { index }`
+//! names a slot in `Section.children`, so a section-only permutation needs
+//! no `Draw` replacement (ADR-0310/0311).
 //!
 //! **Delta shapes**, per node: own props changed or the section-children
 //! set changed → [`Message::UpsertSection`] (the protocol's replace-whole
 //! node, children list included); same ids reordered →
-//! `ReorderChildren`; the draw-op list changed (content or count) →
-//! [`Message::Draw`], empty ops clearing the section's draws; children with
-//! no new partner → [`Message::DeleteSection`] (the compositor removes the
-//! descendant subtree). Parents emit their structural message first, then
-//! deletes, then walk children — the log reads pre-order like a fresh
-//! emission.
+//! `ReorderChildren`; the paint pattern changed (primitive content/count or
+//! an interleaving crossing) → [`Message::Draw`], empty ops clearing the
+//! section's draws; children with no new partner → [`Message::DeleteSection`]
+//! (the compositor removes the descendant subtree). A well-ordered section
+//! (all primitives before all child sections) emits the legacy primitives-
+//! only `Draw`; only an interleaved section emits the ordered list with
+//! `DrawOp::Child` slots, so well-ordered logs stay byte-identical
+//! (ADR-0310). Parents emit their structural message first, then deletes,
+//! then walk children — the log reads pre-order like a fresh emission.
 //!
 //! **Resources refresh every emission.** The shadow resolves each
 //! referenced style/pattern/image/theme entity's content up front (all
@@ -408,16 +416,6 @@ impl ShadowSection {
             })
             .collect()
     }
-
-    fn ops(&self) -> Vec<&ShadowOp> {
-        self.children
-            .iter()
-            .filter_map(|c| match c {
-                ShadowNode::Op(o) => Some(o),
-                _ => None,
-            })
-            .collect()
-    }
 }
 
 /// A node's identity anchor for reorder detection: the props that name the
@@ -450,6 +448,71 @@ fn is_reorder(prev_secs: &[&ShadowSection], new_secs: &[&ShadowSection]) -> bool
             }
             None => false,
         })
+}
+
+/// Whether a section's children interleave primitives and child sections —
+/// at least one primitive appears after a child section (ADR-0310). A
+/// well-ordered list keeps the legacy primitives-only `Draw`; only a mixed
+/// list emits the ordered `Child`-slot form.
+fn is_mixed_children(children: &[ShadowNode]) -> bool {
+    let mut saw_section = false;
+    for child in children {
+        match child {
+            ShadowNode::Section(_) => saw_section = true,
+            ShadowNode::Op(_) if saw_section => return true,
+            ShadowNode::Op(_) => {}
+        }
+    }
+    false
+}
+
+/// One entry of the emitted paint pattern comparison (ADR-0310): a primitive
+/// op compared by content, or a child slot. Legacy sections compare only
+/// their primitive ops (children are implicit after them); mixed sections
+/// compare the full ordered op + child-slot pattern.
+#[derive(Clone, Copy)]
+enum PaintEntry<'a> {
+    Op(&'a ShadowOp),
+    Child(usize),
+}
+
+fn paint_pattern(children: &[ShadowNode], mixed: bool) -> Vec<PaintEntry<'_>> {
+    let mut out = Vec::new();
+    let mut slot = 0usize;
+    for child in children {
+        match child {
+            ShadowNode::Op(op) => out.push(PaintEntry::Op(op)),
+            ShadowNode::Section(_) => {
+                if mixed {
+                    out.push(PaintEntry::Child(slot));
+                }
+                slot += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Whether the emitted `Draw` list must be replaced: legacy/mixed mode
+/// switch, primitive content/count change, or (in mixed mode) a child-slot
+/// pattern change. A section-only permutation in mixed mode leaves the slot
+/// pattern identical, so it stays a `ReorderChildren` alone (ADR-0311).
+fn paint_pattern_changed(prev: &ShadowSection, new: &ShadowSection) -> bool {
+    let prev_mixed = is_mixed_children(&prev.children);
+    let new_mixed = is_mixed_children(&new.children);
+    if prev_mixed != new_mixed {
+        return true;
+    }
+    let a = paint_pattern(&prev.children, prev_mixed);
+    let b = paint_pattern(&new.children, new_mixed);
+    if a.len() != b.len() {
+        return true;
+    }
+    a.iter().zip(b.iter()).any(|(x, y)| match (x, y) {
+        (PaintEntry::Op(p), PaintEntry::Op(n)) => !n.same(p),
+        (PaintEntry::Child(i), PaintEntry::Child(j)) => i != j,
+        _ => true,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -676,25 +739,15 @@ impl<'m> Resolver<'m> {
             theme: None,
             children: Vec::with_capacity(children.len()),
         };
-        let mut saw_section = false;
         let mut sec_i = 0usize;
         for c in &children {
             if is_section(m, c)? {
-                saw_section = true;
                 let mut child_path = path.to_vec();
                 child_path.push(sec_i);
                 sec_i += 1;
                 out.children
                     .push(ShadowNode::Section(self.section(c, false, &child_path)?));
             } else {
-                if saw_section {
-                    return Err(
-                        "a primitive follows a child section in the children list — within one \
-                         section, primitives must precede child sections (the harness paints a \
-                         section's draws before its child sections)"
-                            .into(),
-                    );
-                }
                 out.children.push(ShadowNode::Op(self.op(c)?));
             }
         }
@@ -1443,7 +1496,6 @@ impl<'a> Walk<'a> {
     /// reference, child subtrees pre-order), then the Draw replacement.
     fn section(&mut self, prev: Option<&ShadowSection>, new: &mut ShadowSection) {
         let prev_secs: Vec<&ShadowSection> = prev.map(ShadowSection::sections).unwrap_or_default();
-        let prev_ops: Vec<&ShadowOp> = prev.map(ShadowSection::ops).unwrap_or_default();
 
         // child-section indexes in list order
         let sec_idx: Vec<usize> = (0..new.children.len())
@@ -1568,22 +1620,24 @@ impl<'a> Walk<'a> {
         // entity-reference identity — see ShadowOp::same)
         let ops_changed = match prev {
             None => false, // a fresh subtree draws below iff it has ops
-            Some(_) => {
-                let new_ops = new.ops();
-                new_ops.len() != prev_ops.len()
-                    || new_ops.iter().zip(prev_ops.iter()).any(|(a, b)| !a.same(b))
-            }
+            Some(p) => paint_pattern_changed(p, new),
         };
+        let mixed = is_mixed_children(&new.children);
 
         // one walk in list order: primitives accumulate into this
         // section's draws (uploads happen at reference); child sections
-        // recurse against their matched partner
+        // recurse against their matched partner. An interleaved section's
+        // ordered list carries a Child slot at each child's paint position;
+        // a well-ordered section keeps the legacy primitives-only Draw.
         let mut ops: Vec<DrawOp> = Vec::new();
         let mut k = 0usize;
         for i in 0..new.children.len() {
             match &mut new.children[i] {
                 ShadowNode::Op(op) => ops.push(self.draw_op(op)),
                 ShadowNode::Section(s) => {
+                    if mixed {
+                        ops.push(DrawOp::Child { index: k });
+                    }
                     let p = partner[k].map(|j| prev_secs[j]);
                     k += 1;
                     self.section(p, s);
@@ -2825,26 +2879,151 @@ mod tests {
     }
 
     #[test]
-    fn misordered_children_are_rejected_without_state_changes() {
-        // resolution errors land before any emission state changes: the
-        // authoring constraint still rejects, and a rejected emission
-        // leaves the reconciler untouched (the next emission is still the
-        // first)
+    fn interleaved_children_are_accepted_and_emit_ordered_draw() {
+        // ADR-0310/0312: a primitive after a child section is accepted, and
+        // the containing section's Draw carries the child slot at its paint
+        // position.
         let m = demo_machine();
-        let bad = tree(
+        let mixed = tree(
             &m,
             vec![
                 sub(&m, 4.0, 20.0, vec![]),
                 rect(&m, 0.0, 0.0, 5.0, 5.0), // a primitive after a section
             ],
         );
+        let msgs = emit_fresh(&m, &mixed).expect("interleaved tree emits");
+        let root_draw = msgs
+            .iter()
+            .find_map(|msg| match msg {
+                Message::Draw { section: 1, ops } => Some(ops.clone()),
+                _ => None,
+            })
+            .expect("the root emits a Draw");
+        assert_eq!(
+            root_draw.len(),
+            2,
+            "child slot then primitive: {root_draw:?}"
+        );
+        assert!(
+            matches!(root_draw[0], DrawOp::Child { index: 0 }),
+            "the child section paints first: {root_draw:?}"
+        );
+        assert!(matches!(root_draw[1], DrawOp::Rect { .. }));
         let mut rec = Reconciler::new();
-        let err = rec.reconcile(&m, &bad).expect_err("mis-ordered rejected");
-        assert!(err.contains("primitives must precede"), "{err}");
-        assert!(rec.log().is_empty(), "nothing was emitted");
-        let good = tree(&m, vec![text(&m, 2.0, 2.0, "hello")]);
-        let delta = rec.reconcile(&m, &good).expect("clean tree still emits");
-        assert!(shape(&delta).contains(&("upsert", 1)));
+        let first = rec.reconcile(&m, &mixed).expect("first emission");
+        assert_eq!(first, msgs, "static and incremental emission agree");
+        assert_paint_equal(&first, &msgs);
+    }
+
+    #[test]
+    fn interleaving_primitive_crosses_a_section_as_one_draw() {
+        // ADR-0311: moving a primitive from before to after a child section
+        // changes only the containing section's ordered paint pattern; the
+        // child keeps its id and subtree, and the delta paints exactly what
+        // a fresh emission of the final tree paints.
+        let m = demo_machine();
+        let before = tree(
+            &m,
+            vec![rect(&m, 0.0, 0.0, 5.0, 5.0), sub(&m, 4.0, 20.0, vec![])],
+        );
+        let after = tree(
+            &m,
+            vec![sub(&m, 4.0, 20.0, vec![]), rect(&m, 0.0, 0.0, 5.0, 5.0)],
+        );
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &before).expect("first emission");
+        let fresh_after = emit_fresh(&m, &after).expect("fresh emission");
+        let delta = rec.reconcile(&m, &after).expect("crossing delta");
+        assert_eq!(shape(&delta), vec![("draw", 1)]);
+        assert!(matches!(
+            &delta[0],
+            Message::Draw { section: 1, ops }
+                if matches!(ops.first(), Some(DrawOp::Child { index: 0 }))
+        ));
+        assert_paint_equal(&[first, delta].concat(), &fresh_after);
+    }
+
+    #[test]
+    fn interleaving_pure_section_permutation_stays_a_reorder() {
+        // ADR-0311: in an ordered section, child slots name indices into
+        // Section.children — a pure section permutation needs ReorderChildren
+        // alone, no Draw replacement.
+        let m = demo_machine();
+        let a = tree(
+            &m,
+            vec![
+                sub(&m, 4.0, 20.0, vec![]),
+                rect(&m, 0.0, 0.0, 5.0, 5.0),
+                sub(&m, 50.0, 20.0, vec![]),
+            ],
+        );
+        let b = tree(
+            &m,
+            vec![
+                sub(&m, 50.0, 20.0, vec![]),
+                rect(&m, 0.0, 0.0, 5.0, 5.0),
+                sub(&m, 4.0, 20.0, vec![]),
+            ],
+        );
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &a).expect("first emission");
+        let fresh_b = emit_fresh(&m, &b).expect("fresh emission");
+        let delta = rec.reconcile(&m, &b).expect("permutation delta");
+        assert_eq!(shape(&delta), vec![("reorder", 1)]);
+        assert_eq!(
+            delta,
+            vec![Message::ReorderChildren {
+                parent: 1,
+                order: vec![3, 2]
+            }]
+        );
+        assert_paint_equal(&[first, delta].concat(), &fresh_b);
+    }
+
+    #[test]
+    fn ordered_tree_delta_and_fresh_paint_identically() {
+        // ADR-0097's equivalence over the ordered form: a mixed tree's first
+        // emission plus a mixed mutation paints byte-identically to a fresh
+        // emission, with no compositor warnings, and the incremental backing
+        // store agrees with full paint.
+        let m = demo_machine();
+        let a = tree(
+            &m,
+            vec![
+                sub(&m, 4.0, 20.0, vec![text(&m, 1.0, 1.0, "a")]),
+                rect(&m, 0.0, 0.0, 10.0, 10.0),
+            ],
+        );
+        let b = tree(
+            &m,
+            vec![
+                rect(&m, 0.0, 0.0, 10.0, 10.0),
+                sub(&m, 4.0, 20.0, vec![text(&m, 1.0, 1.0, "b")]),
+            ],
+        );
+        let mut rec = Reconciler::new();
+        let first = rec.reconcile(&m, &a).expect("first emission");
+        let fresh_b = emit_fresh(&m, &b).expect("fresh emission");
+        let delta = rec.reconcile(&m, &b).expect("delta");
+        assert_paint_equal(&[first.clone(), delta.clone()].concat(), &fresh_b);
+        // incremental paint (ADR-0097) agrees with full paint for the same log
+        let canvas = crate::render::scene::Size::new(100.0, 80.0);
+        let mut inc = Compositor::new();
+        for msg in first.iter().chain(delta.iter()) {
+            inc.apply(msg);
+        }
+        let full = inc.paint(canvas, GOLDEN_SCALE);
+        let mut delta_comp = Compositor::new();
+        for msg in &first {
+            delta_comp.apply(msg);
+        }
+        delta_comp.paint_delta(canvas, GOLDEN_SCALE);
+        for msg in &delta {
+            delta_comp.apply(msg);
+        }
+        delta_comp.paint_delta(canvas, GOLDEN_SCALE);
+        assert_eq!(delta_comp.backing(), Some(&full));
+        assert_eq!(delta_comp.take_warnings(), Vec::<String>::new());
     }
 
     // -- inline styles (ADR-0163) ------------------------------------------

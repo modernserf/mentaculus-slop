@@ -6766,6 +6766,16 @@ mod route_publication {
         key(m, name)
     }
 
+    /// A primitive `ui.rect` for interleaved tree fixtures — invisible to
+    /// routing, but occupying a raw child slot in the element tree.
+    fn primitive_rect(m: &Machine, x: f64, y: f64, w: f64, h: f64) -> Value {
+        let mut props = im::OrdMap::new();
+        props.insert(key(m, "ui.rect.position"), Some(pair(m, "point", x, y)));
+        props.insert(key(m, "ui.rect.size"), Some(pair(m, "size", w, h)));
+        props.insert(key(m, "ui.rect.style"), Some(key(m, "ui.style.card")));
+        Value::box_(head(m, "ui.rect"), vec![Value::map(props)])
+    }
+
     /// The clause side: solve `ui.route.hit(path, tree, point, kind)`.
     /// `None` is the dropped event; a throw is a defect.
     fn solve(
@@ -6829,16 +6839,24 @@ mod route_publication {
             Some(c) => c.resolve_box().expect("children list").1,
             None => return,
         };
-        for (i, child) in child_items.iter().enumerate() {
+        // ADR-0311: paths index section children only; primitives are
+        // skipped without consuming an index.
+        let mut sec_i = 0usize;
+        for child in child_items.iter() {
+            let (child_head, _) = child.resolve_box().expect("element box");
+            if child_head != head(m, "ui.section") {
+                continue;
+            }
             let child_path = Value::list(
                 path.resolve_box()
                     .expect("path list")
                     .1
                     .iter()
                     .cloned()
-                    .chain(std::iter::once(Value::int(i as i64)))
+                    .chain(std::iter::once(Value::int(sec_i as i64)))
                     .collect::<Vec<_>>(),
             );
+            sec_i += 1;
             walk_tree(m, child, (ox, oy), &child_path, out);
         }
     }
@@ -7096,6 +7114,35 @@ mod route_publication {
         );
         corpus.push(("tagged", tagged));
 
+        // interleaved: primitives before, between, and after capturing
+        // sections — exact painter's order with section-only paths
+        // (ADR-0310/0311). The overlapping sections and middle primitive
+        // probe the same point from both paint and routing sides.
+        let interleaved = section(
+            &m,
+            (0.0, 0.0),
+            (160.0, 100.0),
+            &[],
+            vec![
+                primitive_rect(&m, 0.0, 0.0, 160.0, 100.0),
+                section(
+                    &m,
+                    (10.0, 10.0),
+                    (80.0, 60.0),
+                    &["ui.event.click"],
+                    vec![
+                        primitive_rect(&m, 0.0, 0.0, 80.0, 60.0),
+                        section(&m, (4.0, 4.0), (40.0, 20.0), &["ui.event.click"], vec![]),
+                        primitive_rect(&m, 0.0, 0.0, 20.0, 20.0),
+                    ],
+                ),
+                primitive_rect(&m, 40.0, 20.0, 40.0, 20.0),
+                section(&m, (30.0, 30.0), (80.0, 60.0), &["ui.event.click"], vec![]),
+                primitive_rect(&m, 50.0, 10.0, 10.0, 10.0),
+            ],
+        );
+        corpus.push(("interleaved", interleaved));
+
         // windowed: the bar/ring pairing row (ADR-0250) — a bar, its
         // frame, and its gapped ring. The sweep's presses hit the bar
         // (top-mid), the ring's corner nubs and side bands, the frame's
@@ -7207,6 +7254,7 @@ mod route_publication {
             ("box", seed.box_a),
             ("pane", seed.pane),
             ("repl", seed.repl),
+            ("interleaved", seed.interleaved),
         ] {
             let tree =
                 render_isolated(&mut m, morph).unwrap_or_else(|e| panic!("{name} renders: {e}"));
@@ -7708,6 +7756,7 @@ mod route_publication {
             ("pane", seed.pane),
             ("card", seed.card),
             ("box", seed.box_a),
+            ("interleaved", seed.interleaved),
         ] {
             let tree =
                 render_isolated(&mut m, morph).unwrap_or_else(|e| panic!("{name} renders: {e}"));

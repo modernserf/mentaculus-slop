@@ -9933,7 +9933,9 @@ ui.route.at(
             text.link(ui.route.hit())
             "'s path representation): "
             text.code("ui.route.at(out, tree, path)")
-            " descends the child-index list -- the empty path is "
+            " descends the section-index list -- each index counts "
+            text.code("ui.section")
+            " children only, skipping primitives (ADR-0311), the empty path is "
             text.code("tree")
             " itself; a path naming absent children fails."
         ])
@@ -9945,7 +9947,8 @@ ui.route.at(
             list.cons(path, i0, rest)
         then
             ui.section(_, children) = tree
-            ui.route.at(out, @list.at(children, i0), rest)
+            sections = [child for list.member(child, children), ui.section(_, _) = child]
+            ui.route.at(out, @list.at(sections, i0), rest)
         else
             out = tree
         end
@@ -9977,8 +9980,9 @@ ui.route.bar_for_frame(
     [out, tree, frame_path]::
         ui.route.parent(frame_path, parent, idx)
         ui.section(_, children) = @ui.route.at(tree, parent)
+        sections = [child for list.member(child, children), ui.section(_, _) = child]
         idx > 0
-        list.at(bar_tree, children, idx - 1)
+        list.at(bar_tree, sections, idx - 1)
         ui.route.hit.captures.direct(bar_tree, ui.event.moved())
         ui.route.hit.captures.direct(bar_tree, ui.event.pointer.down())
         list.append(out, parent, [idx - 1])
@@ -10002,6 +10006,25 @@ ui.route.bar_for_frame(
         ])
         test.eq([0], @ui.route.bar_for_frame(tree, [1]))
         test.fail(ui.route.bar_for_frame(_, tree, [0]))
+        // a leading primitive does not shift the section-only pairing
+        // (ADR-0311)
+        leader = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(200.0, 100.0)
+        }, [
+            ui.rect({})
+            ui.section({
+                ui.section.position() => point(10.0, 20.0)
+                ui.section.size() => size(60.0, 16.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down(), ui.event.moved()})
+            }, [])
+            ui.section({
+                ui.section.position() => point(10.0, 36.0)
+                ui.section.size() => size(60.0, 40.0)
+                ui.section.capture() => ui.capture({ui.event.pointer.down()})
+            }, [])
+        ])
+        test.eq([0], @ui.route.bar_for_frame(leader, [1]))
     end
 )
 
@@ -10065,7 +10088,9 @@ ui.route.hit(
             text.code("ui.event")
             " kind ident -- binding "
             text.code("path")
-            " to the capturing section's child-index path from the root (the reconciler's tree-position story). The scan enumerates depth-first in child-list order -- paint order -- and takes the last candidate: topmost-first, the compositor's reverse scan. A candidate's point sits inside its own bounds and inside every ancestor's bounds (the path-walk form of the compositor's ancestor clip), and its "
+            " to the capturing section's section-index path from the root (each index counts "
+            text.code("ui.section")
+            " children only, skipping primitives -- the reconciler's tree-position story, ADR-0311). The scan enumerates depth-first in child-list order -- paint order -- and takes the last candidate: topmost-first, the compositor's reverse scan. A candidate's point sits inside its own bounds and inside every ancestor's bounds (the path-walk form of the compositor's ancestor clip), and its "
             text.code("ui.section.capture()")
             " set holds "
             text.code("kind")
@@ -10185,6 +10210,31 @@ ui.route.hit(
         // plane
         test.eq([0], @ui.route.hit(board, point(130.0, 20.0), ui.event.scrolled()))
     end
+
+    test()::
+        // primitive children interleave with sections: paths index sections
+        // only (ADR-0311), skipping every primitive
+        tree = ui.section({
+            ui.section.position() => point(0.0, 0.0)
+            ui.section.size() => size(100.0, 100.0)
+        }, [
+            ui.rect({})
+            ui.section({
+                ui.section.position() => point(0.0, 0.0)
+                ui.section.size() => size(50.0, 50.0)
+                ui.section.capture() => ui.capture({ui.event.click()})
+            }, [])
+            ui.rect({})
+            ui.section({
+                ui.section.position() => point(10.0, 10.0)
+                ui.section.size() => size(50.0, 50.0)
+                ui.section.capture() => ui.capture({ui.event.click()})
+            }, [])
+            ui.text({}, "x")
+        ])
+        test.eq([0], @ui.route.hit(tree, point(5.0, 5.0), ui.event.click()))
+        test.eq([1], @ui.route.hit(tree, point(20.0, 20.0), ui.event.click()))
+    end
     db.schema(db.namespace())
 )
 
@@ -10265,11 +10315,15 @@ ui.route.hit.children(
             text.code("ui.route.hit.children(rpath, children, origin, rprefix, point, kind, i, n)")
             " yields child "
             text.code("i")
-            "'s subtree candidates (the index appended to the path) and then advances to "
+            "'s subtree candidates (the section index appended to the path) and then advances to "
             text.code("i + 1")
             " -- two clauses whose order is the paint order "
             text.link(ui.route.hit())
-            " relies on."
+            " relies on. "
+            text.code("children")
+            " is the section-children list: "
+            text.link(ui.route.hit.walk())
+            " filters primitives out before enumerating, so the index is section-only (ADR-0311)."
         ])
     ])
     db.schema(predicate())
@@ -10339,15 +10393,15 @@ ui.route.hit.walk(
             text.code("tree")
             " at accumulated "
             text.code("origin")
-            ", in paint order -- the section itself first, then each child's subtree at "
+            ", in paint order -- the section itself first, then each section child's subtree at "
             text.code("origin + ui.section.position")
             " ("
             text.link(ui.route.hit())
-            " calls it with the zero origin and the empty prefix). The path accumulates FORWARD -- each descent appends the child index ("
+            " calls it with the zero origin and the empty prefix). The path accumulates FORWARD -- each descent appends the section index ("
             text.code("list.append(cpath, rprefix, [idx])")
             ", via "
             text.link(ui.route.hit.children())
-            ") -- and the public clause takes the last candidate in paint order."
+            " over the filtered child sections, primitives skipped, ADR-0311) -- and the public clause takes the last candidate in paint order."
         ])
     ])
     db.schema(predicate())
@@ -10363,16 +10417,17 @@ ui.route.hit.walk(
         point(ox, oy) = origin
         ui.section(props, children) = tree
         map.get(ok(point(x, y)), props, ui.section.position())
+        sections = [child for list.member(child, children), ui.section(_, _) = child]
         corigin = point(ox + x, oy + y)
         ui.route.hit.children(
             rpath
-            children
+            sections
             corigin
             rprefix
             point
             kind
             0
-            @list.length(children)
+            @list.length(sections)
         )
     end
 )
@@ -10613,7 +10668,8 @@ ui.route.origin(
         then
             ui.section(props, children) = tree
             map.get(ok(point(x, y)), props, ui.section.position())
-            ui.route.origin.at(out, @list.at(children, i0), rest, x, y)
+            sections = [child for list.member(child, children), ui.section(_, _) = child]
+            ui.route.origin.at(out, @list.at(sections, i0), rest, x, y)
         else
             ui.section(props0, _) = tree
             map.get(ok(point(x0, y0)), props0, ui.section.position())
@@ -10645,7 +10701,8 @@ ui.route.origin.at(
         then
             ui.section(props, children) = tree
             map.get(ok(point(x, y)), props, ui.section.position())
-            ui.route.origin.at(out, @list.at(children, i0), rest, ax + x, ay + y)
+            sections = [child for list.member(child, children), ui.section(_, _) = child]
+            ui.route.origin.at(out, @list.at(sections, i0), rest, ax + x, ay + y)
         else
             ui.section(props1, _) = tree
             map.get(ok(point(x1, y1)), props1, ui.section.position())
@@ -10773,8 +10830,9 @@ ui.route.press.gate(
             try
                 ui.route.parent(path, parent, idx)
                 ui.section(_, children) = @ui.route.at(tree, parent)
+                sections = [child for list.member(child, children), ui.section(_, _) = child]
                 idx > 1
-                list.at(bar_tree, children, idx - 2)
+                list.at(bar_tree, sections, idx - 2)
                 ui.route.hit.captures.direct(bar_tree, ui.event.moved())
                 ui.route.hit.captures.direct(bar_tree, ui.event.pointer.down())
             then
@@ -11020,11 +11078,14 @@ ui.route.release.click(
         ui.route.at(subtree, tree, gpath)
         point(ox, oy) = @ui.route.origin(tree, gpath)
         point(px, py) = point
-        // the release point in the subtree's own coordinates: the published
-        // hit scan runs there, topmost-first, capture-gated -- the
-        // compositor's rule restricted to the grabber's subtree
+        ui.section(sub_props, _) = subtree
+        map.get(ok(point(sx, sy)), sub_props, ui.section.position())
+        // the release point in the subtree's parent coordinates: the
+        // published hit scan runs there (origin zero at the subtree's
+        // parent), topmost-first, capture-gated -- the compositor's rule
+        // restricted to the grabber's subtree (ADR-0311's section paths)
         try
-            ui.route.hit(spath, subtree, point(px - ox, py - oy), ui.event.click())
+            ui.route.hit(spath, subtree, point(px - ox + sx, py - oy + sy), ui.event.click())
         then
             list.append(rpath, gpath, spath)
             ui.section(tprops, _) = @ui.route.at(tree, rpath)
@@ -11038,7 +11099,14 @@ ui.route.release.click(
         else
             // the subtree scan declines: the grabber itself, untagged or
             // tagged as it is (the back-compat floor)
-            out = [[gpath, ui.event.click(local)]]
+            ui.section(gprops, _) = subtree
+            try
+                map.get(ok(grab_tag), gprops, ui.section.tag())
+            then
+                out = [[gpath, ui.event.click(local, grab_tag)]]
+            else
+                out = [[gpath, ui.event.click(local)]]
+            end
         end
     end
 
@@ -11171,7 +11239,8 @@ ui.route.ring_for_frame(
     [out, tree, frame_path]::
         ui.route.parent(frame_path, parent, idx)
         ui.section(_, children) = @ui.route.at(tree, parent)
-        ui.route.hit.captures.direct(@list.at(children, idx + 1), ui.event.resized())
+        sections = [child for list.member(child, children), ui.section(_, _) = child]
+        ui.route.hit.captures.direct(@list.at(sections, idx + 1), ui.event.resized())
         list.append(out, parent, [idx + 1])
     end
 
@@ -12984,7 +13053,7 @@ ui.section(
         text.para([
             "The element-value form: "
             text.code("ui.section(props, children)")
-            " -- a props map keyed by property attrs and the ordered children (sections and primitives in painter's order; within one section, primitives precede child sections, which is the order the harness paints). The per-arity "
+            " -- a props map keyed by property attrs and the ordered children (sections and primitives in exact painter's order; a primitive after a child section paints over that section's subtree, while remaining anonymous, captureless, and invisible to routing and focus, ADR-0310). The per-arity "
             text.code("db.shape")
             " "
             "makes the literal a typed box value."

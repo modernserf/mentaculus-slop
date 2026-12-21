@@ -37,11 +37,12 @@
 //! protocol ids in walk order — root first — exactly the reconciler's
 //! tree-position rule. A given emission is fully determined by the tree.
 //!
-//! One authoring constraint, checked at emission: within one section's
-//! children, primitives must precede child sections. The harness paints a
-//! section's own draws before its child sections, so the constraint is what
-//! makes the children list's painter's order exact; interleaved draws are a
-//! compositor refinement (7.3's territory).
+//! Within one section's children, primitives and child sections share one
+//! ordered list in exact painter's order (ADR-0310): a primitive after a
+//! child section paints over that section's subtree. Well-ordered children
+//! (primitives before all child sections) emit the legacy primitives-only
+//! `Draw`; an interleaved section emits an ordered `Draw` whose child
+//! references ride `DrawOp::Child` slots.
 //!
 //! Churn discipline (the screenshot-suite failure mode): goldens are few,
 //! updates are explicit (`render-demo --bless`), failures write the actual
@@ -1194,16 +1195,42 @@ mod tests {
         assert_eq!(paint(&msgs_a), paint(&msgs_a), "re-painting is stable");
     }
 
-    /// The authoring constraint: within one section, primitives precede
-    /// child sections — the harness paints a section's draws before its
-    /// child sections, so a later primitive would paint under the section
-    /// despite its later list position.
+    /// ADR-0310/0312 acceptance: within one section, primitives and child
+    /// sections share one painter's-order list — a primitive after a child
+    /// section paints over that section's subtree.
     #[test]
-    fn primitives_after_sections_are_rejected() {
+    fn primitives_after_sections_are_accepted() {
         let m = demo_machine();
-        use crate::reconcile::builders::{key, pos, props, rect, section, size};
+        use crate::reconcile::builders::{key, pos, props, section, size};
 
-        // well-ordered: rect then section — accepted
+        let color = |r: i64, g: i64, b: i64| {
+            Value::box_(
+                crate::emit::ident_of(&m, "color.rgba").expect("color.rgba"),
+                vec![
+                    Value::int(r),
+                    Value::int(g),
+                    Value::int(b),
+                    Value::float(1.0),
+                ],
+            )
+        };
+        let filled_rect = |x: f64, y: f64, w: f64, h: f64, c: Value| {
+            Value::box_(
+                crate::emit::ident_of(&m, "ui.rect").expect("ui.rect"),
+                vec![props(
+                    &m,
+                    vec![
+                        (key(&m, "ui.rect.position"), pos(&m, x, y)),
+                        (key(&m, "ui.rect.size"), size(&m, w, h)),
+                        (
+                            key(&m, "ui.rect.style"),
+                            props(&m, vec![(key(&m, "ui.style.fill_color"), c)]),
+                        ),
+                    ],
+                )],
+            )
+        };
+        // well-ordered: rect then section — still accepted
         let good = section(
             &m,
             props(
@@ -1214,7 +1241,7 @@ mod tests {
                 ],
             ),
             vec![
-                rect(&m, 0.0, 0.0, 1.0, 1.0),
+                filled_rect(0.0, 0.0, 1.0, 1.0, color(0, 255, 0)),
                 section(
                     &m,
                     props(
@@ -1230,8 +1257,9 @@ mod tests {
         );
         assert!(emit_tree(&m, &good).is_ok());
 
-        // section child first, primitive after — rejected
-        let bad = section(
+        // section child first, overlapping primitive after — accepted, and
+        // the later primitive paints on top of the child's subtree.
+        let mixed = section(
             &m,
             props(
                 &m,
@@ -1247,16 +1275,43 @@ mod tests {
                         &m,
                         vec![
                             (key(&m, "ui.section.position"), pos(&m, 0.0, 0.0)),
-                            (key(&m, "ui.section.size"), size(&m, 5.0, 5.0)),
+                            (key(&m, "ui.section.size"), size(&m, 10.0, 10.0)),
                         ],
                     ),
-                    vec![],
+                    vec![filled_rect(0.0, 0.0, 10.0, 10.0, color(255, 0, 0))],
                 ),
-                rect(&m, 0.0, 0.0, 1.0, 1.0),
+                filled_rect(0.0, 0.0, 5.0, 5.0, color(0, 0, 255)),
             ],
         );
-        let err = emit_tree(&m, &bad).expect_err("mis-ordered children rejected");
-        assert!(err.contains("primitives must precede"), "{err}");
+        let msgs = emit_tree(&m, &mixed).expect("interleaved children accepted");
+        let root_draw = msgs
+            .iter()
+            .find_map(|msg| match msg {
+                Message::Draw { section: 1, ops } => Some(ops.clone()),
+                _ => None,
+            })
+            .expect("root draw");
+        assert!(
+            matches!(
+                root_draw.first(),
+                Some(crate::render::scene::DrawOp::Child { index: 0 })
+            ),
+            "child slot precedes the later primitive: {root_draw:?}"
+        );
+        let mut comp = Compositor::new();
+        comp.apply_log(&msgs);
+        let fb = comp.paint(Size::new(10.0, 10.0), 1);
+        assert_eq!(
+            fb.pixel(1, 1),
+            Some([0, 0, 255, 255]),
+            "later primitive on top"
+        );
+        assert_eq!(
+            fb.pixel(7, 7),
+            Some([255, 0, 0, 255]),
+            "child subtree exposed elsewhere"
+        );
+        assert_eq!(comp.take_warnings(), Vec::<String>::new());
     }
 
     /// The golden drift test: the tracked file under docs/screenshots/ must
