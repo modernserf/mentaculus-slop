@@ -30,6 +30,7 @@ pub const KNOWN_ITEMS: &[&str] = &[
     "db.schema.extends",
     "db.attr.type",
     "db.shape",
+    "db.type.alias",
     "predicate",
     "test",
 ];
@@ -497,6 +498,194 @@ fn errors_result(diagnostics: Vec<Diagnostic>) -> Result<(), String> {
     }
 }
 
+/// Validate one alias target as a ground closed type expression: box refs
+/// (with constructor arities and alias refs taking zero arguments),
+/// fixed-length list expressions, no bare variables. Membership of the refs
+/// in `db.type` is the usage gate's job.
+fn check_alias_type_expr(
+    node: &crate::ast::Spanned<Ast>,
+    ctx: &str,
+    alias_names: &HashSet<String>,
+    errors: &mut Vec<Diagnostic>,
+) {
+    match &node.node {
+        Ast::List(items) => {
+            for child in items {
+                check_alias_type_expr(child, ctx, alias_names, errors);
+            }
+        }
+        Ast::Box { head, items } => {
+            if alias_names.contains(head) && !items.is_empty() {
+                errors.push(Diagnostic::error(
+                    node.span,
+                    "alias-definition",
+                    format!(
+                        "{ctx}: alias ref {head}() takes no arguments (aliases are non-parameterized)"
+                    ),
+                ));
+            }
+            match head.as_str() {
+                "list.of" => {
+                    if items.len() != 1 {
+                        errors.push(Diagnostic::error(
+                            node.span,
+                            "alias-definition",
+                            format!(
+                                "{ctx}: list.of() takes exactly one type expression (got {})",
+                                items.len()
+                            ),
+                        ));
+                    }
+                }
+                "map.of" => {
+                    if items.len() != 2 {
+                        errors.push(Diagnostic::error(
+                            node.span,
+                            "alias-definition",
+                            format!(
+                                "{ctx}: map.of() takes exactly two type expressions (got {})",
+                                items.len()
+                            ),
+                        ));
+                    }
+                }
+                "union" => {
+                    if items.is_empty() {
+                        errors.push(Diagnostic::error(
+                            node.span,
+                            "alias-definition",
+                            format!("{ctx}: union() takes at least one type expression"),
+                        ));
+                    }
+                }
+                "value" | "int" | "float" | "string" | "bytes" | "box" | "list" | "map"
+                | "predicate" | "db.type" => {
+                    if !items.is_empty() {
+                        errors.push(Diagnostic::error(
+                            node.span,
+                            "alias-definition",
+                            format!("{ctx}: {head}() takes no arguments in type position"),
+                        ));
+                    }
+                }
+                _ => {}
+            }
+            for child in items {
+                check_alias_type_expr(child, ctx, alias_names, errors);
+            }
+        }
+        Ast::Ident(name) => errors.push(Diagnostic::error(
+            node.span,
+            "alias-definition",
+            format!("{ctx}: bare variable {name} is not a ground type expression"),
+        )),
+        _ => errors.push(Diagnostic::error(
+            node.span,
+            "alias-definition",
+            format!(
+                "{ctx}: malformed type expression (expected a box ref, fixed-length list, or schema ref)"
+            ),
+        )),
+    }
+}
+
+/// Recursively reject alias refs carrying arguments in a type-position value
+/// (aliases are non-parameterized).
+fn check_alias_ref_args(
+    node: &crate::ast::Spanned<Ast>,
+    ctx: &str,
+    alias_names: &HashSet<String>,
+    errors: &mut Vec<Diagnostic>,
+) {
+    match &node.node {
+        Ast::Box { head, items } => {
+            if alias_names.contains(head) && !items.is_empty() {
+                errors.push(Diagnostic::error(
+                    node.span,
+                    "alias-definition",
+                    format!(
+                        "{ctx}: alias ref {head}() takes no arguments (aliases are non-parameterized)"
+                    ),
+                ));
+            }
+            for child in items {
+                check_alias_ref_args(child, ctx, alias_names, errors);
+            }
+        }
+        Ast::List(items) => {
+            for child in items {
+                check_alias_ref_args(child, ctx, alias_names, errors);
+            }
+        }
+        Ast::Map(items) => {
+            for item in items {
+                match &item.node {
+                    crate::ast::MapItem::Bare(e) => {
+                        check_alias_ref_args(e, ctx, alias_names, errors)
+                    }
+                    crate::ast::MapItem::Pair { key, value } => {
+                        check_alias_ref_args(key, ctx, alias_names, errors);
+                        check_alias_ref_args(value, ctx, alias_names, errors);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Every alias head named in a target expression (for cycle detection).
+fn collect_alias_refs(
+    node: &crate::ast::Spanned<Ast>,
+    alias_names: &HashSet<String>,
+    out: &mut Vec<String>,
+) {
+    match &node.node {
+        Ast::Box { head, items } => {
+            if alias_names.contains(head) {
+                out.push(head.clone());
+            }
+            for child in items {
+                collect_alias_refs(child, alias_names, out);
+            }
+        }
+        Ast::List(items) => {
+            for child in items {
+                collect_alias_refs(child, alias_names, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn alias_reaches_cycle(
+    name: &str,
+    graph: &HashMap<String, Vec<String>>,
+    visiting: &mut HashSet<String>,
+    done: &mut HashSet<String>,
+) -> bool {
+    if done.contains(name) {
+        return false;
+    }
+    if !visiting.insert(name.to_string()) {
+        return true;
+    }
+    let mut cyclic = false;
+    if let Some(nexts) = graph.get(name) {
+        for next in nexts {
+            if alias_reaches_cycle(next, graph, visiting, done) {
+                cyclic = true;
+                break;
+            }
+        }
+    }
+    visiting.remove(name);
+    if !cyclic {
+        done.insert(name.to_string());
+    }
+    cyclic
+}
+
 fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Vec<Diagnostic> {
     let mut errors: Vec<Diagnostic> = Vec::new();
     // Named heads only: an anonymous entry has no name to resolve item
@@ -706,6 +895,103 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Vec<Diagnostic
         }
         false
     };
+    // Named type aliases (ADR-0298): discover alias heads from the
+    // `db.type.alias` attr items, validate each definition's shape and
+    // ground target expression, require the alias entity itself to reach
+    // `db.type`, and reject alias cycles. The usage gate below also scans
+    // the target (the attr joins the type-position scan) so every ref in
+    // it must be a `db.type` member.
+    let alias_names: HashSet<String> = entries
+        .iter()
+        .filter_map(|e| {
+            let head = e.head.as_ref()?;
+            let has_alias_item = e
+                .items
+                .iter()
+                .any(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.type.alias"));
+            has_alias_item.then(|| head.clone())
+        })
+        .collect();
+    let alias_entries: HashMap<String, Span> = entries
+        .iter()
+        .filter_map(|e| {
+            let head = e.head.as_ref()?;
+            alias_names.contains(head).then(|| (head.clone(), e.span))
+        })
+        .collect();
+    let mut alias_graph: HashMap<String, Vec<String>> = HashMap::new();
+    for entry in entries {
+        let Some(name) = entry.head.as_deref() else {
+            continue;
+        };
+        let alias_items: Vec<&crate::ast::Spanned<Ast>> = entry
+            .items
+            .iter()
+            .filter(|i| matches!(&i.node, Ast::Box { head, .. } if head == "db.type.alias"))
+            .collect();
+        if alias_items.is_empty() {
+            continue;
+        }
+        if alias_items.len() > 1 {
+            errors.push(Diagnostic::error(
+                entry.span,
+                "alias-definition",
+                format!(
+                    "alias definition {name}() carries {} db.type.alias items (expected exactly one)",
+                    alias_items.len()
+                ),
+            ));
+        }
+        let item = alias_items[0];
+        let Ast::Box { items, .. } = &item.node else {
+            unreachable!();
+        };
+        if items.len() != 1 {
+            errors.push(Diagnostic::error(
+                item.span,
+                "alias-definition",
+                format!(
+                    "alias definition {name}() has a db.type.alias item with {} values (expected exactly one type expression)",
+                    items.len()
+                ),
+            ));
+        } else {
+            check_alias_type_expr(
+                &items[0],
+                &format!("alias definition {name}()'s target"),
+                &alias_names,
+                &mut errors,
+            );
+            let mut refs = Vec::new();
+            collect_alias_refs(&items[0], &alias_names, &mut refs);
+            alias_graph.insert(name.to_string(), refs);
+        }
+        let empty: Vec<String> = Vec::new();
+        let schemas = direct_schemas.get(name).unwrap_or(&empty);
+        if !schemas.iter().any(|s| reaches(s, "db.type")) {
+            errors.push(Diagnostic::error(
+                entry.span,
+                "alias-definition",
+                format!(
+                    "alias entity {name}() is not a member of db.type() (directly or through the schema graph)"
+                ),
+            ));
+        }
+    }
+    for (name, span) in &alias_entries {
+        let mut visiting = HashSet::new();
+        let mut done = HashSet::new();
+        if alias_reaches_cycle(name, &alias_graph, &mut visiting, &mut done) {
+            errors.push(Diagnostic::error(
+                *span,
+                "alias-definition",
+                format!(
+                    "alias definition {name}() is cyclic (alias targets must form an acyclic chain)"
+                ),
+            ));
+        }
+    }
+
     for name in TYPE_CAPABLE {
         let entry = match entries.iter().find(|e| e.head.as_deref() == Some(*name)) {
             Some(e) => e,
@@ -748,7 +1034,9 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Vec<Diagnostic
                 continue;
             };
             let attr = match head.as_str() {
-                "db.attr.type" | "db.shape" | "ui.view.of" | "db.create.type" => head.as_str(),
+                "db.attr.type" | "db.shape" | "ui.view.of" | "db.create.type" | "db.type.alias" => {
+                    head.as_str()
+                }
                 _ => continue,
             };
             let refs: HashSet<String> = box_head_names_in(items).into_iter().collect();
@@ -763,6 +1051,14 @@ fn validate_impl(entries: &[Entry], doc_required_up_to: usize) -> Vec<Diagnostic
                         "type-position ref {r}() (in {name}'s {attr}) is not a member of db.type() (directly or through the schema graph)"
                     ),
                 ));
+            }
+            if attr != "db.type.alias" {
+                check_alias_ref_args(
+                    item,
+                    &format!("entry {name}'s {attr}"),
+                    &alias_names,
+                    &mut errors,
+                );
             }
         }
     }
@@ -1233,6 +1529,114 @@ mod tests {
     }
 
     #[test]
+    fn validator_alias_definitions() {
+        // the infra baseline carries db.type.alias and text.runs; a valid
+        // ground compound alias definition passes
+        let mut ok = infra();
+        ok.extend(entries(concat!(
+            "alias.x(db.doc(\"ax\") db.schema(db.type()) db.type.alias(union(int(), list.of(string()))))\n",
+        )));
+        assert!(validate(&ok).is_ok(), "valid alias: {:?}", validate(&ok));
+
+        // malformed shape: zero or multiple target values
+        let mut bad = infra();
+        bad.extend(entries(
+            "alias.x(db.doc(\"ax\") db.schema(db.type()) db.type.alias())\n",
+        ));
+        let errs = validate(&bad).unwrap_err();
+        assert!(
+            errs.contains("has a db.type.alias item with 0 values"),
+            "{errs}"
+        );
+
+        let mut bad = infra();
+        bad.extend(entries(
+            "alias.x(db.doc(\"ax\") db.schema(db.type()) db.type.alias(int()) db.type.alias(string()))\n",
+        ));
+        let errs = validate(&bad).unwrap_err();
+        assert!(errs.contains("carries 2 db.type.alias items"), "{errs}");
+
+        // malformed targets: non-expression, bare variable, constructor arity
+        let mut bad = infra();
+        bad.extend(entries(
+            "alias.x(db.doc(\"ax\") db.schema(db.type()) db.type.alias(42))\n",
+        ));
+        let errs = validate(&bad).unwrap_err();
+        assert!(errs.contains("malformed type expression"), "{errs}");
+
+        let mut bad = infra();
+        bad.extend(entries(
+            "alias.x(db.doc(\"ax\") db.schema(db.type()) db.type.alias(t))\n",
+        ));
+        let errs = validate(&bad).unwrap_err();
+        assert!(errs.contains("bare variable t"), "{errs}");
+
+        let mut bad = infra();
+        bad.extend(entries(
+            "alias.x(db.doc(\"ax\") db.schema(db.type()) db.type.alias(list.of()))\n",
+        ));
+        let errs = validate(&bad).unwrap_err();
+        assert!(errs.contains("list.of() takes exactly one"), "{errs}");
+
+        let mut bad = infra();
+        bad.extend(entries(
+            "alias.x(db.doc(\"ax\") db.schema(db.type()) db.type.alias(int(1)))\n",
+        ));
+        let errs = validate(&bad).unwrap_err();
+        assert!(errs.contains("int() takes no arguments"), "{errs}");
+
+        // alias ref with args in a definition and in type position
+        let mut bad = infra();
+        bad.extend(entries(concat!(
+            "alias.a(db.doc(\"a\") db.schema(db.type()) db.type.alias(int()))\n",
+            "alias.b(db.doc(\"b\") db.schema(db.type()) db.type.alias(alias.a(1)))\n",
+        )));
+        let errs = validate(&bad).unwrap_err();
+        assert!(
+            errs.contains("alias ref alias.a() takes no arguments"),
+            "{errs}"
+        );
+
+        let mut bad = infra();
+        bad.extend(entries(concat!(
+            "alias.a(db.doc(\"a\") db.schema(db.type()) db.type.alias(int()))\n",
+            "thing(db.doc(\"t\") db.schema(db.type()) db.shape([alias.a(1)]))\n",
+        )));
+        let errs = validate(&bad).unwrap_err();
+        assert!(
+            errs.contains("alias ref alias.a() takes no arguments"),
+            "{errs}"
+        );
+
+        // refs inside the target must reach db.type; the alias entity too
+        let mut bad = infra();
+        bad.extend(entries(concat!(
+            "alias.x(db.doc(\"ax\") db.schema(db.type()) db.type.alias(not.a.type()))\n",
+            "not.a.type(db.doc(\"n\"))\n",
+        )));
+        let errs = validate(&bad).unwrap_err();
+        assert!(errs.contains("not.a.type()"), "{errs}");
+        assert!(errs.contains("not a member of db.type()"), "{errs}");
+
+        let mut bad = infra();
+        bad.extend(entries("alias.x(db.doc(\"ax\") db.type.alias(int()))\n"));
+        let errs = validate(&bad).unwrap_err();
+        assert!(
+            errs.contains("alias entity alias.x() is not a member of db.type()"),
+            "{errs}"
+        );
+
+        // cyclic alias chains are rejected
+        let mut bad = infra();
+        bad.extend(entries(concat!(
+            "alias.a(db.doc(\"a\") db.schema(db.type()) db.type.alias(alias.b()))\n",
+            "alias.b(db.doc(\"b\") db.schema(db.type()) db.type.alias(alias.a()))\n",
+        )));
+        let errs = validate(&bad).unwrap_err();
+        assert!(errs.contains("is cyclic"), "{errs}");
+    }
+
+    #[test]
     fn validator_ui_view_param_declarations() {
         // ADR-0080: the declaration is data the validator polices — the
         // db.type closure check's shape. Well-formed 1-item and 2-item
@@ -1325,6 +1729,7 @@ mod tests {
             "db.doc(db.doc(\"doc\") db.schema(db.attr()))\n",
             "db.attr(db.doc(\"attr\") db.schema(db.schema()))\n",
             "db.attr.type(db.doc(\"at\") db.schema(db.attr()))\n",
+            "db.type.alias(db.doc(\"ta\") db.schema(db.attr()) db.attr.type(db.type()))\n",
             "db.schema.attr(db.doc(\"sa\") db.schema(db.attr()))\n",
             "db.schema.extends(db.doc(\"se\") db.schema(db.attr()))\n",
             "db.shape(db.doc(\"sh\") db.schema(db.attr()))\n",
@@ -1333,13 +1738,14 @@ mod tests {
             // and the shape-required block/inline cases, as valid stubs
             "text.block(db.doc(\"tb\") db.schema(db.schema()) db.schema.extends(db.type()))\n",
             "text.inline(db.doc(\"ti\") db.schema(db.schema()) db.schema.extends(db.type()))\n",
-            "text.para(db.doc(\"tp\") db.schema(text.block()) db.shape([list.of(union(string(), text.inline()))]))\n",
-            "text.heading(db.doc(\"th\") db.schema(text.block()) db.shape([list.of(union(string(), text.inline()))]))\n",
-            "text.items(db.doc(\"titems\") db.schema(text.block()) db.shape([list.of(list.of(union(string(), text.inline())))]) )\n",
-            "text.em(db.doc(\"tem\") db.schema(text.inline()) db.shape([list.of(union(string(), text.inline()))]))\n",
-            "text.strong(db.doc(\"ts\") db.schema(text.inline()) db.shape([list.of(union(string(), text.inline()))]))\n",
+            "text.para(db.doc(\"tp\") db.schema(text.block()) db.shape([text.runs()]))\n",
+            "text.heading(db.doc(\"th\") db.schema(text.block()) db.shape([text.runs()]))\n",
+            "text.items(db.doc(\"titems\") db.schema(text.block()) db.shape([list.of(text.runs())]) )\n",
+            "text.em(db.doc(\"tem\") db.schema(text.inline()) db.shape([text.runs()]))\n",
+            "text.strong(db.doc(\"ts\") db.schema(text.inline()) db.shape([text.runs()]))\n",
             "text.code(db.doc(\"tc\") db.schema(text.inline()) db.shape([string()]))\n",
-            "text.link(db.doc(\"tl\") db.schema(text.inline()) db.shape([value()]) db.shape([value(), list.of(union(string(), text.inline()))]))\n",
+            "text.link(db.doc(\"tl\") db.schema(text.inline()) db.shape([value()]) db.shape([value(), text.runs()]))\n",
+            "text.runs(db.doc(\"tr\") db.schema(db.type()) db.type.alias(list.of(union(string(), text.inline()))))\n",
         ))
     }
 
