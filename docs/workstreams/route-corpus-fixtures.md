@@ -54,4 +54,4 @@ The fixture machine already exists ([src/test_fixtures.mnt](../../src/test_fixtu
 - `docs/backlog/611137e47346-runtime-fixture-remainders.md` — closed on landing (file deleted, index row removed); newly discovered deferrals minted as separate hash-addressed items with index rows.
 - `docs/workstreams/route-corpus-fixtures.md` is this charter (status recorded at merge). Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 
-Status: open.
+Status: merged into main on 2026-12-21.

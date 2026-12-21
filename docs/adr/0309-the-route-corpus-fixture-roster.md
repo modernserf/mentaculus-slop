@@ -7,7 +7,7 @@
 
 [ADR-0067](0067-routing-publication.md) publishes the compositor's hit test as `ui.route.hit` clauses and pins the agreement with a differential corpus in `src/render/mod.rs`'s `route_publication` module. The synthetic corpus covers every rule facet — paint order, transparent middles, the wildcard overlay, the ancestor clip, zero sizes, half-open edges, deep nesting, overlapping siblings, tags, and the windowed bar/ring pairing. The real-tree sweeps (`demo_view_trees_conform` and `wave2_demo_trees_conform`) rendered demo morphs by resolving `demo_entities()` on `template_machine()`.
 
-[ADR-0170](0170-the-test-layer-split-and-the-demo-boundary.md) and [ADR-0171](0171-the-fixture-machine-seam.md) made the fixture machine (`glossary::fixture_machine()` over `src/test_fixtures.mnt`) the world for machinery tests and made demo content application content. They recorded `render/mod.rs`'s route publication as the last named exception, kept `DemoSeed`/`demo_entities()` public for it, and left the real-tree roster undecided. Triage narrowed [#611137e47346](../backlog/611137e47346-runtime-fixture-remainders.md) to that corpus: the tear/drop table half is superseded by ADR-0277/0278/0292/0296, the layer policy stands, and the differential claim (clause winner equals compositor winner, the full point/kind sweep, the rule-facet corpus, and ADR-0194's deterministic work counters) is preserved.
+[ADR-0170](0170-the-test-layer-split-and-the-demo-boundary.md) and [ADR-0171](0171-the-fixture-machine-seam.md) made the fixture machine (`glossary::fixture_machine()` over `src/test_fixtures.mnt`) the world for machinery tests and made demo content application content. They recorded `render/mod.rs`'s route publication as the last named exception, kept `DemoSeed`/`demo_entities()` public for it, and left the real-tree roster undecided. Triage narrowed item #611137e47346 to that corpus: the tear/drop table half is superseded by ADR-0277/0278/0292/0296, the layer policy stands, and the differential claim (clause winner equals compositor winner, the full point/kind sweep, the rule-facet corpus, and ADR-0194's deterministic work counters) is preserved.
 
 ## Decision
 
@@ -61,4 +61,4 @@ Append-only amendment pointers are added to [ADR-0170](0170-the-test-layer-split
 
 **Harder:** real-tree route coverage is now maintained against the fixture roster; a new structural shape worth sweeping must be added to `src/test_fixtures.mnt` and the roster, which is the intended fixture friction. The fixture machine carries a dedicated unpresented route board so its morphs do not disturb the driver tests' scene expectations.
 
-**Follow-up:** none created by this decision. The route corpus is complete and [#611137e47346](../backlog/611137e47346-runtime-fixture-remainders.md) closes with its landing.
+**Follow-up:** none created by this decision. The route corpus is complete and item #611137e47346 closed with its landing.
