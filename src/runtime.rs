@@ -1678,11 +1678,24 @@ impl Driver {
                         Ok(Delivery::Delivered(0))
                     } else {
                         let toggle = matches!(ev.kind, EventKind::PointerDownShift(_));
-                        if machinery_select(m, &ids, morph, toggle)? > 0 {
+                        // A non-shift bar press on an already-selected member
+                        // keeps the set through the gesture (ADR-0315): the
+                        // drag that follows moves every co-member. A
+                        // zero-delta release's click collapses the set.
+                        if machinery_select(m, &ids, morph, toggle, is_bar)? > 0 {
                             Ok(Delivery::Delivered(1))
                         } else {
                             Ok(Delivery::Delivered(0))
                         }
+                    }
+                }
+                EventKind::Click { .. } if is_bar => {
+                    if palette {
+                        Ok(Delivery::Delivered(0))
+                    } else if machinery_select(m, &ids, morph, false, false)? > 0 {
+                        Ok(Delivery::Delivered(1))
+                    } else {
+                        Ok(Delivery::Delivered(0))
                     }
                 }
                 EventKind::Moved(p) if is_bar => machinery_move_commit(
@@ -1763,7 +1776,7 @@ impl Driver {
                             .unwrap_or((0.0, 0.0));
                         if p.x >= 0.0 && p.x < w && p.y >= 0.0 && p.y < h {
                             let toggle = matches!(ev.kind, EventKind::PointerUpShift(_));
-                            if machinery_select(m, &ids, morph, toggle)? > 0 {
+                            if machinery_select(m, &ids, morph, toggle, false)? > 0 {
                                 machinery_selected = true;
                             }
                         }
@@ -2344,6 +2357,7 @@ pub(crate) struct Ids {
     view_param_of: uuid::Uuid,
     view_tick: uuid::Uuid,
     event_pointer_down: uuid::Uuid,
+    event_click: uuid::Uuid,
     event_moved: uuid::Uuid,
     event_resized: uuid::Uuid,
     event_scrolled: uuid::Uuid,
@@ -2419,6 +2433,7 @@ impl Ids {
             view_param_of: id(m, "ui.view.param.of")?,
             view_tick: id(m, "ui.view.tick")?,
             event_pointer_down: id(m, "ui.event.pointer.down")?,
+            event_click: id(m, "ui.event.click")?,
             event_moved: id(m, "ui.event.moved")?,
             event_resized: id(m, "ui.event.resized")?,
             event_scrolled: id(m, "ui.event.scrolled")?,
@@ -3826,7 +3841,8 @@ fn stored_point(ids: &Ids, stored: &Value) -> Result<(f64, f64), String> {
 /// The machinery window bar (ADR-0250/0251): a 16px sibling immediately
 /// before the frame, outside the morph, frame-width wide, spanning y−16..y,
 /// capturing `pointer.down` + `moved` directly (the move gesture's
-/// grabber-exact opt-in). One full-bleed rect in the tint/tone bar style,
+/// grabber-exact opt-in) plus `click` for the zero-delta multi-selection
+/// collapse (ADR-0315). One full-bleed rect in the tint/tone bar style,
 /// plus the read-only window label (the layered name walk of ADR-0257) as
 /// a machinery text op when the measured label plus its 4px lead pad fits
 /// the bar — omitted outright when it does not, no ellipsis and no
@@ -3850,6 +3866,7 @@ fn bar_section(m: &Machine, ids: &Ids, morph: uuid::Uuid, tone: bool) -> Result<
     let mut kinds = im::OrdMap::new();
     kinds.insert(Value::box_(ids.event_pointer_down, Vec::new()), None);
     kinds.insert(Value::box_(ids.event_moved, Vec::new()), None);
+    kinds.insert(Value::box_(ids.event_click, Vec::new()), None);
     props.set(
         ids.sec_capture,
         Value::box_(ids.ui_capture, vec![Value::map(kinds)]),
@@ -4420,11 +4437,15 @@ pub fn spring_select(m: &mut Machine, on: bool) -> Result<usize, String> {
 /// commits one stamp-only transaction, and that transaction would pollute
 /// history (and shift the history view's rows between pointer.up and the
 /// click delivered after it) on every click of an already-selected morph.
+/// `preserve_member` is the bar-press posture (ADR-0315): when the morph is
+/// already selected, keep the whole set so a drag moves every co-member; a
+/// multi-member bar set collapses on the zero-delta click arm instead.
 fn machinery_select(
     m: &mut Machine,
     ids: &Ids,
     morph: uuid::Uuid,
     toggle: bool,
+    preserve_member: bool,
 ) -> Result<usize, String> {
     let screen = active_screen(m, ids)?;
     let current: Vec<Value> = m
@@ -4442,7 +4463,11 @@ fn machinery_select(
         );
         return machinery_execute(m, cmd);
     }
-    let already = current.len() == 1 && ref_of(&current[0]) == morph;
+    let already = if preserve_member {
+        current.iter().any(|v| ref_of(v) == morph)
+    } else {
+        current.len() == 1 && ref_of(&current[0]) == morph
+    };
     if already {
         return Ok(0);
     }
@@ -10996,8 +11021,10 @@ mod driver_tests {
         );
 
         // Zero band without extend clears (already empty: no tx); with extend
-        // it is a no-op too. Then select both and drag box_a's bar: both
-        // positions take the same delta in one transaction.
+        // it is a no-op too. Then select both and drag box_a's bar through
+        // the real compositor gesture (press, move, release): the press
+        // preserves the multi set, both positions take the same delta in one
+        // transaction, and the drag suppresses the bar click.
         let set_cmd = id(&d.machine, "ui.screen.select.set").expect("select.set");
         machinery_execute(
             &mut d.machine,
@@ -11014,32 +11041,119 @@ mod driver_tests {
         )
         .expect("select both");
         d.render().expect("render");
-        let bar_a = d
-            .bars
-            .iter()
-            .find_map(|(id, m)| (*m == seed.box_a).then_some(*id))
-            .expect("box_a bar");
+        let sel_of = |d: &mut Driver| -> Vec<uuid::Uuid> {
+            let mut v: Vec<uuid::Uuid> = d
+                .machine
+                .checkout
+                .attr_values(screen, sel_attr)
+                .into_iter()
+                .map(|v| ref_of(&v))
+                .collect();
+            v.sort_unstable();
+            v
+        };
+        let mut both_sorted = vec![seed.box_a, seed.box_b];
+        both_sorted.sort_unstable();
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let hit = comp.pointer_down(render::Point::new(260.0, 16.0));
+        assert_eq!(d.owners[&hit.expect("box_a bar press")], seed.box_a);
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        assert_eq!(
+            sel_of(&mut d),
+            both_sorted,
+            "bar press preserves the multi set"
+        );
         let before_tx = d.machine.db.tx_order().len();
-        d.deliver(&render::Event {
-            section: bar_a,
-            kind: EventKind::Moved(render::Point::new(250.0, 30.0)),
-        })
-        .expect("deliver")
-        .delivered_or_panic();
+        comp.pointer_move(render::Point::new(280.0, 32.0));
+        comp.pointer_up(render::Point::new(280.0, 32.0));
+        let drag_evs = comp.take_events();
+        assert!(
+            !drag_evs
+                .iter()
+                .any(|e| matches!(e.kind, EventKind::Click { .. })),
+            "a bar drag suppresses the collapse click"
+        );
+        for ev in drag_evs {
+            d.deliver(&ev).expect("delivery runs");
+        }
         d.render().expect("render");
         assert_eq!(
             shape_position(&d, &ids, seed.box_a),
-            (250.0, 30.0),
+            (260.0, 40.0),
             "anchor moved by the drag commit"
         );
         assert_eq!(
             shape_position(&d, &ids, seed.box_b),
-            (250.0, 86.0),
+            (260.0, 96.0),
             "co-member moved by the same delta (+10, +6)"
+        );
+        assert_eq!(
+            sel_of(&mut d),
+            both_sorted,
+            "the drag keeps the set selected"
         );
         assert!(
             d.machine.db.tx_order().len() >= before_tx + 1,
             "the multi move committed one transaction"
+        );
+
+        // A zero-delta bar release on the moved member collapses the set to
+        // that member (the ordinary bar click).
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        let hit = comp.pointer_down(render::Point::new(280.0, 32.0));
+        assert_eq!(d.owners[&hit.expect("box_a bar click press")], seed.box_a);
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        assert_eq!(sel_of(&mut d), both_sorted, "the press still preserves");
+        comp.pointer_up(render::Point::new(280.0, 32.0));
+        let click_evs = comp.take_events();
+        assert!(
+            click_evs
+                .iter()
+                .any(|e| matches!(e.kind, EventKind::Click { .. })),
+            "a zero-delta bar release emits the collapse click"
+        );
+        for ev in click_evs {
+            d.deliver(&ev).expect("delivery runs");
+        }
+        d.render().expect("render");
+        assert_eq!(
+            sel_of(&mut d),
+            vec![seed.box_a],
+            "the zero-delta bar click collapsed the multi set"
+        );
+
+        // A shift bar click adds the unselected member without emitting the
+        // collapse click (shift toggles, it never collapses).
+        let mut comp = Compositor::new();
+        comp.apply_log(d.log());
+        comp.set_shift(true);
+        let hit = comp.pointer_down(render::Point::new(280.0, 88.0));
+        assert_eq!(d.owners[&hit.expect("box_b bar shift press")], seed.box_b);
+        for ev in comp.take_events() {
+            d.deliver(&ev).expect("delivery runs").delivered_or_panic();
+        }
+        comp.pointer_up(render::Point::new(280.0, 88.0));
+        let shift_evs = comp.take_events();
+        assert!(
+            !shift_evs
+                .iter()
+                .any(|e| matches!(e.kind, EventKind::Click { .. })),
+            "a shift bar release emits no collapse click"
+        );
+        for ev in shift_evs {
+            d.deliver(&ev).expect("delivery runs");
+        }
+        d.render().expect("render");
+        assert_eq!(
+            sel_of(&mut d),
+            both_sorted,
+            "the shift bar click added box_b without collapsing"
         );
     }
 

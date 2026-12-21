@@ -10940,7 +10940,9 @@ ui.route.release(
             text.code("ui.event.click()")
             " commits when the release lands inside the grabber's bounds -- the frame-local payload against the grabber's own accumulated origin and size -- and the grabber captures "
             text.code("ui.event.click()")
-            " -- a press-and-release on the spot is a click, not a move. The commit addresses the deepest click-capturing section within the grabber's subtree that contains the release point -- "
+            " -- a press-and-release on the spot is a click, not a move. A grabber that also captures "
+            text.code("ui.event.moved()")
+            " clicks only on a zero-delta release: a drag emits the moved commit and no click (the window bar's multi-selection collapse click rides the spot release, ADR-0315). The commit addresses the deepest click-capturing section within the grabber's subtree that contains the release point -- "
             text.link(ui.route.release.click())
             ", ADR-0127's retarget; none, the grabber itself. Order is up, moved, click. Without a grab the release hit-tests for "
             text.code("ui.event.pointer.up()")
@@ -10994,6 +10996,13 @@ ui.route.release(
                 then
                     try
                         ui.route.hit.captures(grabber, ui.event.click())
+                        try
+                            ui.route.hit.captures(grabber, ui.event.moved())
+                        then
+                            try [dx, dy] = [0.0, 0.0] then ok() else fail() end
+                        else
+                            ok()
+                        end
                     then
                         click = @ui.route.release.click(tree, gpath, local, point)
                     else
@@ -11020,16 +11029,16 @@ ui.route.release(
         test.board(board_tree)
         // a drag from the field: up and the moved commit -- the frame is the
         // drag frame, the payload its stored position plus the delta; the
-        // release stays inside the field, so the click commits too
+        // release stays inside the field, but a moved-capturing grabber's
+        // drag emits no click (only a zero-delta spot release clicks)
         ui.route.press(_, g1, board_tree, point(30.0, 30.0))
         ui.route.release(d1, board_tree, point(40.0, 34.0), g1, point(30.0, 30.0))
-        list.length(3, d1)
-        d1 = [[_, up1], [_, moved1], [_, click1]]
-        // up and click frame-local: the field's grabber translates by its
-        // owning frame's origin (20, 20), not the field's own (28, 28)
+        list.length(2, d1)
+        d1 = [[_, up1], [_, moved1]]
+        // up frame-local: the field's grabber translates by its owning
+        // frame's origin (20, 20), not the field's own (28, 28)
         test.eq(ui.event.pointer.up(point(20.0, 14.0)), up1)
         test.eq(ui.event.moved(point(30.0, 24.0)), moved1)
-        test.eq(ui.event.click(point(20.0, 14.0)), click1)
         // a press-and-release on the spot: up and click only -- a click, not
         // a move
         ui.route.press(_, g2, board_tree, point(30.0, 30.0))
@@ -13952,7 +13961,7 @@ ui.selection.move(
             text.link(ui.morph.position())
             " (parent-agnostic: board and screen members share the delta verbatim), suppressing unchanged positions; when the anchor is not selected the head behaves exactly as "
             text.link(ui.morph.place())
-            ". Retractions precede assertions; an unchanged batch is empty. One command, one transaction, the stamp recording the intent (this head for a selection move, ui.morph.place for a single-morph move) -- three heads, one move's spirit (ADR-0313/ADR-0315)."
+            ". Retractions precede assertions; an unchanged batch is empty. One command, one transaction, the stamp recording the intent (this head for a selection move, ui.morph.place for a single-morph move) -- three heads, one move's spirit (ADR-0313/ADR-0315). The machinery routes a window-bar drag through this head when the dragged morph is in a multi-member selection: the bar press preserves the set for the drag, and a zero-delta non-shift bar click collapses it to the anchor."
         ])
     ])
     db.schema(db.command())

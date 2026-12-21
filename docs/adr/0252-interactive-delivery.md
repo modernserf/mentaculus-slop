@@ -28,3 +28,5 @@ ADR-0070 decision 2 made select mode's delivery a mask: only three machinery kin
 **Follow-up work**: visual selection timing is not redesigned; `ui.event.selected` rubber-band multi-select remains in [#1014f622dab4](../backlog/1014f622dab4-morph-view-editing.md).
 
 **Amended 2026-12-21 (ADR-0314)**: see [ADR-0314](0314-marquee-mode-and-shift.md) — both select arms (chrome press and body release-inside) gain the gesture-time shift toggle (`ui.screen.select.toggle` vs replace), carried as internal modifier context on the routed event envelope while delivered view event shapes stay unchanged. `ui.event.selected` now has its customer: the marquee band release, expanded by the driver through the assembled frame walk into one replace/shift-extend selection commit.
+
+**Amended 2026-12-21 (ADR-0315)**: a non-shift bar press on a morph already in a multi-member selection preserves the set through the drag (so `ui.selection.move` moves the co-members), and the bar's zero-delta non-shift click collapses the set to that morph.

@@ -62,4 +62,4 @@ The design tension that shaped triage: a selection wants to be ephemeral (it sho
 - Append-only amendment pointers on `docs/adr/0070-interaction-modes.md`, `0250-window-bar-and-ring.md`, `0251-layered-posture.md`, `0252-interactive-delivery.md`, `0084-spring-select.md`.
 - `docs/workstreams/selection.md` is this charter (status recorded at merge). Workstream must not touch `bin/`, `docs/adr/RESERVED.md`, or another workstream's charter.
 
-Status: open.
+Status: merged into main on 2026-12-21.

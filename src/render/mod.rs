@@ -1110,7 +1110,13 @@ impl Compositor {
                 }
             }
         }
+        // A moved-gesture grabber (the window bar, ADR-0250/0315) clicks
+        // only on a zero-delta non-shift release: its click is the
+        // multi-selection collapse, and a drag or a shift toggle must not
+        // collapse the set after moving/toggling it.
+        let moved_grab_click = !moved_opt_in || (delta == Point::default() && !self.shift);
         if flat.bounds.contains(world.x, world.y)
+            && moved_grab_click
             && self
                 .sections
                 .get(&grab)
