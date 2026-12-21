@@ -6637,11 +6637,9 @@ mod tests {
 mod route_publication {
     use super::scene::{Event, EventKind, Message};
     use super::{Compositor, Id, Point};
-    use crate::glossary::{fixture_machine, template_machine};
+    use crate::glossary::fixture_machine;
     use crate::interp::machine::Machine;
-    use crate::runtime::{
-        Applied, apply_first, demo_entities, fixture_entities, id, one_attr, render_isolated,
-    };
+    use crate::runtime::{Applied, apply_first, fixture_entities, id, one_attr, render_isolated};
     use crate::value::Value;
 
     fn head(m: &Machine, name: &str) -> uuid::Uuid {
@@ -7143,20 +7141,20 @@ mod route_publication {
         println!("route sweep work: {counts:?}");
     }
 
-    /// Real view-produced trees: the demo's morphs rendered in isolation,
-    /// the same sweep.
+    /// Real view-produced trees: the fixture roster rendered in isolation,
+    /// the same sweep (ADR-0309).
     #[test]
-    fn demo_view_trees_conform() {
-        let mut m = template_machine();
-        let seed = demo_entities(&m).expect("demo entities");
+    fn fixture_view_trees_conform() {
+        let mut m = fixture_machine();
+        let seed = fixture_entities(&m).expect("fixture entities");
         let clause = route_clause(&m);
         for (name, morph) in [
-            ("link.text", seed.home_links[0]),
-            ("link.buttons", seed.home_links[2]),
-            ("editor", seed.editor),
+            ("link", seed.link),
+            ("doc", seed.doc),
             ("card", seed.card),
-            ("shape.a", seed.shape_a),
-            ("inspector", seed.inspector),
+            ("editor", seed.editor),
+            ("box", seed.box_a),
+            ("pane", seed.pane),
             ("repl", seed.repl),
         ] {
             let tree =
@@ -7649,17 +7647,16 @@ mod route_publication {
         gesture_sweep(&mut m, &board, Some(plane), "wave2-assembled");
     }
 
-    /// Real view trees under gestures: the inspector is the star — its grip
-    /// captures `moved`, so a drag-release commits the moved shape with the
-    /// machinery-built frame arithmetic behind it.
+    /// Real view trees under gestures: the fixture pane's nested tagged
+    /// controls, the tagged capturing card, and the untagged box (ADR-0309).
     #[test]
-    fn wave2_demo_trees_conform() {
-        let mut m = template_machine();
-        let seed = demo_entities(&m).expect("demo entities");
+    fn wave2_fixture_trees_conform() {
+        let mut m = fixture_machine();
+        let seed = fixture_entities(&m).expect("fixture entities");
         for (name, morph) in [
-            ("inspector", seed.inspector),
+            ("pane", seed.pane),
             ("card", seed.card),
-            ("shape.a", seed.shape_a),
+            ("box", seed.box_a),
         ] {
             let tree =
                 render_isolated(&mut m, morph).unwrap_or_else(|e| panic!("{name} renders: {e}"));
