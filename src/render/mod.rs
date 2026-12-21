@@ -2453,6 +2453,7 @@ impl Compositor {
                 // and the multi-op machinery ring and bar.
                 for op in &ops {
                     let ghost_op = match op {
+                        DrawOp::Child { .. } => continue,
                         DrawOp::Rect {
                             position,
                             size,
@@ -2516,6 +2517,69 @@ impl Compositor {
                 painter.fill_rect(edge.0, edge.1, Color::Foreground, None, None);
             }
         }
+    }
+
+    /// Paints one of the section's own primitive ops at its content origin,
+    /// applying the pressed-chrome substitution (ADR-0139) and the section's
+    /// cycle phase (ADR-0234). Child markers are handled by the ordered walk
+    /// in [`Compositor::paint_section`] (ADR-0310).
+    #[allow(clippy::too_many_arguments)]
+    fn paint_own_op(
+        &mut self,
+        fb: &mut Framebuffer,
+        section: &Section,
+        content: Point,
+        clip: raster::PlaneRect,
+        scale: u32,
+        op: &DrawOp,
+        chrome: Option<crate::render::scene::PressedChrome>,
+    ) {
+        let mut painter = Painter {
+            fb,
+            scale,
+            origin: content,
+            clip,
+            theme: self.theme,
+            cycle: section.cycle.map(|c| {
+                (
+                    c.origin,
+                    c.run,
+                    self.cycle_phases.get(&section.id).copied().unwrap_or(0),
+                )
+            }),
+            warnings: &mut self.warnings,
+        };
+        // The substitution is by op kind (ADR-0139): rect ops paint the
+        // pressed card, text ops the pressed label; lines and images paint
+        // their own styles. Child refs are never substituted (ADR-0310).
+        let op = match (op, chrome) {
+            (
+                DrawOp::Rect {
+                    position,
+                    size,
+                    style: _,
+                },
+                Some(ch),
+            ) => DrawOp::Rect {
+                position: *position,
+                size: *size,
+                style: ch.card,
+            },
+            (
+                DrawOp::Text {
+                    position,
+                    style: _,
+                    text,
+                },
+                Some(ch),
+            ) => DrawOp::Text {
+                position: *position,
+                style: ch.label,
+                text: text.clone(),
+            },
+            (op, _) => op.clone(),
+        };
+        painter.draw(&op, &self.resources);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2613,69 +2677,56 @@ impl Compositor {
         } else {
             None
         };
-        {
-            let ops = self.ops.get(&id).cloned().unwrap_or_default();
-            let mut painter = Painter {
-                fb,
-                scale,
-                origin: content,
-                clip,
-                theme: self.theme,
-                cycle: section.cycle.map(|c| {
-                    (
-                        c.origin,
-                        c.run,
-                        self.cycle_phases.get(&id).copied().unwrap_or(0),
-                    )
-                }),
-                warnings: &mut self.warnings,
-            };
+        let ops = self.ops.get(&id).cloned().unwrap_or_default();
+        // ADR-0310: a Draw list containing Child markers is the section's
+        // complete ordered paint list; one without keeps the legacy implicit
+        // order (all primitives, then Section.children in list order).
+        let ordered = ops.iter().any(|op| matches!(op, DrawOp::Child { .. }));
+        let step_child = if section.step.is_some() {
+            self.step_child_index(&section)
+                .and_then(|idx| section.children.get(idx).copied())
+        } else {
+            None
+        };
+        if ordered {
             for op in &ops {
-                // The substitution is by op kind (ADR-0139): rect ops paint
-                // the pressed card, text ops the pressed label; lines and
-                // images paint their own styles.
-                let op = match (op, chrome) {
-                    (
-                        DrawOp::Rect {
-                            position,
-                            size,
-                            style: _,
-                        },
-                        Some(ch),
-                    ) => DrawOp::Rect {
-                        position: *position,
-                        size: *size,
-                        style: ch.card,
-                    },
-                    (
-                        DrawOp::Text {
-                            position,
-                            style: _,
-                            text,
-                        },
-                        Some(ch),
-                    ) => DrawOp::Text {
-                        position: *position,
-                        style: ch.label,
-                        text: text.clone(),
-                    },
-                    (op, _) => op.clone(),
-                };
-                painter.draw(&op, &self.resources);
-            }
-        }
-        if section.step.is_some() {
-            if let Some(idx) = self.step_child_index(&section) {
-                if let Some(&child) = section.children.get(idx) {
-                    self.paint_section(fb, child, content, clip, scale, visited, restrict, pressed);
+                match op {
+                    DrawOp::Child { index } => {
+                        let Some(&child) = section.children.get(*index) else {
+                            self.warnings.push(format!(
+                                "section {id} child slot {index} is out of range; skipped"
+                            ));
+                            continue;
+                        };
+                        if section.step.is_some() && Some(child) != step_child {
+                            continue;
+                        }
+                        self.paint_section(
+                            fb, child, content, clip, scale, visited, restrict, pressed,
+                        );
+                    }
+                    other => {
+                        self.paint_own_op(fb, &section, content, clip, scale, other, chrome);
+                    }
                 }
             }
         } else {
-            for child in &section.children {
-                // The scroll translation is content space: child sections ride
-                // it exactly as the section's own draws and caret do, while
-                // the section's frame and clip stay fixed.
-                self.paint_section(fb, *child, content, clip, scale, visited, restrict, pressed);
+            for op in &ops {
+                self.paint_own_op(fb, &section, content, clip, scale, op, chrome);
+            }
+            if section.step.is_some() {
+                if let Some(child) = step_child {
+                    self.paint_section(fb, child, content, clip, scale, visited, restrict, pressed);
+                }
+            } else {
+                for child in &section.children {
+                    // The scroll translation is content space: child sections
+                    // ride it exactly as the section's own draws and caret
+                    // do, while the section's frame and clip stay fixed.
+                    self.paint_section(
+                        fb, *child, content, clip, scale, visited, restrict, pressed,
+                    );
+                }
             }
         }
         // ADR-0053 decision 4: the focused section's caret — position from

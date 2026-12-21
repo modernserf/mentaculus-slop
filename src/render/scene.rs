@@ -404,8 +404,12 @@ pub struct Scroll {
 }
 
 /// A `ui.section` scene node (ADR-0010 decision 2): position, size, capture
-/// set, ordered children (by id — the tree is by reference, not nesting, so a
-/// section is the unit of independent re-emission), and id.
+/// set, ordered child sections (by id — the tree is by reference, not
+/// nesting, so a section is the unit of independent re-emission), and id.
+/// The section's own draw ops live in its `Draw` message; when an
+/// interleaved emission needs exact painter's order between primitives and
+/// child sections, the `Draw` list carries `DrawOp::Child` slot references
+/// (ADR-0310).
 ///
 /// The capture set (ADR-0052) is the section's routing predicate: kind-ident
 /// names of the `ui.event` family, 0-item case boxes in the element-tree
@@ -436,7 +440,9 @@ pub struct Section {
     pub position: Point,
     pub size: Size,
     pub capture: Vec<String>,
-    /// Children in paint order (painter's algorithm: last child on top).
+    /// Child sections in paint order (painter's algorithm: last child on
+    /// top among sections). Primitives are anonymous draw ops, not children
+    /// here; an interleaved `Draw` references these slots (ADR-0310).
     pub children: Vec<Id>,
     /// The text caret (ADR-0053), painted iff this section is focused.
     #[cfg_attr(not(test), allow(dead_code))]
@@ -603,6 +609,12 @@ pub enum DrawOp {
         image: Id,
         scale: u32,
     },
+    /// A child-section reference in an ordered paint list (ADR-0310): slot
+    /// `index` of the target section's `Section.children`. Its presence marks
+    /// the enclosing `Draw` list as the section's complete ordered paint
+    /// list; without any `Child` op, `Draw` keeps the legacy meaning (all
+    /// primitives, then `Section.children` in order).
+    Child { index: usize },
 }
 
 /// A display-protocol message in the Mentaculus → browser direction
@@ -651,7 +663,9 @@ pub enum Message {
     },
     /// Render — replace the target section's draw-op list with `ops`. The
     /// section is the unit of independent re-render: a changed view re-emits
-    /// its whole op list, so replacement (not append) is the semantic.
+    /// its whole op list, so replacement (not append) is the semantic. An op
+    /// list containing `DrawOp::Child` is an interleaved ordered paint list
+    /// (ADR-0310); one without keeps the legacy primitive-then-children order.
     Draw {
         section: Id,
         ops: Vec<DrawOp>,

@@ -691,6 +691,9 @@ impl<'a> Painter<'a> {
                     "draw ui.image references missing bitmap {image}; skipped"
                 )),
             },
+            // Child references are compositor walk markers (ADR-0310); the
+            // painter never receives one as a rasterizable op.
+            DrawOp::Child { .. } => {}
         }
     }
 

@@ -533,6 +533,31 @@ mod tests {
     }
 
     #[test]
+    fn ordered_paint_child_op_round_trips() {
+        // ADR-0310: DrawOp::Child { index } is additive in the pinned wire;
+        // old Draw lists (no Child op) keep the legacy implicit order.
+        let msg = Message::Draw {
+            section: 1,
+            ops: vec![
+                crate::render::scene::DrawOp::Child { index: 0 },
+                DrawOp::Rect {
+                    position: Point::new(0.0, 0.0),
+                    size: Size::new(4.0, 4.0),
+                    style: 7,
+                },
+            ],
+        };
+        let json = messages_json(&[msg.clone()]);
+        let back = messages_from_json(&json).expect("ordered draw parses");
+        assert_eq!(back, vec![msg]);
+        let legacy = messages_from_json(
+            r#"[{"Draw":{"section":1,"ops":[{"Rect":{"position":{"x":0.0,"y":0.0},"size":{"w":1.0,"h":1.0},"style":2}}]}}]"#,
+        )
+        .expect("legacy draw parses");
+        assert!(matches!(legacy[0], Message::Draw { .. }));
+    }
+
+    #[test]
     fn json_rejects_garbage_loudly() {
         assert!(messages_from_json("{\"nope\":true}").is_err());
         assert!(events_from_json("[{\"section\":1,\"kind\":{\"Nope\":[]}}]").is_err());
